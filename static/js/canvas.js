@@ -129,6 +129,70 @@ function bindCanvasPreviewImageFallbacks(root=document){
         });
     });
 }
+const CANVAS_SELECTED_HIGH_RES_DELAY = 320;
+let canvasSelectedHighResTimer = 0;
+let canvasSelectedHighResSeq = 0;
+const canvasSelectedHighResLoaded = new Set();
+const canvasSelectedHighResLoading = new Map();
+function canvasImageEditorIsOpen(){
+    return Boolean(document.getElementById('imageEditModal')?.classList.contains('open'));
+}
+function preloadCanvasSelectedHighRes(src){
+    if(!src || canvasSelectedHighResLoaded.has(src)) return Promise.resolve(true);
+    if(canvasSelectedHighResLoading.has(src)) return canvasSelectedHighResLoading.get(src);
+    const task = new Promise(resolve => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = async () => {
+            try { if(img.decode) await img.decode(); } catch(e) {}
+            canvasSelectedHighResLoaded.add(src);
+            resolve(true);
+        };
+        img.onerror = () => resolve(false);
+        img.src = src;
+    }).finally(() => canvasSelectedHighResLoading.delete(src));
+    canvasSelectedHighResLoading.set(src, task);
+    return task;
+}
+function syncCanvasSelectedImageResolution(root=nodesEl){
+    const selectedImages = [];
+    root.querySelectorAll?.('.node img[data-preview-src][data-original-src]').forEach(img => {
+        if(img.dataset.previewKind === 'video') return;
+        const nodeEl = img.closest('.node');
+        const selectedNode = Boolean(nodeEl?.dataset?.id && selected.has(nodeEl.dataset.id));
+        const preview = img.dataset.previewSrc || '';
+        const original = img.dataset.originalSrc || img.dataset.url || '';
+        if(!selectedNode){
+            delete img.dataset.selectedHighResTarget;
+            if(preview && img.getAttribute('src') !== preview) img.src = preview;
+            return;
+        }
+        const target = canvasDisplayMediaUrl(original);
+        if(!target) return;
+        img.dataset.selectedHighResTarget = target;
+        if(canvasSelectedHighResLoaded.has(target)){
+            if(img.getAttribute('src') !== target) img.src = target;
+            return;
+        }
+        if(preview && img.getAttribute('src') !== preview) img.src = preview;
+        selectedImages.push({img, target});
+    });
+    if(canvasSelectedHighResTimer) clearTimeout(canvasSelectedHighResTimer);
+    const seq = ++canvasSelectedHighResSeq;
+    if(!selectedImages.length || canvasImageEditorIsOpen()) return;
+    canvasSelectedHighResTimer = setTimeout(async () => {
+        canvasSelectedHighResTimer = 0;
+        if(seq !== canvasSelectedHighResSeq || canvasImageEditorIsOpen()) return;
+        await Promise.all(selectedImages.map(item => preloadCanvasSelectedHighRes(item.target)));
+        if(seq !== canvasSelectedHighResSeq || canvasImageEditorIsOpen()) return;
+        selectedImages.forEach(({img, target}) => {
+            if(!img.isConnected || img.dataset.selectedHighResTarget !== target) return;
+            const nodeEl = img.closest('.node');
+            if(!nodeEl?.dataset?.id || !selected.has(nodeEl.dataset.id)) return;
+            if(canvasSelectedHighResLoaded.has(target) && img.getAttribute('src') !== target) img.src = target;
+        });
+    }, CANVAS_SELECTED_HIGH_RES_DELAY);
+}
 function applyLanguage(lang){
     if(lang && window.StudioI18n) StudioI18n.set(lang);
     document.title = tr('canvas.title');
@@ -148,11 +212,48 @@ async function refreshCanvasConfigFromSettings(){
     });
     if(typeof render === 'function') render();
 }
+function pauseCanvasRouteMedia(){
+    document.querySelectorAll('video,audio').forEach(media => {
+        if(media.paused) return;
+        media.dataset.routePausedByStudio = '1';
+        media.pause?.();
+    });
+}
+function resumeCanvasRouteMedia(){
+    document.querySelectorAll('video[data-route-paused-by-studio="1"],audio[data-route-paused-by-studio="1"]').forEach(media => {
+        delete media.dataset.routePausedByStudio;
+        const playResult = media.play?.();
+        playResult?.catch?.(() => {});
+    });
+}
+function setCanvasRouteActive(active){
+    canvasRouteActive = Boolean(active);
+    document.documentElement.classList.toggle('studio-route-inactive', !canvasRouteActive);
+    if(!canvasRouteActive || document.hidden){
+        stopCanvasRemotePolling();
+        clearTimeout(remoteSyncTimer);
+        remoteSyncTimer = null;
+        if(outputTimer){
+            clearInterval(outputTimer);
+            outputTimer = null;
+        }
+        pauseCanvasRouteMedia();
+        return;
+    }
+    resumeCanvasRouteMedia();
+    if(canvas){
+        startCanvasRemotePolling();
+        checkRemoteCanvasVersion();
+        refreshOutputTimer();
+    }
+}
 window.addEventListener('message', event => {
     if(event.origin && event.origin !== location.origin) return;
+    if(event.data?.type === 'studio-route-active') setCanvasRouteActive(event.data.active);
     if(event.data?.type === 'studio-lang') applyLanguage(event.data.lang);
-    if(event.data?.type === 'canvas_updated') handleCanvasUpdatedMessage(event.data);
-    if(event.data?.type === 'providers-changed' || event.data?.type === 'workflows-changed' || event.data?.type === 'comfy-instances-changed'){
+    if(event.data?.type === 'canvas_updated' || (event.data?.type === 'entity.changed' && event.data.topic === 'canvas')) handleCanvasUpdatedMessage(event.data);
+    if(event.data?.type === 'entity.changed' && event.data.topic === 'platform') refreshCanvasConfigFromSettings();
+    if(event.data?.type === 'providers-changed'){
         refreshCanvasConfigFromSettings();
     }
     if(event.data?.type === 'canvas-focus'){
@@ -160,6 +261,17 @@ window.addEventListener('message', event => {
         refreshCanvasConfigFromSettings();
         if(canvas) syncRemoteCanvasNow();
     }
+});
+window.addEventListener('pagehide', () => {
+    stopCanvasRemotePolling();
+    pauseCanvasRouteMedia();
+});
+document.addEventListener('visibilitychange', () => setCanvasRouteActive(canvasRouteActive));
+window.addEventListener('canvas-realtime-message', event => {
+    const data = event.detail || {};
+    if(data.type === 'entity.changed' && data.topic === 'canvas') handleCanvasUpdatedMessage(data);
+    if(data.type === 'entity.changed' && ['platform','workflow'].includes(data.topic)) refreshCanvasConfigFromSettings();
+    if(data.type === 'sync.reconnected' && canvas) syncRemoteCanvasNow();
 });
 window.addEventListener('studio-lang-change', () => {
     document.title = tr('canvas.title');
@@ -308,6 +420,7 @@ let applyingRemoteCanvas = false;
 let remoteSyncTimer = null;
 let remoteSyncInterval = null;
 let remoteSyncBusy = false;
+let canvasRouteActive = window.top === window;
 let lastCanvasUpdatedAt = 0;
 let models = {gpt:'gpt-image-2', nano:'nano-banana-pro'};
 let imageModels = ['gpt-image-2', 'nano-banana-pro'];
@@ -315,7 +428,6 @@ let chatModels = ['gpt-4o-mini'];
 let videoModels = [];
 let msChatModels = [];
 let apiProviders = [];
-let comfyBackendCount = 1;
 let comfyWorkflows = [];
 let comfyWorkflowCache = {};
 let runningHubWorkflowCache = {};
@@ -324,9 +436,9 @@ let localImageModels = [];
 let localChatModels = [];
 const MS_GEN_MODELS = {
     zimage:    { label: 'ZImage',     modelId: 'Tongyi-MAI/Z-Image-Turbo',            supportsImage: false, endpoint: '/generate'            },
-    qwen_edit: { label: 'Qwen Edit',  modelId: 'Qwen/Qwen-Image-Edit-2511',            supportsImage: true,  endpoint: '/api/angle/generate'  },
-    klein_edit:{ label: 'Klein',      modelId: 'black-forest-labs/FLUX.2-klein-9B',   supportsImage: true,  endpoint: '/api/ms/generate'     },
-    custom:    { label: '自定义', labelKey: 'canvas.custom', modelId: '',                acceptsImage: true,   endpoint: '/api/ms/generate'     }
+    qwen_edit: { label: 'Qwen Edit',  modelId: 'Qwen/Qwen-Image-Edit-2511',            supportsImage: true,  endpoint: '' },
+    klein_edit:{ label: 'Klein',      modelId: 'black-forest-labs/FLUX.2-klein-9B',   supportsImage: true,  endpoint: '' },
+    custom:    { label: '自定义', labelKey: 'canvas.custom', modelId: '',                acceptsImage: true,   endpoint: '' }
 };
 let hasManagedImageModels = false;
 let hasManagedChatModels = false;
@@ -373,6 +485,31 @@ let hoveredConnectionId = '';
 let lastMouseBoard = {x: 0, y: 0};
 let undoStack = [];
 const UNDO_MAX = 30;
+const CANVAS_OUTPUT_MEDIA_LIMIT = 96;
+const CANVAS_GENERATION_LOG_LIMIT = 120;
+function pruneCanvasRuntimeCollections(){
+    if(!canvas) return false;
+    let changed = false;
+    const logs = Array.isArray(canvas.logs) ? canvas.logs : [];
+    if(logs.length > CANVAS_GENERATION_LOG_LIMIT) changed = true;
+    canvas.logs = logs.slice(0, CANVAS_GENERATION_LOG_LIMIT);
+    (nodes || []).forEach(node => {
+        if(Array.isArray(node.generatedOutputs) && node.generatedOutputs.length > CANVAS_OUTPUT_MEDIA_LIMIT){
+            node.generatedOutputs = node.generatedOutputs.slice(-CANVAS_OUTPUT_MEDIA_LIMIT);
+            changed = true;
+        }
+        if(node.type !== 'output' || !Array.isArray(node.images) || node.images.length <= CANVAS_OUTPUT_MEDIA_LIMIT) return;
+        node.images = node.images.slice(-CANVAS_OUTPUT_MEDIA_LIMIT);
+        if(node.imageComparisons){
+            const retained = new Set(node.images.map(outputUrlValue).filter(Boolean));
+            Object.keys(node.imageComparisons).forEach(url => {
+                if(!retained.has(url)) delete node.imageComparisons[url];
+            });
+        }
+        changed = true;
+    });
+    return changed;
+}
 const cascadeRunningIds = new Set();
 const cascadeStopIds = new Set();
 const cascadeSerialIds = new Set(); // 记录以串行循环模式启动的运行，用于停止按钮
@@ -383,6 +520,7 @@ let cropAspectPreset = 'free';
 let cropAspectRatio = null;
 let imageEditMode = 'crop';
 let imageEditModeTouched = false;
+let imageResizeScale = 0.5;
 let editDrawState = null;
 let editTextItems = [];
 let editTextSelectedId = '';
@@ -976,6 +1114,37 @@ function setStatus(text){
     document.getElementById('saveState').textContent = text;
     if(gateStatus) gateStatus.textContent = text;
 }
+let generationCompleteSoundAt = 0;
+function playGenerationCompleteSound(){
+    const now = Date.now();
+    if(now - generationCompleteSoundAt < 1200) return;
+    generationCompleteSoundAt = now;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if(!AudioCtx) return;
+        const ctx = playGenerationCompleteSound._ctx || (playGenerationCompleteSound._ctx = new AudioCtx());
+        const play = () => {
+            const start = ctx.currentTime + 0.015;
+            [
+                {freq:660, at:0, duration:0.12},
+                {freq:880, at:0.12, duration:0.16}
+            ].forEach(tone => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(tone.freq, start + tone.at);
+                gain.gain.setValueAtTime(0.0001, start + tone.at);
+                gain.gain.exponentialRampToValueAtTime(0.075, start + tone.at + 0.018);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + tone.at + tone.duration);
+                osc.connect(gain).connect(ctx.destination);
+                osc.start(start + tone.at);
+                osc.stop(start + tone.at + tone.duration + 0.02);
+            });
+        };
+        if(ctx.state === 'suspended') ctx.resume().then(play).catch(() => {});
+        else play();
+    } catch(e) {}
+}
 function refreshGateViewControls(){
     if(!canvasGate) return;
     canvasGate.classList.toggle('trash-mode', trashMode);
@@ -1262,6 +1431,11 @@ function scheduleViewportSave(){
 }
 function refreshOutputTimer(){
     const hasPending = nodes.some(n => n.type === 'output' && (n._pending || []).length);
+    if(!canvasRouteActive || document.hidden){
+        if(outputTimer) clearInterval(outputTimer);
+        outputTimer = null;
+        return;
+    }
     if(hasPending && !outputTimer){
         outputTimer = setInterval(() => {
             const pendingById = new Map();
@@ -1319,7 +1493,8 @@ async function saveCanvas(){
                 viewport,
                 logs:canvas.logs || [],
                 client_id:CLIENT_ID,
-                base_updated_at:Number(lastCanvasUpdatedAt || canvas.updated_at || 0)
+                base_updated_at:Number(lastCanvasUpdatedAt || canvas.updated_at || 0),
+                base_revision:Number(canvas.revision || 0)
             })
         });
         if(res.status === 409){
@@ -1327,6 +1502,7 @@ async function saveCanvas(){
             const remote = data.detail?.canvas || data.canvas;
             if(localCanvasDirty || saveCanvasAgain){
                 lastCanvasUpdatedAt = Number(data.detail?.updated_at || data.updated_at || remote?.updated_at || lastCanvasUpdatedAt || 0);
+                if(remote?.revision) canvas.revision = remote.revision;
                 saveCanvasAgain = true;
                 setStatus('Saving...');
                 return;
@@ -1367,16 +1543,9 @@ async function loadConfig(){
         chatModels = cfg.chat_models?.length ? cfg.chat_models : chatModels;
         videoModels = cfg.video_models?.length ? cfg.video_models : DEFAULT_VIDEO_MODELS;
         msChatModels = cfg.ms_chat_models?.length ? cfg.ms_chat_models : msChatModels;
-        comfyBackendCount = Math.max(1, (cfg.comfy_instances || []).length || 1);
         apiProviders = Array.isArray(cfg.api_providers) && cfg.api_providers.length ? cfg.api_providers : defaultApiProviders();
         models.nano = imageModels.find(m => m.toLowerCase().includes('nano')) || 'nano-banana-pro';
         models.gpt = imageModels.find(m => !m.toLowerCase().includes('nano')) || cfg.image_model || 'gpt-image-2';
-        try {
-            const wf = await fetch('/api/workflows').then(r=>r.json());
-            comfyWorkflows = wf.workflows || [];
-        } catch(_) {
-            comfyWorkflows = [];
-        }
         runningHubWorkflowCache = {};
         const rhProvider = apiProviders.find(p => p.id === 'runninghub');
         const rhWorkflowIds = (rhProvider?.rh_workflows || []).map(item => String(item.workflowId || item.id || '').trim()).filter(Boolean);
@@ -1392,7 +1561,7 @@ async function loadConfig(){
 try {
     const apiChannel = new BroadcastChannel('studio-api');
     apiChannel.onmessage = async (e) => {
-        if(e.data?.type === 'providers-changed' || e.data?.type === 'workflows-changed' || e.data?.type === 'comfy-instances-changed'){
+        if(e.data?.type === 'providers-changed'){
             await refreshCanvasConfigFromSettings();
         }
     };
@@ -1768,9 +1937,9 @@ async function createCanvas(){
         }
         resetCascadeRuntimeState();
         canvas = data.canvas;
-        canvas.logs = canvas.logs || [];
         nodes = canvas.nodes || [];
         connections = canvas.connections || [];
+        pruneCanvasRuntimeCollections();
         viewport = localViewportForCanvas(canvas.id, canvas.viewport || {x:0, y:0, scale:1});
         canvas.viewport = {...viewport};
         resetTransientRunState(nodes);
@@ -1915,9 +2084,9 @@ async function openCanvas(id){
             openSmartCanvasPage(canvas.id);
             return;
         }
-        canvas.logs = canvas.logs || [];
         nodes = canvas.nodes || [];
         connections = canvas.connections || [];
+        const prunedRuntimeCollections = pruneCanvasRuntimeCollections();
         viewport = localViewportForCanvas(canvas.id, canvas.viewport || {x:0, y:0, scale:1});
         canvas.viewport = {...viewport};
         lastCanvasUpdatedAt = Number(canvas.updated_at || 0);
@@ -1930,6 +2099,7 @@ async function openCanvas(id){
         setCanvasMode(true);
         renderCanvasList();
         render();
+        if(prunedRuntimeCollections) scheduleSave();
         resumeCanvasImageTasks();
         startCanvasRemotePolling();
         setStatus('Ready');
@@ -1953,9 +2123,9 @@ function applyRemoteCanvasData(remote){
         const localViewport = localViewportForCanvas(canvas.id, viewport || remote.viewport || {x:0, y:0, scale:1});
         const localSelectedIds = new Set(selected);
         canvas = remote;
-        canvas.logs = canvas.logs || [];
         nodes = canvas.nodes || [];
         connections = canvas.connections || [];
+        pruneCanvasRuntimeCollections();
         viewport = localViewport;
         canvas.viewport = {...viewport};
         lastCanvasUpdatedAt = Number(canvas.updated_at || Date.now());
@@ -2039,6 +2209,7 @@ async function syncRemoteCanvasNow(){
     }
 }
 async function checkRemoteCanvasVersion(){
+    if(!canvasRouteActive || document.hidden) return;
     if(!canvas || applyingRemoteCanvas || remoteSyncBusy) return;
     if(document.hidden) return;
     remoteSyncBusy = true;
@@ -2058,6 +2229,7 @@ async function checkRemoteCanvasVersion(){
 }
 function startCanvasRemotePolling(){
     stopCanvasRemotePolling();
+    if(!canvasRouteActive || document.hidden) return;
     remoteSyncInterval = setInterval(checkRemoteCanvasVersion, 2500);
 }
 function stopCanvasRemotePolling(){
@@ -2067,9 +2239,11 @@ function stopCanvasRemotePolling(){
     }
 }
 function handleCanvasUpdatedMessage(data){
-    if(!canvas || !data || data.type !== 'canvas_updated') return;
-    if(data.client_id && data.client_id === CLIENT_ID) return;
-    if(data.canvas_id !== canvas.id) return;
+    if(!canvas || !data || (data.type !== 'canvas_updated' && !(data.type === 'entity.changed' && data.topic === 'canvas'))) return;
+    const remoteActorId = data.actor_id || data.client_id;
+    const remoteCanvasId = data.entity_id || data.canvas_id;
+    if(remoteActorId && remoteActorId === CLIENT_ID) return;
+    if(remoteCanvasId !== canvas.id && remoteCanvasId !== 'global') return;
     const remoteUpdatedAt = Number(data.updated_at || 0);
     if(remoteUpdatedAt && remoteUpdatedAt <= Number(lastCanvasUpdatedAt || 0)) return;
     clearTimeout(saveTimer);
@@ -2294,6 +2468,9 @@ document.getElementById('editTextCanvas')?.addEventListener('dblclick', event =>
         refreshGridSplitPreview();
     });
 });
+['imageResizeScaleRange','imageResizeScaleInput'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', event => setImageResizeScale(event.target.value));
+});
 // 图片编辑区滚轮缩放
 document.getElementById('imageEditStage').addEventListener('wheel', event => {
     if(!cropState) return;
@@ -2494,37 +2671,6 @@ function defaultLTXSegment(start=0, length=120){
         strength:1,
         imageRef:null
     };
-}
-function addLTXDirectorNode(point){
-    const p = point || defaultPoint(200, 0);
-    return addNode({
-        id:uid('ltxdir'),
-        type:'ltxDirector',
-        x:p.x,
-        y:p.y,
-        w:1000,
-        h:800,
-        globalPrompt:'',
-        durationFrames:120,
-        durationSeconds:5,
-        frameRate:24,
-        customWidth:0,
-        customHeight:0,
-        displayMode:'seconds',
-        useCustomAudio:false,
-        imgCompression:18,
-        epsilon:0.001,
-        divisibleBy:32,
-        noiseSeed:12,
-        ltxTimelineData:'',
-        ltxLocalPrompts:'',
-        ltxSegmentLengths:'',
-        ltxGuideStrength:'',
-        ltxSegments:[],
-        ltxSelectedSegId:'',
-        inputs:[],
-        running:false
-    });
 }
 async function getImageDimensions(url){
     return new Promise((resolve, reject) => {
@@ -2985,38 +3131,6 @@ async function runMsGenNode(nodeId, opts={}){
         alert(err.message || tr('canvas.msFailed'));
     }
 }
-function addComfyNode(point){
-    const p = point || defaultPoint(160, 0);
-    return addNode({
-        id:uid('comfy'),
-        type:'comfy',
-        x:p.x,
-        y:p.y,
-        w:420,
-        h:460,
-        mode:'text',
-        width:1024,
-        height:1024,
-        enhanceStrength:0.5,
-        enhanceUpscale:false,
-        enhanceUpscaleRes:2048,
-        editUpscale:false,
-        editUpscaleRes:2048,
-        editModel:allImageModels(imageApiProviders()[0]?.id || 'comfly')[0] || models.gpt,
-        ratio:'square',
-        resolution:'1k',
-        customRatio:'',
-        customSize:'',
-        customRatioWidth:'',
-        customRatioHeight:'',
-        customWidth:'',
-        customHeight:'',
-        comfyWorkflow:'',
-        comfyParams:{},
-        count:1,
-        inputs:[]
-    });
-}
 function addOutputNode(point){
     const p = point || defaultPoint(260, 0);
     return addNode({id:uid('out'), type:'output', x:p.x, y:p.y, images:[]});
@@ -3041,10 +3155,7 @@ function linkCreateOptions(state){
         if(['image','prompt','loop','group','promptGroup','llm','output'].includes(node.type)){
             return [
                 {type:'generator', label:tr('canvas.apiGenerate'), icon:'wand-sparkles'},
-                {type:'msgen', label:tr('canvas.modelscopeGenerate'), icon:'cloud-lightning'},
-                {type:'comfy', label:tr('canvas.comfyGenerate'), icon:'workflow'},
                 {type:'rh', label:tr('canvas.rhGenerate'), icon:'workflow'},
-                {type:'ltxDirector', label:tr('canvas.ltxDirector'), icon:'film'},
                 {type:'video', label:tr('canvas.videoGenerateNode'), icon:'clapperboard'},
                 ...(node.type === 'output' ? [] : [{type:'llm', label:'LLM', icon:'message-square-text'}])
             ];
@@ -3092,9 +3203,6 @@ function openGeneratorNodeMenu(nodeId, clientX, clientY){
         {type:'output', label:'Output', icon:'circle-dot'},
         ...(CANVAS_IMAGE_OUTPUT_TYPES.includes(node.type) ? [
             {type:'generator', label:tr('canvas.apiGenerate'), icon:'wand-sparkles'},
-            {type:'msgen', label:tr('canvas.modelscopeGenerate'), icon:'cloud-lightning'},
-            {type:'comfy', label:tr('canvas.comfyGenerate'), icon:'workflow'},
-            {type:'ltxDirector', label:tr('canvas.ltxDirector'), icon:'film'},
             {type:'video', label:tr('canvas.videoGenerateNode'), icon:'clapperboard'}
         ] : [])
     ];
@@ -3415,11 +3523,8 @@ function createNodeByType(type, point){
     if(type === 'group') return addGroupNode(point);
     if(type === 'llm') return addLLMNode(point);
     if(type === 'generator') return addGeneratorNode(point);
-    if(type === 'msgen') return addMsGenNode(point);
     if(type === 'video') return addVideoNode(point);
     if(type === 'rh') return addRhNode(point);
-    if(type === 'comfy') return addComfyNode(point);
-    if(type === 'ltxDirector') return addLTXDirectorNode(point);
     if(type === 'output') return addOutputNode(point);
     return null;
 }
@@ -3430,11 +3535,8 @@ function menuAdd(type){
     if(type === 'loop') addLoopNode(menuPoint);
     if(type === 'llm') addLLMNode(menuPoint);
     if(type === 'generator') addGeneratorNode(menuPoint);
-    if(type === 'msgen') addMsGenNode(menuPoint);
     if(type === 'video') addVideoNode(menuPoint);
     if(type === 'rh') addRhNode(menuPoint);
-    if(type === 'comfy') addComfyNode(menuPoint);
-    if(type === 'ltxDirector') addLTXDirectorNode(menuPoint);
     if(type === 'output') addOutputNode(menuPoint);
 }
 function mediaKindForUpload(file){
@@ -4392,12 +4494,13 @@ function setImageEditMode(mode, userTouched=false){
     if(userTouched) imageEditModeTouched = true;
     const prevImageEditMode = imageEditMode;
     if(mode !== 'brush') removeEditTextInlineEditor(true);
-    imageEditMode = ['preview','crop','outpaint','mask','brush','grid'].includes(mode) ? mode : 'crop';
+    imageEditMode = ['preview','crop','outpaint','mask','brush','resize','grid'].includes(mode) ? mode : 'crop';
     const isPreview = imageEditMode === 'preview';
     const cropCanvasEl = document.getElementById('cropCanvas');
     cropCanvasEl.classList.toggle('preview-mode', isPreview);
     cropCanvasEl.classList.toggle('mask-mode', imageEditMode === 'mask');
     cropCanvasEl.classList.toggle('brush-mode', imageEditMode === 'brush');
+    cropCanvasEl.classList.toggle('resize-mode', imageEditMode === 'resize');
     cropCanvasEl.classList.toggle('grid-mode', imageEditMode === 'grid');
     cropCanvasEl.classList.toggle('outpaint-mode', imageEditMode === 'outpaint');
     _syncGridCustomCursor();
@@ -4405,8 +4508,10 @@ function setImageEditMode(mode, userTouched=false){
     document.getElementById('imageCropTools')?.classList.toggle('active', imageEditMode === 'crop');
     document.getElementById('imageMaskTools').classList.toggle('active', imageEditMode === 'mask');
     document.getElementById('imageBrushTools').classList.toggle('active', imageEditMode === 'brush');
+    document.getElementById('imageResizeTools')?.classList.toggle('active', imageEditMode === 'resize');
     document.getElementById('imageGridTools').classList.toggle('active', imageEditMode === 'grid');
     syncGridGapValue();
+    syncImageResizeControls();
     const title = document.getElementById('imageEditTitle');
     const sub = document.getElementById('imageEditSub');
     const apply = document.getElementById('imageEditApplyBtn');
@@ -4416,19 +4521,25 @@ function setImageEditMode(mode, userTouched=false){
         sub.textContent = tr('canvas.previewHint');
     } else {
         apply.style.display = '';
-        const icon = imageEditMode === 'crop' ? 'crop' : imageEditMode === 'outpaint' ? 'expand' : imageEditMode === 'mask' ? 'brush' : imageEditMode === 'brush' ? 'paintbrush' : 'grid-3x3';
-        const labelKey = imageEditMode === 'crop' ? 'canvas.applyCrop' : imageEditMode === 'outpaint' ? 'canvas.applyOutpaint' : imageEditMode === 'mask' ? 'canvas.applyMask' : imageEditMode === 'brush' ? 'canvas.applyBrush' : 'canvas.applyGrid';
-        const titleKey = imageEditMode === 'crop' ? 'canvas.cropImage' : imageEditMode === 'outpaint' ? 'canvas.outpaintImage' : imageEditMode === 'mask' ? 'canvas.maskEdit' : imageEditMode === 'brush' ? 'canvas.brushEdit' : 'canvas.modeGrid';
-        const subKey = imageEditMode === 'crop' ? 'canvas.cropHint' : imageEditMode === 'outpaint' ? 'canvas.outpaintHint' : imageEditMode === 'mask' ? 'canvas.maskHint2' : imageEditMode === 'brush' ? 'canvas.brushHint' : 'canvas.gridHint';
-        title.textContent = tr(titleKey);
-        sub.textContent = tr(subKey);
-        apply.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4"></i><span>${tr(labelKey)}</span>`;
+        if(imageEditMode === 'resize'){
+            title.textContent = '缩放图片';
+            sub.textContent = '选择缩小倍数，应用会替换当前原图';
+            apply.innerHTML = `<i data-lucide="minimize-2" class="w-4 h-4"></i><span>应用缩放</span>`;
+        } else {
+            const icon = imageEditMode === 'crop' ? 'crop' : imageEditMode === 'outpaint' ? 'expand' : imageEditMode === 'mask' ? 'brush' : imageEditMode === 'brush' ? 'paintbrush' : 'grid-3x3';
+            const labelKey = imageEditMode === 'crop' ? 'canvas.applyCrop' : imageEditMode === 'outpaint' ? 'canvas.applyOutpaint' : imageEditMode === 'mask' ? 'canvas.applyMask' : imageEditMode === 'brush' ? 'canvas.applyBrush' : 'canvas.applyGrid';
+            const titleKey = imageEditMode === 'crop' ? 'canvas.cropImage' : imageEditMode === 'outpaint' ? 'canvas.outpaintImage' : imageEditMode === 'mask' ? 'canvas.maskEdit' : imageEditMode === 'brush' ? 'canvas.brushEdit' : 'canvas.modeGrid';
+            const subKey = imageEditMode === 'crop' ? 'canvas.cropHint' : imageEditMode === 'outpaint' ? 'canvas.outpaintHint' : imageEditMode === 'mask' ? 'canvas.maskHint2' : imageEditMode === 'brush' ? 'canvas.brushHint' : 'canvas.gridHint';
+            title.textContent = tr(titleKey);
+            sub.textContent = tr(subKey);
+            apply.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4"></i><span>${tr(labelKey)}</span>`;
+        }
     }
     resizeEditDrawCanvas();
     if(isPreview) clearEditDrawing(true);
     else if(imageEditMode === 'grid') refreshGridSplitPreview();
     else if(imageEditMode === 'outpaint') resetOutpaintBox();
-    else if(imageEditMode === 'crop') clearEditDrawing(true);
+    else if(imageEditMode === 'crop' || imageEditMode === 'resize') clearEditDrawing(true);
     else if(prevImageEditMode === 'grid') clearEditDrawing(true); // 离开 grid 时主动清掉画布上残留的分割线预览
     syncEditDrawingHistoryButtons();
     syncBrushToolButtons();
@@ -4848,6 +4959,55 @@ function _syncGridCustomUndoBtn(){
     btn.disabled = gridCustomHistory.length === 0;
     btn.style.opacity = gridCustomHistory.length === 0 ? '0.4' : '1';
 }
+function clampImageResizeScale(value){
+    const num = Number(value);
+    if(!Number.isFinite(num)) return 0.5;
+    return Math.max(0.05, Math.min(1, Math.round(num * 100) / 100));
+}
+function imageResizeDimensions(){
+    const img = document.getElementById('cropImage');
+    const sourceW = Math.max(1, Math.round(Number(img?.naturalWidth || 0)));
+    const sourceH = Math.max(1, Math.round(Number(img?.naturalHeight || 0)));
+    const scale = clampImageResizeScale(imageResizeScale);
+    return {
+        sourceW,
+        sourceH,
+        scale,
+        targetW:Math.max(1, Math.round(sourceW * scale)),
+        targetH:Math.max(1, Math.round(sourceH * scale))
+    };
+}
+function syncImageResizeControls(){
+    imageResizeScale = clampImageResizeScale(imageResizeScale);
+    const range = document.getElementById('imageResizeScaleRange');
+    const input = document.getElementById('imageResizeScaleInput');
+    const label = document.getElementById('imageResizeResolution');
+    const overlay = document.getElementById('resizeResolutionOverlay');
+    const dims = imageResizeDimensions();
+    const text = `${dims.targetW}×${dims.targetH}`;
+    if(range && Number(range.value) !== dims.scale) range.value = String(dims.scale);
+    if(input && Number(input.value) !== dims.scale) input.value = String(dims.scale);
+    if(label) label.textContent = text;
+    if(overlay) overlay.textContent = text;
+}
+function setImageResizeScale(value){
+    imageResizeScale = clampImageResizeScale(value);
+    syncImageResizeControls();
+}
+async function resizedImageBlobFromEditor(){
+    const img = document.getElementById('cropImage');
+    if(!img?.naturalWidth || !img?.naturalHeight) return null;
+    const dims = imageResizeDimensions();
+    const canvasEl = document.createElement('canvas');
+    canvasEl.width = dims.targetW;
+    canvasEl.height = dims.targetH;
+    const ctx = canvasEl.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, 0, 0, dims.targetW, dims.targetH);
+    const blob = await new Promise(resolve => canvasEl.toBlob(resolve, 'image/png'));
+    return blob ? {blob, ...dims} : null;
+}
 // ——— 图片缩放 ———
 function applyImageEditZoom(){
     if(!imageEditBaseW) return;
@@ -4869,6 +5029,7 @@ function applyImageEditZoom(){
         renderCropBox();
     }
     if(imageEditMode === 'grid') refreshGridSplitPreview();
+    syncImageResizeControls();
     syncImageEditOverflow();
     _updateZoomLabel();
 }
@@ -5140,7 +5301,7 @@ function openImageEditor(nodeId, initialMode='crop'){
     const node = nodes.find(n => n.id === nodeId);
     if(!node?.url) return;
     if(mediaKindForNode(node) !== 'image') return;
-    if(!['preview','crop','outpaint','mask','brush','grid'].includes(initialMode)) initialMode = 'crop';
+    if(!['preview','crop','outpaint','mask','brush','resize','grid'].includes(initialMode)) initialMode = 'crop';
     cropState = {nodeId, x:0, y:0, w:0, h:0};
     // 重置自定义宫格状态
     gridCustomMode = false;
@@ -5151,6 +5312,7 @@ function openImageEditor(nodeId, initialMode='crop'){
     imageEditZoom = 1.0;
     imageEditBaseW = 0;
     imageEditBaseH = 0;
+    imageResizeScale = 0.5;
     imageEditModeTouched = false;
     cropAspectPreset = 'free';
     cropAspectRatio = null;
@@ -5177,11 +5339,14 @@ function openImageEditor(nodeId, initialMode='crop'){
     img.style.maxWidth = '';
     img.style.maxHeight = '';
     modal.classList.add('open');
+    const editorSrcToken = `${nodeId}:${Date.now()}`;
+    img.dataset.editorSrcToken = editorSrcToken;
     img.onload = () => {
         // 记录 zoom=1 时的基础显示尺寸
         imageEditBaseW = img.clientWidth;
         imageEditBaseH = img.clientHeight;
         _updateZoomLabel();
+        syncImageResizeControls();
         resizeEditDrawCanvas();
         resetEditDrawingHistory();
         clearEditDrawing(true);
@@ -5191,7 +5356,20 @@ function openImageEditor(nodeId, initialMode='crop'){
         refreshIcons();
     };
     img.crossOrigin = 'anonymous';
-    img.src = node.url;
+    const fullEditorSrc = canvasDisplayMediaUrl(node.url, node.name || '');
+    const quickEditorSrc = canvasMediaPreviewUrl(node.url, initialMode === 'preview' ? 1536 : 2048);
+    if(quickEditorSrc && quickEditorSrc !== fullEditorSrc){
+        img.src = quickEditorSrc;
+        requestAnimationFrame(() => {
+            setTimeout(() => {
+                if(!cropState || cropState.nodeId !== nodeId) return;
+                if(!modal.classList.contains('open') || img.dataset.editorSrcToken !== editorSrcToken) return;
+                if(img.getAttribute('src') !== fullEditorSrc) img.src = fullEditorSrc;
+            }, initialMode === 'preview' ? 120 : 60);
+        });
+    } else {
+        img.src = fullEditorSrc;
+    }
     setImageEditMode(initialMode);
     refreshIcons();
 }
@@ -5199,6 +5377,7 @@ function closeImageEditor(){
     document.getElementById('imageEditModal').classList.remove('open');
     const img = document.getElementById('cropImage');
     img.onload = null;
+    delete img.dataset.editorSrcToken;
     img.removeAttribute('src');
     img.style.width = '';
     img.style.height = '';
@@ -5213,13 +5392,14 @@ function closeImageEditor(){
     imageEditZoom = 1.0;
     imageEditBaseW = 0;
     imageEditBaseH = 0;
+    imageResizeScale = 0.5;
     imageEditModeTouched = false;
     cropAspectPreset = 'free';
     cropAspectRatio = null;
     syncCropRatioButtons();
     document.getElementById('imageEditStage')?.classList.remove('overflowing', 'overflow-x', 'overflow-y');
     const cropCanvasEl = document.getElementById('cropCanvas');
-    cropCanvasEl.classList.remove('grid-custom-h', 'grid-custom-v', 'outpaint-mode', 'outpaint-warning', 'dragging-image', 'text-mode');
+    cropCanvasEl.classList.remove('grid-custom-h', 'grid-custom-v', 'outpaint-mode', 'outpaint-warning', 'dragging-image', 'text-mode', 'resize-mode');
     cropCanvasEl.style.width = '';
     cropCanvasEl.style.height = '';
     const textCanvas = editTextCanvas();
@@ -5534,10 +5714,36 @@ async function applyImageGridSplit(){
         scheduleSave();
     }
 }
+async function applyImageResize(){
+    if(!cropState) return;
+    const node = nodes.find(n => n.id === cropState.nodeId);
+    if(!node) return;
+    let resized = null;
+    try {
+        resized = await resizedImageBlobFromEditor();
+    } catch(err) {
+        alert('缩放失败：当前图片无法写入画布，请换成本地图片或重新上传后再试。');
+        return;
+    }
+    if(!resized?.blob) return;
+    const base = (node.name || 'image').replace(/\.[^.]+$/, '');
+    const suffix = `${Math.round(resized.scale * 100)}pct`;
+    const file = await uploadCroppedBlob(resized.blob, `${base}_resize_${suffix}.png`);
+    if(!file) return;
+    node.url = file.url;
+    node.name = file.name;
+    node.mediaKind = 'image';
+    node.natural_w = resized.targetW;
+    node.natural_h = resized.targetH;
+    closeImageEditor();
+    render();
+    scheduleSave();
+}
 function applyImageEdit(){
     if(imageEditMode === 'outpaint') return applyImageOutpaint();
     if(imageEditMode === 'mask') return applyImageMask();
     if(imageEditMode === 'brush') return applyImageBrush();
+    if(imageEditMode === 'resize') return applyImageResize();
     if(imageEditMode === 'grid') return applyImageGridSplit();
     return applyImageCrop();
 }
@@ -5660,6 +5866,7 @@ function render(){
     refreshGeometryAfterLayout();
     refreshIcons();
     bindCanvasPreviewImageFallbacks(nodesEl);
+    syncCanvasSelectedImageResolution(nodesEl);
     measureCanvasOriginalImageNodes(nodesEl);
     refreshOutputTimer();
 }
@@ -5690,6 +5897,7 @@ function refreshNodes(ids=[]){
     refreshGeometryAfterLayout();
     refreshIcons();
     bindCanvasPreviewImageFallbacks(nodesEl);
+    syncCanvasSelectedImageResolution(nodesEl);
     measureCanvasOriginalImageNodes(nodesEl);
     refreshOutputTimer();
 }
@@ -5845,7 +6053,7 @@ function renderNode(node){
         if(node.type === 'output') openOutputNodeMenu(node.id, e.clientX, e.clientY);
         else openGeneratorNodeMenu(node.id, e.clientX, e.clientY);
     };
-    const title = node.type === 'image' ? 'Image' : node.type === 'prompt' ? 'Prompt' : node.type === 'loop' ? tr('canvas.loopNode') : node.type === 'promptGroup' ? 'Prompts' : node.type === 'group' ? 'Group' : node.type === 'output' ? 'Output' : node.type === 'llm' ? 'LLM' : node.type === 'comfy' ? 'ComfyUI' : node.type === 'ltxDirector' ? tr('canvas.ltxDirector') : node.type === 'rh' ? 'RunningHub' : node.type === 'msgen' ? tr('canvas.modelscopeGenerate') : node.type === 'video' ? tr('canvas.videoGenerateNode') : tr('canvas.apiGenerate');
+    const title = node.type === 'image' ? 'Image' : node.type === 'prompt' ? 'Prompt' : node.type === 'loop' ? tr('canvas.loopNode') : node.type === 'promptGroup' ? 'Prompts' : node.type === 'group' ? 'Group' : node.type === 'output' ? 'Output' : node.type === 'llm' ? 'LLM' : node.type === 'comfy' ? '本地生成已停用' : node.type === 'ltxDirector' ? '本地生成已停用' : node.type === 'rh' ? 'RunningHub' : node.type === 'msgen' ? tr('canvas.modelscopeGenerate') : node.type === 'video' ? tr('canvas.videoGenerateNode') : tr('canvas.apiGenerate');
     const displayTitle = node.type === 'image' && node.url ? nodeTitleForMedia(node) : title;
     // 失败徽章只在一键运行模式中显示，单节点失败已通过 alert 提示
     const showStatus = ['generator','msgen','comfy','ltxDirector','llm','video','rh'].includes(node.type) && node.runStatus
@@ -6000,11 +6208,12 @@ function renderNode(node){
     }
     if(node.type === 'llm') body.appendChild(renderLLMBody(node));
     if(node.type === 'generator') body.appendChild(renderGeneratorBody(node));
-    if(node.type === 'msgen') body.appendChild(renderMsGenBody(node));
+    if(node.type === 'msgen') body.innerHTML = '<div class="muted-note">旧版 ModelScope 专用生成已移除，请改用 API 生成节点。</div>';
     if(node.type === 'video') body.appendChild(renderVideoBody(node));
     if(node.type === 'rh') body.appendChild(renderRhBody(node));
-    if(node.type === 'comfy') body.appendChild(renderComfyBody(node));
-    if(node.type === 'ltxDirector') body.appendChild(renderLTXDirectorBody(node));
+    if(node.type === 'comfy' || node.type === 'ltxDirector') {
+        body.innerHTML = '<div class="muted-note">本地生成功能已移除，此历史节点仅保留用于识别旧画布。</div>';
+    }
     if(node.type === 'output') {
         const pendingHtml = (node._pending || []).map(p =>
             renderPendingOutput(p)
@@ -6184,6 +6393,8 @@ function refreshOutputNodeContent(node){
         }
         grid.appendChild(child);
     });
+    bindCanvasPreviewImageFallbacks(grid);
+    syncCanvasSelectedImageResolution(el);
     refreshOutputTimer();
     return true;
 }
@@ -6417,7 +6628,7 @@ function refreshPromptCounter(container, text){
     counter.innerHTML = `<span>${count.toLocaleString()}</span><span>/ ${PROMPT_TEXT_MAX_LENGTH.toLocaleString()}</span>`;
 }
 function canvasAssetLibraries(){
-    return Array.isArray(canvasAssetLibrary.libraries) && canvasAssetLibrary.libraries.length ? canvasAssetLibrary.libraries : [{id:'default', name:'默认资产库', categories:canvasAssetLibrary.categories || []}];
+    return Array.isArray(canvasAssetLibrary.libraries) && canvasAssetLibrary.libraries.length ? canvasAssetLibrary.libraries : [{id:'default', name:'服装电商素材库', categories:canvasAssetLibrary.categories || []}];
 }
 function localCanvasAssetFolderCategories(){
     const result = [];
@@ -6454,7 +6665,7 @@ function activeCanvasAssetLibrary(){
 function canvasAssetCategories(){
     return (activeCanvasAssetLibrary()?.categories || canvasAssetLibrary.categories || []).filter(cat => {
         const type = String(cat.type || 'image').toLowerCase();
-        return type === 'image' || type === 'media' || type === 'workflow';
+        return type === 'image' || type === 'media';
     });
 }
 function canvasMediaCategories(){
@@ -6480,7 +6691,6 @@ function activeCanvasWorkflowCategory(){
 }
 function currentCanvasAssetItem(itemId){
     return (activeCanvasAssetCategory()?.items || []).find(item => item.id === itemId)
-        || (activeCanvasWorkflowCategory()?.items || []).find(item => item.id === itemId)
         || null;
 }
 function canvasAssetItemKind(item){
@@ -6599,7 +6809,7 @@ async function loadCanvasAssetLibrary({renderPanel=true}={}){
         if(renderPanel) renderCanvasAssetLibrary();
         return data;
     } catch(e) {
-        setStatus('资产库加载失败');
+        setStatus('素材库加载失败');
         return null;
     }
 }
@@ -6609,24 +6819,21 @@ function renderCanvasAssetLibrary(){
     const libs = canvasAssetSourceLibraries();
     if(!activeCanvasAssetLibraryId || !libs.some(lib => lib.id === activeCanvasAssetLibraryId)) activeCanvasAssetLibraryId = canvasAssetLibrary.active_library_id || canvasAssetLibraries()[0]?.id || LOCAL_CANVAS_ASSET_LIBRARY_ID;
     if(canvasAssetLibrarySelect){
-        canvasAssetLibrarySelect.innerHTML = libs.map(lib => `<option value="${escapeAttr(lib.id)}" ${lib.id === activeCanvasAssetLibraryId ? 'selected' : ''}>${escapeHtml(lib.name || '资产库')}</option>`).join('');
+        canvasAssetLibrarySelect.innerHTML = libs.map(lib => `<option value="${escapeAttr(lib.id)}" ${lib.id === activeCanvasAssetLibraryId ? 'selected' : ''}>${escapeHtml(lib.name || '素材库')}</option>`).join('');
     }
     const cats = canvasAssetCategories();
     if(!cats.some(cat => cat.id === activeCanvasAssetCategoryId)) activeCanvasAssetCategoryId = cats[0]?.id || '';
     if(canvasAssetCategorySelect){
         canvasAssetCategorySelect.innerHTML = cats.map(cat => {
-            const type = String(cat.type || 'image').toLowerCase();
-            const prefix = type === 'workflow' ? '工作流 / ' : '';
-            return `<option value="${escapeAttr(cat.id)}" ${cat.id === activeCanvasAssetCategoryId ? 'selected' : ''}>${escapeHtml(prefix + (cat.name || '默认分组'))}</option>`;
+            return `<option value="${escapeAttr(cat.id)}" ${cat.id === activeCanvasAssetCategoryId ? 'selected' : ''}>${escapeHtml(cat.name || '服装素材')}</option>`;
         }).join('');
     }
     const cat = activeCanvasAssetCategory();
-    const catType = String(cat?.type || 'image').toLowerCase();
     const localMode = canvasAssetLibraryIsLocal();
     if(canvasAssetAddCategoryBtn) canvasAssetAddCategoryBtn.disabled = localMode;
     if(canvasAssetDropZone) {
         canvasAssetDropZone.style.display = localMode ? 'none' : 'flex';
-        canvasAssetDropZone.textContent = catType === 'workflow' ? '工作流分组支持上传/导出工作流，双击卡片导入画布' : '拖入图片或输出保存到当前分组';
+        canvasAssetDropZone.textContent = '拖入商品图、模特图、平铺图或细节图保存到当前分组';
     }
     const items = cat?.items || [];
     canvasAssetGrid.innerHTML = items.length ? items.map(item => `
@@ -6640,7 +6847,7 @@ function renderCanvasAssetLibrary(){
                        <button class="canvas-asset-action danger" type="button" data-canvas-asset-delete="${escapeAttr(item.id || '')}" title="删除" aria-label="删除"><i data-lucide="trash-2" class="w-4 h-4"></i></button>`}
             </div>
         </div>
-    `).join('') : `<div class="canvas-asset-empty">${escapeHtml(localMode ? '暂无本地素材，请在素材库管理中上传' : '当前分组还没有资产')}</div>`;
+    `).join('') : `<div class="canvas-asset-empty">${escapeHtml(localMode ? '暂无本地素材，请在素材库管理中上传' : '当前分组还没有服装素材')}</div>`;
     bindCanvasPreviewImageFallbacks(canvasAssetGrid);
     canvasAssetGrid.querySelectorAll('.canvas-asset-item').forEach(card => {
         card.addEventListener('dragstart', event => {
@@ -6686,7 +6893,7 @@ async function addUrlToCanvasAssetLibrary(url, name=''){
     if(canvasAssetLibraryIsLocal()){ setStatus('本地素材请在素材库管理中上传'); return; }
     const cat = activeCanvasAssetCategory();
     if(!cat){ setStatus('请先创建资产分组'); return; }
-    if(String(cat.type || 'image').toLowerCase() === 'workflow'){ setStatus('当前是工作流分组，请切换到图片分组保存媒体'); return; }
+    if(String(cat.type || 'image').toLowerCase() === 'workflow'){ setStatus('当前分组不可保存媒体，请切换到服装素材分组'); return; }
     const data = await fetch('/api/asset-library/items', {
         method:'POST',
         headers:{'Content-Type':'application/json'},
@@ -6697,7 +6904,7 @@ async function addUrlToCanvasAssetLibrary(url, name=''){
     });
     canvasAssetLibrary = data.library || canvasAssetLibrary;
     renderCanvasAssetLibrary();
-    setStatus('已保存到资产库');
+    setStatus('已保存到素材库');
 }
 async function uploadFilesToLibrary(files, libraryId, categoryId){
     const form = new FormData();
@@ -6724,9 +6931,9 @@ function closeAssetManager(){
 window.closeAssetManager = closeAssetManager;
 function renderAssetManager(){
     if(!assetManagerBody) return;
+    if(assetManagerTab === 'workflows') assetManagerTab = 'assets';
     document.querySelectorAll('[data-manager-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.managerTab === assetManagerTab));
     if(assetManagerTab === 'prompts') renderPromptAssetManager();
-    else if(assetManagerTab === 'workflows') renderWorkflowAssetManager();
     else renderImageAssetManager();
     refreshIcons();
 }
@@ -6742,12 +6949,12 @@ function renderImageAssetManager(){
     assetManagerBody.innerHTML = `
         <div class="asset-manager-side">
             <div class="asset-manager-tools">
-                <button type="button" class="primary" data-manager-asset-lib-new><i data-lucide="plus" class="w-4 h-4"></i><span>新资产库</span></button>
+                <button type="button" class="primary" data-manager-asset-lib-new><i data-lucide="plus" class="w-4 h-4"></i><span>新素材库</span></button>
                 <button type="button" ${!canEditLibrary ? 'disabled' : ''} data-manager-asset-lib-rename><i data-lucide="pencil" class="w-4 h-4"></i><span>重命名</span></button>
                 <button type="button" class="danger" ${libs.length <= 1 ? 'disabled' : ''} data-manager-asset-lib-delete><i data-lucide="trash-2" class="w-4 h-4"></i><span>删除库</span></button>
             </div>
             <div class="asset-manager-list">
-                ${libs.map(lib => `<button type="button" class="${lib.id === activeCanvasAssetLibraryId ? 'active' : ''}" data-manager-asset-lib="${escapeAttr(lib.id)}"><span>${escapeHtml(lib.name || '资产库')}</span><small>${(lib.categories || []).reduce((n,c)=>n+(c.items || []).length,0)}</small></button>`).join('')}
+                ${libs.map(lib => `<button type="button" class="${lib.id === activeCanvasAssetLibraryId ? 'active' : ''}" data-manager-asset-lib="${escapeAttr(lib.id)}"><span>${escapeHtml(lib.name || '素材库')}</span><small>${(lib.categories || []).reduce((n,c)=>n+(c.items || []).length,0)}</small></button>`).join('')}
             </div>
             <div class="asset-manager-tools">
                 <button type="button" class="primary" data-manager-asset-cat-new><i data-lucide="folder-plus" class="w-4 h-4"></i><span>新分组</span></button>
@@ -6772,7 +6979,7 @@ function renderImageAssetManager(){
                         <button type="button" data-manager-asset-rename="${escapeAttr(item.id)}"><i data-lucide="pencil" class="w-3.5 h-3.5"></i><span>重命名</span></button>
                         <button type="button" class="danger" data-manager-asset-remove="${escapeAttr(item.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>删除</span></button>
                     </div>
-                </div>`).join('') : `<div class="canvas-asset-empty">当前分组为空</div>`}
+                </div>`).join('') : `<div class="canvas-asset-empty">当前分组还没有服装素材</div>`}
             </div>
         </div>
     `;
@@ -8515,16 +8722,7 @@ function currentComfyWorkflow(node){
     return comfyWorkflowCache[selected] || null;
 }
 async function ensureComfyWorkflow(name){
-    if(!hasComfyWorkflow(name)) return null;
-    if(comfyWorkflowCache[name]) return comfyWorkflowCache[name];
-    const res = await fetch(`/api/workflows/${encodeURIComponent(name)}`);
-    if(!res.ok){
-        delete comfyWorkflowCache[name];
-        return null;
-    }
-    const data = await res.json();
-    comfyWorkflowCache[name] = data;
-    return data;
+    return null;
 }
 function validRunningHubWorkflowId(workflowId){
     return String(workflowId || '').trim();
@@ -9692,9 +9890,9 @@ function updateComfyField(node, input, event){
     scheduleSave();
 }
 
-const CANVAS_GENERATOR_TYPES = ['generator','msgen','comfy','ltxDirector','video','rh'];
-const CANVAS_IMAGE_OUTPUT_TYPES = ['generator','msgen','comfy','ltxDirector','rh'];
-const CANVAS_MEDIA_OUTPUT_TYPES = ['generator','msgen','comfy','ltxDirector','video','rh'];
+const CANVAS_GENERATOR_TYPES = ['generator','video','rh'];
+const CANVAS_IMAGE_OUTPUT_TYPES = ['generator','rh'];
+const CANVAS_MEDIA_OUTPUT_TYPES = ['generator','video','rh'];
 function hasExplicitOutputConnection(nodeId){
     return connections.some(c => {
         if(c.from !== nodeId) return false;
@@ -10169,18 +10367,7 @@ async function runVideoNode(nodeId, opts={}){
     }
 }
 async function uploadCanvasUrlToComfy(url){
-    const blob = await fetch(url).then(r => {
-        if(!r.ok) throw new Error(langIsEn() ? 'Image read failed' : '图片读取失败');
-        return r.blob();
-    });
-    const filename = (url || '').split('/').pop()?.split('?')[0] || `canvas_${Date.now()}.png`;
-    const form = new FormData();
-    form.append('files', blob, filename);
-    const data = await fetch('/api/upload', {method:'POST', body:form}).then(async r => {
-        if(!r.ok) throw new Error(await responseErrorMessage(r, langIsEn() ? 'Image upload to ComfyUI failed' : '图片上传到 ComfyUI 失败'));
-        return r.json();
-    });
-    return data.files?.[0]?.comfy_name || filename;
+    throw new Error('本地生成功能已移除，请改用在线 API 生成。');
 }
 async function comfyNameForRef(ref){
     if(ref.comfy_name) return ref.comfy_name;
@@ -10739,6 +10926,8 @@ function renderLTXDirectorBody(node){
 async function runLTXDirectorNode(nodeId, opts={}){
     const node = nodes.find(n => n.id === nodeId);
     if(!node || node.type !== 'ltxDirector') return;
+    alert('本地生成已停用，请改用 API 生成或在线服务。');
+    return;
     const cascadeTargetId = cascadeTargetIdFromOptions(opts);
     clearStuckGeneratorRunning(node);
     if(node.running && !opts.cascade) return;
@@ -10824,6 +11013,8 @@ async function runLTXDirectorNode(nodeId, opts={}){
 async function runComfyNode(nodeId, opts={}){
     const node = nodes.find(n => n.id === nodeId);
     if(!node || (node.running && !opts.cascade)) return;
+    alert('本地生成已停用，请改用 API 生成或在线服务。');
+    return;
     const cascadeTargetId = cascadeTargetIdFromOptions(opts);
     const sources = orderedSources(node, generatorSources(node));
     const prompt = sources.map(s => s.prompt).filter(Boolean).join('\n\n');
@@ -10836,8 +11027,8 @@ async function runComfyNode(nodeId, opts={}){
     const customPromptFields = mode === 'custom' ? comfyFields(node, 'prompt') : [];
     if((mode === 'text' || (mode === 'custom' && customPromptFields.length)) && !prompt){ alert(tr('canvas.needPrompt')); return; }
     if((mode !== 'text' && mode !== 'custom' && !refs.length) || (mode === 'custom' && refs.length < customImageFields.length)){ alert(tr('canvas.needImage')); return; }
-    if(mode === 'custom' && videoRefsOnly(allRefs).length < customVideoFields.length){ alert(langIsEn() ? 'Please connect enough video inputs for this ComfyUI workflow.' : '请为这个 ComfyUI 工作流连接足够的视频输入'); return; }
-    if(mode === 'custom' && audioRefsOnly(allRefs).length < customAudioFields.length){ alert(langIsEn() ? 'Please connect enough audio inputs for this ComfyUI workflow.' : '请为这个 ComfyUI 工作流连接足够的音频输入'); return; }
+    if(mode === 'custom' && videoRefsOnly(allRefs).length < customVideoFields.length){ alert(langIsEn() ? 'Local generation is disabled. Use API generation or an online service.' : '本地生成已停用，请改用 API 生成或在线服务。'); return; }
+    if(mode === 'custom' && audioRefsOnly(allRefs).length < customAudioFields.length){ alert(langIsEn() ? 'Local generation is disabled. Use API generation or an online service.' : '本地生成已停用，请改用 API 生成或在线服务。'); return; }
     let out = outputForNode(node, 480);
     const pendingId = uid('p');
     const run = runSnapshot(node, prompt, refs);
@@ -11117,9 +11308,6 @@ function bindCascadeButtons(wrap, nodeId){
 function runCascadeNodeByType(node, opts={}){
     const runOpts = {cascade:true, ...opts};
     if(node.type === 'generator') return runGenerator(node.id, runOpts);
-    if(node.type === 'msgen') return runMsGenNode(node.id, runOpts);
-    if(node.type === 'comfy') return runComfyNode(node.id, runOpts);
-    if(node.type === 'ltxDirector') return runLTXDirectorNode(node.id, runOpts);
     if(node.type === 'llm') return runLLMNode(node.id, runOpts);
     if(node.type === 'video') return runVideoNode(node.id, runOpts);
     if(node.type === 'rh') return runRhNode(node.id, runOpts);
@@ -11141,8 +11329,6 @@ async function runCascadeNodeWithLoopContext(node, ctx, opts={}){
     }
 }
 function cascadeParallelLimit(order, totalRounds){
-    const hasComfy = order.some(id => nodes.find(n => n.id === id)?.type === 'comfy');
-    if(hasComfy) return Math.max(1, Math.min(totalRounds, comfyBackendCount || 1));
     return Math.max(1, Math.min(totalRounds, 6));
 }
 async function runLimitedCascadeRounds(rounds, limit, runner){
@@ -11395,9 +11581,6 @@ async function runOneCascadePass(order, options={}){
         refreshNodes([id]);
         try {
             if(node.type === 'generator') await runGenerator(id, {cascade:true, cascadeTargetId:targetId});
-            else if(node.type === 'msgen') await runMsGenNode(id, {cascade:true, cascadeTargetId:targetId});
-            else if(node.type === 'comfy') await runComfyNode(id, {cascade:true, cascadeTargetId:targetId});
-            else if(node.type === 'ltxDirector') await runLTXDirectorNode(id, {cascade:true, cascadeTargetId:targetId});
             else if(node.type === 'llm') await runLLMNode(id, {cascade:true, cascadeTargetId:targetId});
             else if(node.type === 'video') await runVideoNode(id, {cascade:true, cascadeTargetId:targetId});
             else if(node.type === 'rh') await runRhNode(id, {cascade:true, cascadeTargetId:targetId});
@@ -11564,18 +11747,19 @@ function runSnapshot(node, prompt, refs=[]){
     };
 }
 function comfyRunLabel(node){
+    return '本地生成已停用';
     const mode = node?.mode || 'text';
     if(mode === 'text') return tr('canvas.comfyText');
     if(mode === 'enhance') return tr('canvas.comfyEnhance');
     if(mode === 'edit') return tr('canvas.comfyEdit');
     if(mode === 'custom') return node?.comfyWorkflow || tr('canvas.comfyCustom');
-    return 'ComfyUI';
+    return '本地生成已停用';
 }
 function runTaskLabel(run){
     const node = run?.node || {};
     if(run?.taskLabel) return run.taskLabel;
     if(run?.nodeType === 'comfy') return comfyRunLabel(node);
-    if(run?.nodeType === 'ltxDirector') return tr('canvas.ltxDirector');
+    if(run?.nodeType === 'ltxDirector') return '本地生成已停用';
     if(run?.nodeType === 'generator') return node.model || 'API Image';
     if(run?.nodeType === 'video') return node.model || 'Video';
     if(run?.nodeType === 'msgen') return node.msCustomModel || node.msgenModel || 'Modelscope';
@@ -11597,8 +11781,8 @@ function runPlatformLabel(run){
     if(run?.nodeType === 'generator') return providerById(node.apiProvider || 'comfly')?.name || node.apiProvider || 'API';
     if(run?.nodeType === 'msgen') return 'Modelscope';
     if(run?.nodeType === 'video') return providerById(node.apiProvider || 'comfly')?.name || node.apiProvider || 'Video';
-    if(run?.nodeType === 'comfy') return 'ComfyUI';
-    if(run?.nodeType === 'ltxDirector') return 'ComfyUI';
+    if(run?.nodeType === 'comfy') return '本地生成已停用';
+    if(run?.nodeType === 'ltxDirector') return '本地生成已停用';
     return run?.nodeType || 'Generate';
 }
 function comfyLabelFromWorkflow(workflow){
@@ -11611,7 +11795,7 @@ function comfyLabelFromWorkflow(workflow){
 }
 function logTaskLabel(log){
     const req = log?.request || {};
-    if(log?.platform === 'ComfyUI'){
+    if(String(log?.platform || '').toLowerCase() === 'comfyui'){
         const byWorkflow = comfyLabelFromWorkflow(req.workflow_json || req.workflow);
         if(byWorkflow) return byWorkflow;
     }
@@ -11620,6 +11804,7 @@ function logTaskLabel(log){
 function addGenerationLog({run, outputs=[], runMs=0, error=''}) {
     if(!canvas) return;
     canvas.logs = canvas.logs || [];
+    if(!error && (outputs || []).some(item => outputUrlValue(item))) playGenerationCompleteSound();
     const entry = {
         id:uid('log'),
         createdAt:Date.now(),
@@ -11634,7 +11819,7 @@ function addGenerationLog({run, outputs=[], runMs=0, error=''}) {
         runMs:Number(runMs || 0),
         error:error ? String(error) : '',
     };
-    canvas.logs = [entry, ...canvas.logs].slice(0, 500);
+    canvas.logs = [entry, ...canvas.logs].slice(0, CANVAS_GENERATION_LOG_LIMIT);
 }
 function renderCanvasLog(){
     const list = document.getElementById('logList') || (typeof logList !== 'undefined' ? logList : null);
@@ -11656,6 +11841,7 @@ function renderCanvasLog(){
         const backend = req.backend || req.provider_id || req.providerId || '';
         const workflow = req.workflow_json || req.workflow || '';
         const taskLabel = logTaskLabel(log);
+        const platformLabel = String(log.platform || '').toLowerCase() === 'comfyui' ? '本地生成已停用' : (log.platform || '-');
         const idText = taskId || requestId || '';
         const backendText = workflow || backend || '';
         const subParts = [
@@ -11668,7 +11854,7 @@ function renderCanvasLog(){
             <div class="log-main">
                 <div class="log-meta">
                     <span class="log-chip ${log.status === 'failed' ? 'status-failed' : 'status-ok'}">${escapeHtml(log.status === 'failed' ? tr('canvas.failed') : tr('canvas.success'))}</span>
-                    <span class="log-chip">${escapeHtml(log.platform || '-')}</span>
+                    <span class="log-chip">${escapeHtml(platformLabel)}</span>
                     ${taskLabel ? `<span class="log-chip">${escapeHtml(taskLabel)}</span>` : ''}
                     <span class="log-chip">${escapeHtml(formatRunDuration(log.runMs || 0))}</span>
                 </div>
@@ -11773,7 +11959,7 @@ function mergeGeneratedOutputs(node, outputs, append=false){
         const url = outputUrlValue(item);
         return url && !seen.has(url) && seen.add(url);
     });
-    node.generatedOutputs = [...(node.generatedOutputs || []), ...added];
+    node.generatedOutputs = [...(node.generatedOutputs || []), ...added].slice(-CANVAS_OUTPUT_MEDIA_LIMIT);
     syncConnectedOutputsFromGenerated(node, added);
 }
 function pendingById(out, id){
@@ -11808,29 +11994,10 @@ async function createCanvasImageTask(payload, options={}){
     return res.json();
 }
 async function createCanvasComfyTask(payload, options={}){
-    const res = await cascadeFetch('/api/canvas-comfy-tasks', {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(payload)
-    }, options);
-    if(!res.ok) throw new Error(await responseErrorMessage(res, actionFailed('canvas.comfyGenerate')));
-    return res.json();
+    throw new Error('本地生成功能已移除，请改用在线 API 生成。');
 }
 async function waitCanvasComfyTaskResult(taskId, options={}){
-    if(!taskId) throw new Error(actionFailed('canvas.comfyGenerate'));
-    while(true){
-        const cascadeTargetId = cascadeTargetIdFromOptions(options);
-        if(cascadeTargetId) ensureCascadeActive(cascadeTargetId);
-        const res = await cascadeFetch(`/api/canvas-comfy-tasks/${encodeURIComponent(taskId)}`, {}, {cascadeTargetId});
-        if(!res.ok){
-            if(res.status === 404) throw new Error(cascadeBackendRestartMessage());
-            throw new Error(await responseErrorMessage(res, actionFailed('canvas.comfyGenerate')));
-        }
-        const data = await res.json();
-        if(data.status === 'succeeded') return data.result || {};
-        if(data.status === 'failed') throw new Error(data.error || actionFailed('canvas.comfyGenerate'));
-        await sleep(1600);
-    }
+    throw new Error('本地生成功能已移除，请改用在线 API 生成。');
 }
 async function runQueuedComfyGenerate(payload, options={}){
     const task = await createCanvasComfyTask(payload, options);
@@ -12104,7 +12271,13 @@ function appendOutputImages(out, images, compareRef, metas=[], layout=null){
         if(meta.kind) item.kind = meta.kind;
         if(meta.grid) item.grid = meta.grid;
         return item;
-    })];
+    })].slice(-CANVAS_OUTPUT_MEDIA_LIMIT);
+    if(out.imageComparisons){
+        const retained = new Set(out.images.map(outputUrlValue).filter(Boolean));
+        Object.keys(out.imageComparisons).forEach(url => {
+            if(!retained.has(url)) delete out.imageComparisons[url];
+        });
+    }
     if(compareRef?.url){
         out.imageComparisons = out.imageComparisons || {};
         list.forEach(url => {
@@ -12419,19 +12592,20 @@ canvasAssetDropZone?.addEventListener('drop', async event => {
             if(data?.library) {
                 canvasAssetLibrary = data.library;
                 renderCanvasAssetLibrary();
-                setStatus('已保存到资产库');
+                setStatus('已保存到素材库');
             }
         } else if(payload.type === 'url') {
             await addUrlToCanvasAssetLibrary(payload.url, outputImageName(payload.url));
         }
     } catch(err) {
-        showErrorModal(err.message || '保存资产失败', '保存资产失败');
+        showErrorModal(err.message || '保存素材失败', '保存素材失败');
     }
 });
 gateAssetManagerBtn?.addEventListener('click', openAssetManager);
 document.querySelectorAll('[data-manager-tab]').forEach(btn => {
     btn.addEventListener('click', () => {
-        assetManagerTab = btn.dataset.managerTab || 'assets';
+        const nextTab = btn.dataset.managerTab || 'assets';
+        assetManagerTab = nextTab === 'workflows' ? 'assets' : nextTab;
         renderAssetManager();
     });
 });
@@ -12538,7 +12712,7 @@ assetManagerModal?.addEventListener('click', async event => {
         renderAssetManager(); return;
     }
     if(event.target.closest?.('[data-manager-asset-lib-new]')){
-        const name = window.prompt('资产库名称', '新资产库');
+        const name = window.prompt('素材库名称', '新素材库');
         if(!String(name || '').trim()) return;
         const data = await fetch('/api/asset-library/libraries', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})}).then(r => r.json());
         canvasAssetLibrary = data.library || canvasAssetLibrary;
@@ -12548,7 +12722,7 @@ assetManagerModal?.addEventListener('click', async event => {
     }
     if(event.target.closest?.('[data-manager-asset-lib-rename]')){
         const lib = activeCanvasAssetLibrary();
-        const name = window.prompt('资产库名称', lib?.name || '');
+        const name = window.prompt('素材库名称', lib?.name || '');
         if(!lib || !String(name || '').trim()) return;
         const data = await fetch(`/api/asset-library/libraries/${encodeURIComponent(lib.id)}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})}).then(r => r.json());
         canvasAssetLibrary = data.library || canvasAssetLibrary;
@@ -12556,7 +12730,7 @@ assetManagerModal?.addEventListener('click', async event => {
     }
     if(event.target.closest?.('[data-manager-asset-lib-delete]')){
         const lib = activeCanvasAssetLibrary();
-        if(!lib || !window.confirm(`删除资产库「${lib.name || '资产库'}」？`)) return;
+        if(!lib || !window.confirm(`删除素材库「${lib.name || '素材库'}」？`)) return;
         const data = await fetch(`/api/asset-library/libraries/${encodeURIComponent(lib.id)}`, {method:'DELETE'}).then(r => r.json());
         canvasAssetLibrary = data.library || canvasAssetLibrary;
         activeCanvasAssetLibraryId = canvasAssetLibrary.active_library_id || canvasAssetLibraries()[0]?.id || '';
@@ -13017,6 +13191,46 @@ function cloneNode(n, dx, dy){
     copy.running = false;
     return copy;
 }
+function duplicateNodesForAltDrag(node, preserveConnections=false){
+    const copy = cloneNode(node, 0, 0);
+    const sourceIds = new Set([node.id]);
+    const idMap = new Map([[node.id, copy.id]]);
+    const copies = [copy];
+    const isGroup = node.type === 'group' || node.type === 'promptGroup';
+    if(isGroup && node.items?.length){
+        const childCopies = node.items
+            .map(id => nodes.find(n => n.id === id))
+            .filter(Boolean)
+            .map(child => {
+                const childCopy = cloneNode(child, 0, 0);
+                sourceIds.add(child.id);
+                idMap.set(child.id, childCopy.id);
+                copies.push(childCopy);
+                return childCopy;
+            });
+        copy.items = copy.items.map(id => idMap.get(id) || id);
+        nodes.push(...childCopies, copy);
+    } else {
+        nodes.push(copy);
+    }
+    if(preserveConnections){
+        const copiedConnections = (connections || [])
+            .filter(conn => sourceIds.has(conn.from) || sourceIds.has(conn.to))
+            .map(conn => ({
+                ...conn,
+                id:uid('c'),
+                from:idMap.get(conn.from) || conn.from,
+                to:idMap.get(conn.to) || conn.to
+            }))
+            .filter(conn => conn.from && conn.to && conn.from !== conn.to);
+        copiedConnections.forEach(conn => {
+            if(canConnect(conn.from, conn.to) && !connections.some(c => c.from === conn.from && c.to === conn.to)){
+                connections.push(conn);
+            }
+        });
+    }
+    return copy;
+}
 function copySelectedNodes(){
     if(!canvas || !selected.size) return;
     const el = document.activeElement;
@@ -13300,21 +13514,15 @@ function startNodeDrag(e, node){
     e.stopPropagation();
     let dragTarget = node;
     if(e.altKey){
-        const copy = cloneNode(node, 0, 0);
-        const isGroup = node.type === 'group' || node.type === 'promptGroup';
-        if(isGroup && node.items?.length){
-            const idMap = new Map();
-            const childCopies = node.items
-                .map(id => nodes.find(n => n.id === id)).filter(Boolean)
-                .map(child => { const cc = cloneNode(child, 0, 0); idMap.set(child.id, cc.id); return cc; });
-            copy.items = copy.items.map(id => idMap.get(id) || id);
-            nodes.push(...childCopies, copy);
-        } else {
-            nodes.push(copy);
-        }
+        setKnifeMode(false);
+        const copy = duplicateNodesForAltDrag(node, e.shiftKey);
         selected.clear();
         selected.add(copy.id);
         dragTarget = copy;
+        if(e.shiftKey){
+            sanitizeConnections();
+            syncGeneratorInputs();
+        }
         render();
     }
     const isGroup = dragTarget.type === 'group' || dragTarget.type === 'promptGroup';
@@ -13760,9 +13968,8 @@ function renderLinks(){
         if(!canResolvePort(c.from) || !canResolvePort(c.to)) return;
         segments.push({c, a:portPoint(c.from, 'out'), b:portPoint(c.to, 'in')});
     });
-    const hasSelection = selected.size > 0;
     segments.forEach(({c, a, b}) => {
-        const relClass = isConnectionSelected(c) ? ' link-active' : hasSelection ? ' link-dim' : '';
+        const relClass = isConnectionSelected(c) ? ' link-active' : '';
         linksEl.appendChild(pathEl(a.x, a.y, b.x, b.y, `link${relClass}`));
         linkControlsEl.appendChild(linkDeleteButton(c, a, b));
         linksEl.appendChild(linkHitEl(a.x, a.y, b.x, b.y, c.id));
@@ -13849,6 +14056,7 @@ function refreshSelectionVisuals(){
     nodesEl.querySelectorAll('.node').forEach(el => {
         el.classList.toggle('selected', selected.has(el.dataset.id));
     });
+    syncCanvasSelectedImageResolution(nodesEl);
     renderLinks();
     renderSelectionHub();
     if(workflowTransferModal?.classList.contains('open')) updateWorkflowTransferMeta();
@@ -13939,7 +14147,7 @@ function setKnifeMode(active){
     }
 }
 function startKnifeDrag(e){
-    if(!canvas || e.button !== 0 || !e.shiftKey || isEditableTarget(e.target)) return false;
+    if(!canvas || e.button !== 0 || !e.shiftKey || e.altKey || isEditableTarget(e.target)) return false;
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation?.();
@@ -14170,7 +14378,7 @@ window.addEventListener('keydown', e => {
     if(!canvas) return;
     const key = String(e.key || '').toLowerCase();
     if(key === 'r' && !isEditableTarget(e.target)) isRKeyDown = true;
-    if(e.key === 'Shift' && !isEditableTarget(document.activeElement)) setKnifeMode(true);
+    if(e.key === 'Shift' && !e.altKey && !isEditableTarget(document.activeElement)) setKnifeMode(true);
     if(e.key === 'Escape' && document.getElementById('imageEditModal').classList.contains('open')) { closeImageEditor(); return; }
     if(e.key === 'Escape' && promptTemplateModal?.classList.contains('open')) { closePromptTemplateModal(); return; }
     if(outputLightbox.classList.contains('open') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')){

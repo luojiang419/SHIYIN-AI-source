@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/images/logo.png" type="image/png">
-    <title>AI Studio</title>
+    <title>SHIYIN AI</title>
     <style>
         html.studio-route-booting body {
             visibility: hidden !important;
@@ -14,7 +14,8 @@
     <script>
         (function(){
             try {
-                var theme = localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'light';
+                var theme = localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'system';
+                if(theme === 'system') theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
                 if(theme === 'dark') {
                     document.documentElement.classList.add('studio-theme-dark');
                     document.documentElement.classList.add('theme-dark');
@@ -23,11 +24,11 @@
             } catch(e) {}
         })();
     </script>
-    <script src="/static/vendor/js/tailwindcss-cdn.js?v=2026.06.29.1782696751"></script>
-    <script src="/static/js/theme.js?v=2026.06.29.1782696718"></script>
-    <script src="/static/js/i18n.js?v=2026.06.29.1782699985"></script>
+    <link rel="stylesheet" href="/static/vendor/css/tailwind.generated.css?v=2026.07.26.performance.1">
+    <script src="/static/js/theme.js?v=2026.07.23.no-native-context-menu.1"></script>
+    <script src="/static/js/i18n.js?v=2026.07.26.close-prompt.1"></script>
     <style>
-        @import url('/static/vendor/css/fonts.css?v=2026.06.29.1782696732');
+        @import url('/static/vendor/css/fonts.css?v=2026.06.30.1782781876');
 
         /* 本地 Tailwind 工具类兜底：CDN 慢/未就绪时也能立刻给图标尺寸，避免首屏左侧栏空白 */
         .w-1\.5 { width: 0.375rem; }
@@ -44,44 +45,41 @@
         @keyframes studio-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
 
         :root {
-            --accent: #000000;
+            --accent: #9a6636;
             --fluid-ease: cubic-bezier(0.3, 0, 0, 1);
-            --bg: #ffffff;
-            --sidebar-bg: #ffffff;
-            --stage-bg: #fcfcfc;
-            --border: #f2f2f2;
-            --stage-border: #f0f0f0;
-            --text: #121212;
-            --muted: #999;
-            --nav-hover-bg: #fafafa;
-            --monitor-bg: rgba(255, 255, 255, 0.7);
-            --monitor-border: rgba(0, 0, 0, 0.05);
-            --monitor-shadow: rgba(0, 0, 0, 0.04);
-            --divider: rgba(0, 0, 0, 0.1);
-            --scrollbar: #d8d8d8;
-            --scrollbar-hover: #c0c0c0;
-            --author-name: #000;
-            --social-icon: #ccc;
+            --bg: #f6eee4;
+            --sidebar-bg: #faf2e7;
+            --stage-bg: #f7f1e6;
+            --border: rgba(91, 74, 54, 0.10);
+            --stage-border: rgba(91, 74, 54, 0.12);
+            --text: #332d28;
+            --muted: #766f68;
+            --nav-hover-bg: rgba(255, 249, 242, 0.72);
+            --monitor-bg: rgba(251, 245, 238, 0.78);
+            --monitor-border: rgba(91, 74, 54, 0.10);
+            --monitor-shadow: rgba(92, 72, 48, 0.10);
+            --divider: rgba(91, 74, 54, 0.12);
+            --scrollbar: #d9cabb;
+            --scrollbar-hover: #c7b29e;
         }
 
         html.theme-dark,
         body.theme-dark {
-            --bg: #0f141d;
-            --sidebar-bg: #0f141d;
-            --stage-bg: #111722;
-            --border: #242d3b;
-            --stage-border: #2a3444;
-            --text: #e5e9f0;
-            --muted: #8f9aab;
-            --nav-hover-bg: #171d29;
-            --monitor-bg: rgba(23, 29, 41, 0.82);
+            --accent: #3a3a39;
+            --bg: #1b1b1b;
+            --sidebar-bg: #1e1f1f;
+            --stage-bg: #1a1a1a;
+            --border: rgba(255, 255, 255, 0.07);
+            --stage-border: rgba(255, 255, 255, 0.08);
+            --text: #f0eee9;
+            --muted: #a7a6a2;
+            --nav-hover-bg: rgba(255, 255, 255, 0.055);
+            --monitor-bg: rgba(32, 32, 31, 0.82);
             --monitor-border: rgba(255, 255, 255, 0.08);
-            --monitor-shadow: rgba(0, 0, 0, 0.3);
-            --divider: rgba(255, 255, 255, 0.15);
-            --scrollbar: #334155;
-            --scrollbar-hover: #475569;
-            --author-name: #e5e9f0;
-            --social-icon: #64748b;
+            --monitor-shadow: rgba(0, 0, 0, 0.34);
+            --divider: rgba(255, 255, 255, 0.10);
+            --scrollbar: #494947;
+            --scrollbar-hover: #5c5c59;
         }
 
         /* 极简滚动条 */
@@ -221,6 +219,35 @@
 
         #logo-dot {
             transition: transform .16s ease, background-color .16s ease, box-shadow .16s ease;
+        }
+
+        .product-brand {
+            width: 100%;
+            min-height: 40px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 48px;
+            padding-left: 22px;
+            overflow: hidden;
+            flex: 0 0 auto;
+        }
+
+        .product-identity {
+            max-width: 0;
+            overflow: hidden;
+            opacity: 0;
+            color: var(--text);
+            font-size: 13px;
+            font-weight: 800;
+            letter-spacing: .015em;
+            white-space: nowrap;
+            transition: max-width .3s var(--fluid-ease), opacity .2s ease;
+        }
+
+        .sidebar.is-pinned .product-identity {
+            max-width: 145px;
+            opacity: 1;
         }
 
         /* 导航项 */
@@ -392,16 +419,16 @@
             height: 100%;
             border: none;
             opacity: 0;
-            transform: scale(1.02);
-            filter: blur(4px);
-            transition: all 0.5s var(--fluid-ease);
+            visibility: hidden;
+            transform: none;
+            filter: none;
+            transition: opacity 0.18s var(--fluid-ease), visibility 0.18s var(--fluid-ease);
             pointer-events: none;
         }
 
         iframe.active {
             opacity: 1;
-            transform: scale(1);
-            filter: blur(0);
+            visibility: visible;
             pointer-events: auto;
         }
 
@@ -415,7 +442,6 @@
             align-items: center;
             gap: 10px;
             background: var(--monitor-bg);
-            backdrop-filter: blur(12px);
             padding: 7px 12px;
             border-radius: 12px;
             border: 1px solid var(--monitor-border);
@@ -489,79 +515,6 @@
             letter-spacing: 0.5px;
             opacity: 0.5;
             font-size: 9px;
-        }
-
-        /* 作者组件 */
-        .author-box {
-            width: 100%;
-            height: 60px;
-            flex: 0 0 60px;
-            position: relative;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            overflow: hidden;
-        }
-
-        .dx-letter {
-            position: absolute;
-            font-size: 14px;
-            font-weight: 800;
-            color: var(--text);
-            /* 只过渡 hover 时真正改的 transform/opacity，避免 all 触发延迟 */
-            transition: transform 0.5s var(--fluid-ease) 0.4s, opacity 0.5s var(--fluid-ease) 0.4s;
-            z-index: 10;
-        }
-
-        .letter-d { transform: translateX(-8px); }
-        .letter-x { transform: translateX(8px); }
-
-        .sidebar:hover .letter-d {
-            transform: translateX(-120px);
-            opacity: 0;
-            transition-delay: 0s;
-        }
-
-        .sidebar:hover .letter-x {
-            transform: translateX(120px);
-            opacity: 0;
-            transition-delay: 0s;
-        }
-
-        .author-content-wrap {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            opacity: 0;
-            transform: scale(0.9);
-            transition: all 0.4s var(--fluid-ease) 0s;
-            pointer-events: none;
-        }
-
-        .sidebar:hover .author-content-wrap {
-            opacity: 1;
-            transform: scale(1);
-            transition-delay: 0.2s;
-            pointer-events: auto;
-        }
-
-        .author-name-lite {
-            font-size: 12px;
-            font-weight: 700;
-            margin-bottom: 8px;
-            color: var(--author-name);
-        }
-
-        .social-row-lite { display: flex; gap: 12px; }
-
-        .social-icon-lite {
-            color: var(--social-icon);
-            transition: color 0.2s, transform 0.2s;
-        }
-
-        .social-icon-lite:hover {
-            color: var(--text);
-            transform: translateY(-1px);
         }
 
         .side-actions {
@@ -722,10 +675,10 @@
             line-height:1;
             white-space:nowrap;
             overflow:hidden;
-            cursor:pointer;
+            cursor:default;
             transition:width 0.3s var(--fluid-ease) 0.5s, color .2s, border-color .2s, background-color .2s;
         }
-        .project-version-badge:hover { color:var(--text); border-color:var(--accent, #6366f1); }
+        .project-version-badge:hover { color:var(--muted); border-color:var(--border); }
         .project-version-badge.checking { opacity:.6; animation:badge-pulse 1s ease-in-out infinite; }
         @keyframes badge-pulse { 0%,100%{opacity:.5;} 50%{opacity:1;} }
 
@@ -838,7 +791,6 @@
             }
             .project-version-badge { width:40px; min-height:16px; font-size:8px; }
             .update-now-btn.show { min-height:22px; width:48px; }
-            .author-box { display:none; }
         }
 
         @media (max-height: 660px) {
@@ -968,6 +920,47 @@
             color:#475569;
             font-size:13px;
             line-height:1.7;
+        }
+
+        .shiying-key-form {
+            display:grid;
+            gap:10px;
+        }
+
+        .shiying-key-label {
+            font-size:12px;
+            font-weight:800;
+            color:#334155;
+        }
+
+        .shiying-key-input {
+            width:100%;
+            min-height:44px;
+            border:1px solid #dbe3ed;
+            border-radius:8px;
+            padding:0 12px;
+            background:#fff;
+            color:#111827;
+            font-size:14px;
+            outline:none;
+            box-sizing:border-box;
+        }
+
+        .shiying-key-input:focus {
+            border-color:#9a6636;
+            box-shadow:0 0 0 3px rgba(154,102,54,.16);
+        }
+
+        .shiying-key-status {
+            min-height:18px;
+            margin:0;
+            color:#64748b;
+            font-size:12px;
+            line-height:1.5;
+        }
+
+        .shiying-key-status.error {
+            color:#dc2626;
         }
 
         .update-modal-summary {
@@ -1334,22 +1327,6 @@
             opacity: 1;
             transition-delay: 0.1s;
         }
-        .sidebar.is-pinned .letter-d {
-            transform: translateX(-120px);
-            opacity: 0;
-            transition-delay: 0s;
-        }
-        .sidebar.is-pinned .letter-x {
-            transform: translateX(120px);
-            opacity: 0;
-            transition-delay: 0s;
-        }
-        .sidebar.is-pinned .author-content-wrap {
-            opacity: 1;
-            transform: scale(1);
-            transition-delay: 0.2s;
-            pointer-events: auto;
-        }
         .sidebar.is-pinned .side-pill {
             width: 170px;
             gap: 8px;
@@ -1382,62 +1359,393 @@
             transition-delay: .15s;
         }
 
-        .sidebar.is-collapsing:hover {
+        /* 非展开态禁止 hover 自动展开；侧栏只响应顶部按钮的手动切换。 */
+        .sidebar:not(.is-pinned):hover {
             width: 80px;
         }
-        .sidebar.is-collapsing:hover .logo-ring {
+        .sidebar:not(.is-pinned):hover .logo-ring {
             transform: none;
             border-radius: 12px;
             background: transparent;
         }
-        .sidebar.is-collapsing:hover .nav-item,
-        .sidebar.is-collapsing:hover .nav-fold-toggle {
+        .sidebar:not(.is-pinned):hover .product-identity {
+            max-width: 0;
+            opacity: 0;
+        }
+        .sidebar:not(.is-pinned):hover .nav-item,
+        .sidebar:not(.is-pinned):hover .nav-fold-toggle {
             width: 48px;
         }
-        .sidebar.is-collapsing:hover .nav-text {
+        .sidebar:not(.is-pinned):hover .nav-text {
             opacity: 0;
         }
-        .sidebar.is-collapsing:hover .letter-d {
-            transform: translateX(-8px);
-            opacity: 1;
-        }
-        .sidebar.is-collapsing:hover .letter-x {
-            transform: translateX(8px);
-            opacity: 1;
-        }
-        .sidebar.is-collapsing:hover .author-content-wrap {
-            opacity: 0;
-            transform: scale(0.9);
-            pointer-events: none;
-        }
-        .sidebar.is-collapsing:hover .side-pill {
-            width: 44px;
-            gap: 0;
-        }
-        .sidebar.is-collapsing:hover .side-pill-text {
+        .sidebar:not(.is-pinned):hover .settings-fold-chevron {
             opacity: 0;
             max-width: 0;
         }
-        .sidebar.is-collapsing:hover .project-version-badge {
+        .sidebar:not(.is-pinned):hover .side-pill {
+            width: 44px;
+            gap: 0;
+        }
+        .sidebar:not(.is-pinned):hover .side-pill-text {
+            opacity: 0;
+            max-width: 0;
+        }
+        .sidebar:not(.is-pinned):hover .project-version-badge {
             width: 44px;
         }
-        .sidebar.is-collapsing:hover .project-version-compact,
-        .sidebar.is-collapsing:hover .update-version-compact {
+        .sidebar:not(.is-pinned):hover .project-version-compact,
+        .sidebar:not(.is-pinned):hover .update-version-compact {
             display: inline;
         }
-        .sidebar.is-collapsing:hover .project-version-full,
-        .sidebar.is-collapsing:hover .update-version-full,
-        .sidebar.is-collapsing:hover .update-action-prefix {
+        .sidebar:not(.is-pinned):hover .project-version-full,
+        .sidebar:not(.is-pinned):hover .update-version-full,
+        .sidebar:not(.is-pinned):hover .update-action-prefix {
             display: none;
         }
-        .sidebar.is-collapsing:hover .update-now-btn {
+        .sidebar:not(.is-pinned):hover .update-now-btn {
             width: 56px;
         }
-        .sidebar.is-collapsing:hover .update-now-btn svg {
+        .sidebar:not(.is-pinned):hover .update-now-btn svg {
             display: none;
         }
-        .sidebar.is-collapsing:hover .update-now-text {
+        .sidebar:not(.is-pinned):hover .update-now-text {
             max-width: 42px;
+        }
+
+        /* 雾光珍珠空间外壳：基准视口 1600×1000。 */
+        .sidebar {
+            border-right: 0;
+            padding: 34px 0 26px;
+            box-shadow: inset -1px 0 rgba(91, 74, 54, .06);
+        }
+        .sidebar.is-pinned {
+            width: 174px;
+            min-width: 174px;
+        }
+        .product-brand {
+            min-height: 44px;
+            gap: 12px;
+            margin-bottom: 34px;
+            padding-left: 32px;
+        }
+        .logo-ring,
+        .sidebar.is-pinned .logo-ring {
+            width: 38px;
+            height: 38px;
+            transform: none;
+            border: 1px solid rgba(91, 74, 54, .16);
+            border-radius: 50%;
+            background:
+                radial-gradient(circle at 40% 36%, rgba(255,255,255,.98) 0 8%, transparent 9%),
+                radial-gradient(circle at 50% 50%, #fffaf3 0 25%, #ead8c4 27% 43%, #fff9f0 46% 60%, #d7c0a7 64% 68%, #f8eee2 72%);
+            color: var(--text);
+            box-shadow: 0 8px 22px rgba(92,72,48,.13), inset 0 1px 2px rgba(255,255,255,.92);
+        }
+        .sidebar.is-pinned #logo-dot {
+            width: 7px;
+            height: 7px;
+            transform: none;
+            background: #9a6636 !important;
+            box-shadow: 0 0 0 4px rgba(154,102,54,.10);
+        }
+        .product-identity,
+        .sidebar.is-pinned .product-identity {
+            max-width: 94px;
+            opacity: 1;
+            color: transparent;
+            font-size: 0;
+            letter-spacing: .01em;
+        }
+        .product-identity::before {
+            content: "SHIYIN AI";
+            color: var(--text);
+            font-size: 12px;
+        }
+        .sidebar nav {
+            padding: 0;
+            scrollbar-width: none !important;
+        }
+        .sidebar nav::-webkit-scrollbar {
+            display: none;
+        }
+        .nav-item,
+        .sidebar:not(.is-pinned):hover .nav-item {
+            width: 102px;
+            height: 76px;
+            flex: 0 0 76px;
+            justify-content: center;
+            margin: 2px 0;
+            padding-left: 0;
+            border: 1px solid transparent;
+            border-radius: 17px;
+            transition: transform .2s ease, background-color .2s ease, color .2s ease, border-color .2s ease, box-shadow .22s ease;
+        }
+        .sidebar.is-pinned .nav-item {
+            width: 150px;
+            height: 76px;
+            flex: 0 0 76px;
+            justify-content: flex-start;
+            margin: 2px 0;
+            padding-left: 20px;
+            border: 1px solid transparent;
+            border-radius: 17px;
+            transition: transform .2s ease, background-color .2s ease, color .2s ease, border-color .2s ease, box-shadow .22s ease;
+        }
+        .nav-item:hover {
+            transform: translateY(-1px);
+            border-color: var(--border);
+            box-shadow: 0 12px 28px rgba(92,72,48,.08);
+        }
+        .nav-item.active {
+            border-color: rgba(255,255,255,.82);
+            background: rgba(255,250,244,.82);
+            color: #9a6636;
+            box-shadow: 0 16px 34px rgba(102,78,50,.13), 0 2px 7px rgba(92,72,48,.08), inset 0 1px 0 rgba(255,255,255,.96);
+        }
+        .sidebar.is-pinned .nav-text {
+            display: inline;
+            opacity: 1;
+            max-width: 96px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .sidebar:not(.is-pinned):hover .nav-text {
+            display: none;
+            opacity: 0;
+        }
+        .nav-item > svg {
+            width: 21px;
+            height: 21px;
+        }
+        .side-actions {
+            gap: 10px;
+            margin: 14px 0 0;
+        }
+        .side-actions .settings-fold-group:not(.is-collapsed) {
+            max-height: 220px;
+        }
+        .side-pill,
+        .sidebar:not(.is-pinned):hover .side-pill {
+            width: 92px;
+            height: 46px;
+            gap: 0;
+            padding: 0;
+            justify-content: center;
+            border-color: rgba(91,74,54,.10);
+            border-radius: 14px;
+            background: rgba(255,250,244,.52);
+            box-shadow: 0 9px 22px rgba(92,72,48,.07), inset 0 1px 0 rgba(255,255,255,.76);
+        }
+        .sidebar.is-pinned .side-pill {
+            width: 150px;
+            height: 46px;
+            gap: 9px;
+            padding: 0 14px;
+            justify-content: flex-start;
+            border-color: rgba(91,74,54,.10);
+            border-radius: 14px;
+            background: rgba(255,250,244,.52);
+            box-shadow: 0 9px 22px rgba(92,72,48,.07), inset 0 1px 0 rgba(255,255,255,.76);
+        }
+        .sidebar.is-pinned .side-pill-text {
+            display: inline;
+            max-width: 96px;
+            opacity: 1;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .sidebar.is-pinned .settings-fold-chevron {
+            display: block;
+            max-width: 16px;
+            margin-left: auto;
+            opacity: .72;
+        }
+        .sidebar:not(.is-pinned):hover .side-pill-text,
+        .sidebar:not(.is-pinned):hover .settings-fold-chevron {
+            display: none;
+            max-width: 0;
+            opacity: 0;
+        }
+        .side-pill svg {
+            width: 18px;
+            height: 18px;
+        }
+        .project-version-badge,
+        .sidebar:not(.is-pinned):hover .project-version-badge {
+            width: 92px;
+            min-height: 46px;
+            border-color: rgba(91,74,54,.10);
+            border-radius: 14px;
+            background: rgba(255,250,244,.52);
+            color: transparent;
+            box-shadow: 0 9px 22px rgba(92,72,48,.07), inset 0 1px 0 rgba(255,255,255,.76);
+        }
+        .sidebar.is-pinned .project-version-badge {
+            width: 150px;
+            min-height: 46px;
+            border-color: rgba(91,74,54,.10);
+            border-radius: 14px;
+            background: rgba(255,250,244,.52);
+            color: transparent;
+            box-shadow: 0 9px 22px rgba(92,72,48,.07), inset 0 1px 0 rgba(255,255,255,.76);
+        }
+        .project-version-badge::before {
+            content: "›";
+            color: var(--muted);
+            font-size: 26px;
+            font-weight: 300;
+            line-height: 1;
+        }
+        .project-version-badge > span {
+            display: none !important;
+        }
+        .stage {
+            margin: 16px 42px 26px 16px;
+            border-radius: 30px;
+            box-shadow: 0 28px 80px rgba(92,72,48,.14), 0 3px 10px rgba(92,72,48,.08), inset 0 1px 0 rgba(255,255,255,.82);
+        }
+        html:not(.theme-dark):not(.studio-theme-dark) .sidebar,
+        body:not(.theme-dark):not(.studio-theme-dark) .sidebar {
+            box-shadow: 14px 0 38px rgba(92,72,48,.09), inset -1px 0 rgba(91,74,54,.06);
+        }
+        html:not(.theme-dark):not(.studio-theme-dark) .stage,
+        body:not(.theme-dark):not(.studio-theme-dark) .stage {
+            background: linear-gradient(135deg, #f7f1e6 0%, #faf2e7 100%);
+            border-color: rgba(91,74,54,.12);
+            box-shadow: 0 28px 80px rgba(92,72,48,.14), 0 3px 10px rgba(92,72,48,.08), inset 0 1px 0 rgba(255,255,255,.82);
+        }
+        html:not(.theme-dark):not(.studio-theme-dark) .logo-ring:hover,
+        body:not(.theme-dark):not(.studio-theme-dark) .logo-ring:hover,
+        html:not(.theme-dark):not(.studio-theme-dark) .logo-ring:focus-visible,
+        body:not(.theme-dark):not(.studio-theme-dark) .logo-ring:focus-visible {
+            box-shadow: 0 0 0 4px rgba(154,102,54,.12), 0 10px 24px rgba(92,72,48,.10);
+        }
+        html:not(.theme-dark):not(.studio-theme-dark) .sidebar.is-pinned .logo-ring,
+        body:not(.theme-dark):not(.studio-theme-dark) .sidebar.is-pinned .logo-ring {
+            box-shadow: 0 0 0 4px rgba(154,102,54,.10);
+        }
+        html:not(.theme-dark):not(.studio-theme-dark) .sidebar.is-pinned #logo-dot,
+        body:not(.theme-dark):not(.studio-theme-dark) .sidebar.is-pinned #logo-dot {
+            box-shadow: 0 0 0 4px rgba(154,102,54,.12);
+        }
+        html:not(.theme-dark):not(.studio-theme-dark) .sidebar.is-pinned .logo-ring:hover,
+        body:not(.theme-dark):not(.studio-theme-dark) .sidebar.is-pinned .logo-ring:hover,
+        html:not(.theme-dark):not(.studio-theme-dark) .sidebar.is-pinned .logo-ring:focus-visible,
+        body:not(.theme-dark):not(.studio-theme-dark) .sidebar.is-pinned .logo-ring:focus-visible {
+            box-shadow: 0 0 0 5px rgba(154,102,54,.12);
+        }
+        html:not(.theme-dark):not(.studio-theme-dark) .studio-modal-panel,
+        body:not(.theme-dark):not(.studio-theme-dark) .studio-modal-panel {
+            background: #faf2e7;
+            border-color: rgba(91,74,54,.12);
+            color: #332d28;
+            box-shadow: 0 24px 70px rgba(104,80,52,.18);
+        }
+        html:not(.theme-dark):not(.studio-theme-dark) .studio-modal-head,
+        body:not(.theme-dark):not(.studio-theme-dark) .studio-modal-head,
+        html:not(.theme-dark):not(.studio-theme-dark) .studio-modal-actions,
+        body:not(.theme-dark):not(.studio-theme-dark) .studio-modal-actions {
+            background: #faf2e7;
+            border-color: rgba(91,74,54,.12);
+        }
+        html:not(.theme-dark):not(.studio-theme-dark) .studio-modal-close,
+        body:not(.theme-dark):not(.studio-theme-dark) .studio-modal-close,
+        html:not(.theme-dark):not(.studio-theme-dark) .studio-modal-btn,
+        body:not(.theme-dark):not(.studio-theme-dark) .studio-modal-btn,
+        html:not(.theme-dark):not(.studio-theme-dark) .update-source-card,
+        body:not(.theme-dark):not(.studio-theme-dark) .update-source-card,
+        html:not(.theme-dark):not(.studio-theme-dark) .connectivity-row,
+        body:not(.theme-dark):not(.studio-theme-dark) .connectivity-row,
+        html:not(.theme-dark):not(.studio-theme-dark) .update-modal-summary,
+        body:not(.theme-dark):not(.studio-theme-dark) .update-modal-summary,
+        html:not(.theme-dark):not(.studio-theme-dark) .update-notes-box,
+        body:not(.theme-dark):not(.studio-theme-dark) .update-notes-box {
+            background: #f7efe5;
+            border-color: rgba(91,74,54,.12);
+            color: #332d28;
+        }
+        html:not(.theme-dark):not(.studio-theme-dark) .studio-modal-close:hover,
+        body:not(.theme-dark):not(.studio-theme-dark) .studio-modal-close:hover,
+        html:not(.theme-dark):not(.studio-theme-dark) .studio-modal-btn:hover,
+        body:not(.theme-dark):not(.studio-theme-dark) .studio-modal-btn:hover,
+        html:not(.theme-dark):not(.studio-theme-dark) .update-source-card:hover,
+        body:not(.theme-dark):not(.studio-theme-dark) .update-source-card:hover {
+            background: #f1e5d7;
+            border-color: rgba(91,74,54,.24);
+            color: #332d28;
+        }
+        html.theme-dark .logo-ring,
+        body.theme-dark .logo-ring,
+        html.theme-dark .sidebar.is-pinned .logo-ring,
+        body.theme-dark .sidebar.is-pinned .logo-ring {
+            border-color: rgba(255,255,255,.12);
+            background:
+                radial-gradient(circle at 42% 38%, rgba(255,255,255,.78) 0 7%, transparent 8%),
+                radial-gradient(circle at 50% 50%, #5c5c5a 0 20%, #222 26% 44%, #777773 48% 53%, #202020 58% 70%, #3c3c3b 74%);
+            box-shadow: 0 10px 26px rgba(0,0,0,.38), inset 0 1px 1px rgba(255,255,255,.16);
+        }
+        html.theme-dark .sidebar.is-pinned #logo-dot,
+        body.theme-dark .sidebar.is-pinned #logo-dot {
+            background: #f0eee9 !important;
+            box-shadow: 0 0 0 4px rgba(255,255,255,.09);
+        }
+        html.theme-dark .nav-item.active,
+        body.theme-dark .nav-item.active {
+            border-color: rgba(255,255,255,.16);
+            background: linear-gradient(145deg, #30302f, #242424);
+            color: #f0eee9;
+            box-shadow: 0 18px 38px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.08);
+        }
+        html.theme-dark .side-pill,
+        body.theme-dark .side-pill,
+        html.theme-dark .project-version-badge,
+        body.theme-dark .project-version-badge {
+            border-color: rgba(255,255,255,.08);
+            background: rgba(39,39,38,.76);
+            box-shadow: 0 12px 28px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.045);
+        }
+        html.theme-dark .sidebar.is-pinned .side-pill,
+        body.theme-dark .sidebar.is-pinned .side-pill,
+        html.theme-dark .sidebar.is-pinned .project-version-badge,
+        body.theme-dark .sidebar.is-pinned .project-version-badge {
+            border-color: rgba(255,255,255,.08);
+            background: rgba(39,39,38,.76);
+            color: var(--muted);
+            box-shadow: 0 12px 28px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.045);
+        }
+        html.theme-dark .stage,
+        body.theme-dark .stage {
+            box-shadow: 0 30px 90px rgba(0,0,0,.52), inset 0 1px 0 rgba(255,255,255,.05);
+        }
+        html.theme-dark .studio-modal-panel,
+        body.theme-dark .studio-modal-panel,
+        html.theme-dark .update-source-card,
+        body.theme-dark .update-source-card {
+            background: #20201f;
+            border-color: rgba(255,255,255,.09);
+            color: #f0eee9;
+        }
+        html.theme-dark .studio-modal-btn.primary,
+        body.theme-dark .studio-modal-btn.primary {
+            background: #3a3a39;
+            border-color: rgba(255,255,255,.16);
+            color: #f4f2ed;
+        }
+        html.theme-dark #connectivity-test-btn,
+        body.theme-dark #connectivity-test-btn {
+            background: #292928;
+            border-color: rgba(255,255,255,.12);
+            color: #d2d0cb;
+        }
+        html.theme-dark #connectivity-test-btn:hover,
+        body.theme-dark #connectivity-test-btn:hover,
+        html.theme-dark .studio-modal-btn.primary:hover,
+        body.theme-dark .studio-modal-btn.primary:hover {
+            background: #454543;
+            border-color: rgba(255,255,255,.20);
+            color: #fff;
+            box-shadow: 0 10px 24px rgba(0,0,0,.28);
         }
     </style>
 </head>
@@ -1446,56 +1754,21 @@
 
     <div class="app-shell">
         <aside class="sidebar" id="studioSidebar">
-            <button class="logo-ring mb-12" id="sidebarLogoToggle" type="button" onclick="toggleSidebarPinned(event)" aria-pressed="false" title="固定导航栏">
-                <div class="w-1.5 h-1.5 rounded-full transition-colors" id="logo-dot" style="background:var(--text)"></div>
-            </button>
+            <div class="product-brand">
+                <button class="logo-ring" id="sidebarLogoToggle" type="button" onclick="toggleSidebarPinned(event)" aria-pressed="true" title="收起导航栏">
+                    <div class="w-1.5 h-1.5 rounded-full transition-colors" id="logo-dot" style="background:var(--text)"></div>
+                </button>
+                <span id="product-identity" class="product-identity">SHIYIN AI V-</span>
+            </div>
 
             <nav>
-                <button class="nav-fold-toggle" id="local-nav-toggle" type="button" onclick="toggleLocalNav()" aria-expanded="true" title="折叠本地功能">
-                    <svg class="nav-fold-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="6 9 12 15 18 9"></polyline>
+                <div class="nav-item active" onclick="switchUI(this, 'ecommerce')">
+                    <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M6 8h12l-1 12H7L6 8z"></path>
+                        <path d="M9 8V6a3 3 0 0 1 6 0v2"></path>
+                        <path d="M9.5 12h.01M14.5 12h.01"></path>
                     </svg>
-                    <span class="nav-text" data-i18n="nav.localTools">本地功能</span>
-                </button>
-
-                <div class="nav-fold-group" id="local-nav-group">
-                    <div class="nav-item active" onclick="switchUI(this, 'zimage')">
-                        <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.587-1.587a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
-                        </svg>
-                        <span class="nav-text" data-i18n="nav.textToImage">文生图</span>
-                    </div>
-                    <div class="nav-item" onclick="switchUI(this, 'enhance')">
-                        <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
-                        </svg>
-                        <span class="nav-text" data-i18n="nav.enhance">细节增强</span>
-                    </div>
-                    <div class="nav-item" onclick="switchUI(this, 'klein')">
-                        <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
-                        </svg>
-                        <span class="nav-text" data-i18n="nav.imageEdit">图片编辑</span>
-                    </div>
-                    <div class="nav-item" onclick="switchUI(this, 'angle')">
-                        <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                            <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-                            <line x1="12" y1="22.08" x2="12" y2="12"></line>
-                        </svg>
-                        <span class="nav-text" data-i18n="nav.angle">角度控制</span>
-                    </div>
-                </div>
-
-                <!-- 分隔线 -->
-                <div style="width:32px;height:1px;background:var(--border);margin:8px auto;transition:background 0.3s;"></div>
-
-                <div class="nav-item" onclick="switchUI(this, 'online')">
-                    <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 2a10 10 0 1 0 0 20A10 10 0 0 0 12 2z"></path>
-                        <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-                    </svg>
-                    <span class="nav-text" data-i18n="nav.online">在线生图</span>
+                    <span class="nav-text" data-i18n="nav.ecommerce">电商专用</span>
                 </div>
                 <div class="nav-item" onclick="switchUI(this, 'gpt-chat')">
                     <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1521,28 +1794,50 @@
                     </svg>
                     <span class="nav-text" data-i18n="nav.assetManager">素材库</span>
                 </div>
+                <div class="nav-item" onclick="switchUI(this, 'works')">
+                    <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                        <path d="m7 15 3-3 3 3 2-2 3 3"></path>
+                        <path d="M8 9h.01"></path>
+                    </svg>
+                    <span class="nav-text" data-i18n="nav.works">作品管理</span>
+                </div>
             </nav>
 
             <div class="side-actions">
-                <button class="side-pill" onclick="switchUI(this, 'api-settings')" type="button" title="API 设置">
+                <button class="side-pill" onclick="openDesktopUpdater()" type="button" title="检查更新">
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M15 7h3a5 5 0 0 1 0 10h-3"></path>
-                        <path d="M9 17H6A5 5 0 0 1 6 7h3"></path>
-                        <line x1="8" y1="12" x2="16" y2="12"></line>
+                        <path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 5v4h4"></path>
+                        <path d="M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"></path>
                     </svg>
-                    <span class="side-pill-text" data-i18n="common.apiSettings">API 设置</span>
+                    <span class="side-pill-text">检查更新</span>
                 </button>
-                <button class="side-pill settings-fold-toggle" id="settings-fold-toggle" onclick="toggleSidebarSettings()" type="button" title="更多设置" aria-expanded="false">
+                <button class="side-pill settings-fold-toggle" id="settings-fold-toggle" onclick="toggleSidebarSettings()" type="button" title="设置" aria-expanded="false">
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="12" cy="12" r="3"></circle>
                         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.65 1.65 0 0 0 15 19.4a1.65 1.65 0 0 0-1 .6 1.65 1.65 0 0 0-.36 1.08V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-.6-1 1.65 1.65 0 0 0-1.08-.36H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-.6 1.65 1.65 0 0 0 .36-1.08V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.22.38.58.69 1 .86.2.08.42.13.65.14H21a2 2 0 1 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"></path>
                     </svg>
-                    <span class="side-pill-text" data-i18n="common.moreSettings">更多设置</span>
+                    <span class="side-pill-text" data-i18n="common.moreSettings">设置</span>
                     <svg class="settings-fold-chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <polyline points="6 9 12 15 18 9"></polyline>
                     </svg>
                 </button>
                 <div class="settings-fold-group is-collapsed" id="settings-fold-group">
+                    <button class="side-pill" onclick="switchUI(this, 'api-settings')" type="button" title="API 设置">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M15 7h3a5 5 0 0 1 0 10h-3"></path>
+                            <path d="M9 17H6A5 5 0 0 1 6 7h3"></path>
+                            <line x1="8" y1="12" x2="16" y2="12"></line>
+                        </svg>
+                        <span class="side-pill-text" data-i18n="common.apiSettings">API 设置</span>
+                    </button>
+                    <button class="side-pill" onclick="switchUI(this, 'app-settings')" type="button" title="软件设置">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="4" y="5" width="16" height="14" rx="3"></rect>
+                            <path d="M8 10h8M8 14h5"></path>
+                        </svg>
+                        <span class="side-pill-text" data-i18n="common.softwareSettings">软件设置</span>
+                    </button>
                     <button class="side-pill" onclick="toggleTheme()" id="theme-toggle-btn" type="button" title="切换夜间模式">
                         <svg id="icon-moon" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
@@ -1568,71 +1863,17 @@
                         </svg>
                         <span class="side-pill-text" data-i18n="common.language">中文</span>
                     </button>
-                    <button class="side-pill" onclick="switchUI(this, 'comfyui-settings')" type="button" title="工作流设置">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="3" y="3" width="7" height="7" rx="1"></rect>
-                            <rect x="14" y="3" width="7" height="7" rx="1"></rect>
-                            <rect x="3" y="14" width="7" height="7" rx="1"></rect>
-                            <path d="M14 14h7v7h-7z"></path>
-                            <line x1="10" y1="6.5" x2="14" y2="6.5"></line>
-                            <line x1="6.5" y1="10" x2="6.5" y2="14"></line>
-                        </svg>
-                        <span class="side-pill-text" data-i18n="common.comfyuiSettings">工作流设置</span>
-                    </button>
                 </div>
-                <button id="github-entry-btn" class="side-pill" onclick="openProjectPage()" type="button" title="GitHub">
-                    <svg fill="currentColor" stroke="none" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.05c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.74.08-.74 1.21.09 1.85 1.25 1.85 1.25 1.07 1.83 2.81 1.3 3.5.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.53.12-3.18 0 0 1.01-.32 3.3 1.23a11.45 11.45 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.49 5.93.43.37.81 1.1.81 2.22v3.29c0 .32.22.69.83.57A12 12 0 0 0 12 .5Z"></path>
-                    </svg>
-                    <span class="side-pill-text" data-i18n="common.project">项目主页</span>
-                </button>
-                <button id="update-now-btn" class="update-now-btn" onclick="runProjectUpdate()" type="button" title="一键更新">
-                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
-                        <path d="M21 3v6h-6"></path>
-                    </svg>
-                    <span id="update-now-text" class="update-now-text" data-i18n="update.oneClick">一键更新</span>
-                </button>
-                <div id="project-version-badge" class="project-version-badge" title="点击检测更新" role="button" tabindex="0" onclick="checkForUpdates(true)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();checkForUpdates(true);}">v-</div>
+                <div id="project-version-badge" class="project-version-badge" title="当前版本">v-</div>
             </div>
 
-            <div class="author-box">
-                <span class="dx-letter letter-d">D</span>
-                <span class="dx-letter letter-x">X</span>
-
-                <div class="author-content-wrap">
-                    <div class="author-name-lite">wuli大雄</div>
-                    <div class="social-row-lite">
-                        <a href="https://space.bilibili.com/78652351" target="_blank" class="social-icon-lite">
-                            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-                                <path d="M17.813 4.653h-.854L15.66 3.053a1.147 1.147 0 00-1.63 0l-1.3 1.6h-1.46L9.97 3.053a1.147 1.147 0 00-1.63 0L7.043 4.653h-.854a3.946 3.946 0 00-3.93 3.934v8.117a3.946 3.946 0 003.93 3.934h11.624a3.946 3.946 0 003.93-3.934V8.587a3.946 3.946 0 00-3.93-3.934zM7.152 13.9a1.465 1.465 0 111.47-1.462 1.465 1.465 0 01-1.47 1.462zm7.696 0a1.465 1.465 0 111.47-1.462 1.465 1.465 0 01-1.47 1.462z" />
-                            </svg>
-                        </a>
-                        <a href="https://www.xiaohongshu.com/user/profile/6433c34c000000001a023538" target="_blank" class="social-icon-lite">
-                            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-                                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5v-9l6 4.5-6 4.5z" />
-                            </svg>
-                        </a>
-                        <a href="https://www.youtube.com/@%E5%A4%A7%E9%9B%84dx" target="_blank" class="social-icon-lite">
-                            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-                                <path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-                            </svg>
-                        </a>
-                        <a href="https://x.com/dx8152?s=21" target="_blank" class="social-icon-lite">
-                            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-                                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-                            </svg>
-                        </a>
-                    </div>
-                </div>
-            </div>
         </aside>
         <script>
             /* 在侧栏 DOM 解析完后立即把 active 类移到当前页对应的入口，避免首屏先在文生图上闪一下 */
             (function(){
                 try {
                     var pageId = localStorage.getItem('studio_active_page');
-                    if(pageId && pageId !== 'zimage') {
+                    if(pageId && pageId !== 'ecommerce') {
                         document.querySelectorAll('.nav-item.active, .side-pill.active').forEach(function(n){
                             n.classList.remove('active');
                         });
@@ -1644,16 +1885,13 @@
         </script>
 
         <main class="stage">
-            <iframe id="frame-zimage" data-src="/static/zimage.html?v=2026.06.29.1782700968" class="active" scrolling="yes"></iframe>
-            <iframe id="frame-enhance" data-src="/static/enhance.html?v=2026.06.29.1782738858" scrolling="yes"></iframe>
-            <iframe id="frame-klein" data-src="/static/klein.html?v=2026.06.29.1782700968" scrolling="yes"></iframe>
-            <iframe id="frame-angle" data-src="/static/angle.html?v=2026.06.29.1782738858" scrolling="yes"></iframe>
-            <iframe id="frame-online" data-src="/static/online.html?v=2026.06.29.1782700968" scrolling="yes"></iframe>
-            <iframe id="frame-gpt-chat" data-src="/static/gpt-chat.html?v=2026.06.29.1782738858" scrolling="yes"></iframe>
-            <iframe id="frame-asset-manager" data-src="/static/asset-manager.html?v=2026.06.29.1782738858" scrolling="yes"></iframe>
-            <iframe id="frame-api-settings" data-src="/static/api-settings.html?v=2026.06.29.1782738858" scrolling="yes"></iframe>
-            <iframe id="frame-comfyui-settings" data-src="/static/comfyui-settings.html?v=2026.06.29.1782738858" scrolling="yes"></iframe>
-            <iframe id="frame-canvas" data-src="/static/canvas-list.html?v=2026.06.29.1782738858" scrolling="yes"></iframe>
+            <iframe id="frame-ecommerce" data-src="/static/ecommerce.html?v=2026.07.26.light-theme.3" class="active" scrolling="yes" allowfullscreen></iframe>
+            <iframe id="frame-gpt-chat" data-src="/static/gpt-chat.html?v=2026.07.26.light-theme.3" scrolling="yes"></iframe>
+            <iframe id="frame-asset-manager" data-src="/static/asset-manager.html?v=2026.07.26.light-theme.3" scrolling="yes"></iframe>
+            <iframe id="frame-works" data-src="/static/works.html?v=2026.07.26.light-theme.3.download-fix.1" scrolling="yes" allowfullscreen></iframe>
+            <iframe id="frame-api-settings" data-src="/static/api-settings.html?v=2026.07.26.light-theme.3" scrolling="yes"></iframe>
+            <iframe id="frame-app-settings" data-src="/static/app-settings.html?v=2026.07.26.light-theme.3.close-prompt.1" scrolling="yes"></iframe>
+            <iframe id="frame-canvas" data-src="/static/canvas-list.html?v=2026.07.26.light-theme.3" scrolling="yes"></iframe>
 
         </main>
     </div>
@@ -1744,25 +1982,46 @@
         </div>
     </div>
 
+    <div id="shiying-api-key-modal" class="studio-modal" hidden>
+        <div class="studio-modal-panel" role="dialog" aria-modal="true" aria-labelledby="shiying-api-key-title">
+            <div class="studio-modal-head">
+                <div>
+                    <div class="studio-modal-kicker">SHIYING API</div>
+                    <h2 id="shiying-api-key-title" class="studio-modal-title">填写 shiying 平台 API Key</h2>
+                </div>
+                <button class="studio-modal-close" type="button" onclick="dismissShiyingApiKeyModal()" title="稍后设置" aria-label="稍后设置">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <div class="studio-modal-body">
+                <p class="studio-modal-copy">首次使用全能模式和自由换衣前，需要先填写 shiying 平台 API Key。保存后会立即生效，不需要重启软件。</p>
+                <div class="shiying-key-form">
+                    <label class="shiying-key-label" for="shiyingApiKeyInput">API Key</label>
+                    <input id="shiyingApiKeyInput" class="shiying-key-input" type="password" autocomplete="off" placeholder="粘贴 shiying API Key">
+                    <p id="shiyingApiKeyStatus" class="shiying-key-status" role="status"></p>
+                </div>
+            </div>
+            <div class="studio-modal-actions">
+                <button class="studio-modal-btn" type="button" onclick="dismissShiyingApiKeyModal()">
+                    <span>稍后设置</span>
+                </button>
+                <button id="shiyingApiKeySaveBtn" class="studio-modal-btn primary" type="button" onclick="saveShiyingApiKeyFromModal()">
+                    <span>保存并开始使用</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <script>
-        function generateUUID() {
-            if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-                try { return crypto.randomUUID(); } catch (e) { }
-            }
-            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-                var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
-                return v.toString(16);
-            });
-        }
-        const CID = localStorage.getItem("client_id") || generateUUID();
-        localStorage.setItem("client_id", CID);
         const ACTIVE_PAGE_KEY = 'studio_active_page';
-        const LOCAL_NAV_COLLAPSED_KEY = 'studio_local_nav_collapsed';
         const SIDEBAR_SETTINGS_COLLAPSED_KEY = 'studio_sidebar_settings_collapsed';
         const SIDEBAR_PINNED_KEY = 'studio_sidebar_pinned';
-        const DEFAULT_PAGE_ID = 'zimage';
-        const PAGE_IDS = ['zimage','enhance','klein','angle','online','gpt-chat','canvas','asset-manager','api-settings','comfyui-settings'];
-        const LOCAL_PAGE_IDS = ['zimage','enhance','klein','angle'];
+        const SIDEBAR_MANUAL_MODE_KEY = 'studio_sidebar_manual_mode_v1';
+        const DEFAULT_PAGE_ID = 'ecommerce';
+        const PAGE_IDS = ['ecommerce','gpt-chat','canvas','asset-manager','works','api-settings','app-settings'];
         const PROJECT_URL = 'https://github.com/hero8152/Infinite-Canvas';
         let appInfo = { version:'', repo_url:PROJECT_URL, version_url:'https://raw.githubusercontent.com/hero8152/Infinite-Canvas/main/VERSION' };
         let updateConnectivityResult = null;
@@ -1770,21 +2029,143 @@
         let projectUpdateAbort = null;  // 当前更新请求的 AbortController，便于用户中途取消
         let updateSource = localStorage.getItem('studio_update_source') || 'github';
         let projectUpdateNotes = null;
+        let shiyingApiKeyProviders = [];
+
+        function shiyingProviderFallback() {
+            return {
+                id:'shiying',
+                name:'shiying',
+                base_url:'https://www.shiying-api.com',
+                protocol:'openai',
+                image_request_mode:'openai',
+                image_generation_endpoint:'',
+                image_edit_endpoint:'',
+                enabled:true,
+                primary:false,
+                image_models:['gemini-3-pro-image-preview'],
+                chat_models:[],
+                video_models:[],
+                model_protocols:{'gemini-3-pro-image-preview':'gemini'},
+                ms_loras:[],
+                ms_defaults_version:0,
+                rh_apps:[],
+                rh_workflows:[]
+            };
+        }
+
+        function providerSavePayload(item, extra = {}) {
+            return {
+                id:item.id,
+                name:item.name || item.id,
+                base_url:item.base_url || '',
+                protocol:item.protocol || 'openai',
+                image_request_mode:item.image_request_mode || 'openai',
+                image_generation_endpoint:item.image_generation_endpoint || '',
+                image_edit_endpoint:item.image_edit_endpoint || '',
+                enabled:item.enabled !== false,
+                primary:item.primary === true,
+                image_models:Array.isArray(item.image_models) ? item.image_models : [],
+                chat_models:Array.isArray(item.chat_models) ? item.chat_models : [],
+                video_models:Array.isArray(item.video_models) ? item.video_models : [],
+                model_protocols:item.model_protocols && typeof item.model_protocols === 'object' ? item.model_protocols : {},
+                ms_loras:Array.isArray(item.ms_loras) ? item.ms_loras : [],
+                ms_defaults_version:Number(item.ms_defaults_version || 0),
+                rh_apps:Array.isArray(item.rh_apps) ? item.rh_apps : [],
+                rh_workflows:Array.isArray(item.rh_workflows) ? item.rh_workflows : [],
+                volcengine_project_name:item.volcengine_project_name || 'default',
+                volcengine_region:item.volcengine_region || 'cn-beijing',
+                ...extra
+            };
+        }
+
+        function setShiyingApiKeyStatus(message, isError = false) {
+            const status = document.getElementById('shiyingApiKeyStatus');
+            if(!status) return;
+            status.textContent = message || '';
+            status.classList.toggle('error', isError);
+        }
+
+        function showShiyingApiKeyModal(providers) {
+            shiyingApiKeyProviders = Array.isArray(providers) ? providers : [];
+            const modal = document.getElementById('shiying-api-key-modal');
+            const input = document.getElementById('shiyingApiKeyInput');
+            if(!modal || !input) return;
+            setShiyingApiKeyStatus('');
+            modal.hidden = false;
+            setTimeout(() => input.focus(), 60);
+        }
+
+        function dismissShiyingApiKeyModal() {
+            const modal = document.getElementById('shiying-api-key-modal');
+            if(modal) modal.hidden = true;
+        }
+
+        async function ensureShiyingApiKeyOnboarding() {
+            try {
+                const response = await fetch('/api/providers', {cache:'no-store'});
+                const data = await response.json();
+                if(!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+                const providers = Array.isArray(data.providers) ? data.providers : [];
+                const shiying = providers.find(item => item.id === 'shiying');
+                if(shiying?.has_key) return;
+                showShiyingApiKeyModal(providers);
+            } catch(error) {
+                console.warn('检查 shiying API Key 失败', error);
+            }
+        }
+
+        async function saveShiyingApiKeyFromModal() {
+            const input = document.getElementById('shiyingApiKeyInput');
+            const saveBtn = document.getElementById('shiyingApiKeySaveBtn');
+            const key = input?.value.trim() || '';
+            if(!key) {
+                setShiyingApiKeyStatus('请输入 shiying 平台 API Key。', true);
+                input?.focus();
+                return;
+            }
+            if(saveBtn) saveBtn.disabled = true;
+            setShiyingApiKeyStatus('正在保存...');
+            try {
+                let providers = Array.isArray(shiyingApiKeyProviders) ? [...shiyingApiKeyProviders] : [];
+                if(!providers.length) {
+                    const response = await fetch('/api/providers', {cache:'no-store'});
+                    const data = await response.json();
+                    if(!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+                    providers = Array.isArray(data.providers) ? data.providers : [];
+                }
+                const shiying = providers.find(item => item.id === 'shiying');
+                if(!shiying) providers.unshift(shiyingProviderFallback());
+                const payload = providers.map(item => {
+                    const normalized = item.id === 'shiying' ? {...shiyingProviderFallback(), ...item} : item;
+                    return providerSavePayload(normalized, item.id === 'shiying' ? {api_key:key} : {});
+                });
+                const response = await fetch('/api/providers', {
+                    method:'PUT',
+                    headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify(payload)
+                });
+                const data = await response.json().catch(() => ({}));
+                if(!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+                shiyingApiKeyProviders = Array.isArray(data.providers) ? data.providers : providers;
+                if(input) input.value = '';
+                setShiyingApiKeyStatus('已保存，可以开始生成。');
+                broadcastStudioApiChange({type:'providers-changed', updated_at:Date.now()});
+                setTimeout(dismissShiyingApiKeyModal, 520);
+            } catch(error) {
+                setShiyingApiKeyStatus(error.message || '保存失败，请检查 API Key 后重试。', true);
+            } finally {
+                if(saveBtn) saveBtn.disabled = false;
+            }
+        }
 
         function setSidebarPinned(pinned, options = {}) {
             const sidebar = document.getElementById('studioSidebar');
             const logo = document.getElementById('sidebarLogoToggle');
             if(!sidebar) return;
             sidebar.classList.toggle('is-pinned', pinned);
-            if(!pinned) {
-                sidebar.classList.add('is-collapsing');
-                window.setTimeout(() => sidebar.classList.remove('is-collapsing'), 360);
-            } else {
-                sidebar.classList.remove('is-collapsing');
-            }
             if(logo) {
                 logo.setAttribute('aria-pressed', pinned ? 'true' : 'false');
-                logo.title = pinned ? '收起导航栏' : '固定导航栏';
+                logo.title = pinned ? '收起导航栏' : '展开导航栏';
             }
             if(!options.skipRemember) localStorage.setItem(SIDEBAR_PINNED_KEY, pinned ? '1' : '0');
         }
@@ -1797,28 +2178,11 @@
         }
 
         function restoreSidebarPinned() {
-            setSidebarPinned(localStorage.getItem(SIDEBAR_PINNED_KEY) === '1', { skipRemember:true });
-        }
-
-        function setLocalNavCollapsed(collapsed, options = {}) {
-            const group = document.getElementById('local-nav-group');
-            const toggle = document.getElementById('local-nav-toggle');
-            if(group) group.classList.toggle('is-collapsed', collapsed);
-            if(toggle) {
-                toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-                toggle.title = collapsed ? '展开本地功能' : '折叠本地功能';
+            if(localStorage.getItem(SIDEBAR_MANUAL_MODE_KEY) !== '1') {
+                localStorage.setItem(SIDEBAR_MANUAL_MODE_KEY, '1');
+                localStorage.setItem(SIDEBAR_PINNED_KEY, '1');
             }
-            if(!options.skipRemember) localStorage.setItem(LOCAL_NAV_COLLAPSED_KEY, collapsed ? '1' : '0');
-        }
-
-        function toggleLocalNav() {
-            const group = document.getElementById('local-nav-group');
-            setLocalNavCollapsed(!group?.classList.contains('is-collapsed'));
-        }
-
-        function restoreLocalNav(id) {
-            const savedCollapsed = localStorage.getItem(LOCAL_NAV_COLLAPSED_KEY) === '1';
-            setLocalNavCollapsed(savedCollapsed && !LOCAL_PAGE_IDS.includes(id), { skipRemember:true });
+            setSidebarPinned(localStorage.getItem(SIDEBAR_PINNED_KEY) !== '0', { skipRemember:true });
         }
 
         function setSidebarSettingsCollapsed(collapsed, options = {}) {
@@ -1827,7 +2191,7 @@
             if(group) group.classList.toggle('is-collapsed', collapsed);
             if(toggle) {
                 toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-                toggle.title = collapsed ? '展开更多设置' : '收起更多设置';
+                toggle.title = collapsed ? '展开设置' : '收起设置';
             }
             if(!options.skipRemember) localStorage.setItem(SIDEBAR_SETTINGS_COLLAPSED_KEY, collapsed ? '1' : '0');
         }
@@ -1838,8 +2202,8 @@
         }
 
         function restoreSidebarSettings(id) {
-            const savedCollapsed = localStorage.getItem(SIDEBAR_SETTINGS_COLLAPSED_KEY) !== '0';
-            setSidebarSettingsCollapsed(savedCollapsed && id !== 'comfyui-settings', { skipRemember:true });
+            const savedCollapsed = id === 'app-settings' ? false : localStorage.getItem(SIDEBAR_SETTINGS_COLLAPSED_KEY) !== '0';
+            setSidebarSettingsCollapsed(savedCollapsed, { skipRemember:true });
         }
 
         function resetStudioRootScroll() {
@@ -1848,6 +2212,24 @@
                 document.documentElement.scrollTop = 0;
                 document.body.scrollTop = 0;
             } catch(e) {}
+        }
+
+        function syncRouteStateToFrame(iframe) {
+            if(!iframe) return;
+            const active = iframe.classList.contains('active');
+            iframe.dataset.routeActive = active ? '1' : '0';
+            if(!iframe.src) return;
+            try {
+                iframe.contentWindow?.postMessage({
+                    type:'studio-route-active',
+                    active,
+                    pageId:String(iframe.id || '').replace(/^frame-/, ''),
+                }, '*');
+            } catch(e) {}
+        }
+
+        function broadcastRouteState() {
+            document.querySelectorAll('iframe').forEach(syncRouteStateToFrame);
         }
 
         function switchUI(el, id, options = {}) {
@@ -1859,19 +2241,11 @@
             const target = document.getElementById('frame-' + id);
             target.classList.add('active');
             if (!target.src) target.src = target.dataset.src;
+            broadcastRouteState();
             if(!options.skipRemember) localStorage.setItem(ACTIVE_PAGE_KEY, id);
             // sync theme to newly activated iframe
             syncThemeToFrame(target);
             syncLanguageToFrame(target);
-            if(LOCAL_PAGE_IDS.includes(id)) {
-                setLocalNavCollapsed(false, { skipRemember:true });
-            } else {
-                setLocalNavCollapsed(localStorage.getItem(LOCAL_NAV_COLLAPSED_KEY) === '1', { skipRemember:true });
-            }
-            if(id === 'comfyui-settings') {
-                setSidebarSettingsCollapsed(false, { skipRemember:true });
-            }
-            // 切换到画布时通知刷新工作流列表（防止在 comfyui-settings 修改后画布未及时更新）
             if (id === 'canvas' && target.src) {
                 try { target.contentWindow?.postMessage({ type: 'canvas-focus' }, '*'); } catch(e) {}
             }
@@ -1879,12 +2253,22 @@
         }
 
         function forwardStudioApiChange(data) {
-            if(!data || !['providers-changed','workflows-changed','comfy-instances-changed'].includes(data.type)) return;
+            if(!data || data.type !== 'providers-changed') return;
             document.querySelectorAll('iframe').forEach(iframe => {
                 try {
                     if (iframe && iframe.contentWindow) iframe.contentWindow.postMessage(data, '*');
                 } catch(e) {}
             });
+        }
+
+        function broadcastStudioApiChange(message = {type:'providers-changed'}) {
+            const data = typeof message === 'string'
+                ? {type:message, updated_at:Date.now()}
+                : {...message, updated_at:message.updated_at || Date.now()};
+            forwardStudioApiChange(data);
+            try { new BroadcastChannel('studio-api').postMessage(data); } catch(e) {}
+            try { window.parent?.postMessage(data, '*'); } catch(e) {}
+            try { window.top?.postMessage(data, '*'); } catch(e) {}
         }
 
         window.addEventListener('message', event => {
@@ -1900,41 +2284,17 @@
         function restoreActivePage() {
             restoreSidebarPinned();
             const id = PAGE_IDS.includes(localStorage.getItem(ACTIVE_PAGE_KEY)) ? localStorage.getItem(ACTIVE_PAGE_KEY) : DEFAULT_PAGE_ID;
-            restoreLocalNav(id);
             restoreSidebarSettings(id);
             const trigger = document.querySelector(`[onclick*="'${id}'"],[onclick*='"${id}"']`);
             switchUI(trigger, id, { skipRemember:true });
             document.documentElement.classList.remove('studio-route-booting');
+            ensureShiyingApiKeyOnboarding();
         }
         document.addEventListener('DOMContentLoaded', restoreActivePage, { once:true });
 
-        async function syncStatus() {
-            try {
-                const res = await fetch(`/api/queue_status?client_id=${CID}`);
-                const data = await res.json();
-                const monitor = document.getElementById('nano-monitor');
-                const queueVal = document.getElementById('queue-val');
-                const logoDot = document.getElementById('logo-dot');
-                const total = data.total || 0;
-                const pos = data.position || 0;
-                if (pos > 0) {
-                    monitor?.classList.add('is-busy');
-                    if (queueVal) queueVal.innerText = `${pos}/${total}`;
-                    if (logoDot) logoDot.style.backgroundColor = '#3b82f6';
-                } else {
-                    monitor?.classList.remove('is-busy');
-                    if (queueVal) queueVal.innerText = total > 0 ? total : '0';
-                    if (logoDot) logoDot.style.backgroundColor = 'var(--text)';
-                }
-            } catch (e) { }
-        }
-
         const host = window.location.host;
         if (host) {
-            const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-            const ws = new WebSocket(`${protocol}://${host}/ws/stats?client_id=${CID}`);
-            ws.onmessage = (event) => {
-                const data = JSON.parse(event.data);
+            const handleRealtimeMessage = (data) => {
                 if (data.type === 'stats') {
                     const ov = document.getElementById('online-val');
                     if (ov) ov.innerText = data.online_count;
@@ -1952,9 +2312,13 @@
                     document.querySelectorAll('iframe').forEach(iframe => {
                         if (iframe && iframe.contentWindow) iframe.contentWindow.postMessage(data, '*');
                     });
+                } else if (data.type === 'entity.changed') {
+                    document.querySelectorAll('iframe').forEach(iframe => {
+                        if (iframe && iframe.contentWindow) iframe.contentWindow.postMessage(data, '*');
+                    });
                 }
             };
-            setInterval(syncStatus, 2000);
+            window.addEventListener('canvas-realtime-message', event => handleRealtimeMessage(event.detail || {}));
         }
 
         // --- 夜间模式 ---
@@ -2044,6 +2408,7 @@
             f.addEventListener('load', () => {
                 syncThemeToFrame(f);
                 syncLanguageToFrame(f);
+                syncRouteStateToFrame(f);
             });
         });
 
@@ -2077,6 +2442,14 @@
             const text = String(value || '').trim();
             if(!text) return 'v-';
             return mode === 'compact' ? `v${compactVersion(text)}` : `v${text.replace(/^v/i, '')}`;
+        }
+
+        function setProductIdentity(version) {
+            const clean = String(version || '').trim();
+            const label = clean ? `SHIYIN AI V${clean}` : 'SHIYIN AI';
+            const identity = document.getElementById('product-identity');
+            if(identity) identity.textContent = label;
+            document.title = label;
         }
 
         function setProjectVersionBadge(version) {
@@ -2685,6 +3058,7 @@
                 appInfo = {...appInfo, ...info};
                 let current = String(appInfo.version || '').trim();
                 setProjectVersionBadge(current);
+                setProductIdentity(current);
                 let best = null;
                 let reachable = false;
                 let serverChecked = false;
@@ -2695,7 +3069,7 @@
                         const d = await r.json();
                         serverChecked = true;
                         reachable = !!d.reachable;
-                        if(d.current) { current = String(d.current).trim(); setProjectVersionBadge(current); }
+                        if(d.current) { current = String(d.current).trim(); setProjectVersionBadge(current); setProductIdentity(current); }
                         if(d.latest?.version) best = {source:d.latest.source, version:d.latest.version, update_notes:d.latest.update_notes || d.update_notes || null};
                     }
                 } catch(e) {}
@@ -2737,6 +3111,7 @@
             }
         }
     </script>
+    <script src="/static/js/desktop-updater.js?v=1.0.74"></script>
 </body>
 
 </html>

@@ -27,13 +27,14 @@ const savedLocalCaptionSettings = readLocalCaptionSettings();
 let activeTab = 'assets';
 let assetLibrary = {libraries:[], categories:[]};
 let promptLibrary = {libraries:[]};
+let referenceSlotTypes = [];
 let apiProviders = [];
 let avatarRegisterProvider = '';
 let avatarBusyId = '';
 let activeAssetLibraryId = '';
 let activeAssetCategoryId = '';
 let activeAssetClassFilter = '';
-let openAssetClassGroup = 'environment';
+let openAssetClassGroup = 'product';
 let activeWorkflowLibraryId = '';
 let activeWorkflowCategoryId = '';
 let activePromptLibraryId = '';
@@ -43,6 +44,7 @@ let promptTreeFocus = 'category';
 let selectedAssetId = '';
 let selectedWorkflowId = '';
 let selectedPromptId = '';
+let selectedReferenceTypeId = '';
 let selectedAssetIds = new Set();
 let selectedWorkflowIds = new Set();
 let selectedPromptIds = new Set();
@@ -89,7 +91,7 @@ let localAssetsLoaded = false;
 let localUploadTree = null;
 let activeLocalUploadFolder = '';
 let activeLocalUploadClassFilter = '';
-let openLocalUploadClassGroup = '';
+let openLocalUploadClassGroup = 'product';
 let selectedLocalUploadId = '';
 let selectedLocalUploadIds = new Set();
 let localUploadQuery = '';
@@ -111,7 +113,11 @@ let searchRenderTimer = null;
 let lastSearchCompositionEndAt = 0;
 
 const LOCAL_MEDIA_EXTS = /\.(png|jpe?g|webp|gif|bmp|avif|svg|mp4|webm|mov|m4v|mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/i;
-const SEARCH_INPUT_IDS = new Set(['assetSearch','workflowSearch','promptSearch','localSearch','localUploadSearch','canvasAssetSearch']);
+const SEARCH_INPUT_IDS = new Set(['assetSearch','promptSearch','localSearch','localUploadSearch','canvasAssetSearch']);
+const REFERENCE_TYPE_ROLE_OPTIONS = [
+    ['subject','主体/身体模特'],['model_identity','模特形象'],['upper_garment','上装'],['lower_garment','下装'],['full_garment','连衣裙/套装'],
+    ['shoes','鞋靴'],['accessory','首饰/配饰'],['prop','道具/商品'],['detail','细节图'],['pose','动作参考'],['scene','场景/背景'],['style','风格/光影'],
+];
 
 function refreshIcons(){ if(window.lucide) lucide.createIcons(); }
 function setStatus(text='准备就绪'){ if(statusEl) statusEl.textContent = text || '准备就绪'; }
@@ -119,6 +125,29 @@ function escapeHtml(value=''){
     return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
 function escapeAttr(value=''){ return escapeHtml(value); }
+function slugifyReferenceType(value=''){
+    return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48);
+}
+function referenceTypeLabel(item){
+    return item?.label_zh || item?.name || item?.id || '参考类型';
+}
+function normalizeReferenceSlotTypes(list){
+    return (Array.isArray(list) ? list : []).filter(Boolean).map((item,index) => ({
+        id:slugifyReferenceType(item.id || item.role || `type_${index + 1}`) || `type_${index + 1}`,
+        role:slugifyReferenceType(item.role || item.id || 'prop') || 'prop',
+        label_zh:String(item.label_zh || item.name || item.id || '参考类型').trim().slice(0, 48),
+        label_en:String(item.label_en || item.label_zh || item.name || item.id || 'Reference').trim().slice(0, 64),
+        enabled:item.enabled !== false,
+        locked:item.locked === true,
+        order:Number(item.order ?? index * 10),
+    })).sort((a,b) => a.order - b.order);
+}
+function referenceTypeRoleOptions(selected='prop'){
+    return REFERENCE_TYPE_ROLE_OPTIONS.map(([id,label]) => `<option value="${escapeAttr(id)}" ${id === selected ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
+}
+function referenceTypeSelectOptions(selected=''){
+    return referenceSlotTypes.filter(item => item.enabled !== false).map(item => `<option value="${escapeAttr(item.id)}" ${item.id === selected ? 'selected' : ''}>${escapeHtml(referenceTypeLabel(item))}</option>`).join('');
+}
 async function copyTextToClipboard(text){
     const value = String(text || '');
     if(!value) return false;
@@ -162,7 +191,7 @@ function formatFileSize(bytes=0){
 function assetLibraries(){
     return Array.isArray(assetLibrary.libraries) && assetLibrary.libraries.length
         ? assetLibrary.libraries
-        : [{id:'default', name:'默认资产库', categories:assetLibrary.categories || []}];
+        : [{id:'default', name:'服装电商素材库', categories:assetLibrary.categories || []}];
 }
 function activeAssetLibrary(){
     const libs = assetLibraries();
@@ -179,7 +208,7 @@ function workflowCategories(){
     const cats = [];
     assetLibraries().forEach(lib => {
         (lib.categories || []).filter(cat => (cat.type || '') === 'workflow').forEach(cat => {
-            cats.push({...cat, __libraryId:lib.id, __libraryName:lib.name || '资产库'});
+            cats.push({...cat, __libraryId:lib.id, __libraryName:lib.name || '素材库'});
         });
     });
     return cats;
@@ -191,10 +220,10 @@ function activeAssetCategory(){
 function assetViewTitle(){
     const entry = activeAssetClassEntry();
     if(entry) return entry.tag || '智能分类';
-    return activeAssetCategory()?.name || '图片资产';
+    return activeAssetCategory()?.name || '服装素材';
 }
 function assetViewSubtitle(items){
-    const libName = activeAssetLibrary()?.name || '资产库';
+    const libName = activeAssetLibrary()?.name || '素材库';
     const entry = activeAssetClassEntry();
     if(entry) return `${libName} / 智能分类：${entry.label} / ${items.length} 个素材`;
     return `${libName} / ${items.length} 个素材`;
@@ -248,16 +277,33 @@ function activePromptCategories(){
 }
 const PROMPT_BUILTIN_CATEGORY_IDS = new Set(['view','storyboard','character','product','lighting','custom']);
 const ASSET_CLASS_GROUPS = [
-    {id:'environment', name:'环境', dims:['environment','scene','space','mood']},
-    {id:'composition', name:'构图', dims:['composition']},
-    {id:'lighting', name:'光影', dims:['lighting','color']},
-    {id:'model', name:'模特', dims:['model','people']},
-    {id:'subject', name:'主体', dims:['subject','objects','materials']},
-    {id:'style', name:'风格', dims:['style','use_case','quality']},
-    {id:'tags', name:'标签', dims:['tags']},
+    {id:'product', name:'商品', dims:['garment_category','garment_type','subject','objects']},
+    {id:'shot', name:'拍摄类型', dims:['shot_type','view','composition']},
+    {id:'model', name:'模特/穿搭', dims:['model','people','fit','body_part','styling']},
+    {id:'fabric', name:'面料/细节', dims:['fabric','materials','craft','pattern','color']},
+    {id:'commerce', name:'电商用途', dims:['use_case','channel','pdp_slot','readiness','rights']},
+    {id:'season', name:'季节/场景', dims:['season','occasion','scene','environment','space','mood']},
+    {id:'quality', name:'质量', dims:['quality','background','style','lighting','tags']},
 ];
 const ASSET_CLASS_GROUP_BY_DIM = new Map(ASSET_CLASS_GROUPS.flatMap(group => group.dims.map(dim => [dim, group])));
 const ASSET_CLASSIFICATION_LABELS = {
+    garment_category:'服装品类',
+    garment_type:'具体款式',
+    shot_type:'拍摄类型',
+    view:'视角',
+    fit:'版型',
+    body_part:'展示部位',
+    styling:'搭配',
+    fabric:'面料',
+    craft:'工艺细节',
+    pattern:'图案',
+    channel:'渠道',
+    pdp_slot:'详情页位置',
+    readiness:'上架状态',
+    rights:'权益',
+    season:'季节',
+    occasion:'场合',
+    background:'背景',
     environment:'环境',
     scene:'场景',
     space:'空间',
@@ -523,7 +569,7 @@ function renderLocalCaptionTools(imageCount){
             <button class="asset-btn primary" type="button" data-local-caption-run ${captionDisabled ? 'disabled' : ''}><i data-lucide="${localCaptionBusy ? 'loader-2' : 'wand-sparkles'}"></i><span>${localCaptionBusy ? '反推中' : '提示词反推'}</span></button>
             <button class="asset-icon-btn" type="button" data-local-classify-toggle title="智能分类要求"><i data-lucide="${localClassifyPromptOpen ? 'chevron-up' : 'sliders-horizontal'}"></i></button>
             </div>
-            ${localClassifyPromptOpen ? `<textarea id="localClassifyPrompt" class="local-classify-prompt-input" placeholder="默认已内置室内/室外、空间、主体、光影、模特、风格、色彩等分类。这里可以追加你的分类要求，例如：增加家装风格、镜头焦段、商业用途、人物年龄段、产品材质。">${escapeHtml(localClassifyPrompt || '')}</textarea>` : ''}
+            ${localClassifyPromptOpen ? `<textarea id="localClassifyPrompt" class="local-classify-prompt-input" placeholder="默认已内置服装品类、具体款式、拍摄类型、模特/穿搭、面料工艺、季节场景、渠道状态等分类。这里可以追加你的分类要求，例如：增加平台、SKU、系列、尺码段、价格带、上新批次。">${escapeHtml(localClassifyPrompt || '')}</textarea>` : ''}
         </div>
     `;
 }
@@ -783,7 +829,7 @@ function assetMoveTargets(){
     assetLibraries().forEach(lib => {
         (lib.categories || []).filter(cat => (cat.type || 'image') === 'image').forEach(cat => {
             const key = `${lib.id}::${cat.id}`;
-            if(key !== currentKey) targets.push({key, libraryId:lib.id, categoryId:cat.id, label:`${lib.name || '资产库'} / ${cat.name || '分组'}`});
+            if(key !== currentKey) targets.push({key, libraryId:lib.id, categoryId:cat.id, label:`${lib.name || '素材库'} / ${cat.name || '分组'}`});
         });
     });
     return targets;
@@ -1031,9 +1077,10 @@ async function refreshCanvasAssets(){
 }
 async function loadAll(){
     setStatus('加载中...');
-    const [assetData, promptData, providerData, canvasAssetData] = await Promise.all([
+    const [assetData, promptData, referenceTypeData, providerData, canvasAssetData] = await Promise.all([
         apiJson('/api/asset-library'),
         apiJson('/api/prompt-libraries'),
+        apiJson('/api/reference-slot-types').catch(() => ({types:[]})),
         apiJson('/api/providers').catch(() => ({providers:[]})),
         apiJson('/api/canvas-assets').catch(() => ({categories:[], canvases:[], items:[]})),
         loadSharedFolders(),
@@ -1041,13 +1088,14 @@ async function loadAll(){
     ]);
     assetLibrary = assetData.library || {libraries:[], categories:[]};
     promptLibrary = promptData.library || {libraries:[]};
+    referenceSlotTypes = normalizeReferenceSlotTypes(referenceTypeData.types);
     apiProviders = Array.isArray(providerData.providers) ? providerData.providers : [];
     canvasAssetsData = {
         categories:Array.isArray(canvasAssetData.categories) ? canvasAssetData.categories : [],
         canvases:Array.isArray(canvasAssetData.canvases) ? canvasAssetData.canvases : [],
         items:Array.isArray(canvasAssetData.items) ? canvasAssetData.items : []
     };
-    // 刷新时默认回到「默认资产库」
+    // 刷新时默认回到「服装电商素材库」
     const libs = assetLibraries();
     activeAssetLibraryId = (libs.find(lib => lib.id === 'default') || libs[0])?.id || '';
     activeWorkflowLibraryId = (libs.find(lib => lib.id === 'default') || libs[0])?.id || '';
@@ -1063,11 +1111,12 @@ async function loadAll(){
     setStatus('准备就绪');
 }
 function render(){
+    if(activeTab === 'workflows') activeTab = 'assets';
     const scrollState = [...document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll')]
         .map((el, index) => ({index, top:el.scrollTop, left:el.scrollLeft}));
     document.querySelectorAll('[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === activeTab));
     if(activeTab === 'prompts') renderPromptManager();
-    else if(activeTab === 'workflows') renderWorkflowManager();
+    else if(activeTab === 'reference-types') renderReferenceTypesManager();
     else if(activeTab === 'local') renderLocalManager();
     else if(activeTab === 'canvas-assets') renderCanvasAssetsManager();
     else renderAssetManager();
@@ -1111,6 +1160,144 @@ function scheduleSearchRender(id, pos=0, delay=140){
         });
     }, Math.max(0, delay));
 }
+
+function renderReferenceTypesManager(){
+    referenceSlotTypes = normalizeReferenceSlotTypes(referenceSlotTypes);
+    if(!selectedReferenceTypeId && referenceSlotTypes.length) selectedReferenceTypeId = referenceSlotTypes[0].id;
+    if(selectedReferenceTypeId && !referenceSlotTypes.some(item => item.id === selectedReferenceTypeId)) selectedReferenceTypeId = referenceSlotTypes[0]?.id || '';
+    const active = referenceSlotTypes.find(item => item.id === selectedReferenceTypeId) || null;
+    root.innerHTML = `
+        <aside class="asset-panel asset-nav">
+            <div class="panel-head"><div class="panel-title"><strong>参考类型</strong><span>自由换衣与全能模式共用</span></div></div>
+            <div class="nav-scroll">
+                <div class="nav-tree">
+                    ${referenceSlotTypes.map(item => `<button class="tree-row tree-parent ${item.id === selectedReferenceTypeId ? 'active' : ''}" type="button" data-reference-type-select="${escapeAttr(item.id)}">
+                        <span class="tree-row-icon"><i data-lucide="${item.enabled === false ? 'eye-off' : 'tag'}"></i></span>
+                        <span class="tree-row-name">${escapeHtml(referenceTypeLabel(item))}</span>
+                        <span class="tree-row-count">${escapeHtml(REFERENCE_TYPE_ROLE_OPTIONS.find(([id]) => id === item.role)?.[1] || item.role)}</span>
+                    </button>`).join('')}
+                </div>
+                <div class="nav-hint">类型名称是给用户看的标签；生成时会按“生成角色”映射到稳定的模型提示词。</div>
+            </div>
+        </aside>
+        <section class="asset-panel asset-content">
+            <div class="content-toolbar">
+                <div class="content-heading">
+                    <strong>全局参考图格子类型</strong>
+                    <span>${referenceSlotTypes.filter(item => item.enabled !== false).length}/${referenceSlotTypes.length} 个已启用</span>
+                </div>
+                <div class="asset-tools">
+                    <select id="referenceTypePreviewSelect" class="manage-select" title="预览下拉选项">${referenceTypeSelectOptions(selectedReferenceTypeId)}</select>
+                    <button class="asset-btn" type="button" data-reference-type-add><i data-lucide="plus"></i><span>新增类型</span></button>
+                    <button class="asset-btn primary" type="button" data-reference-type-save><i data-lucide="save"></i><span>保存修改</span></button>
+                </div>
+            </div>
+            <div class="content-scroll">
+                <div class="reference-type-editor">
+                    ${referenceSlotTypes.map((item,index) => renderReferenceTypeRow(item,index)).join('')}
+                </div>
+            </div>
+        </section>
+        <aside class="asset-panel asset-detail">
+            ${renderReferenceTypeDetail(active)}
+        </aside>
+    `;
+}
+
+function renderReferenceTypeRow(item, index){
+    return `<article class="reference-type-row" data-reference-type-row="${escapeAttr(item.id)}">
+        <div class="reference-type-row-head">
+            <strong>${escapeHtml(String(index + 1).padStart(2, '0'))}</strong>
+            <div class="asset-tools compact-actions">
+                <button class="asset-icon-btn" type="button" data-reference-type-move="${escapeAttr(item.id)}" data-direction="-1" ${index <= 0 ? 'disabled' : ''} title="上移"><i data-lucide="arrow-up"></i></button>
+                <button class="asset-icon-btn" type="button" data-reference-type-move="${escapeAttr(item.id)}" data-direction="1" ${index >= referenceSlotTypes.length - 1 ? 'disabled' : ''} title="下移"><i data-lucide="arrow-down"></i></button>
+                <button class="asset-icon-btn danger" type="button" data-reference-type-delete="${escapeAttr(item.id)}" ${item.locked ? 'disabled' : ''} title="${item.locked ? '内置类型不能删除' : '删除'}"><i data-lucide="trash-2"></i></button>
+            </div>
+        </div>
+        <div class="reference-type-grid">
+            <label><span>类型 ID</span><input data-reference-field="id" value="${escapeAttr(item.id)}" ${item.locked ? 'readonly' : ''}></label>
+            <label><span>生成角色</span><select data-reference-field="role">${referenceTypeRoleOptions(item.role)}</select></label>
+            <label><span>中文标签</span><input data-reference-field="label_zh" value="${escapeAttr(item.label_zh)}"></label>
+            <label><span>英文标签</span><input data-reference-field="label_en" value="${escapeAttr(item.label_en)}"></label>
+        </div>
+        <label class="reference-type-enabled"><input type="checkbox" data-reference-field="enabled" ${item.enabled !== false ? 'checked' : ''}> <span>在下拉选项中启用</span></label>
+        <input type="hidden" data-reference-field="locked" value="${item.locked ? '1' : '0'}">
+    </article>`;
+}
+
+function renderReferenceTypeDetail(item){
+    if(!item) return `<div class="panel-head"><div class="panel-title"><strong>类型详情</strong><span>暂无参考类型</span></div></div><div class="detail-scroll"><div class="detail-empty"><i data-lucide="tags"></i><span>暂无参考类型</span></div></div>`;
+    const roleLabel = REFERENCE_TYPE_ROLE_OPTIONS.find(([id]) => id === item.role)?.[1] || item.role;
+    return `
+        <div class="panel-head"><div class="panel-title"><strong>类型详情</strong><span>${escapeHtml(item.id)}</span></div></div>
+        <div class="detail-scroll">
+            <div class="detail-body">
+                <div class="detail-name">${escapeHtml(referenceTypeLabel(item))}</div>
+                <div class="detail-meta-grid">
+                    <div class="detail-meta"><span>生成角色</span><strong>${escapeHtml(roleLabel)}</strong></div>
+                    <div class="detail-meta"><span>状态</span><strong>${item.enabled === false ? '已停用' : '已启用'}</strong></div>
+                    <div class="detail-meta"><span>来源</span><strong>${item.locked ? '内置' : '自定义'}</strong></div>
+                    <div class="detail-meta"><span>排序</span><strong>${Number(item.order || 0)}</strong></div>
+                </div>
+                <div class="nav-hint">自由换衣拖拽排序会决定提交生成时的参考图顺序。</div>
+            </div>
+        </div>`;
+}
+
+function readReferenceTypesFromDom(){
+    return [...root.querySelectorAll('[data-reference-type-row]')].map((row,index) => {
+        const field = name => row.querySelector(`[data-reference-field="${name}"]`);
+        const id = slugifyReferenceType(field('id')?.value || row.dataset.referenceTypeRow || `type_${index + 1}`);
+        return {
+            id,
+            role:slugifyReferenceType(field('role')?.value || 'prop') || 'prop',
+            label_zh:String(field('label_zh')?.value || id || '参考类型').trim(),
+            label_en:String(field('label_en')?.value || field('label_zh')?.value || id || 'Reference').trim(),
+            enabled:field('enabled')?.checked !== false,
+            locked:field('locked')?.value === '1',
+            order:index * 10,
+        };
+    });
+}
+
+async function saveReferenceSlotTypesFromDom(){
+    const types = normalizeReferenceSlotTypes(readReferenceTypesFromDom());
+    const data = await apiJson('/api/reference-slot-types', {
+        method:'PUT',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({types}),
+    });
+    referenceSlotTypes = normalizeReferenceSlotTypes(data.types);
+    setStatus('参考类型已保存');
+    render();
+}
+
+function addReferenceSlotType(){
+    const id = `custom_${Date.now().toString(36)}`;
+    referenceSlotTypes.push({id, role:'prop', label_zh:'新参考类型', label_en:'New reference type', enabled:true, locked:false, order:referenceSlotTypes.length * 10});
+    selectedReferenceTypeId = id;
+    render();
+}
+
+function moveReferenceSlotType(id, direction){
+    const index = referenceSlotTypes.findIndex(item => item.id === id);
+    const next = index + Number(direction || 0);
+    if(index < 0 || next < 0 || next >= referenceSlotTypes.length) return;
+    const copy = referenceSlotTypes.slice();
+    copy.splice(next, 0, copy.splice(index, 1)[0]);
+    referenceSlotTypes = copy.map((item, order) => ({...item, order:order * 10}));
+    selectedReferenceTypeId = id;
+    render();
+}
+
+function deleteReferenceSlotType(id){
+    const item = referenceSlotTypes.find(value => value.id === id);
+    if(!item || item.locked) return;
+    referenceSlotTypes = referenceSlotTypes.filter(value => value.id !== id).map((value, index) => ({...value, order:index * 10}));
+    selectedReferenceTypeId = referenceSlotTypes[0]?.id || '';
+    render();
+}
+
 function renderCanvasAssetsManager(){
     normalizeCanvasAssetState();
     const items = currentCanvasAssetItems();
@@ -1578,9 +1765,9 @@ function renderLocalClipboardBar(){
     const modeLabel = localClipboard.mode === 'cut' ? '剪切' : '复制';
     const target = activeAssetCategory();
     return `<div class="asset-clipboard-bar">
-        <div class="asset-clipboard-info"><i data-lucide="clipboard"></i><span>${escapeHtml(modeLabel)}了 ${localClipboard.items.length} 个本地素材，目标：${escapeHtml(activeAssetLibrary()?.name || '图片资产')} / ${escapeHtml(target?.name || '未选择分组')}</span></div>
+        <div class="asset-clipboard-info"><i data-lucide="clipboard"></i><span>${escapeHtml(modeLabel)}了 ${localClipboard.items.length} 个本地素材，目标：${escapeHtml(activeAssetLibrary()?.name || '服装素材')} / ${escapeHtml(target?.name || '未选择分组')}</span></div>
         <div class="asset-tools">
-            <button class="asset-btn primary" type="button" data-local-import-clipboard ${target ? '' : 'disabled'}><i data-lucide="clipboard-paste"></i><span>导入到图片资产</span></button>
+            <button class="asset-btn primary" type="button" data-local-import-clipboard ${target ? '' : 'disabled'}><i data-lucide="clipboard-paste"></i><span>导入到服装素材</span></button>
             <button class="asset-icon-btn" type="button" data-local-clear-clipboard title="清空本地剪贴板"><i data-lucide="x"></i></button>
         </div>
     </div>`;
@@ -1622,9 +1809,9 @@ function renderAssetManager(){
     root.innerHTML = `
         <aside class="asset-panel asset-nav">
             <div class="panel-head">
-                <div class="panel-title"><strong>资产层级</strong><span>先选库，再选分组</span></div>
+                <div class="panel-title"><strong>服装素材层级</strong><span>按商品、拍摄类型、渠道组织</span></div>
                 <div class="panel-actions compact-actions">
-                    ${assetTreeEdit?.placement === 'head' ? '' : '<button class="asset-icon-btn" type="button" data-asset-lib-new title="新建资产库"><i data-lucide="plus"></i></button>'}
+                    ${assetTreeEdit?.placement === 'head' ? '' : '<button class="asset-icon-btn" type="button" data-asset-lib-new title="新建素材库"><i data-lucide="plus"></i></button>'}
                     ${renderHeadTreeInlineEdit(assetTreeEdit, 'assetTreeEditInput', 'data-asset-tree-edit-save', 'data-asset-tree-edit-cancel')}
                 </div>
             </div>
@@ -1641,7 +1828,7 @@ function renderAssetManager(){
                     <span>${assetViewSubtitle(items)}</span>
                 </div>
                 <div class="asset-tools">
-                    <label class="asset-search-wrap"><i data-lucide="search"></i><input id="assetSearch" class="asset-search" type="search" value="${escapeAttr(assetQuery)}" placeholder="搜索素材"></label>
+                    <label class="asset-search-wrap"><i data-lucide="search"></i><input id="assetSearch" class="asset-search" type="search" value="${escapeAttr(assetQuery)}" placeholder="搜索 SKU / 款式 / 颜色 / 场景"></label>
                     <button class="asset-btn ${assetManageMode ? 'primary' : ''}" type="button" data-asset-manage><i data-lucide="list-checks"></i><span>${assetManageMode ? '完成管理' : '批量管理'}</span></button>
                 </div>
             </div>
@@ -1670,7 +1857,7 @@ function renderAssetManager(){
                 <div class="asset-grid">
                     ${activeAssetClassFilter ? '' : renderUploadCard(cat)}
                     ${items.map(item => renderAssetCard(item)).join('')}
-                    ${items.length ? '' : '<div class="empty-state">当前分组还没有素材，可以上传，或从智能画布输出保存到素材库。</div>'}
+                    ${items.length ? '' : '<div class="empty-state">当前分组还没有服装素材，可以上传商品图、模特图、平铺图或细节图。</div>'}
                 </div>
             </div>
         </section>
@@ -1720,7 +1907,7 @@ function renderWorkflowManager(){
         <section class="asset-panel asset-content ${workflowManageMode ? 'manage-on' : ''}">
             <div class="content-toolbar">
                 <div class="content-heading">
-                    <strong>${escapeHtml(cat?.name || '工作流管理')}</strong>
+                    <strong>${escapeHtml(cat?.name || '素材管理')}</strong>
                     <span>工作流库 / ${items.length} 个工作流</span>
                 </div>
                 <div class="asset-tools">
@@ -1818,8 +2005,8 @@ function renderUploadCard(cat){
     return `<button id="assetDrop" class="upload-grid-card" type="button" data-asset-upload ${!cat ? 'disabled' : ''}>
         <span class="upload-thumb"><i data-lucide="upload-cloud"></i></span>
         <span class="upload-body">
-            <strong>上传到当前分组</strong>
-            <small>拖入文件或点击上传</small>
+            <strong>上传服装素材</strong>
+            <small>商品图、模特图、平铺图、细节图</small>
         </span>
     </button>`;
 }
@@ -1847,15 +2034,15 @@ function renderAssetTreeBranch(lib){
     return `<div class="tree-branch ${isActiveLib ? 'expanded' : ''}">
         <button class="tree-row tree-parent ${isActiveLib ? 'contains-active' : ''} ${showLibActions ? 'active' : ''}" type="button" data-asset-lib="${escapeAttr(lib.id)}">
             <span class="tree-row-icon"><i data-lucide="${isActiveLib ? 'folder-open' : 'folder'}"></i></span>
-            <span class="tree-row-name">${escapeHtml(lib.name || '资产库')}</span>
+            <span class="tree-row-name">${escapeHtml(lib.name || '素材库')}</span>
             <span class="tree-row-count">${assetCountForLibrary(lib)}</span>
         </button>
         ${showLibActions ? renderAssetTreeActionBar('library') : ''}
         <div class="tree-children">
             ${cats.length ? cats.map(cat => `<button class="tree-row tree-child ${isActiveLib && cat.id === activeAssetCategoryId && assetTreeFocus === 'category' ? 'active' : ''}" type="button" data-asset-cat="${escapeAttr(cat.id)}" data-asset-cat-lib="${escapeAttr(lib.id)}">
                 <span class="tree-elbow"></span>
-                <span class="tree-row-icon"><i data-lucide="image"></i></span>
-                <span class="tree-row-name">${escapeHtml(cat.name || '分组')}</span>
+                <span class="tree-row-icon"><i data-lucide="shirt"></i></span>
+                <span class="tree-row-name">${escapeHtml(cat.name || '服装素材')}</span>
                 <span class="tree-row-count">${(cat.items || []).length}</span>
             </button>${isActiveLib && cat.id === activeAssetCategoryId && assetTreeFocus === 'category' ? renderAssetTreeActionBar('category') : ''}`).join('') : '<div class="tree-empty">暂无分组</div>'}
             ${isActiveLib ? `<div class="tree-smart-class">
@@ -2030,7 +2217,7 @@ function renderAssetDetail(item){
                 <div class="detail-meta-grid">
                     <div class="detail-meta"><span>类型</span><strong>${escapeHtml(assetKindLabel(item))}</strong></div>
                     <div class="detail-meta"><span>创建时间</span><strong>${escapeHtml(formatDate(item.created_at))}</strong></div>
-                    <div class="detail-meta"><span>资产库</span><strong>${escapeHtml(activeAssetLibrary()?.name || '资产库')}</strong></div>
+                    <div class="detail-meta"><span>素材库</span><strong>${escapeHtml(activeAssetLibrary()?.name || '素材库')}</strong></div>
                     <div class="detail-meta"><span>分组</span><strong>${escapeHtml(activeAssetCategory()?.name || '分组')}</strong></div>
                 </div>
                 <div class="detail-url">${escapeHtml(item.url || '')}</div>
@@ -2948,8 +3135,49 @@ async function handleClick(event){
             return;
         }
     }
+    if(activeTab === 'reference-types'){
+        const referenceSelect = target.closest?.('[data-reference-type-select]');
+        if(referenceSelect){
+            selectedReferenceTypeId = referenceSelect.dataset.referenceTypeSelect || '';
+            render();
+            return;
+        }
+        if(target.closest?.('[data-reference-type-add]')){
+            addReferenceSlotType();
+            return;
+        }
+        if(target.closest?.('[data-reference-type-save]')){
+            try {
+                await saveReferenceSlotTypesFromDom();
+            } catch(err) {
+                setStatus(err.message || '保存参考类型失败');
+            }
+            return;
+        }
+        const referenceMove = target.closest?.('[data-reference-type-move]');
+        if(referenceMove){
+            moveReferenceSlotType(referenceMove.dataset.referenceTypeMove || '', Number(referenceMove.dataset.direction || 0));
+            return;
+        }
+        const referenceDelete = target.closest?.('[data-reference-type-delete]');
+        if(referenceDelete){
+            deleteReferenceSlotType(referenceDelete.dataset.referenceTypeDelete || '');
+            return;
+        }
+    }
     const tabBtn = target.closest?.('[data-tab]');
-    if(tabBtn){ activeTab = tabBtn.dataset.tab || 'assets'; selectedAssetIds.clear(); selectedWorkflowIds.clear(); selectedPromptIds.clear(); selectedLocalIds.clear(); selectedLocalUploadIds.clear(); selectedCanvasAssetIds.clear(); render(); return; }
+    if(tabBtn){
+        const nextTab = tabBtn.dataset.tab || 'assets';
+        activeTab = nextTab === 'workflows' ? 'assets' : nextTab;
+        selectedAssetIds.clear();
+        selectedWorkflowIds.clear();
+        selectedPromptIds.clear();
+        selectedLocalIds.clear();
+        selectedLocalUploadIds.clear();
+        selectedCanvasAssetIds.clear();
+        render();
+        return;
+    }
     if(target.closest?.('#refreshBtn')){ await loadAll(); return; }
     const assetPreview = target.closest?.('[data-asset-preview]');
     if(assetPreview){ showDetailPreview('asset', assetPreview.dataset.assetPreview || ''); return; }
@@ -3266,12 +3494,12 @@ async function handleClick(event){
         uploadInput?.click();
         return;
     }
-    if(target.closest?.('[data-asset-lib-new]')){ assetTreeFocus = 'library'; assetTreeEdit = {kind:'library-new', placement:'head', value:'新资产库', label:'资产库名称'}; render(); focusTreeEditInput('assetTreeEditInput'); return; }
+    if(target.closest?.('[data-asset-lib-new]')){ assetTreeFocus = 'library'; assetTreeEdit = {kind:'library-new', placement:'head', value:'服装电商素材库', label:'素材库名称'}; render(); focusTreeEditInput('assetTreeEditInput'); return; }
     if(target.closest?.('[data-asset-lib-rename]')){
         const row = target.closest('[data-asset-lib]');
         if(row) activeAssetLibraryId = row.dataset.assetLib || activeAssetLibraryId;
         assetTreeFocus = 'library';
-        assetTreeEdit = {kind:'library-rename', value:activeAssetLibrary()?.name || '', label:'资产库名称'};
+        assetTreeEdit = {kind:'library-rename', value:activeAssetLibrary()?.name || '', label:'素材库名称'};
         pendingTreeDelete = '';
         render(); return;
     }
@@ -3285,7 +3513,7 @@ async function handleClick(event){
         const catRow = target.closest('[data-asset-cat]');
         if(row) activeAssetLibraryId = row.dataset.assetLib || activeAssetLibraryId;
         if(catRow) activeAssetLibraryId = catRow.dataset.assetCatLib || activeAssetLibraryId;
-        assetTreeEdit = {kind:'category-new', value:'新分组', label:'分组名称'};
+        assetTreeEdit = {kind:'category-new', value:'商品主图/白底图', label:'服装素材分组名称'};
         pendingTreeDelete = '';
         render(); return;
     }
@@ -3293,7 +3521,7 @@ async function handleClick(event){
         const row = target.closest('[data-asset-cat]');
         if(row){ activeAssetLibraryId = row.dataset.assetCatLib || activeAssetLibraryId; activeAssetCategoryId = row.dataset.assetCat || activeAssetCategoryId; }
         assetTreeFocus = 'category';
-        assetTreeEdit = {kind:'category-rename', value:activeAssetCategory()?.name || '', label:'分组名称'};
+        assetTreeEdit = {kind:'category-rename', value:activeAssetCategory()?.name || '', label:'服装素材分组名称'};
         pendingTreeDelete = '';
         render(); return;
     }
@@ -3630,7 +3858,7 @@ function endMarqueeSelection(){
     render();
 }
 async function createAssetLibrary(){
-    const name = window.prompt('资产库名称', '新资产库');
+    const name = window.prompt('素材库名称', '服装电商素材库');
     if(!String(name || '').trim()) return;
     const data = await apiJson('/api/asset-library/libraries', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
     assetLibrary = data.library || assetLibrary;
@@ -3738,7 +3966,7 @@ async function deleteWorkflowCategory(){
 }
 async function renameAssetLibrary(){
     const lib = activeAssetLibrary();
-    const name = window.prompt('资产库名称', lib?.name || '');
+    const name = window.prompt('素材库名称', lib?.name || '');
     if(!lib || !String(name || '').trim()) return;
     const data = await apiJson(`/api/asset-library/libraries/${encodeURIComponent(lib.id)}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
     assetLibrary = data.library || assetLibrary;
@@ -3752,7 +3980,7 @@ async function deleteAssetLibrary(){
         pendingTreeDelete = key;
         assetTreeEdit = null;
         render();
-        setStatus('再次点击确认删除资产库');
+        setStatus('再次点击确认删除素材库');
         return;
     }
     const data = await apiJson(`/api/asset-library/libraries/${encodeURIComponent(lib.id)}`, {method:'DELETE'});
@@ -3766,7 +3994,7 @@ async function deleteAssetLibrary(){
     render();
 }
 async function createAssetCategory(){
-    const name = window.prompt('分组名称', '新分组');
+    const name = window.prompt('服装素材分组名称', '商品主图/白底图');
     if(!String(name || '').trim()) return;
     const data = await apiJson('/api/asset-library/categories', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({library_id:activeAssetLibraryId, name, type:'image'})});
     assetLibrary = data.library || assetLibrary;
@@ -3777,7 +4005,7 @@ async function createAssetCategory(){
 }
 async function renameAssetCategory(){
     const cat = activeAssetCategory();
-    const name = window.prompt('分组名称', cat?.name || '');
+    const name = window.prompt('服装素材分组名称', cat?.name || '');
     if(!cat || !String(name || '').trim()) return;
     const data = await apiJson(`/api/asset-library/categories/${encodeURIComponent(cat.id)}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
     assetLibrary = data.library || assetLibrary;
@@ -3986,12 +4214,12 @@ function setLocalClipboard(mode, ids=null){
     selectedLocalIds.clear();
     pendingBatchDelete = '';
     render();
-    setStatus(`复制了 ${items.length} 个共享素材，导入后会拷贝到图片资产分组（共享文件夹原文件保留）`);
+    setStatus(`复制了 ${items.length} 个共享素材，导入后会拷贝到服装素材分组（共享文件夹原文件保留）`);
 }
 async function pasteLocalClipboardToAssets(){
     if(!localClipboard?.items?.length) return;
     if(!activeAssetCategory()){
-        setStatus('请先在图片资产中创建或选择分组');
+        setStatus('请先在服装素材中创建或选择分组');
         return;
     }
     const clip = localClipboard;
@@ -4023,7 +4251,7 @@ async function pasteLocalClipboardToAssets(){
     selectedLocalIds.clear();
     selectedLocalId = '';
     render();
-    setStatus(`已导入 ${imported} 个素材到图片资产`);
+    setStatus(`已导入 ${imported} 个素材到服装素材`);
 }
 async function moveSelectedAssets(){
     if(!selectedAssetIds.size || !assetMoveTarget) return;
@@ -4338,6 +4566,11 @@ root.addEventListener('change', event => {
         selectedCanvasAssetId = '';
         render();
     }
+    if(event.target?.id === 'referenceTypePreviewSelect'){
+        selectedReferenceTypeId = event.target.value || '';
+        render();
+        return;
+    }
     if(event.target?.id === 'assetMoveTarget'){
         assetMoveTarget = event.target.value || '';
         pendingBatchDelete = '';
@@ -4362,35 +4595,34 @@ root.addEventListener('change', event => {
     }
 });
 root.addEventListener('dragover', event => {
-    const drop = event.target.closest?.('#assetDrop, #localUploadDrop, #workflowDrop');
+    const drop = event.target.closest?.('#assetDrop, #localUploadDrop');
     if(!drop) return;
     event.preventDefault();
     drop.classList.add('drag-over');
 });
 root.addEventListener('dragleave', event => {
-    event.target.closest?.('#assetDrop, #localUploadDrop, #workflowDrop')?.classList.remove('drag-over');
+    event.target.closest?.('#assetDrop, #localUploadDrop')?.classList.remove('drag-over');
 });
 root.addEventListener('drop', event => {
-    const drop = event.target.closest?.('#assetDrop, #localUploadDrop, #workflowDrop');
+    const drop = event.target.closest?.('#assetDrop, #localUploadDrop');
     if(!drop) return;
     event.preventDefault();
     drop.classList.remove('drag-over');
     if(drop.id === 'localUploadDrop') uploadLocalAssets(event.dataTransfer.files);
-    else if(drop.id === 'workflowDrop') uploadWorkflowFiles(event.dataTransfer.files).catch(err => setStatus(err.message || '上传失败'));
     else uploadFiles(event.dataTransfer.files).catch(err => setStatus(err.message || '上传失败'));
 });
 uploadInput?.addEventListener('change', event => {
     const files = event.target.files;
     if(files?.length){
         if(activeTab === 'local') uploadLocalAssets(files);
-        else if(activeTab === 'workflows') uploadWorkflowFiles(files).catch(err => setStatus(err.message || '上传失败'));
         else uploadFiles(files).catch(err => setStatus(err.message || '上传失败'));
     }
     event.target.value = '';
 });
 document.querySelectorAll('[data-tab]').forEach(btn => {
     btn.addEventListener('click', () => {
-        activeTab = btn.dataset.tab || 'assets';
+        const nextTab = btn.dataset.tab || 'assets';
+        activeTab = nextTab === 'workflows' ? 'assets' : nextTab;
         selectedAssetIds.clear();
         selectedWorkflowIds.clear();
         selectedPromptIds.clear();

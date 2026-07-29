@@ -4,13 +4,13 @@ This folder contains third-party assets mirrored locally so the app can load wit
 
 ## JavaScript
 
-- `js/tailwindcss-cdn.js`: local mirror of `https://cdn.tailwindcss.com`
 - `js/lucide.js`: local mirror of `https://unpkg.com/lucide@latest`
 - `js/three-0.160.0.module.js`: local mirror of `https://unpkg.com/three@0.160.0/build/three.module.js`
 
 ## CSS
 
 - `css/fonts.css`: local `@font-face` declarations used by all pages.
+- `css/tailwind.generated.css`: production Tailwind utilities generated from `static/*.html` and `static/js/*.js`.
 
 ## Fonts
 

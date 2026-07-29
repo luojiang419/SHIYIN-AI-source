@@ -153,7 +153,12 @@ let lastNodePasteAt = 0;
 let suppressNodeClickUntil = 0;
 let textSelectionGuard = null;
 const UNDO_LIMIT = 40;
+const UNDO_BYTE_LIMIT = 16 * 1024 * 1024;
+const SMART_NODE_MEDIA_LIMIT = 96;
+const SMART_HISTORY_MEDIA_LIMIT = 48;
+const SMART_GENERATION_LOG_LIMIT = 120;
 const undoStack = [];
+let undoStackBytes = 0;
 let undoSuppressed = false;
 let pendingUndoSnapshot = null;
 let runningHubWorkflowCache = {};
@@ -182,32 +187,46 @@ function smartCascadePathForCtx(ctx=null){
     return ctx?.runState?.runPath || ctx?.runPath || smartCascadeRunPath;
 }
 function capturePendingUndo(){ pendingUndoSnapshot = snapshotForUndo(); }
+function appendUndoSnapshot(snapshot){
+    if(!snapshot) return;
+    undoStack.push(snapshot);
+    undoStackBytes += Number(snapshot._bytes || 0);
+    while(undoStack.length > 1 && (undoStack.length > UNDO_LIMIT || undoStackBytes > UNDO_BYTE_LIMIT)){
+        const removed = undoStack.shift();
+        undoStackBytes = Math.max(0, undoStackBytes - Number(removed?._bytes || 0));
+    }
+}
 function commitPendingUndo(){
     if(pendingUndoSnapshot){
-        undoStack.push(pendingUndoSnapshot);
-        if(undoStack.length > UNDO_LIMIT) undoStack.shift();
+        appendUndoSnapshot(pendingUndoSnapshot);
         pendingUndoSnapshot = null;
     }
 }
 function discardPendingUndo(){ pendingUndoSnapshot = null; }
 function snapshotForUndo(){
+    const serialized = JSON.stringify({
+        nodes,
+        connections:canvas?.connections || [],
+    });
+    const snapshot = JSON.parse(serialized);
     return {
-        nodes: JSON.parse(JSON.stringify(nodes)),
-        connections: JSON.parse(JSON.stringify(canvas?.connections || [])),
+        nodes:snapshot.nodes,
+        connections:snapshot.connections,
         selectedId,
         selectedIds: selectedIds.slice(),
-        selectedImage: {...selectedImage}
+        selectedImage: {...selectedImage},
+        _bytes:serialized.length * 2,
     };
 }
 function pushUndo(){
     if(undoSuppressed) return;
     if(!canvas) return;
-    undoStack.push(snapshotForUndo());
-    if(undoStack.length > UNDO_LIMIT) undoStack.shift();
+    appendUndoSnapshot(snapshotForUndo());
 }
 function performUndo(){
     if(!undoStack.length){ toast(tr('smart.toastNoUndo')); return; }
     const snap = undoStack.pop();
+    undoStackBytes = Math.max(0, undoStackBytes - Number(snap?._bytes || 0));
     undoSuppressed = true;
     nodes = snap.nodes;
     if(canvas) canvas.connections = snap.connections;
@@ -228,6 +247,7 @@ let cropAspectPreset = 'free';
 let cropAspectRatio = null;
 let imageEditMode = 'crop';
 let imageEditModeTouched = false;
+let imageResizeScale = 0.5;
 let editDrawState = null;
 let editTextItems = [];
 let editTextSelectedId = '';
@@ -357,9 +377,9 @@ let settings = {
 };
 const MS_GEN_MODELS = {
     zimage: { label:'ZImage', modelId:'Tongyi-MAI/Z-Image-Turbo', supportsImage:false, endpoint:'/generate' },
-    qwen_edit: { label:'Qwen Edit', modelId:'Qwen/Qwen-Image-Edit-2511', supportsImage:true, endpoint:'/api/angle/generate' },
-    klein_edit: { label:'Klein', modelId:'black-forest-labs/FLUX.2-klein-9B', supportsImage:true, endpoint:'/api/ms/generate' },
-    custom: { label:tr('smart.custom') || '自定义', modelId:'', acceptsImage:true, endpoint:'/api/ms/generate' }
+    qwen_edit: { label:'Qwen Edit', modelId:'Qwen/Qwen-Image-Edit-2511', supportsImage:true, endpoint:'' },
+    klein_edit: { label:'Klein', modelId:'black-forest-labs/FLUX.2-klein-9B', supportsImage:true, endpoint:'' },
+    custom: { label:tr('smart.custom') || '自定义', modelId:'', acceptsImage:true, endpoint:'' }
 };
 const SIZE_MAP = {
     square: {'1k':'1024x1024','2k':'2048x2048','4k':'4096x4096'},
@@ -552,6 +572,70 @@ function bindSmartPreviewImageFallbacks(root=document){
         });
     });
 }
+const SMART_SELECTED_HIGH_RES_DELAY = 320;
+let smartSelectedHighResTimer = 0;
+let smartSelectedHighResSeq = 0;
+const smartSelectedHighResLoaded = new Set();
+const smartSelectedHighResLoading = new Map();
+function smartImageEditorIsOpen(){
+    return Boolean(imageEditModal?.classList?.contains('open'));
+}
+function preloadSmartSelectedHighRes(src){
+    if(!src || smartSelectedHighResLoaded.has(src)) return Promise.resolve(true);
+    if(smartSelectedHighResLoading.has(src)) return smartSelectedHighResLoading.get(src);
+    const task = new Promise(resolve => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = async () => {
+            try { if(img.decode) await img.decode(); } catch(e) {}
+            smartSelectedHighResLoaded.add(src);
+            resolve(true);
+        };
+        img.onerror = () => resolve(false);
+        img.src = src;
+    }).finally(() => smartSelectedHighResLoading.delete(src));
+    smartSelectedHighResLoading.set(src, task);
+    return task;
+}
+function syncSmartSelectedImageResolution(root=world){
+    const selectedImages = [];
+    root.querySelectorAll?.('.image-node img[data-preview-src][data-original-src]').forEach(img => {
+        if(img.dataset.previewKind === 'video') return;
+        const nodeEl = img.closest('.image-node');
+        const selectedNode = Boolean(nodeEl?.dataset?.id && isNodeSelected(nodeEl.dataset.id));
+        const preview = img.dataset.previewSrc || '';
+        const original = img.dataset.originalSrc || '';
+        if(!selectedNode){
+            delete img.dataset.selectedHighResTarget;
+            if(preview && img.getAttribute('src') !== preview) img.src = preview;
+            return;
+        }
+        const target = displayMediaUrl({url:smartOriginalMediaUrl(original)});
+        if(!target) return;
+        img.dataset.selectedHighResTarget = target;
+        if(smartSelectedHighResLoaded.has(target)){
+            if(img.getAttribute('src') !== target) img.src = target;
+            return;
+        }
+        if(preview && img.getAttribute('src') !== preview) img.src = preview;
+        selectedImages.push({img, target});
+    });
+    if(smartSelectedHighResTimer) clearTimeout(smartSelectedHighResTimer);
+    const seq = ++smartSelectedHighResSeq;
+    if(!selectedImages.length || smartImageEditorIsOpen()) return;
+    smartSelectedHighResTimer = setTimeout(async () => {
+        smartSelectedHighResTimer = 0;
+        if(seq !== smartSelectedHighResSeq || smartImageEditorIsOpen()) return;
+        await Promise.all(selectedImages.map(item => preloadSmartSelectedHighRes(item.target)));
+        if(seq !== smartSelectedHighResSeq || smartImageEditorIsOpen()) return;
+        selectedImages.forEach(({img, target}) => {
+            if(!img.isConnected || img.dataset.selectedHighResTarget !== target) return;
+            const nodeEl = img.closest('.image-node');
+            if(!nodeEl?.dataset?.id || !isNodeSelected(nodeEl.dataset.id)) return;
+            if(smartSelectedHighResLoaded.has(target) && img.getAttribute('src') !== target) img.src = target;
+        });
+    }, SMART_SELECTED_HIGH_RES_DELAY);
+}
 function cloneSmartSettings(source=settings){
     try {
         return JSON.parse(JSON.stringify(source || {}));
@@ -559,13 +643,30 @@ function cloneSmartSettings(source=settings){
         return {...(source || {})};
     }
 }
+function disableLocalComfySettings(target){
+    if(!target || typeof target !== 'object') return target;
+    if(String(target.engine || '').toLowerCase() === 'comfy'){
+        target.engine = 'api';
+        target.apiKind = 'image';
+        target.localGenerationDisabled = true;
+    }
+    return target;
+}
 function settingsForStorage(source=settings){
     const clean = cloneSmartSettings(source);
+    disableLocalComfySettings(clean);
+    delete clean.comfyWorkflow;
+    delete clean.comfy_workflow;
+    delete clean.comfyParams;
+    delete clean.comfy_params;
+    delete clean.comfyMode;
+    delete clean.comfyRandomActive;
     clean.videoTempShLinks = (clean.videoTempShLinks || []).filter(item => item?.manual === true);
     return clean;
 }
 function normalizeSmartVideoModeSettings(target, preferMultimodal=false){
     if(!target || typeof target !== 'object') return target;
+    disableLocalComfySettings(target);
     target.videoUseFrameRoles = Boolean(target.videoUseFrameRoles);
     if(preferMultimodal && !target.videoUseFrameRoles && target._videoMultimodalUserSet !== true) target.videoMultimodal = true;
     else target.videoMultimodal = Boolean(target.videoMultimodal);
@@ -616,7 +717,7 @@ function canvasForStorage(){
     // 日志预览的临时节点（编辑器打开期间临时塞进 nodes）绝不能被持久化，否则刷新后会留下幽灵节点。
     if(Array.isArray(clean.nodes)) clean.nodes = clean.nodes.filter(node => node.id !== SMART_LOG_PREVIEW_NODE_ID);
     (clean.nodes || []).forEach(node => {
-        if(Array.isArray(node.images)) node.images = node.images.map(mediaItemForStorage);
+        if(Array.isArray(node.images)) node.images = node.images.map(img => mediaItemForStorage(stripImageGenerationMeta(img)));
         if(node.runSettings) node.runSettings = settingsForStorage(node.runSettings);
     });
     return clean;
@@ -823,12 +924,11 @@ const initialSmartSettings = cloneSmartSettings(settings);
 let canvasDefaultSmartSettings = cloneSmartSettings(settings);
 let recentSmartSettingsByMode = {};
 function smartSettingsModeKey(source=settings){
-    const engine = ['api','volcengine','modelscope','comfy','runninghub'].includes(source?.engine) ? source.engine : 'api';
+    const engine = ['api','volcengine','runninghub'].includes(source?.engine) ? source.engine : 'api';
     if(engine === 'api') return `api:${source?.apiKind === 'video' ? 'video' : 'image'}`;
     if(engine === 'volcengine') return `volcengine:${source?.apiKind === 'video' ? 'video' : 'image'}`;
-    if(engine === 'comfy') return `comfy:${['text','enhance','edit','custom'].includes(source?.comfyMode) ? source.comfyMode : 'text'}`;
     if(engine === 'runninghub') return 'runninghub';
-    return 'modelscope';
+    return 'api:image';
 }
 function loadRecentSmartSettings(){
     try {
@@ -863,7 +963,7 @@ function rememberRecentSmartSettings(source=settings, node=null){
     saveRecentSmartSettings();
 }
 function applyRecentSmartSettingsForCurrentMode(){
-    const requestedEngine = ['api','volcengine','modelscope','comfy','runninghub'].includes(settings.engine) ? settings.engine : 'api';
+    const requestedEngine = ['api','volcengine','runninghub'].includes(settings.engine) ? settings.engine : 'api';
     const requestedApiKind = settings.apiKind === 'video' ? 'video' : 'image';
     const key = smartSettingsModeKey(settings);
     const saved = recentSmartSettingsForMode(key);
@@ -970,7 +1070,7 @@ function exceedsFourKStandard(width, height){
 function withOutpaintDisplaySettings(node, baseSettings){
     const size = validOutpaintSize(node);
     if(!size) return baseSettings;
-    const engine = ['api','volcengine','modelscope','comfy','runninghub'].includes(baseSettings?.engine) ? baseSettings.engine : 'api';
+    const engine = ['api','volcengine','runninghub'].includes(baseSettings?.engine) ? baseSettings.engine : 'api';
     const next = {
         ...baseSettings,
         resolution:'custom',
@@ -1102,6 +1202,37 @@ function toast(text){
     clearTimeout(toast._timer);
     toast._timer = setTimeout(() => el.classList.remove('show'), 1800);
 }
+let generationCompleteSoundAt = 0;
+function playGenerationCompleteSound(){
+    const now = Date.now();
+    if(now - generationCompleteSoundAt < 1200) return;
+    generationCompleteSoundAt = now;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if(!AudioCtx) return;
+        const ctx = playGenerationCompleteSound._ctx || (playGenerationCompleteSound._ctx = new AudioCtx());
+        const play = () => {
+            const start = ctx.currentTime + 0.015;
+            [
+                {freq:660, at:0, duration:0.12},
+                {freq:880, at:0.12, duration:0.16}
+            ].forEach(tone => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(tone.freq, start + tone.at);
+                gain.gain.setValueAtTime(0.0001, start + tone.at);
+                gain.gain.exponentialRampToValueAtTime(0.075, start + tone.at + 0.018);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + tone.at + tone.duration);
+                osc.connect(gain).connect(ctx.destination);
+                osc.start(start + tone.at);
+                osc.stop(start + tone.at + tone.duration + 0.02);
+            });
+        };
+        if(ctx.state === 'suspended') ctx.resume().then(play).catch(() => {});
+        else play();
+    } catch(e) {}
+}
 function selectedNode(){ return nodes.find(n => n.id === selectedId) || null; }
 function clearSelection(){
     savePromptDraftForCurrent();
@@ -1127,6 +1258,7 @@ function syncSelectionUi(){
             item.classList.toggle('image-selected', selectedImage.nodeId === id && selectedImage.index === index);
         });
     });
+    syncSmartSelectedImageResolution(world);
     syncRunButtonState();
     scheduleConnectionLayerRefresh();
 }
@@ -2461,11 +2593,7 @@ function normalizeApiSizeSettings(prefix=''){
     if(settings[resKey] === 'auto' && !settings[ratioKey]) settings[ratioKey] = 'square';
 }
 async function ensureComfyWorkflow(name){
-    if(!name) return null;
-    if(comfyWorkflowCache[name]) return comfyWorkflowCache[name];
-    const data = await fetch(`/api/workflows/${encodeURIComponent(name)}`).then(r => r.ok ? r.json() : null).catch(() => null);
-    if(data) comfyWorkflowCache[name] = data;
-    return data;
+    return null;
 }
 function currentComfyFields(){
     return comfyWorkflowCache[settings.comfyWorkflow]?.config?.fields || [];
@@ -2532,7 +2660,7 @@ function renderDynamicParams(){
     if(!dynamicParams) return;
     const keepOpen = openControlState();
     const scrollState = dynamicParamsScrollSnapshot();
-    settings.engine = ['api','volcengine','modelscope','comfy','runninghub'].includes(settings.engine) ? settings.engine : 'api';
+    settings.engine = ['api','volcengine','runninghub'].includes(settings.engine) ? settings.engine : 'api';
     settings.apiKind = settings.apiKind === 'video' ? 'video' : 'image';
     clearVolcengineSelectionOutsideVolcengine(settings);
     engineSelect.value = settings.engine;
@@ -2740,7 +2868,7 @@ function renderComfyParams(){
     }
     dynamicParams.innerHTML = `
         <div class="smart-control comfy-mode-control">
-            <button class="smart-pill" type="button"><i data-lucide="workflow"></i><span>${escapeHtml(modeOptions.find(([v]) => v === settings.comfyMode)?.[1] || 'ComfyUI')}</span></button>
+            <button class="smart-pill" type="button"><i data-lucide="workflow"></i><span>${escapeHtml(modeOptions.find(([v]) => v === settings.comfyMode)?.[1] || '本地生成已停用')}</span></button>
             <div class="smart-popover compact-popover">
                 <div class="smart-popover-title">${escapeHtml(tr('smart.comfyMode'))}</div>
                 <div class="model-list">
@@ -3915,12 +4043,9 @@ async function loadConfig(){
     try {
         const cfg = await fetch('/api/config').then(r => r.json());
         apiProviders = Array.isArray(cfg.api_providers) ? cfg.api_providers : [];
-        comfyInstanceCount = Math.max(1, (Array.isArray(cfg.comfy_instances) ? cfg.comfy_instances : []).filter(Boolean).length || 1);
         // 提供商配置已就绪即先渲染参数面板，避免等工作流/RunningHub 预取完成后参数才「突然刷新出来」。
         sanitizeSmartApiSelection(settings);
         updateProviderModels();
-        const wf = await fetch('/api/workflows').then(r => r.json()).catch(() => ({workflows:[]}));
-        comfyWorkflows = Array.isArray(wf.workflows) ? wf.workflows : [];
         runningHubWorkflowCache = {};
         const rhProvider = apiProviders.find(p => p.id === 'runninghub');
         const rhWorkflowIds = (rhProvider?.rh_workflows || []).map(item => String(item.workflowId || item.id || '').trim()).filter(Boolean);
@@ -4672,7 +4797,7 @@ function workflowAssetCategories(){
     return assetCategories('workflow');
 }
 function assetLibraries(){
-    return Array.isArray(assetLibrary.libraries) && assetLibrary.libraries.length ? assetLibrary.libraries : [{id:'default', name:'默认资产库', categories:assetLibrary.categories || []}];
+    return Array.isArray(assetLibrary.libraries) && assetLibrary.libraries.length ? assetLibrary.libraries : [{id:'default', name:'服装电商素材库', categories:assetLibrary.categories || []}];
 }
 function localAssetFolderCategories(){
     const result = [];
@@ -4718,7 +4843,7 @@ function activeWorkflowAssetCategory(){
     return cats.find(cat => cat.id === activeWorkflowAssetCategoryId) || cats[0];
 }
 function currentAssetTabIsWorkflow(){
-    return assetTab === 'workflow';
+    return false;
 }
 function currentAssetTabCategories(){
     return currentAssetTabIsWorkflow() ? workflowAssetCategories() : assetCategories('image');
@@ -4751,6 +4876,7 @@ function refreshAssetLibrarySoon(delay=120){
     }, delay);
 }
 function handleAssetLibraryUpdatedMessage(data={}){
+    if(data.type === 'entity.changed' && data.topic !== 'asset') return;
     const remoteUpdatedAt = Number(data.updated_at || 0);
     if(remoteUpdatedAt && remoteUpdatedAt <= Number(assetLibraryUpdatedAt || 0)) return;
     refreshAssetLibrarySoon();
@@ -4759,6 +4885,9 @@ function handleAssetLibraryUpdatedMessage(data={}){
 // 服务器广播 canvas_updated 时带回 client_id，自己发的就忽略，避免自我刷新。
 const smartClientId = `canvas_smart_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
 let canvasSyncInFlight = false;
+let saveRequestedWhileInFlight = false;
+let trailingSaveDelay = 450;
+let smartRouteActive = window.top === window;
 let canvasSyncTimer = null;
 let canvasMetaPollTimer = null;
 let connectionLayerRaf = 0;
@@ -5011,27 +5140,75 @@ function scheduleCanvasMergeReload(delay=200){
     canvasSyncTimer = setTimeout(() => { mergeReloadCanvasNow(); }, delay);
 }
 function handleCanvasUpdatedMessage(data={}){
-    if(!data || data.type !== 'canvas_updated') return;
-    if(!canvasId || data.canvas_id !== canvasId) return;
-    if(data.client_id && data.client_id === smartClientId) return; // 自己发的，忽略
+    if(!data || (data.type !== 'canvas_updated' && !(data.type === 'entity.changed' && data.topic === 'canvas'))) return;
+    const remoteCanvasId = data.entity_id || data.canvas_id;
+    const remoteActorId = data.actor_id || data.client_id;
+    if(!canvasId || (remoteCanvasId !== canvasId && remoteCanvasId !== 'global')) return;
+    if(remoteActorId && remoteActorId === smartClientId) return; // 自己发的，忽略
     if(canvasSyncInFlight) return; // 我正在保存，保存完成/409 合并会处理
     const remoteUpdatedAt = Number(data.updated_at || 0);
     if(remoteUpdatedAt && remoteUpdatedAt <= Number(canvas?.updated_at || 0)) return;
     scheduleCanvasMergeReload(200);
 }
+async function checkCanvasMetaOnce(){
+    if(!smartRouteActive || document.hidden || !canvasId || !canvas) return;
+    if(canvasSyncInFlight || dragState || selectionState) return;
+    try {
+        const res = await fetch(`/api/canvases/${encodeURIComponent(canvasId)}/meta`);
+        if(!res.ok) return;
+        const meta = await res.json();
+        if(Number(meta.updated_at || 0) > Number(canvas.updated_at || 0)) mergeReloadCanvasNow();
+    } catch(e) {}
+}
+function stopCanvasMetaPoll(){
+    if(canvasMetaPollTimer) clearInterval(canvasMetaPollTimer);
+    canvasMetaPollTimer = null;
+}
 function startCanvasMetaPoll(){
-    // WS / iframe 转发不可靠时的兜底：定期看服务器 updated_at 是否变新，变新就合并拉取
-    if(canvasMetaPollTimer) return;
-    canvasMetaPollTimer = setInterval(async () => {
-        if(!canvasId || !canvas) return;
-        if(canvasSyncInFlight || dragState || selectionState) return;
-        try {
-            const res = await fetch(`/api/canvases/${encodeURIComponent(canvasId)}/meta`);
-            if(!res.ok) return;
-            const meta = await res.json();
-            if(Number(meta.updated_at || 0) > Number(canvas.updated_at || 0)) mergeReloadCanvasNow();
-        } catch(e) {}
-    }, 8000);
+    // WS / iframe 转发不可靠时的兜底：仅当前路由激活时检查服务器版本。
+    if(!smartRouteActive || document.hidden || canvasMetaPollTimer) return;
+    canvasMetaPollTimer = setInterval(checkCanvasMetaOnce, 8000);
+}
+function pauseSmartRouteMedia(){
+    document.querySelectorAll('video,audio').forEach(media => {
+        if(media.paused) return;
+        media.dataset.routePausedByStudio = '1';
+        media.pause?.();
+    });
+}
+function resumeSmartRouteMedia(){
+    document.querySelectorAll('video[data-route-paused-by-studio="1"],audio[data-route-paused-by-studio="1"]').forEach(media => {
+        delete media.dataset.routePausedByStudio;
+        const playResult = media.play?.();
+        playResult?.catch?.(() => {});
+    });
+}
+function setSmartRouteActive(active){
+    smartRouteActive = Boolean(active);
+    document.documentElement.classList.toggle('studio-route-inactive', !smartRouteActive);
+    if(!smartRouteActive || document.hidden){
+        stopCanvasMetaPoll();
+        stopPanoramaLoop();
+        pauseSmartRouteMedia();
+        if(runTimerInterval){
+            clearInterval(runTimerInterval);
+            runTimerInterval = null;
+        }
+        if(connectionLayerRaf){
+            cancelAnimationFrame(connectionLayerRaf);
+            connectionLayerRaf = 0;
+        }
+        if(interactionLayerRaf){
+            cancelAnimationFrame(interactionLayerRaf);
+            interactionLayerRaf = 0;
+        }
+        return;
+    }
+    resumeSmartRouteMedia();
+    startCanvasMetaPoll();
+    checkCanvasMetaOnce();
+    refreshRunTimerPills();
+    if(panoramaState.enabled && imageEditModal?.classList.contains('open')) startPanoramaLoop();
 }
 function connectAssetLibrarySyncSocket(){
     if(window.parent && window.parent !== window) return;
@@ -5043,16 +5220,17 @@ function connectAssetLibrarySyncSocket(){
     let retryTimer = null;
     const connect = () => {
         try {
-            socket = new WebSocket(`${protocol}://${host}/ws/stats?client_id=${clientId}`);
+            socket = new WebSocket(`${protocol}://${host}/ws/events?client_id=${clientId}`);
         } catch(e) {
             retryTimer = setTimeout(connect, 3000);
             return;
         }
+        socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', client_id: clientId }));
         socket.onmessage = event => {
             try {
                 const data = JSON.parse(event.data);
-                if(data?.type === 'asset_library_updated') handleAssetLibraryUpdatedMessage(data);
-                if(data?.type === 'canvas_updated') handleCanvasUpdatedMessage(data);
+                if(data?.type === 'asset_library_updated' || (data?.type === 'entity.changed' && data.topic === 'asset')) handleAssetLibraryUpdatedMessage(data);
+                if(data?.type === 'canvas_updated' || (data?.type === 'entity.changed' && data.topic === 'canvas')) handleCanvasUpdatedMessage(data);
             } catch(e) {}
         };
         socket.onclose = () => {
@@ -5143,11 +5321,12 @@ function assetThumbHtml(item){
 }
 function renderAssetLibrary(){
     if(!assetPanel || !assetGrid || !assetCategorySelect) return;
+    if(assetTab !== 'image') assetTab = 'image';
     document.querySelectorAll('[data-asset-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.assetTab === assetTab));
     const libs = currentAssetSourceLibraries();
     if(!activeAssetLibraryId || !libs.some(lib => lib.id === activeAssetLibraryId)) activeAssetLibraryId = assetLibrary.active_library_id || assetLibraries()[0]?.id || LOCAL_ASSET_LIBRARY_ID;
     if(assetLibrarySelect){
-        assetLibrarySelect.innerHTML = libs.map(lib => `<option value="${escapeHtml(lib.id)}" ${lib.id === activeAssetLibraryId ? 'selected' : ''}>${escapeHtml(lib.name || '资产库')}</option>`).join('');
+        assetLibrarySelect.innerHTML = libs.map(lib => `<option value="${escapeHtml(lib.id)}" ${lib.id === activeAssetLibraryId ? 'selected' : ''}>${escapeHtml(lib.name || '素材库')}</option>`).join('');
     }
     const imageMode = assetTab === 'image';
     const workflowMode = assetTab === 'workflow';
@@ -5189,7 +5368,7 @@ function renderAssetLibrary(){
                        <button class="asset-mini-btn" type="button" data-delete-asset="${escapeHtml(item.id)}" title="${escapeHtml(tr('common.delete'))}"><i data-lucide="trash-2"></i></button>`}
             </div>
         </div>
-    `).join('') : `<div class="asset-empty">${escapeHtml(localMode ? '暂无本地素材，拖入图片即可保存' : (smartClass ? '这个智能分类下暂无素材' : (workflowMode ? '暂无工作流资产' : tr('smart.assetEmpty'))))}</div>`;
+    `).join('') : `<div class="asset-empty">${escapeHtml(localMode ? '暂无本地素材，拖入图片即可保存' : (smartClass ? '这个智能分类下暂无素材' : tr('smart.assetEmpty')))}</div>`;
     if(workflowMode) bindWorkflowAssetItemEvents();
     else bindAssetItemEvents();
     bindSmartPreviewImageFallbacks(assetGrid);
@@ -5558,6 +5737,17 @@ async function loadCanvas(){
         document.title = canvas.title || tr('canvas.smartCanvas');
         document.getElementById('smartTitle').textContent = canvas.title || tr('canvas.smartCanvas');
         nodes = (Array.isArray(canvas.nodes) ? canvas.nodes : []).map(normalizeLegacySmartNode).filter(Boolean);
+        let prunedRuntimeCollections = false;
+        const loadedLogs = Array.isArray(canvas.logs) ? canvas.logs : [];
+        if(loadedLogs.length > SMART_GENERATION_LOG_LIMIT) prunedRuntimeCollections = true;
+        canvas.logs = loadedLogs.slice(0, SMART_GENERATION_LOG_LIMIT);
+        nodes.forEach(node => {
+            const before = Array.isArray(node.images) ? node.images.length : 0;
+            node.images = isHistoryGroupNode(node)
+                ? boundedSmartHistoryImages(node.images || [])
+                : boundedSmartNodeImages(node.images || []);
+            if(node.images.length !== before) prunedRuntimeCollections = true;
+        });
         migrateSmartGroupImageMembers();
         canvas.connections = Array.isArray(canvas.connections) ? canvas.connections : [];
         nodes.forEach(n => {
@@ -5589,28 +5779,41 @@ async function loadCanvas(){
         updateProviderModels();
         applyViewport();
         render();
-        if(cleanedDetachedInputs || cleanedCompletedState || recoveredLoopOutputs || hiddenCompletedTimers) scheduleSave();
+        if(prunedRuntimeCollections || cleanedDetachedInputs || cleanedCompletedState || recoveredLoopOutputs || hiddenCompletedTimers) scheduleSave();
         resumeSmartPendingTasks();
         resumeJimengPendingNodes();
         startCanvasMetaPoll();
     } catch(e) { toast(tr('smart.toastCanvasFail')); }
 }
-function scheduleSave(){
+function scheduleSave(delay=450){
+    const safeDelay = Math.max(50, Number(delay) || 450);
+    if(canvasSyncInFlight){
+        saveRequestedWhileInFlight = true;
+        trailingSaveDelay = Math.min(trailingSaveDelay, safeDelay);
+        return;
+    }
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveCanvas, 450);
+    saveTimer = setTimeout(() => {
+        saveTimer = null;
+        saveCanvas();
+    }, safeDelay);
 }
 async function saveCanvas(){
     if(!canvasId || !canvas) return;
+    if(canvasSyncInFlight){
+        saveRequestedWhileInFlight = true;
+        return;
+    }
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    saveRequestedWhileInFlight = false;
+    trailingSaveDelay = 450;
+    canvasSyncInFlight = true;
     savePromptDraftForCurrent();
-    nodes.forEach(node => {
-        node.images = (node.images || []).map(img => mediaItemForStorage(stripImageGenerationMeta(img)));
-        if(node.runSettings) node.runSettings = settingsForStorage(node.runSettings);
-    });
     canvas.nodes = nodes;
     canvas.settings = settingsForStorage(canvasDefaultSmartSettings || initialSmartSettings);
     canvas.viewport = {...viewport};
     const storageCanvas = canvasForStorage();
-    canvasSyncInFlight = true;
     try {
         const res = await fetch(`/api/canvases/${encodeURIComponent(canvasId)}`, {
             method:'PUT',
@@ -5624,12 +5827,14 @@ async function saveCanvas(){
                 logs:storageCanvas.logs || [],
                 settings:storageCanvas.settings,
                 base_updated_at:storageCanvas.updated_at || canvas.updated_at || 0,
+                base_revision:storageCanvas.revision || canvas.revision || 0,
                 client_id:smartClientId
             })
         });
         if(res.ok){
             const data = await res.json();
             if(data.canvas && data.canvas.updated_at) canvas.updated_at = data.canvas.updated_at;
+            if(data.canvas && data.canvas.revision) canvas.revision = data.canvas.revision;
         } else if(res.status === 409) {
             // 冲突：别人先保存了。合并对方的状态（节点 id 合并、图片取并集，谁都不丢），
             // 然后用对方最新的 updated_at 作为基底重存，把合并结果落盘——而不是直接覆盖对方。
@@ -5637,19 +5842,21 @@ async function saveCanvas(){
             const serverCanvas = data.detail?.canvas;
             if(serverCanvas){
                 applyMergedServerCanvas(serverCanvas);
-                nodes.forEach(node => {
-                    node.images = (node.images || []).map(img => mediaItemForStorage(stripImageGenerationMeta(img)));
-                    if(node.runSettings) node.runSettings = settingsForStorage(node.runSettings);
-                });
                 canvas.nodes = nodes;
             } else if(data.detail?.updated_at) {
                 canvas.updated_at = data.detail.updated_at;
             }
-            clearTimeout(saveTimer);
-            saveTimer = setTimeout(saveCanvas, 300);
+            saveRequestedWhileInFlight = true;
+            trailingSaveDelay = Math.min(trailingSaveDelay, 300);
         }
     } catch(e) {} finally {
         canvasSyncInFlight = false;
+        if(saveRequestedWhileInFlight){
+            const delay = trailingSaveDelay;
+            saveRequestedWhileInFlight = false;
+            trailingSaveDelay = 450;
+            scheduleSave(delay);
+        }
     }
 }
 function imageMetaFromNode(node){
@@ -5831,7 +6038,7 @@ function pasteAssetsFromInbox(){
     toast(`已粘贴 ${created.length} 个素材到画布`);
     return true;
 }
-function duplicateForAltDrag(node){
+function duplicateForAltDrag(node, preserveConnections=false){
     const ids = (isNodeSelected(node.id) ? selectedNodeIds() : [node.id]);
     const sourceNodes = ids.map(id => nodes.find(n => n.id === id)).filter(Boolean);
     if(!sourceNodes.length) return node;
@@ -5843,13 +6050,31 @@ function duplicateForAltDrag(node){
         return copy;
     });
     copies.forEach(copy => {
-        if(Array.isArray(copy.inputNodeIds)) copy.inputNodeIds = copy.inputNodeIds.map(id => idMap.get(id)).filter(Boolean);
-        if(copy.sourceNodeId) copy.sourceNodeId = idMap.get(copy.sourceNodeId) || '';
+        if(Array.isArray(copy.inputNodeIds)){
+            copy.inputNodeIds = preserveConnections
+                ? copy.inputNodeIds.map(id => idMap.get(id) || id).filter(Boolean)
+                : [];
+        }
+        if(copy.sourceNodeId) copy.sourceNodeId = preserveConnections ? (idMap.get(copy.sourceNodeId) || copy.sourceNodeId) : '';
     });
-    const idSet = new Set(sourceNodes.map(n => n.id));
-    const copiedConnections = (canvas.connections || []).filter(c => idSet.has(c.from) && idSet.has(c.to));
-    const newConnections = copiedConnections.map(conn => ({...conn, from:idMap.get(conn.from), to:idMap.get(conn.to)})).filter(conn => conn.from && conn.to && conn.from !== conn.to);
-    canvas.connections = [...(canvas.connections || []), ...newConnections];
+    if(preserveConnections){
+        const idSet = new Set(sourceNodes.map(n => n.id));
+        const newConnections = (canvas.connections || [])
+            .filter(conn => idSet.has(conn.from) || idSet.has(conn.to))
+            .map(conn => ({...conn, from:idMap.get(conn.from) || conn.from, to:idMap.get(conn.to) || conn.to}))
+            .filter(conn => conn.from && conn.to && conn.from !== conn.to);
+        const nextConnections = [...(canvas.connections || [])];
+        newConnections.forEach(conn => {
+            const kind = conn.kind || 'flow';
+            if(nextConnections.some(c => c.from === conn.from && c.to === conn.to && (c.kind || 'flow') === kind)) return;
+            nextConnections.push(conn);
+            const toNode = nodes.find(n => n.id === conn.to) || copies.find(n => n.id === conn.to);
+            if(toNode && (conn.kind || 'flow') === 'input'){
+                toNode.inputNodeIds = Array.from(new Set([...(toNode.inputNodeIds || []), conn.from]));
+            }
+        });
+        canvas.connections = nextConnections;
+    }
     nodes.push(...copies);
     selectedId = '';
     selectedIds = [];
@@ -5863,8 +6088,8 @@ function shellPoint(event){
     const rect = shell.getBoundingClientRect();
     return {x:event.clientX - rect.left, y:event.clientY - rect.top};
 }
-function renderConnections(){
-    const conns = (canvas?.connections || []).map((conn, index) => ({...conn, index})).filter(c => nodes.some(n => n.id === c.from) && nodes.some(n => n.id === c.to));
+function renderConnections(nodeIndex=new Map(nodes.map(node => [node.id, node]))){
+    const conns = (canvas?.connections || []).map((conn, index) => ({...conn, index})).filter(c => nodeIndex.has(c.from) && nodeIndex.has(c.to));
     const cascadeKeys = cascadeConnectionKeys();
     const activeCascadeCount = (smartCascadeRunPath?.states && Object.values(smartCascadeRunPath.states).filter(state => state && state !== 'done').length) || 0;
     const reduceMotion = activeCascadeCount > 24;
@@ -5873,10 +6098,18 @@ function renderConnections(){
     // 减少“每张图都拖一条线”的杂乱。history 连线不合并。
     const buckets = new Map();
     const items = [];
+    const groupScopeByNodeId = new Map();
+    nodes.forEach(node => {
+        if(!isSmartGroupNode(node)) return;
+        groupScopeByNodeId.set(node.id, node.id);
+        (node.items || []).forEach(id => {
+            if(!groupScopeByNodeId.has(id)) groupScopeByNodeId.set(id, node.id);
+        });
+    });
     conns.forEach(conn => {
         const kind = conn.kind || 'flow';
-        const fromScope = kind === 'history' ? '' : smartGroupScopeId(conn.from);
-        const toScope = kind === 'history' ? '' : smartGroupScopeId(conn.to);
+        const fromScope = kind === 'history' ? '' : (groupScopeByNodeId.get(conn.from) || '');
+        const toScope = kind === 'history' ? '' : (groupScopeByNodeId.get(conn.to) || '');
         // 同一分组内部的连线（成员↔成员、成员↔分组本体）属于内部关系，入组后隐藏，保持整洁。
         if(fromScope && fromScope === toScope) return;
         // 终点是某分组的成员：把同一来源连到该分组各成员的线合并成一条到分组的线。
@@ -5892,8 +6125,8 @@ function renderConnections(){
         }
     });
     const paths = items.map(item => {
-        const fromNode = nodes.find(n => n.id === item.from);
-        const toNode = nodes.find(n => n.id === item.toId);
+        const fromNode = nodeIndex.get(item.from);
+        const toNode = nodeIndex.get(item.toId);
         if(!fromNode || !toNode) return '';
         const fr = nodeRect(fromNode), tr = nodeRect(toNode);
         const kind = item.kind;
@@ -5907,7 +6140,7 @@ function renderConnections(){
         else if(states.some(s => s !== 'done')) cascadeState = states.find(s => s !== 'done');
         else if(states.length) cascadeState = 'done';
         const isCascade = !isHistory && (edgeKeys.some(k => cascadeKeys.has(k)) || Boolean(cascadeState) || isInsertPreview);
-        const isPendingLine = !isCascade && item.targets.some(t => nodes.find(n => n.id === t)?.pending);
+        const isPendingLine = !isCascade && item.targets.some(t => nodeIndex.get(t)?.pending);
         const isSelectedLine = selectedConnIds.size > 0 && (selectedConnIds.has(item.from) || selectedConnIds.has(item.toId) || item.targets.some(t => selectedConnIds.has(t)));
         const fx = isHistory ? fr.x + fr.width / 2 : fr.x + fr.width;
         const fy = isHistory ? fr.y + fr.height : fr.y + fr.height / 2;
@@ -5926,7 +6159,7 @@ function renderConnections(){
             isCascade && Boolean(cascadeState) && cascadeState !== 'done' ? 'conn-cascade-wait' : '',
             isCascade && cascadeState === 'active' ? 'conn-cascade-active' : '',
             isHistory ? 'conn-history' : '',
-            isSelectedLine ? 'conn-selected' : selectedConnIds.size ? 'conn-dim' : ''
+            isSelectedLine ? 'conn-selected' : ''
         ].filter(Boolean).join(' ');
         const color = isCascade ? '#16a34a' : isHistory ? 'rgba(100,116,139,0.46)' : kind === 'input' ? 'rgba(100,116,139,0.62)' : 'rgba(148,163,184,0.62)';
         const opacity = isPendingLine ? '.82' : '1';
@@ -6196,6 +6429,16 @@ function imageResolutionBadgeHtml(img){
     const label = imageResolutionLabel(img);
     return label ? `<span class="image-resolution-badge">${escapeHtml(label)}</span>` : '';
 }
+function imageNameLabel(img, fallback='image'){
+    const raw = String(img?.name || fileNameFromUrl(img?.url || '') || fallback || 'image').trim();
+    return raw || 'image';
+}
+function imageNameBadgeHtml(img, options={}){
+    if(!img?.url) return '';
+    const label = imageNameLabel(img);
+    const outsideClass = options.outside ? ' image-name-badge-outside' : '';
+    return `<span class="image-name-badge${outsideClass}" data-image-name="1" title="${escapeAttr(label)}">${escapeHtml(label)}</span>`;
+}
 function thumbDisplaySize(img, maxSize){
     const limit = Math.max(28, Math.round(Number(maxSize) || 96));
     const size = mediaLayoutSize(img);
@@ -6344,9 +6587,7 @@ function smartRunTaskLabel(run){
     const s = run?.settings || {};
     if(run?.kind === 'video') return s.videoModel || 'Video';
     if(s.engine === 'comfy'){
-        if(s.comfyMode === 'custom') return s.comfyWorkflow || 'ComfyUI';
-        const labels = {text:tr('canvas.comfyModeText') || '文生图', enhance:tr('canvas.comfyModeEnhance') || '图片增强', edit:tr('canvas.comfyModeEdit') || '图片编辑'};
-        return labels[s.comfyMode || 'text'] || 'ComfyUI';
+        return '本地生成已停用';
     }
     if(s.engine === 'modelscope'){
         return s.msgenModel === 'custom' ? (s.msCustomModel || 'Modelscope') : (MS_GEN_MODELS[s.msgenModel]?.label || s.msgenModel || 'Modelscope');
@@ -6489,14 +6730,14 @@ function downloadSmartGroupImages(group){
 }
 function smartRunPlatformLabel(run){
     const s = run?.settings || {};
-    if(s.engine === 'comfy') return 'ComfyUI';
+    if(s.engine === 'comfy') return '本地生成已停用';
     if(s.engine === 'modelscope') return 'Modelscope';
     if(run?.kind === 'video') return videoProviderById(s.videoProvider || '')?.name || s.videoProvider || 'Video';
     return apiProviderById(s.provider_id || '')?.name || s.provider_id || 'API';
 }
 function smartRunRequestMeta(run){
     const s = run?.settings || {};
-    if(s.engine === 'comfy') return {workflow_json:s.comfyWorkflow || '', mode:s.comfyMode || 'text'};
+    if(s.engine === 'comfy') return {backend:'local-generation-disabled'};
     if(s.engine === 'modelscope') return {backend:'Modelscope', model:s.msgenModel || '', custom_model:s.msCustomModel || ''};
     if(run?.kind === 'video') return {provider_id:s.videoProvider || '', model:s.videoModel || '', duration:s.videoDuration || '', aspect_ratio:s.videoAspect || '', resolution:s.videoResolution || ''};
     return {provider_id:s.provider_id || '', model:s.model || '', size:run?.size || '', quality:s.quality || '', n:s.count || 1};
@@ -6527,6 +6768,7 @@ function addSmartGenerationLog({run, outputs=[], runMs=0, error=''}) {
             name:item.name || item.filename || ''
         });
     }).filter(item => item?.url);
+    if(!error && outputItems.length) playGenerationCompleteSound();
     const entry = {
         id:uid('log'),
         createdAt:Date.now(),
@@ -6542,7 +6784,7 @@ function addSmartGenerationLog({run, outputs=[], runMs=0, error=''}) {
         runMs:Number(runMs || 0),
         error:error ? String(error) : ''
     };
-    canvas.logs = [entry, ...canvas.logs].slice(0, 500);
+    canvas.logs = [entry, ...canvas.logs].slice(0, SMART_GENERATION_LOG_LIMIT);
     if(!error && recoverStuckLoopOutputsFromLogs()) render();
     scheduleSave();
 }
@@ -6641,6 +6883,7 @@ function renderSmartCanvasLog(){
         const taskId = req.task_id || req.taskId || req.prompt_id || req.promptId || '';
         const backend = req.workflow_json || req.workflow || req.provider_id || req.providerId || req.backend || '';
         const sizeSummary = smartLogSizeSummary(log, outputs);
+        const platformLabel = String(log.platform || '').toLowerCase() === 'comfyui' ? '本地生成已停用' : (log.platform || '-');
         const subParts = [
             date,
             `${window.StudioI18n?.lang() === 'en' ? 'outputs' : '输出'} ${outputs.length}`,
@@ -6652,7 +6895,7 @@ function renderSmartCanvasLog(){
             <div class="log-main">
                 <div class="log-meta">
                     <span class="log-chip ${log.status === 'failed' ? 'status-failed' : 'status-ok'}">${escapeHtml(log.status === 'failed' ? tr('canvas.failed') : tr('canvas.success'))}</span>
-                    <span class="log-chip">${escapeHtml(log.platform || '-')}</span>
+                    <span class="log-chip">${escapeHtml(platformLabel)}</span>
                     ${log.model ? `<span class="log-chip">${escapeHtml(log.model)}</span>` : ''}
                     <span class="log-chip">${escapeHtml(formatRunDuration(log.runMs || 0))}</span>
                 </div>
@@ -6914,7 +7157,7 @@ function smartGroupBodyHtml(node){
             const canDelete = ref.nodeId === node.id;
             return `<div class="smart-group-card has-thumbs">
                 <div class="smart-group-summary"><i data-lucide="group"></i><span>${escapeHtml(summary)}</span></div>
-                <div class="image-wrap smart-group-single-thumb ${selectedImage.nodeId === ref.nodeId && Number(selectedImage.index) === Number(ref.index) ? 'image-selected' : ''}" data-ref-node-id="${escapeAttr(ref.nodeId)}" data-ref-image-index="${ref.index}" data-image-index="${ref.index}" data-media-signature="${escapeAttr(`${mediaKindForItem(ref.item)}:${ref.item?.url || ''}`)}" style="--node-img-w:${innerW}px;--node-img-h:${innerH}px">${singleMediaHtml(ref.item, innerW, innerH)}${imageResolutionBadgeHtml(ref.item)}${canDelete ? `<button class="mini-x image-delete" type="button" data-image-index="${ref.index}" title="${escapeHtml(tr('smart.deleteImage'))}"><i data-lucide="trash-2"></i></button>` : ''}</div>
+                <div class="image-wrap smart-group-single-thumb ${selectedImage.nodeId === ref.nodeId && Number(selectedImage.index) === Number(ref.index) ? 'image-selected' : ''}" data-ref-node-id="${escapeAttr(ref.nodeId)}" data-ref-image-index="${ref.index}" data-image-index="${ref.index}" data-media-signature="${escapeAttr(`${mediaKindForItem(ref.item)}:${ref.item?.url || ''}`)}" style="--node-img-w:${innerW}px;--node-img-h:${innerH}px">${singleMediaHtml(ref.item, innerW, innerH)}${imageNameBadgeHtml(ref.item)}${imageResolutionBadgeHtml(ref.item)}${canDelete ? `<button class="mini-x image-delete" type="button" data-image-index="${ref.index}" title="${escapeHtml(tr('smart.deleteImage'))}"><i data-lucide="trash-2"></i></button>` : ''}</div>
             </div>`;
         }
         const groupMaxVisibleRows = (groupThumbLayout.compactMembers || []).length ? Number(groupThumbLayout.rows || 1) : SMART_GROUP_MAX_VISIBLE_ROWS;
@@ -6924,7 +7167,7 @@ function smartGroupBodyHtml(node){
             <div class="smart-group-summary"><i data-lucide="group"></i><span>${escapeHtml(summary)}</span></div>
             <div class="thumb-grid smart-group-thumb-grid" data-thumb-scroll="1" style="--thumb-cols:${groupThumbLayout.cols}; --thumb-size:${groupThumbLayout.thumb}px; --thumb-max-height:${maxHeight}px">${refThumbs.map(ref => {
                 const canDelete = ref.nodeId === node.id;
-                return `<div class="thumb-item ${selectedImage.nodeId === ref.nodeId && Number(selectedImage.index) === Number(ref.index) ? 'image-selected' : ''}" data-ref-node-id="${escapeAttr(ref.nodeId)}" data-ref-image-index="${ref.index}" data-image-index="${ref.index}" data-media-signature="${escapeAttr(`${mediaKindForItem(ref.item)}:${ref.item?.url || ''}`)}">${thumbMediaHtml(ref.item)}${imageResolutionBadgeHtml(ref.item)}${canDelete ? `<button class="mini-x image-delete" type="button" data-image-index="${ref.index}" title="${escapeHtml(tr('smart.deleteImage'))}"><i data-lucide="trash-2"></i></button>` : ''}</div>`;
+                return `<div class="thumb-item ${selectedImage.nodeId === ref.nodeId && Number(selectedImage.index) === Number(ref.index) ? 'image-selected' : ''}" data-ref-node-id="${escapeAttr(ref.nodeId)}" data-ref-image-index="${ref.index}" data-image-index="${ref.index}" data-media-signature="${escapeAttr(`${mediaKindForItem(ref.item)}:${ref.item?.url || ''}`)}">${thumbMediaHtml(ref.item)}${imageNameBadgeHtml(ref.item)}${imageResolutionBadgeHtml(ref.item)}${canDelete ? `<button class="mini-x image-delete" type="button" data-image-index="${ref.index}" title="${escapeHtml(tr('smart.deleteImage'))}"><i data-lucide="trash-2"></i></button>` : ''}</div>`;
             }).join('')}</div>
         </div>`;
     }
@@ -6958,9 +7201,9 @@ function nodeBodyHtml(node, layout){
     if(imgs.length > 1){
         const visibleRows = Math.max(1, Math.min(MEDIA_GROUP_MAX_VISIBLE_ROWS, Number(layout.visibleRows || layout.rows || 1)));
         const maxHeight = visibleRows * Number(layout.thumb || 96) + Math.max(0, visibleRows - 1) * 8;
-        return `<div class="thumb-grid" data-thumb-scroll="1" style="--thumb-cols:${layout.cols}; --thumb-size:${layout.thumb}px; --thumb-max-height:${maxHeight}px">${imgs.map((img, i) => `<div class="thumb-item ${selectedImage.nodeId === node.id && selectedImage.index === i ? 'image-selected' : ''}" data-image-index="${i}" data-media-signature="${escapeAttr(`${mediaKindForItem(img)}:${img?.url || ''}`)}">${thumbMediaHtml(img)}${imageResolutionBadgeHtml(img)}<button class="mini-x image-delete" type="button" data-image-index="${i}" title="${escapeHtml(tr('smart.deleteImage'))}"><i data-lucide="trash-2"></i></button></div>`).join('')}</div>`;
+        return `<div class="thumb-grid" data-thumb-scroll="1" style="--thumb-cols:${layout.cols}; --thumb-size:${layout.thumb}px; --thumb-max-height:${maxHeight}px">${imgs.map((img, i) => `<div class="thumb-item has-outside-image-name ${selectedImage.nodeId === node.id && selectedImage.index === i ? 'image-selected' : ''}" data-image-index="${i}" data-media-signature="${escapeAttr(`${mediaKindForItem(img)}:${img?.url || ''}`)}">${thumbMediaHtml(img)}${imageNameBadgeHtml(img, {outside:true})}${imageResolutionBadgeHtml(img)}<button class="mini-x image-delete" type="button" data-image-index="${i}" title="${escapeHtml(tr('smart.deleteImage'))}"><i data-lucide="trash-2"></i></button></div>`).join('')}</div>`;
     }
-    if(imgs[0]) return `<div class="image-wrap ${selectedImage.nodeId === node.id && selectedImage.index === 0 ? 'image-selected' : ''}" data-image-index="0" data-media-signature="${escapeAttr(`${mediaKindForItem(imgs[0])}:${imgs[0]?.url || ''}`)}" style="--node-img-w:${layout.width}px;--node-img-h:${layout.height}px">${singleMediaHtml(imgs[0], layout.width, layout.height)}${imageResolutionBadgeHtml(imgs[0])}<button class="mini-x image-delete" type="button" data-image-index="0" title="${escapeHtml(tr('smart.deleteImage'))}"><i data-lucide="trash-2"></i></button></div>`;
+    if(imgs[0]) return `<div class="image-wrap has-outside-image-name ${selectedImage.nodeId === node.id && selectedImage.index === 0 ? 'image-selected' : ''}" data-image-index="0" data-media-signature="${escapeAttr(`${mediaKindForItem(imgs[0])}:${imgs[0]?.url || ''}`)}" style="--node-img-w:${layout.width}px;--node-img-h:${layout.height}px">${singleMediaHtml(imgs[0], layout.width, layout.height)}${imageNameBadgeHtml(imgs[0], {outside:true})}${imageResolutionBadgeHtml(imgs[0])}<button class="mini-x image-delete" type="button" data-image-index="0" title="${escapeHtml(tr('smart.deleteImage'))}"><i data-lucide="trash-2"></i></button></div>`;
     return `<div class="node-drop" data-upload-action="files">
         <span class="upload-node-main"><i data-lucide="upload-cloud"></i></span>
         <span class="upload-node-title">${escapeHtml(tr('smart.createImportNode'))}</span>
@@ -7155,8 +7398,9 @@ function hideRunTimerForNode(node){
 }
 function refreshRunTimerPills(){
     const active = nodes.some(n => n.type !== 'smart-prompt' && !n.runTimerHidden && (n.pending || n.running || n.jimengPending || n.runFinishedAt));
+    const nodeIndex = new Map(nodes.map(node => [node.id, node]));
     document.querySelectorAll('[data-run-timer]').forEach(el => {
-        const node = nodes.find(n => n.id === el.dataset.runTimer);
+        const node = nodeIndex.get(el.dataset.runTimer);
         if(!node || node.runTimerHidden || node.type === 'smart-prompt') {
             el.remove();
             return;
@@ -7167,11 +7411,11 @@ function refreshRunTimerPills(){
     if(active && !runTimerInterval) runTimerInterval = setInterval(refreshRunTimerPills, 1000);
     if(!active && runTimerInterval){ clearInterval(runTimerInterval); runTimerInterval = null; }
 }
-function rememberInlineVideoActivations(){
+function rememberInlineVideoActivations(nodeIndex=new Map(nodes.map(node => [node.id, node]))){
     world.querySelectorAll('.image-node [data-image-index] video[data-inline-video-active="1"]').forEach(video => {
         const nodeEl = video.closest('.image-node');
         const itemEl = video.closest('[data-image-index]');
-        const node = nodes.find(n => n.id === nodeEl?.dataset.id);
+        const node = nodeIndex.get(nodeEl?.dataset.id);
         const index = Number(itemEl?.dataset.imageIndex ?? 0);
         const image = node?.images?.[index];
         if(image && mediaKindForItem(image) === 'video') image._inlineVideoActive = true;
@@ -7179,7 +7423,8 @@ function rememberInlineVideoActivations(){
 }
 function render(){
     if(smartWorkflowTransferModal?.classList.contains('open')) updateSmartWorkflowTransferMeta();
-    rememberInlineVideoActivations();
+    const nodeIndex = new Map(nodes.map(node => [node.id, node]));
+    rememberInlineVideoActivations(nodeIndex);
     world.classList.toggle('smart-multi-selected', selectedNodeIds().length > 1);
     const composerEl = composer;
     const mediaStates = captureMediaPlaybackStates();
@@ -7188,7 +7433,7 @@ function render(){
     const promptHadFocus = document.activeElement === promptInput;
     const reusableNodes = new Map();
     world.querySelectorAll('.image-node').forEach(el => {
-        const node = nodes.find(n => n.id === el.dataset.id);
+        const node = nodeIndex.get(el.dataset.id);
         if(smartNodeHasLiveMedia(node)) reusableNodes.set(node.id, el);
     });
     const nodeHtmlEntries = nodes
@@ -7233,9 +7478,8 @@ function render(){
     const tpl = document.createElement('template');
     tpl.innerHTML = nodeHtmlEntries.map(entry => entry.html).join('');
     const renderedNodeEls = new Map();
-    nodeHtmlEntries.forEach(entry => {
-        const fresh = tpl.content.querySelector(`.image-node[data-id="${CSS.escape(entry.node.id)}"]`);
-        if(fresh) renderedNodeEls.set(entry.node.id, fresh);
+    tpl.content.querySelectorAll('.image-node[data-id]').forEach(fresh => {
+        renderedNodeEls.set(fresh.dataset.id, fresh);
     });
     const keepEls = new Set();
     reusableNodes.forEach(el => keepEls.add(el));
@@ -7246,7 +7490,7 @@ function render(){
     // 用户正在提示词框输入时不要移动 composer:移动 DOM 会打断输入法合成、中断输入。
     // composer 已在 keepEls 中(未被移除),不重排也不影响显示(z-index 固定)。
     if(composerEl && !promptHadFocus) world.appendChild(composerEl);
-    world.insertAdjacentHTML('beforeend', renderConnections());
+    world.insertAdjacentHTML('beforeend', renderConnections(nodeIndex));
     nodeHtmlEntries.forEach(entry => {
         const fresh = renderedNodeEls.get(entry.node.id);
         if(!fresh) return;
@@ -7258,13 +7502,14 @@ function render(){
         }
     });
     restoreMediaPlaybackStates(mediaStates);
-    bindNodeEvents();
+    bindNodeEvents(nodeIndex);
     bindConnectionEvents();
     updateComposer();
     renderMinimap();
     if(window.lucide) lucide.createIcons();
     bindSmartPreviewImageFallbacks(world);
-    measureSmartNodeImages();
+    syncSmartSelectedImageResolution(world);
+    measureSmartNodeImages(nodeIndex);
     refreshRunTimerPills();
     return;
     world.innerHTML = '';
@@ -7305,14 +7550,14 @@ function render(){
     measureSmartNodeImages();
     refreshRunTimerPills();
 }
-function measureSmartNodeImages(){
+function measureSmartNodeImages(nodeIndex=new Map(nodes.map(node => [node.id, node]))){
     world.querySelectorAll('.image-node img,.image-node video').forEach(imgEl => {
         const nodeEl = imgEl.closest('.image-node');
         const itemEl = imgEl.closest('[data-image-index]');
-        const containerNode = nodes.find(n => n.id === nodeEl?.dataset.id);
+        const containerNode = nodeIndex.get(nodeEl?.dataset.id);
         const targetNodeId = itemEl?.dataset.refNodeId || nodeEl?.dataset.id;
         const index = Number(itemEl?.dataset.refImageIndex ?? itemEl?.dataset.imageIndex ?? 0);
-        const node = nodes.find(n => n.id === targetNodeId);
+        const node = nodeIndex.get(targetNodeId);
         const image = node?.images?.[index];
         if(imgEl.tagName?.toLowerCase() === 'img' && image?.url) bindImageProxyFallback(imgEl, image);
         if(!node || !image || image.natural_w || image.natural_h) return;
@@ -7821,10 +8066,10 @@ function pickMediaForSmartNode(nodeId){
     document.body.appendChild(input);
     input.click();
 }
-function bindNodeEvents(){
+function bindNodeEvents(nodeIndex=new Map(nodes.map(node => [node.id, node]))){
     world.querySelectorAll('.image-node').forEach(el => {
         const id = el.dataset.id;
-        const nodeForControls = nodes.find(n => n.id === id);
+        const nodeForControls = nodeIndex.get(id);
         if(nodeForControls?.type === 'smart-prompt') bindPromptNodeControls(el, nodeForControls);
         if(nodeForControls?.type === 'smart-loop') bindLoopNodeControls(el, nodeForControls);
         if(nodeForControls?.type === 'smart-group') {
@@ -7840,7 +8085,7 @@ function bindNodeEvents(){
         el.onclick = e => {
             e.stopPropagation();
             if(Date.now() < suppressNodeClickUntil) return;
-            const node = nodes.find(n => n.id === id);
+            const node = nodeIndex.get(id);
             hideRunTimerForNode(node);
             const alreadySelected = selectedId === id && selectedIds.length === 0 && selectedImage.nodeId === '';
             selectedId = id;
@@ -7852,7 +8097,8 @@ function bindNodeEvents(){
                 updateComposer();
                 return;
             }
-            render();
+            syncSelectionUi();
+            updateComposer();
         };
         if(nodeForControls?.type !== 'smart-group') el.ondblclick = e => e.stopPropagation();
         const nodeDrop = el.querySelector('.node-drop');
@@ -7863,7 +8109,7 @@ function bindNodeEvents(){
         }, true);
         nodeDrop?.addEventListener('click', e => {
             e.preventDefault(); e.stopPropagation();
-            hideRunTimerForNode(nodes.find(n => n.id === id));
+            hideRunTimerForNode(nodeIndex.get(id));
             selectedId = id;
             selectedIds = [];
             selectedImage = {nodeId:'', index:-1};
@@ -7923,6 +8169,29 @@ function bindNodeEvents(){
                 deleteImage(id, Number(btn.dataset.imageIndex));
             });
         });
+        el.querySelectorAll('.image-name-badge').forEach(badge => {
+            const item = badge.closest('[data-image-index]');
+            const targetNodeId = item?.dataset.refNodeId || id;
+            const imageIndex = Number(item?.dataset.refImageIndex ?? item?.dataset.imageIndex ?? 0);
+            badge.addEventListener('mousedown', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+            }, true);
+            badge.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+            }, true);
+            badge.addEventListener('dblclick', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                clearImageClickTimer();
+                suppressImageClickUntil = Date.now() + 260;
+                renameSmartNodeImage(targetNodeId, imageIndex);
+            }, true);
+        });
         el.querySelectorAll('.smart-video-play').forEach(btn => {
             btn.addEventListener('mousedown', e => {
                 e.preventDefault();
@@ -7936,7 +8205,7 @@ function bindNodeEvents(){
                 const item = btn.closest('[data-image-index]');
                 const targetNodeId = item?.dataset.refNodeId || id;
                 const imageIndex = Number(item?.dataset.refImageIndex ?? item?.dataset.imageIndex ?? 0);
-                const owner = nodes.find(n => n.id === targetNodeId);
+                const owner = nodeIndex.get(targetNodeId);
                 if(mediaKindForItem(owner?.images?.[imageIndex] || {}) !== 'video') return;
                 clearImageClickTimer();
                 suppressImageClickUntil = Date.now() + 260;
@@ -7948,7 +8217,7 @@ function bindNodeEvents(){
             const thumbTarget = () => {
                 const targetNodeId = item.dataset.refNodeId || id;
                 const imageIndex = Number(item.dataset.refImageIndex ?? item.dataset.imageIndex ?? 0);
-                const owner = nodes.find(n => n.id === targetNodeId);
+                const owner = nodeIndex.get(targetNodeId);
                 return {targetNodeId, imageIndex, owner, image:owner?.images?.[imageIndex]};
             };
             item.setAttribute('draggable', 'false');
@@ -7957,7 +8226,7 @@ function bindNodeEvents(){
             });
             item.addEventListener('mousedown', e => {
                 if(e.target.closest('video,audio')) return;
-                if(e.button !== 0 || e.target.closest('.image-delete')) return;
+                if(e.button !== 0 || e.target.closest('.image-delete,.image-name-badge')) return;
                 if(e.detail < 2) return;
                 e.preventDefault();
                 e.stopPropagation();
@@ -7976,13 +8245,13 @@ function bindNodeEvents(){
             }, true);
             item.addEventListener('click', e => {
                 if(e.target.closest('video,audio')) return;
-                if(e.target.closest('.image-delete')) return;
+                if(e.target.closest('.image-delete,.image-name-badge')) return;
                 e.preventDefault();
                 e.stopPropagation();
                 e.stopImmediatePropagation();
                 if(Date.now() < suppressImageClickUntil) return;
                 const target = thumbTarget();
-                const owner = nodes.find(n => n.id === id);
+                const owner = nodeIndex.get(id);
                 if(mediaKindForItem(target.image || {}) === 'video'){
                     clearImageClickTimer();
                     suppressImageClickUntil = Date.now() + 260;
@@ -8014,7 +8283,7 @@ function bindNodeEvents(){
             });
         item.addEventListener('dblclick', e => {
             if(e.target.closest('video,audio')) return;
-            if(e.target.closest('.image-delete')) return;
+            if(e.target.closest('.image-delete,.image-name-badge')) return;
             e.preventDefault();
             e.stopPropagation();
             e.stopImmediatePropagation();
@@ -8036,7 +8305,7 @@ function bindNodeEvents(){
                 if(e.target.closest('video,audio')) return;
                 if(e.button !== 0 || e.target.closest('.mini-x')) return;
                 if(e.detail >= 2) return;
-                const node = nodes.find(n => n.id === id);
+                const node = nodeIndex.get(id);
                 const refNodeId = item.dataset.refNodeId || '';
                 if(refNodeId && refNodeId !== id) return;
                 if(!node) return;
@@ -8052,7 +8321,7 @@ function bindNodeEvents(){
         el.querySelector('.node-resize-handle')?.addEventListener('mousedown', e => {
             if(e.button !== 0) return;
             e.preventDefault(); e.stopPropagation();
-            const node = nodes.find(n => n.id === id);
+            const node = nodeIndex.get(id);
             if(!node) return;
             const rect = nodeRect(node);
             resizeState = {id, startX:e.clientX, startY:e.clientY, startW:rect.width, startH:rect.height};
@@ -8082,16 +8351,19 @@ function bindNodeEvents(){
             e.preventDefault(); e.stopPropagation();
             window.getSelection?.()?.removeAllRanges?.();
             if(document.activeElement?.blur) document.activeElement.blur();
-            let node = nodes.find(n => n.id === id);
+            let node = nodeIndex.get(id);
             if(!node) return;
-            if(e.altKey) node = duplicateForAltDrag(node);
+            if(e.altKey){
+                node = duplicateForAltDrag(node, e.shiftKey);
+                nodeIndex.set(node.id, node);
+            }
             let dragIds = selectedIds.includes(node.id) ? selectedIds.slice() : [node.id];
             if(isSmartGroupNode(node)){
                 const memberIds = smartGroupMembers(node).map(member => member.id);
                 dragIds = Array.from(new Set([...dragIds, ...memberIds]));
             }
             const group = dragIds.map(dragId => {
-                const n = nodes.find(x => x.id === dragId);
+                const n = nodeIndex.get(dragId);
                 return n ? {id:n.id, ox:Number(n.x) || 0, oy:Number(n.y) || 0} : null;
             }).filter(Boolean);
             dragState = {id:node.id, startX:e.clientX, startY:e.clientY, ox:node.x || 0, oy:node.y || 0, group, groupIds:group.map(item => item.id), ctrlGroup:Boolean(e.ctrlKey)};
@@ -8327,6 +8599,24 @@ function deleteImage(id, imageIndex){
     if(node.images.length <= 1) node.title = 'Image';
     if(selectedImage.nodeId === id) selectedImage = {nodeId:id, index:Math.min(selectedImage.index, node.images.length - 1)};
     if(selectedImage.index < 0) selectedImage = {nodeId:'', index:-1};
+    render();
+    scheduleSave();
+}
+async function renameSmartNodeImage(nodeId, imageIndex){
+    const node = nodes.find(n => n.id === nodeId);
+    const index = Math.max(0, Number(imageIndex) || 0);
+    const image = node?.images?.[index];
+    if(!node || !image) return;
+    const current = imageNameLabel(image);
+    const name = await openAssetNameDialog({title:'重命名图片', value:current, placeholder:'图片名称', cancelValue:null});
+    if(name === null) return;
+    const next = String(name || '').trim();
+    if(!next || next === current) return;
+    pushUndo();
+    image.name = next;
+    selectedId = node.id;
+    selectedIds = [];
+    selectedImage = {nodeId:node.id, index};
     render();
     scheduleSave();
 }
@@ -8653,7 +8943,7 @@ function setImageEditMode(mode, userTouched=false){
     if(userTouched) imageEditModeTouched = true;
     const prev = imageEditMode;
     if(mode !== 'brush') removeEditTextInlineEditor(true);
-    imageEditMode = ['preview','crop','outpaint','mask','brush','grid'].includes(mode) ? mode : 'preview';
+    imageEditMode = ['preview','crop','outpaint','mask','brush','resize','grid'].includes(mode) ? mode : 'preview';
     const cropCanvasEl = document.getElementById('cropCanvas');
     const previewStageEl = document.getElementById('previewStage');
     const editStageEl = document.getElementById('imageEditStage');
@@ -8681,6 +8971,7 @@ function setImageEditMode(mode, userTouched=false){
     }
     cropCanvasEl.classList.toggle('mask-mode', imageEditMode === 'mask');
     cropCanvasEl.classList.toggle('brush-mode', imageEditMode === 'brush');
+    cropCanvasEl.classList.toggle('resize-mode', imageEditMode === 'resize');
     cropCanvasEl.classList.toggle('grid-mode', imageEditMode === 'grid');
     cropCanvasEl.classList.toggle('outpaint-mode', imageEditMode === 'outpaint');
     syncGridCustomCursor();
@@ -8689,10 +8980,12 @@ function setImageEditMode(mode, userTouched=false){
     document.getElementById('imageCropTools')?.classList.toggle('active', imageEditMode === 'crop');
     document.getElementById('imageMaskTools').classList.toggle('active', imageEditMode === 'mask');
     document.getElementById('imageBrushTools').classList.toggle('active', imageEditMode === 'brush');
+    document.getElementById('imageResizeTools')?.classList.toggle('active', imageEditMode === 'resize');
     document.getElementById('imageGridTools').classList.toggle('active', imageEditMode === 'grid');
     if(imageEditMode === 'grid' && gridOperationMode === 'join' && !canGridJoinCurrentNode()) gridOperationMode = 'split';
     syncGridOperationControls();
     syncGridGapValue();
+    syncImageResizeControls();
     const applyBtn = document.getElementById('imageEditApplyBtn');
     document.getElementById('compareToggleBtn').style.display = isPreview && !isVideoPreview ? 'inline-flex' : 'none';
     document.getElementById('panoramaToggleBtn').style.display = isPreview && !isVideoPreview ? 'inline-flex' : 'none';
@@ -8707,14 +9000,20 @@ function setImageEditMode(mode, userTouched=false){
         ensureImageEditBaseSize(true);
         applyImageEditZoom();
         applyBtn.style.display = '';
-        const icon = imageEditMode === 'crop' ? 'crop' : imageEditMode === 'outpaint' ? 'expand' : imageEditMode === 'mask' ? 'brush' : imageEditMode === 'brush' ? 'paintbrush' : 'grid-3x3';
-        const labelKey = imageEditMode === 'crop' ? 'canvas.applyCrop' : imageEditMode === 'outpaint' ? 'canvas.applyOutpaint' : imageEditMode === 'mask' ? 'canvas.applyMask' : imageEditMode === 'brush' ? 'canvas.applyBrush' : 'canvas.applyGrid';
-        const titleKey = imageEditMode === 'crop' ? 'canvas.cropImage' : imageEditMode === 'outpaint' ? 'canvas.outpaintImage' : imageEditMode === 'mask' ? 'canvas.maskEdit' : imageEditMode === 'brush' ? 'canvas.brushEdit' : 'canvas.modeGrid';
-        const subKey = imageEditMode === 'crop' ? 'canvas.cropHint' : imageEditMode === 'outpaint' ? 'canvas.outpaintHint' : imageEditMode === 'mask' ? 'canvas.maskHint2' : imageEditMode === 'brush' ? 'canvas.brushHint' : 'canvas.gridHint';
-        document.getElementById('imageEditTitle').textContent = tr(titleKey);
-        document.getElementById('imageEditSub').textContent = tr(subKey);
-        const applyLabel = imageEditMode === 'grid' && gridOperationMode === 'join' ? '输出拼接' : tr(labelKey);
-        applyBtn.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4"></i><span>${applyLabel}</span>`;
+        if(imageEditMode === 'resize'){
+            document.getElementById('imageEditTitle').textContent = '缩放图片';
+            document.getElementById('imageEditSub').textContent = '选择缩小倍数，应用会替换当前原图';
+            applyBtn.innerHTML = `<i data-lucide="minimize-2" class="w-4 h-4"></i><span>应用缩放</span>`;
+        } else {
+            const icon = imageEditMode === 'crop' ? 'crop' : imageEditMode === 'outpaint' ? 'expand' : imageEditMode === 'mask' ? 'brush' : imageEditMode === 'brush' ? 'paintbrush' : 'grid-3x3';
+            const labelKey = imageEditMode === 'crop' ? 'canvas.applyCrop' : imageEditMode === 'outpaint' ? 'canvas.applyOutpaint' : imageEditMode === 'mask' ? 'canvas.applyMask' : imageEditMode === 'brush' ? 'canvas.applyBrush' : 'canvas.applyGrid';
+            const titleKey = imageEditMode === 'crop' ? 'canvas.cropImage' : imageEditMode === 'outpaint' ? 'canvas.outpaintImage' : imageEditMode === 'mask' ? 'canvas.maskEdit' : imageEditMode === 'brush' ? 'canvas.brushEdit' : 'canvas.modeGrid';
+            const subKey = imageEditMode === 'crop' ? 'canvas.cropHint' : imageEditMode === 'outpaint' ? 'canvas.outpaintHint' : imageEditMode === 'mask' ? 'canvas.maskHint2' : imageEditMode === 'brush' ? 'canvas.brushHint' : 'canvas.gridHint';
+            document.getElementById('imageEditTitle').textContent = tr(titleKey);
+            document.getElementById('imageEditSub').textContent = tr(subKey);
+            const applyLabel = imageEditMode === 'grid' && gridOperationMode === 'join' ? '输出拼接' : tr(labelKey);
+            applyBtn.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4"></i><span>${applyLabel}</span>`;
+        }
         if(imageEditMode === 'crop'){
             requestAnimationFrame(() => {
                 resetCropBox();
@@ -8729,7 +9028,7 @@ function setImageEditMode(mode, userTouched=false){
     }
     resizeEditDrawCanvas();
     if(imageEditMode === 'grid') refreshGridSplitPreview();
-    else if(imageEditMode === 'crop' || imageEditMode === 'outpaint' || prev === 'grid') clearEditDrawing(true);
+    else if(imageEditMode === 'crop' || imageEditMode === 'resize' || imageEditMode === 'outpaint' || prev === 'grid') clearEditDrawing(true);
     syncEditDrawingHistoryButtons();
     syncBrushToolButtons();
     syncTextToolState(true);
@@ -8874,6 +9173,7 @@ function renderPanoramaFrame(){
     panoramaState.animationId = requestAnimationFrame(renderPanoramaFrame);
 }
 function startPanoramaLoop(){
+    if(!smartRouteActive || document.hidden) return;
     if(panoramaState.animationId) cancelAnimationFrame(panoramaState.animationId);
     panoramaState.animationId = requestAnimationFrame(renderPanoramaFrame);
 }
@@ -9215,7 +9515,7 @@ function refreshComparePanel(){
         return;
     }
     const onCurrentLoaded = () => {
-        rememberPreviewImageResolution();
+        if(currentImg.dataset.previewQuick !== '1') rememberPreviewImageResolution();
         syncPreviewFrameSize();
         updatePreviewMetaHint();
     };
@@ -9269,9 +9569,26 @@ function refreshComparePanel(){
         currentImg.src = fallback;
     };
     const previewSrc = displayMediaUrl(editing.image || curUrl);
-    if(currentImg.getAttribute('src') !== previewSrc) {
+    const quickPreviewSrc = smartMediaPreviewUrl(editing.image || curUrl, 1536);
+    const previewToken = `${editing.node?.id || ''}:${editing.index ?? 0}:${Date.now()}`;
+    currentImg.dataset.previewSrcToken = previewToken;
+    const loadFullPreview = () => {
+        if(imageEditMode !== 'preview' || !imageEditModal.classList.contains('open')) return;
+        if(currentImg.dataset.previewSrcToken !== previewToken) return;
+        currentImg.dataset.previewQuick = '';
+        if(currentImg.getAttribute('src') !== previewSrc) currentImg.src = previewSrc;
+    };
+    if(quickPreviewSrc && quickPreviewSrc !== previewSrc){
         currentImg.dataset.proxyFallbackTried = '';
+        currentImg.dataset.previewQuick = '1';
+        if(currentImg.getAttribute('src') !== quickPreviewSrc) currentImg.src = quickPreviewSrc;
+        requestAnimationFrame(() => setTimeout(loadFullPreview, 120));
+    } else if(currentImg.getAttribute('src') !== previewSrc) {
+        currentImg.dataset.proxyFallbackTried = '';
+        currentImg.dataset.previewQuick = '';
         currentImg.src = previewSrc;
+    } else {
+        currentImg.dataset.previewQuick = '';
     }
     if(currentImg.complete && currentImg.naturalWidth) requestAnimationFrame(onCurrentLoaded);
     const sources = previewCompareSources();
@@ -9990,6 +10307,55 @@ function syncGridCustomUndoBtn(){
     btn.disabled = gridCustomHistory.length === 0;
     btn.style.opacity = gridCustomHistory.length === 0 ? '0.4' : '1';
 }
+function clampImageResizeScale(value){
+    const num = Number(value);
+    if(!Number.isFinite(num)) return 0.5;
+    return Math.max(0.05, Math.min(1, Math.round(num * 100) / 100));
+}
+function imageResizeDimensions(){
+    const img = document.getElementById('cropImage');
+    const sourceW = Math.max(1, Math.round(Number(img?.naturalWidth || 0)));
+    const sourceH = Math.max(1, Math.round(Number(img?.naturalHeight || 0)));
+    const scale = clampImageResizeScale(imageResizeScale);
+    return {
+        sourceW,
+        sourceH,
+        scale,
+        targetW:Math.max(1, Math.round(sourceW * scale)),
+        targetH:Math.max(1, Math.round(sourceH * scale))
+    };
+}
+function syncImageResizeControls(){
+    imageResizeScale = clampImageResizeScale(imageResizeScale);
+    const range = document.getElementById('imageResizeScaleRange');
+    const input = document.getElementById('imageResizeScaleInput');
+    const label = document.getElementById('imageResizeResolution');
+    const overlay = document.getElementById('resizeResolutionOverlay');
+    const dims = imageResizeDimensions();
+    const text = `${dims.targetW}×${dims.targetH}`;
+    if(range && Number(range.value) !== dims.scale) range.value = String(dims.scale);
+    if(input && Number(input.value) !== dims.scale) input.value = String(dims.scale);
+    if(label) label.textContent = text;
+    if(overlay) overlay.textContent = text;
+}
+function setImageResizeScale(value){
+    imageResizeScale = clampImageResizeScale(value);
+    syncImageResizeControls();
+}
+async function resizedImageBlobFromEditor(){
+    const img = document.getElementById('cropImage');
+    if(!img?.naturalWidth || !img?.naturalHeight) return null;
+    const dims = imageResizeDimensions();
+    const canvasEl = document.createElement('canvas');
+    canvasEl.width = dims.targetW;
+    canvasEl.height = dims.targetH;
+    const ctx = canvasEl.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, 0, 0, dims.targetW, dims.targetH);
+    const blob = await new Promise(resolve => canvasEl.toBlob(resolve, 'image/png'));
+    return blob ? {blob, ...dims} : null;
+}
 function applyImageEditZoom(scaleOverride=null){
     ensureImageEditBaseSize();
     if(!imageEditBaseW) return;
@@ -10006,6 +10372,7 @@ function applyImageEditZoom(scaleOverride=null){
         clampCrop(); renderCropBox();
     }
     if(imageEditMode === 'grid') refreshGridSplitPreview();
+    syncImageResizeControls();
     syncImageEditOverflow(); updateZoomLabel();
 }
 function ensureImageEditBaseSize(force=false){
@@ -10391,7 +10758,7 @@ function openImageEditor(nodeId, imageIndex=0){
     cropState = {nodeId, imageIndex, x:0, y:0, w:0, h:0};
     gridCustomMode = false; gridCustomLines = []; gridCustomHistory = []; gridCustomDrag = null; gridCustomOrientation = 'h';
     gridOperationMode = 'split'; gridJoinLayout = null; gridJoinDrag = null; gridJoinImageCache = new Map(); gridJoinUserMoved = false; gridJoinGroupId = '';
-    imageEditZoom = 1.0; imageEditBaseW = 0; imageEditBaseH = 0; imageEditModeTouched = false;
+    imageEditZoom = 1.0; imageEditBaseW = 0; imageEditBaseH = 0; imageResizeScale = 0.5; imageEditModeTouched = false;
     cropAspectPreset = 'free'; cropAspectRatio = null; syncCropRatioButtons();
     editTextItems = []; editTextSelectedId = ''; editTextDrag = null; editTextDirty = false;
     const toggle = document.getElementById('gridCustomToggle');
@@ -10428,16 +10795,20 @@ function openImageEditor(nodeId, imageIndex=0){
         .filter(Boolean)
         .filter((u, i, arr) => u !== primaryEditorSrc && arr.indexOf(u) === i);
     let editorFallbackIndex = 0;
+    const editorSrcToken = `${nodeId}:${imageIndex}:${Date.now()}`;
+    img.dataset.editorSrcToken = editorSrcToken;
+    img.dataset.editorQuick = '';
     img.onload = () => {
         const targetImage = node.images?.[imageIndex];
         // 兜底用的是代理/缩放图，naturalWidth 不是原图真实尺寸，别污染节点的 natural_w/h。
-        if(editorFallbackIndex === 0 && targetImage && img.naturalWidth && img.naturalHeight && (!targetImage.natural_w || !targetImage.natural_h)){
+        const loadedPrimary = img.dataset.editorQuick !== '1' && img.getAttribute('src') === primaryEditorSrc;
+        if(loadedPrimary && editorFallbackIndex === 0 && targetImage && img.naturalWidth && img.naturalHeight && (!targetImage.natural_w || !targetImage.natural_h)){
             targetImage.natural_w = img.naturalWidth;
             targetImage.natural_h = img.naturalHeight;
             scheduleSave();
         }
         imageEditBaseW = img.clientWidth; imageEditBaseH = img.clientHeight;
-        updateZoomLabel(); resizeEditDrawCanvas(); resetEditDrawingHistory(); clearEditDrawing(true); resetCropBox();
+        updateZoomLabel(); syncImageResizeControls(); resizeEditDrawCanvas(); resetEditDrawingHistory(); clearEditDrawing(true); resetCropBox();
         if(!imageEditModeTouched) setImageEditMode('preview');
         else refreshComparePanel();
         if(!panoramaState.enabled) updatePreviewMetaHint();
@@ -10451,7 +10822,20 @@ function openImageEditor(nodeId, imageIndex=0){
     // 裁剪/涂抹等导出操作照常可用。而带 crossOrigin 会让浏览器对“缩略图已无 CORS 缓存的同源图”重新发起
     // CORS 请求并失败——表现就是预览先闪一下（命中缓存）随即变成破损图。
     img.removeAttribute('crossorigin');
-    img.src = primaryEditorSrc;
+    const quickEditorSrc = smartMediaPreviewUrl(image, 2048);
+    const loadFullEditorImage = () => {
+        if(!cropState || cropState.nodeId !== nodeId || cropState.imageIndex !== imageIndex) return;
+        if(!imageEditModal.classList.contains('open') || img.dataset.editorSrcToken !== editorSrcToken) return;
+        img.dataset.editorQuick = '';
+        if(img.getAttribute('src') !== primaryEditorSrc) img.src = primaryEditorSrc;
+    };
+    if(quickEditorSrc && quickEditorSrc !== primaryEditorSrc){
+        img.dataset.editorQuick = '1';
+        img.src = quickEditorSrc;
+        requestAnimationFrame(() => setTimeout(loadFullEditorImage, 120));
+    } else {
+        img.src = primaryEditorSrc;
+    }
     setImageEditMode('preview');
     updatePreviewNavButtons();
     refreshIcons();
@@ -10462,7 +10846,7 @@ function closeImageEditor(){
     document.querySelector('.image-edit-panel')?.classList.remove('video-preview-mode');
     const img = document.getElementById('cropImage');
     const previewVideo = document.getElementById('previewCurrentVideo');
-    img.onload = null; img.onerror = null; img.removeAttribute('src'); delete img.dataset.proxyFallbackTried; img.style.width = ''; img.style.height = ''; img.style.maxWidth = ''; img.style.maxHeight = '';
+    img.onload = null; img.onerror = null; img.removeAttribute('src'); delete img.dataset.proxyFallbackTried; delete img.dataset.editorSrcToken; delete img.dataset.editorQuick; img.style.width = ''; img.style.height = ''; img.style.maxWidth = ''; img.style.maxHeight = '';
     img.style.position = ''; img.style.left = ''; img.style.top = '';
     if(previewVideo){
         previewVideo.pause?.();
@@ -10475,13 +10859,13 @@ function closeImageEditor(){
     clearEditDrawing(true);
     cropState = null; cropDrag = null; editDrawState = null; resetEditDrawingHistory(); gridCustomDrag = null; gridJoinDrag = null; gridJoinLayout = null; gridJoinImageCache = new Map(); gridJoinUserMoved = false; gridOperationMode = 'split'; gridJoinGroupId = '';
     previewNavState = {nodeId:'', index:0, count:0};
-    imageEditZoom = 1.0; imageEditBaseW = 0; imageEditBaseH = 0; imageEditModeTouched = false;
+    imageEditZoom = 1.0; imageEditBaseW = 0; imageEditBaseH = 0; imageResizeScale = 0.5; imageEditModeTouched = false;
     cropAspectPreset = 'free'; cropAspectRatio = null; syncCropRatioButtons();
     disposePanoramaPreview();
     previewPanDrag = null; previewCompareDrag = false; imageEditPanDrag = null; resetPreviewTransform();
     document.getElementById('imageEditStage')?.classList.remove('overflow-x', 'overflow-y', 'preview-mode');
     const cropCanvasEl = document.getElementById('cropCanvas');
-    cropCanvasEl?.classList.remove('grid-custom-h', 'grid-custom-v', 'outpaint-mode', 'outpaint-warning', 'dragging-image', 'text-mode');
+    cropCanvasEl?.classList.remove('grid-custom-h', 'grid-custom-v', 'outpaint-mode', 'outpaint-warning', 'dragging-image', 'text-mode', 'resize-mode');
     cropCanvasEl?.classList.remove('grid-join-mode');
     document.getElementById('cropImage')?.classList.remove('grid-join-hidden');
     const joinCanvas = document.getElementById('gridJoinCanvas');
@@ -10612,10 +10996,10 @@ async function uploadImageBlobs(blobs){
     const data = await fetch('/api/ai/upload', {method:'POST', body:form}).then(r => r.json());
     return data.files || [];
 }
-function replaceEditedImage(file){
+function replaceEditedImage(file, extra={}){
     const {node, index} = currentEditImage();
     if(!node || !file) return false;
-    node.images[index] = {...(node.images[index] || {}), url:file.url, name:file.name, kind:file.kind || mediaKindForItem(file), natural_w:0, natural_h:0};
+    node.images[index] = {...(node.images[index] || {}), url:file.url, name:file.name, kind:file.kind || mediaKindForItem(file), natural_w:0, natural_h:0, ...extra};
     if((node.images || []).length === 1){ delete node.w; delete node.h; }
     selectedId = node.id; selectedImage = {nodeId:node.id, index};
     return true;
@@ -10838,11 +11222,35 @@ async function applyImageGridJoin(){
         toast('已输出拼接图片');
     }
 }
+async function applyImageResize(){
+    if(!cropState) return;
+    const {node, image} = currentEditImage();
+    if(!node || !image) return;
+    let resized = null;
+    try {
+        resized = await resizedImageBlobFromEditor();
+    } catch(err) {
+        toast('缩放失败：当前图片无法写入画布，请换成本地图片或重新上传后再试');
+        return;
+    }
+    if(!resized?.blob) return;
+    const base = safeExportFileName((downloadNameForMediaItem(image, 'image') || image.name || 'image').replace(/\.[^.]+$/, ''), 'image');
+    const suffix = `${Math.round(resized.scale * 100)}pct`;
+    const file = await uploadCroppedBlob(resized.blob, `${base}_resize_${suffix}.png`);
+    if(!file) return;
+    if(!replaceEditedImage(file, {kind:'image', role:image.role || '', natural_w:resized.targetW, natural_h:resized.targetH})){
+        return;
+    }
+    closeImageEditor();
+    render();
+    scheduleSave();
+}
 function applyImageEdit(){
     if(imageEditMode === 'preview') return;
     if(imageEditMode === 'outpaint') return applyImageOutpaint();
     if(imageEditMode === 'mask') return applyImageMask();
     if(imageEditMode === 'brush') return applyImageBrush();
+    if(imageEditMode === 'resize') return applyImageResize();
     if(imageEditMode === 'grid') return applyImageGridSplit();
     return applyImageCrop();
 }
@@ -12223,7 +12631,7 @@ function renderMentionPicker(source){
             </button>
         `).join('')}</div>` : `<div class="mention-empty">${escapeHtml(tr('smart.mentionEmpty'))}</div>`;
     const librarySelect = (mentionSource === 'asset' && assetLibs.length)
-        ? `<label class="mention-library-row"><span>${escapeHtml(tr('smart.assetLibrary'))}</span><select class="mention-library-select" data-mention-library>${assetLibs.map(lib => `<option value="${escapeHtml(lib.id)}" ${lib.id === activeAssetLibraryId ? 'selected' : ''}>${escapeHtml(lib.name || '资产库')}</option>`).join('')}</select></label>`
+        ? `<label class="mention-library-row"><span>${escapeHtml(tr('smart.assetLibrary'))}</span><select class="mention-library-select" data-mention-library>${assetLibs.map(lib => `<option value="${escapeHtml(lib.id)}" ${lib.id === activeAssetLibraryId ? 'selected' : ''}>${escapeHtml(lib.name || '素材库')}</option>`).join('')}</select></label>`
         : '';
     const folderChips = (mentionSource === 'asset' && nextAssetCats.length)
         ? nextAssetCats.map(cat => {
@@ -13150,6 +13558,13 @@ function cleanHistoryImages(images=[]){
             return true;
         });
 }
+function boundedSmartNodeImages(images=[]){
+    const clean = cleanHistoryImages(images);
+    return clean.length > SMART_NODE_MEDIA_LIMIT ? clean.slice(-SMART_NODE_MEDIA_LIMIT) : clean;
+}
+function boundedSmartHistoryImages(images=[]){
+    return cleanHistoryImages(images).slice(0, SMART_HISTORY_MEDIA_LIMIT);
+}
 function hasHistoryConnection(nodeId, groupId){
     return Boolean(nodeId && groupId && (canvas?.connections || []).some(conn => conn.from === nodeId && conn.to === groupId && (conn.kind || 'flow') === 'history'));
 }
@@ -13219,7 +13634,7 @@ function replaceOutputsToNodeWithHistory(node, additions, kind='image', meta=nul
     if(!next.length) return [];
     const history = existing.length ? ensureHistoryGroupForNode(node) : historyGroupForNode(node);
     if(history){
-        const archived = cleanHistoryImages([...existing, ...(history.images || [])]);
+        const archived = boundedSmartHistoryImages([...existing, ...(history.images || [])]);
         history.images = archived;
         history.title = '历史分组';
         history.outputKind = kind;
@@ -13254,7 +13669,7 @@ function appendOutputsToNode(node, additions, kind='image', options={}){
         return true;
     });
     if(!next.length) return [];
-    node.images = [...existing, ...next];
+    node.images = boundedSmartNodeImages([...existing, ...next]);
     markSmartNodeComplete(node);
     node.outputKind = kind;
     node.title = node.images.length > 1 ? (kind === 'video' ? 'Videos' : kind === 'audio' ? 'Audios' : kind === 'text' ? 'Texts' : 'Group') : (kind === 'video' ? 'Video' : kind === 'audio' ? 'Audio' : kind === 'text' ? 'Text' : kind === 'file' ? 'File' : 'Image');
@@ -13275,7 +13690,7 @@ function appendLoopOutputsToNode(node, additions, kind='image', ctx=smartLoopCon
         const existing = cleanHistoryImages(node.images || []);
         if(existing.length){
             const history = ensureHistoryGroupForNode(node);
-            history.images = cleanHistoryImages([...existing, ...(history.images || [])]);
+            history.images = boundedSmartHistoryImages([...existing, ...(history.images || [])]);
             history.title = '历史分组';
             history.outputKind = kind;
             history.scale = MEDIA_GROUP_DEFAULT_SCALE;
@@ -13313,26 +13728,10 @@ function loadNodePromptDraftToInput(node){
     }
 }
 async function createSmartComfyTask(payload){
-    const res = await fetch('/api/canvas-comfy-tasks', {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(payload)
-    });
-    if(!res.ok) throw new Error(await smartResponseErrorMessage(res, tr('smart.errRunFailed')));
-    return res.json();
+    throw new Error('本地生成功能已移除，请改用在线 API 生成。');
 }
 async function waitSmartComfyTaskResult(taskId){
-    if(!taskId) throw new Error(tr('smart.errRunFailed'));
-    while(true){
-        const res = await fetch(`/api/canvas-comfy-tasks/${encodeURIComponent(taskId)}`);
-        if(!res.ok) throw new Error(await smartResponseErrorMessage(res, tr('smart.errRunFailed')));
-        const data = await res.json();
-        const readyResult = data?.result || data?.outputs || data?.images || data?.videos || data?.audios || data?.texts;
-        if(readyResult && resultMediaUrls(readyResult).length) return data.result || data;
-        if(data.status === 'succeeded') return data.result || {};
-        if(data.status === 'failed') throw new Error(data.error || tr('smart.errRunFailed'));
-        await sleep(1600);
-    }
+    throw new Error('本地生成功能已移除，请改用在线 API 生成。');
 }
 async function runQueuedSmartComfyGenerate(payload){
     const task = await createSmartComfyTask(payload);
@@ -13369,7 +13768,7 @@ function buildPromptRequestForNode(node, defaultImages, ctx=smartLoopContext){
 }
 async function generateUrlsForCurrentSettings(node, prompt, refs, runSettings=settings){
     const activeSettings = runSettings || settings;
-    if(activeSettings.engine === 'comfy') return generateComfyUrlsWithSettings(activeSettings, prompt, refs);
+    if(activeSettings.engine === 'comfy') throw new Error('本地生成功能已移除，请改用在线 API 生成。');
     if(isApiLikeEngine(activeSettings.engine) && activeSettings.apiKind === 'video'){
         return {urls:await runApiVideoGeneration(prompt, refs, activeSettings), kind:'video'};
     }
@@ -13392,59 +13791,7 @@ async function generateUrlsForCurrentSettings(node, prompt, refs, runSettings=se
     return {urls, kind:mediaKindForUrls(urls, 'image')};
 }
 async function generateComfyUrlsWithSettings(runSettings, prompt, refs){
-    const allRefs = refs || [];
-    const imageRefs = imageRefsOnly(allRefs);
-    const mode = runSettings.comfyMode || 'text';
-    if(mode === 'text'){
-        const data = await runQueuedSmartComfyGenerate({prompt, width:Number(runSettings.width || 1024), height:Number(runSettings.height || 1024), workflow_json:'Z-Image.json', type:'zimage', client_id:smartClientId});
-        const urls = resultMediaUrls(data);
-        return {urls, kind:mediaKindForUrls(urls, 'image')};
-    }
-    if(mode === 'enhance'){
-        if(!imageRefs.length) throw new Error(tr('smart.errEnhanceNeedRefs'));
-        const inputName = await comfyNameForRef(imageRefs[0]);
-        const data = await runQueuedSmartComfyGenerate({workflow_json:'Z-Image-Enhance.json', type:'enhance', params:{"15":{image:inputName},"204":{value:Number(runSettings.enhanceStrength ?? 0.5)}}, client_id:smartClientId});
-        const urls = resultMediaUrls(data);
-        return {urls, kind:mediaKindForUrls(urls, 'image')};
-    }
-    if(mode === 'edit'){
-        if(!imageRefs.length) throw new Error(tr('smart.errEditNeedRefs'));
-        const names = [];
-        for(const ref of imageRefs.slice(0, 3)) names.push(await comfyNameForRef(ref));
-        const data = await runQueuedSmartComfyGenerate({prompt, workflow_json:'Flux2-Klein.json', type:'klein', params:{"168":{text:prompt},"158":{noise_seed:Math.floor(Math.random()*1000000)},"278":{image:names[0] || ""},"270":{image:names[1] || ""},"292":{image:names[2] || ""},"313":{value:Boolean(names[1])},"314":{value:Boolean(names[2])}}, client_id:smartClientId});
-        const urls = resultMediaUrls(data);
-        return {urls, kind:mediaKindForUrls(urls, 'image')};
-    }
-    const workflowName = runSettings.comfyWorkflow || comfyWorkflows[0]?.name || '';
-    if(!workflowName) throw new Error(tr('smart.errNeedWorkflow'));
-    const wf = await fetch(`/api/workflows/${encodeURIComponent(workflowName)}`).then(async r => {
-        if(!r.ok) throw new Error(await r.text());
-        return r.json();
-    });
-    const fields = wf.config?.fields || [];
-    const values = {};
-    fields.filter(f => comfyFieldKind(f) === 'prompt').forEach((field, index) => {
-        values[field.id] = index === 0 ? prompt : (field.default ?? '');
-    });
-    const assignMediaFields = async (mediaFields, mediaRefs) => {
-        for(let i = 0; i < mediaFields.length && i < mediaRefs.length; i++){
-            values[mediaFields[i].id] = await comfyNameForRef(mediaRefs[i]);
-        }
-    };
-    await assignMediaFields(fields.filter(f => comfyFieldKind(f) === 'image'), imageRefs);
-    await assignMediaFields(fields.filter(f => comfyFieldKind(f) === 'video'), videoRefsOnly(allRefs));
-    await assignMediaFields(fields.filter(f => comfyFieldKind(f) === 'audio'), audioRefsOnly(allRefs));
-    fields.filter(f => comfyFieldKind(f) === 'setting').forEach(field => {
-        if(comfyRandomEnabledField(field) && smartComfyRandomActiveFor(runSettings, field.id)){
-            values[field.id] = smartComfyRandomValue(field);
-        } else {
-            values[field.id] = runSettings.comfyParams?.[field.id] ?? field.default;
-        }
-    });
-    const result = await runQueuedSmartComfyGenerate({prompt, workflow_json:workflowName, params:comfyParamsFromWorkflowValues(wf.config || {fields:[]}, values), type:'workflow-custom', client_id:smartClientId});
-    const urls = resultMediaUrls(result);
-    const fallbackKind = result.videos?.length ? 'video' : result.audios?.length ? 'audio' : result.texts?.length ? 'text' : 'image';
-    return {urls, kind:mediaKindForUrls(urls, fallbackKind)};
+    throw new Error('本地生成功能已移除，请改用在线 API 生成。');
 }
 async function runCascadeStepIntoNode(sourceNode, targetNode, inputRefs, ctx=smartLoopContext){
     const outputNode = targetNode || sourceNode;
@@ -13599,7 +13946,7 @@ async function runLoopRoundIntoSlot(loopNode, rootNode, outputSlot, loopIndex, c
             const existing = cleanHistoryImages(outputSlot.images || []);
             if(existing.length){
                 const history = ensureHistoryGroupForNode(outputSlot);
-                history.images = cleanHistoryImages([...existing, ...(history.images || [])]);
+                history.images = boundedSmartHistoryImages([...existing, ...(history.images || [])]);
                 history.title = '历史分组';
                 history.outputKind = 'image';
                 history.scale = MEDIA_GROUP_DEFAULT_SCALE;
@@ -14030,13 +14377,6 @@ async function runGeneration(){
     }
     render();
     try {
-        if(settings.engine === 'comfy'){
-            await runComfyGeneration(pendingNode, prompt, refs, pendingNode, pendingMeta);
-            if(sourceVisualState) restoreSourceVisualState(node, sourceVisualState);
-            addSmartGenerationLog({run:runLog, outputs:pendingNode.images || [], runMs:nowMs() - runLogStart});
-            settings = previousSettings;
-            return;
-        }
         if(isApiLikeEngine(settings.engine) && settings.apiKind === 'video'){
             const outVideos = await runApiVideoGeneration(prompt, refs);
             if(!outVideos.length) throw new Error(tr('smart.errNoOutVideos'));
@@ -14325,55 +14665,7 @@ async function urlToBase64(url){
 }
 function sleep(ms){ return new Promise(resolve => setTimeout(resolve, ms)); }
 async function runComfyGeneration(node, prompt, refs, pendingNode, meta){
-    const allRefs = refs || [];
-    refs = imageRefsOnly(allRefs);
-    const mode = settings.comfyMode || 'text';
-    if(mode === 'text') return runComfyText(node, prompt, pendingNode, meta);
-    if(mode === 'enhance') return runComfyEnhance(node, refs, pendingNode, meta);
-    if(mode === 'edit') return runComfyEdit(node, prompt, refs, pendingNode, meta);
-    const workflowName = settings.comfyWorkflow || comfyWorkflows[0]?.name || '';
-    if(!workflowName) throw new Error(tr('smart.errNeedWorkflow'));
-    const wf = await fetch(`/api/workflows/${encodeURIComponent(workflowName)}`).then(async r => {
-        if(!r.ok) throw new Error(await r.text());
-        return r.json();
-    });
-    const fields = wf.config?.fields || [];
-    const values = {};
-    fields.filter(f => comfyFieldKind(f) === 'prompt').forEach((field, index) => {
-        values[field.id] = index === 0 ? prompt : (field.default ?? '');
-    });
-    const assignMediaFields = async (mediaFields, mediaRefs) => {
-        for(let i = 0; i < mediaFields.length && i < mediaRefs.length; i++){
-            values[mediaFields[i].id] = await comfyNameForRef(mediaRefs[i]);
-        }
-    };
-    await assignMediaFields(fields.filter(f => comfyFieldKind(f) === 'image'), refs);
-    await assignMediaFields(fields.filter(f => comfyFieldKind(f) === 'video'), videoRefsOnly(allRefs));
-    await assignMediaFields(fields.filter(f => comfyFieldKind(f) === 'audio'), audioRefsOnly(allRefs));
-    fields.filter(f => comfyFieldKind(f) === 'setting').forEach(field => {
-        if(comfyRandomEnabledField(field) && smartComfyRandomActive(field.id)){
-            values[field.id] = smartComfyRandomValue(field);
-        } else {
-            values[field.id] = settings.comfyParams?.[field.id] ?? field.default;
-        }
-    });
-    const result = await runQueuedSmartComfyGenerate({prompt, workflow_json:workflowName, params:comfyParamsFromWorkflowValues(wf.config || {fields:[]}, values), type:'workflow-custom', client_id:smartClientId});
-    const urls = resultMediaUrls(result);
-    if(!urls.length) throw new Error(tr('smart.errComfyNoImages'));
-    const kind = mediaKindForUrls(urls, result.videos?.length ? 'video' : result.audios?.length ? 'audio' : result.texts?.length ? 'text' : 'image');
-    const ext = kind === 'video' ? 'mp4' : kind === 'audio' ? 'mp3' : 'png';
-    const out = urls.map((url, i) => ({url, name:`comfy-${i + 1}.${ext}`, kind})).filter(x => x.url);
-    if(!out.length) throw new Error(tr('smart.errComfyEmpty'));
-    const outputUrls = out.map(o => o.url);
-    if(pendingNode){
-        finalizePendingNode(pendingNode, outputUrls, meta, kind);
-    } else {
-        const created = createNode((node.x || 0) + nodeRect(node).width + 40, node.y || 0, out);
-        attachRunMeta(created, meta);
-        addConnection(node.id, created.id);
-    }
-    clearPromptInput({preserveDraft:true});
-    scheduleSave();
+    throw new Error('本地生成功能已移除，请改用在线 API 生成。');
 }
 async function runComfyText(node, prompt, pendingNode, meta){
     const data = await runQueuedSmartComfyGenerate({prompt, width:Number(settings.width || 1024), height:Number(settings.height || 1024), workflow_json:'Z-Image.json', type:'zimage', client_id:smartClientId});
@@ -14422,22 +14714,7 @@ async function runComfyEdit(node, prompt, refs, pendingNode, meta){
     scheduleSave();
 }
 async function comfyNameForRef(ref){
-    if(ref.comfy_name) return ref.comfy_name;
-    const response = await fetch(ref.url);
-    if(!response.ok) return ref.name || ref.url;
-    const blob = await response.blob();
-    const form = new FormData();
-    form.append('files', blob, ref.name || 'smart-ref.png');
-    const data = await fetch('/api/upload', {method:'POST', body:form}).then(async r => {
-        if(!r.ok) throw new Error(await r.text());
-        return r.json();
-    });
-    const name = data.files?.[0]?.comfy_name || ref.name || ref.url;
-    const node = ref.nodeId ? nodes.find(n => n.id === ref.nodeId) : null;
-    const image = node?.images?.find(img => img.url === ref.url) || (nodes || []).flatMap(n => n.images || []).find(img => img?.url === ref.url);
-    if(image) image.comfy_name = name;
-    ref.comfy_name = name;
-    return name;
+    throw new Error('本地生成功能已移除，请改用在线 API 生成。');
 }
 function smartPendingTasks(node){
     if(!node || !Array.isArray(node.pendingTasks)) return [];
@@ -14708,7 +14985,7 @@ function finalizeSmartPendingTask(node, taskId, images, kind='image'){
         seen.add(key);
         return true;
     });
-    node.images = [...existing, ...additions];
+    node.images = boundedSmartNodeImages([...existing, ...additions]);
     if(additions.length) node.outputKind = kind;
     if(!node.pending && smartPendingTasks(node).length === 0){
         delete node.pendingTasks;
@@ -16372,6 +16649,9 @@ document.getElementById('editTextCanvas')?.addEventListener('dblclick', event =>
         refreshGridSplitPreview();
     });
 });
+['imageResizeScaleRange','imageResizeScaleInput'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', event => setImageResizeScale(event.target.value));
+});
 document.querySelectorAll('[data-panorama-ratio]').forEach(btn => {
     btn.addEventListener('click', event => {
         event.preventDefault();
@@ -16455,11 +16735,11 @@ window.addEventListener('studio-theme-change', event => applyTheme(event.detail?
 try {
     const apiChannel = new BroadcastChannel('studio-api');
     apiChannel.onmessage = async event => {
-        if(event.data?.type === 'providers-changed' || event.data?.type === 'workflows-changed' || event.data?.type === 'comfy-instances-changed'){
+        if(event.data?.type === 'providers-changed'){
             await refreshSmartConfigFromSettings();
         }
-        if(event.data?.type === 'asset_library_updated') handleAssetLibraryUpdatedMessage(event.data);
-        if(event.data?.type === 'canvas_updated') handleCanvasUpdatedMessage(event.data);
+        if(event.data?.type === 'asset_library_updated' || (event.data?.type === 'entity.changed' && event.data.topic === 'asset')) handleAssetLibraryUpdatedMessage(event.data);
+        if(event.data?.type === 'canvas_updated' || (event.data?.type === 'entity.changed' && event.data.topic === 'canvas')) handleCanvasUpdatedMessage(event.data);
     };
 } catch(e) {}
 window.addEventListener('focus', () => {
@@ -16467,12 +16747,30 @@ window.addEventListener('focus', () => {
 });
 window.addEventListener('message', event => {
     if(event.origin && event.origin !== location.origin) return;
+    if(event.data?.type === 'studio-route-active') setSmartRouteActive(event.data.active);
     if(event.data?.type === 'studio-theme') applyTheme(event.data.theme || 'light');
-    if(event.data?.type === 'providers-changed' || event.data?.type === 'workflows-changed' || event.data?.type === 'comfy-instances-changed') refreshSmartConfigFromSettings();
-    if(event.data?.type === 'asset_library_updated') handleAssetLibraryUpdatedMessage(event.data);
-    if(event.data?.type === 'canvas_updated') handleCanvasUpdatedMessage(event.data);
+    if(event.data?.type === 'providers-changed') refreshSmartConfigFromSettings();
+    if(event.data?.type === 'asset_library_updated' || (event.data?.type === 'entity.changed' && event.data.topic === 'asset')) handleAssetLibraryUpdatedMessage(event.data);
+    if(event.data?.type === 'canvas_updated' || (event.data?.type === 'entity.changed' && event.data.topic === 'canvas')) handleCanvasUpdatedMessage(event.data);
+    if(event.data?.type === 'entity.changed' && event.data.topic === 'platform') refreshSmartConfigFromSettings();
     if(event.data?.type === 'studio-lang' && window.StudioI18n) {
         window.StudioI18n.set(event.data.lang || 'zh');
+    }
+});
+window.addEventListener('pagehide', () => {
+    stopCanvasMetaPoll();
+    stopPanoramaLoop();
+    pauseSmartRouteMedia();
+});
+document.addEventListener('visibilitychange', () => setSmartRouteActive(smartRouteActive));
+window.addEventListener('canvas-realtime-message', event => {
+    const data = event.detail || {};
+    if(data.type === 'entity.changed' && data.topic === 'asset') handleAssetLibraryUpdatedMessage(data);
+    if(data.type === 'entity.changed' && data.topic === 'canvas') handleCanvasUpdatedMessage(data);
+    if(data.type === 'entity.changed' && ['platform','workflow'].includes(data.topic)) refreshSmartConfigFromSettings();
+    if(data.type === 'sync.reconnected') {
+        refreshAssetLibrarySoon(0);
+        if(canvasId) scheduleCanvasMergeReload(0);
     }
 });
 window.addEventListener('studio-lang-change', () => {

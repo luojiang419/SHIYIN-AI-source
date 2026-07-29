@@ -1,5 +1,5 @@
-:root { --bg:#f7f8fa; --panel:#fff; --soft:#f1f4f8; --line:#e8ecf2; --line-strong:#dbe1ea; --text:#0f172a; --muted:#64748b; --faint:#94a3b8; --accent:#0f172a; }
-body.studio-theme-dark, html.studio-theme-dark body { --bg:#0e1014; --panel:#1c1e26; --soft:#272a33; --line:#323540; --line-strong:#3f424d; --text:#e8e8ea; --muted:#a4adbf; --faint:#7a8497; --accent:#f5f6f8; }
+:root { --bg:#f7f1e6; --panel:#fbf5ee; --soft:#f7efe5; --line:rgba(91,74,54,.12); --line-strong:rgba(91,74,54,.24); --text:#332d28; --muted:#766f68; --faint:#9b9288; --accent:#9a6636; }
+body.studio-theme-dark, html.studio-theme-dark body { --bg:#1a1a1a; --panel:#1e1e1e; --soft:#292928; --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.16); --text:#f0eee9; --muted:#a7a6a2; --faint:#7b7a77; --accent:#3a3a39; }
 * { box-sizing:border-box; }
 html { min-height:100%; overflow-y:auto; overscroll-behavior:auto; }
 body { margin:0; min-height:100vh; overflow-y:auto; background:var(--bg); color:var(--text); font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; -webkit-overflow-scrolling:touch; overscroll-behavior:auto; }
@@ -324,6 +324,13 @@ body.show-volcengine .api-key-label { display:inline-flex !important; }
 .runninghub-config-block[hidden] { display:none !important; }
 .runninghub-config-block { display:none; gap:14px; }
 body.show-runninghub .runninghub-config-block { display:flex; }
+body.show-local-vision .api-image-model-block,
+body.show-local-vision .api-video-model-block,
+body.show-local-vision .image-request-mode-wrap,
+body.show-local-vision .image-edit-route-wrap,
+body.show-local-vision #probeAsyncBtn { display:none !important; }
+body.show-local-vision .model-grid { grid-template-columns:minmax(0,760px); }
+body.show-local-vision .api-chat-model-block { border-color:color-mix(in srgb,var(--accent) 28%,var(--line)); box-shadow:0 14px 34px rgba(15,23,42,.06); }
 .rh-paste-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; }
 .rh-paste-input { width:100%; height:40px; border:1px solid var(--line); border-radius:11px; background:var(--panel); color:var(--text); outline:none; padding:0 12px; font-size:13px; font-weight:700; }
 .rh-paste-input:focus { border-color:var(--text); }

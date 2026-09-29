@@ -4269,3 +4269,222 @@ html.studio-theme-dark .ec-batch-card-shadow {
 .ec-style-art-lookbook i:nth-child(2) { transform:rotate(-17deg); background:#e1d6b9; }
 .ec-generation-style-dialog button:focus-visible,.ec-generation-style-trigger:focus-visible { outline:3px solid #a18254; outline-offset:3px; }
 @media(max-width:480px) { .ec-generation-style-dialog { padding:20px; } .ec-generation-style-grid { grid-template-columns:1fr; } .ec-style-art { height:72px; } .ec-style-art i { height:42px; } .ec-style-art i:nth-child(2) { height:58px; } }
+
+/* 全能模式固定框架：左右操作区共用同一顶部基线，并在常见桌面高度内完整呈现。 */
+.ec-page.is-universal,
+.ec-page.is-universal.has-many-universal-references {
+    min-height:0;
+}
+.ec-page.is-universal .ec-workspace {
+    min-height:0;
+    align-items:stretch;
+}
+.ec-page.is-universal .ec-control-panel,
+.ec-page.is-universal .ec-result-panel {
+    min-height:0;
+    align-self:stretch;
+}
+.ec-page.is-universal #controlInputMount:not(:has(*)),
+.ec-page.is-universal #controlActionMount:not(:has(*)) {
+    display:none;
+}
+
+@media (min-width:600px) and (max-height:900px) {
+    .ec-page.is-universal,
+    .ec-page.is-universal.has-many-universal-references {
+        grid-template-rows:52px minmax(0,1fr);
+        gap:12px;
+        height:100%;
+        overflow:hidden;
+        padding:12px 14px 216px;
+    }
+    .ec-page.is-universal .ec-workspace {
+        overflow:hidden;
+    }
+    .ec-page.is-universal .ec-operation-tabs {
+        height:52px;
+    }
+    .ec-page.is-universal .ec-operation-tabs button {
+        height:44px;
+    }
+    .ec-page.is-universal .ec-control-panel {
+        gap:10px;
+        overflow:hidden;
+    }
+    .ec-page.is-universal .ec-model-panel-toggle {
+        min-height:42px;
+        padding:10px 12px 7px;
+    }
+    .ec-page.is-universal .ec-model-panel-heading b {
+        font-size:14px;
+    }
+    .ec-page.is-universal .ec-model-panel-body {
+        padding:0 12px 12px;
+    }
+    .ec-page.is-universal .ec-model-panel .ec-model-route-grid,
+    .ec-page.is-universal .ec-model-panel .ec-parameter-grid {
+        gap:7px 9px;
+    }
+    .ec-page.is-universal .ec-model-panel .ec-parameter-grid {
+        margin-top:7px;
+    }
+    .ec-page.is-universal .ec-model-panel .ec-field-grid label {
+        gap:4px;
+        font-size:10px;
+    }
+    .ec-page.is-universal .ec-model-panel select {
+        min-height:36px;
+        padding:0 10px;
+        border-radius:11px;
+        font-size:10px;
+    }
+    .ec-page.is-universal .ec-operation-controls {
+        gap:10px;
+        padding:11px 12px 12px;
+    }
+    .ec-page.is-universal .ec-generation-style-trigger {
+        min-height:42px;
+        margin-bottom:0;
+        padding:9px 12px;
+    }
+    .ec-page.is-universal .ec-field {
+        gap:5px;
+        font-size:10px;
+    }
+    .ec-page.is-universal .ec-field textarea.ec-universal-instruction {
+        min-height:68px;
+        height:68px;
+        resize:none;
+    }
+    .ec-page.is-universal .ec-result-panel {
+        padding:12px;
+    }
+    .ec-page.is-universal .ec-result-head {
+        min-height:24px;
+        margin:0 2px 8px;
+    }
+    .ec-universal-dock,
+    .ec-page.is-universal .ec-universal-dock,
+    .ec-page.is-universal .ec-universal-dock.has-many-references {
+        bottom:10px;
+        width:calc(100vw - 28px);
+        height:196px;
+        padding:10px 12px 11px;
+    }
+    .ec-universal-dock .ec-input-module {
+        grid-template-rows:20px minmax(0,1fr);
+    }
+    .ec-universal-dock .ec-section-head {
+        margin-bottom:5px;
+    }
+    .ec-universal-dock .ec-input-slots,
+    .ec-universal-dock.has-many-references .ec-input-slots {
+        grid-auto-rows:142px;
+        gap:8px;
+    }
+    .ec-universal-dock .ec-universal-reference,
+    .ec-universal-dock.has-many-references .ec-universal-reference {
+        grid-template-rows:101px 33px;
+        gap:7px;
+        height:141px;
+        min-height:141px;
+    }
+    .ec-universal-dock .ec-universal-reference .ec-upload-slot,
+    .ec-universal-dock.has-many-references .ec-universal-reference .ec-upload-slot,
+    .ec-universal-dock .ec-universal-reference .ec-upload-empty,
+    .ec-universal-dock.has-many-references .ec-universal-reference .ec-upload-empty,
+    .ec-universal-dock .ec-universal-reference .ec-upload-image-trigger,
+    .ec-universal-dock .ec-universal-reference .ec-upload-preview img {
+        height:101px;
+        min-height:101px;
+    }
+    .ec-universal-dock .ec-add-reference-action {
+        min-height:141px;
+    }
+}
+
+@media (min-width:600px) and (max-width:860px) {
+    html,
+    body {
+        overflow:hidden;
+    }
+    .ec-page.is-universal,
+    .ec-page.is-universal.has-many-universal-references {
+        height:100%;
+        min-height:0;
+        grid-template-rows:52px minmax(0,1fr);
+        gap:10px;
+        padding:10px 10px 212px;
+    }
+    .ec-page.is-universal .ec-workspace {
+        grid-template-columns:minmax(270px,42%) minmax(0,1fr);
+        grid-template-rows:minmax(0,1fr);
+        gap:10px;
+        overflow:hidden;
+    }
+    .ec-page.is-universal .ec-control-panel,
+    .ec-page.is-universal .ec-result-panel {
+        grid-column:auto;
+        grid-row:1;
+        width:100%;
+        height:100%;
+        min-height:0;
+        overflow:hidden;
+    }
+    .ec-page.is-universal .ec-universal-dock,
+    .ec-page.is-universal .ec-universal-dock.has-many-references {
+        left:10px;
+        right:10px;
+        bottom:10px;
+        width:auto;
+        height:192px;
+        flex-direction:row;
+        gap:10px;
+        padding:9px 10px 10px;
+        transform:none;
+    }
+    .ec-universal-dock-inputs {
+        min-width:0;
+        flex:1 1 auto;
+        overflow-x:auto;
+        overflow-y:hidden;
+    }
+    .ec-universal-dock-actions {
+        flex:0 0 146px;
+        min-width:146px;
+    }
+    .ec-universal-dock .ec-input-slots,
+    .ec-universal-dock.has-many-references .ec-input-slots,
+    .ec-universal-dock .ec-input-slots.has-studio-reference {
+        width:max-content;
+        min-width:100%;
+        grid-template-columns:repeat(7,112px);
+        grid-auto-flow:row;
+        grid-auto-rows:140px;
+        overflow:visible;
+    }
+    .ec-page.is-universal .ec-universal-dock .ec-generate-actions {
+        height:100%;
+        display:grid;
+        grid-template-columns:minmax(0,1fr);
+        grid-template-rows:40px minmax(0,1fr) 52px;
+        gap:8px;
+    }
+    .ec-universal-dock .ec-add-reference-action {
+        grid-column:1;
+        grid-row:1;
+        min-height:40px;
+        height:40px;
+    }
+    .ec-universal-dock .ec-generate-actions .ec-primary-button {
+        grid-column:1;
+        grid-row:3;
+        min-height:52px;
+        height:52px;
+    }
+    .ec-universal-dock .ec-generate-actions .ec-inline-error,
+    .ec-universal-dock .ec-generate-actions .ec-analysis-preview {
+        grid-column:1;
+        grid-row:2;
+    }
+}

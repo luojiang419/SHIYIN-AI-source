@@ -2396,7 +2396,7 @@ class EcommerceFrontendContractTests(unittest.TestCase):
         self.assertNotIn('id="frame-free-creation"', self.index_html)
         self.assertNotIn("switchUI(this, 'free-creation')", self.index_html)
         self.assertIn('/static/js/ecommerce.js?v=2026.09.20.universal-analysis-cache.1', self.html)
-        self.assertIn('/static/css/ecommerce.css?v=2026.09.19.universal-action-layout.1', self.html)
+        self.assertIn('/static/css/ecommerce.css?v=2026.09.29.universal-fixed-frame.1', self.html)
 
     def test_generation_parameters_render_before_slow_server_bootstrap(self):
         self.assertIn("initializing:true", self.javascript)

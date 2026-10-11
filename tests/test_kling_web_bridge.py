@@ -62,7 +62,7 @@ def test_atomic_claim_and_timeout_does_not_retry():
 
 def test_task_ticket_claim_and_single_submission_permission(client):
     draft = client.post('/api/kling-web/drafts', json={'prompt': '一次生成', 'auto_submit': True}).json()
-    headers = {'Authorization': 'Bearer ' + draft['ticket'], 'x-test-account': 'different-browser'}
+    headers = {'Authorization': 'Bearer ' + draft['ticket'], 'x-test-account': 'different-browser', 'x-shiyin-extension-version':'0.4.1'}
     assert client.post('/api/kling-web/transport/claim').status_code == 401
     claimed = client.post('/api/kling-web/transport/claim', headers=headers).json()['draft']
     assert claimed['id'] == draft['id']
@@ -76,9 +76,21 @@ def test_task_ticket_claim_and_single_submission_permission(client):
     assert 'ticket' not in client.get('/api/kling-web/drafts/' + draft['id']).json()
 
 
+def test_outdated_extension_is_rejected_and_reported(client):
+    draft = client.post('/api/kling-web/drafts', json={'prompt': '新版布局'}).json()
+    headers = {'Authorization': 'Bearer ' + draft['ticket'], 'x-shiyin-extension-version': '0.4.0'}
+    response = client.post('/api/kling-web/transport/channel', headers=headers)
+    assert response.status_code == 426
+    assert '0.4.1' in response.json()['detail']
+    connection = client.get('/api/kling-web/connection').json()
+    assert connection['state'] == 'outdated'
+    assert connection['version'] == '0.4.0'
+    assert connection['minimum_version'] == '0.4.1'
+
+
 def test_fill_only_ticket_cannot_generate_or_read_other_media(client):
     draft = client.post('/api/kling-web/drafts', json={'prompt': '只填充'}).json()
-    headers = {'Authorization': 'Bearer ' + draft['ticket']}
+    headers = {'Authorization': 'Bearer ' + draft['ticket'], 'x-shiyin-extension-version':'0.4.1'}
     claimed = client.post('/api/kling-web/transport/claim', headers=headers).json()['draft']
     assert client.post('/api/kling-web/transport/submit-permit', headers=headers,
                        json={'lease': claimed['lease'], 'status': 'submitting'}).status_code == 409
@@ -93,7 +105,7 @@ def test_ticket_media_is_limited_to_claimed_task(tmp_path):
     app.include_router(create_router(lambda request: SimpleNamespace(account_id='one'), lambda url: media))
     client = TestClient(app)
     draft = client.post('/api/kling-web/drafts', json={'prompt':'test', 'references':[{'url':'/assets/a.png','kind':'image'}]}).json()
-    headers = {'Authorization': 'Bearer ' + draft['ticket']}
+    headers = {'Authorization': 'Bearer ' + draft['ticket'], 'x-shiyin-extension-version':'0.4.1'}
     assert client.get('/api/kling-web/transport/media/0', headers=headers).status_code == 403
 
     claimed = client.post('/api/kling-web/transport/claim', headers=headers).json()['draft']
@@ -106,7 +118,7 @@ def test_ticket_media_is_limited_to_claimed_task(tmp_path):
 
 def test_background_channel_scopes_owner_and_avoids_browser_launch(client, tmp_path, monkeypatch):
     draft = client.post('/api/kling-web/drafts', json={'prompt':'pair'}).json()
-    ticket_headers = {'Authorization':'Bearer '+draft['ticket']}
+    ticket_headers = {'Authorization':'Bearer '+draft['ticket'], 'x-shiyin-extension-version':'0.4.1'}
     registered = client.post('/api/kling-web/transport/channel', headers=ticket_headers).json()
     headers = {'Authorization':'Bearer '+registered['channel']}
     assert client.post('/api/kling-web/transport/poll').status_code == 401

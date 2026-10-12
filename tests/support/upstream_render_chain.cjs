@@ -67,6 +67,20 @@ const assert = require('node:assert/strict');
             check(canvasNodeDomIndex.get(siblingId)?.querySelector('img')?.getAttribute('src'), '淘汰后的节点返回没有直接媒体源');
             return {nodes:nodes.length,stats,swept,panMedianMs:timings[22],panP95Ms:timings[42],reuse:true,offscreenUpdate:true,delete:true};
         });
+        await page.evaluate(async () => {
+            const frame = () => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            // 自动高度节点没有持久 h。放大后只露出其下半部分时，虚拟化必须
+            // 使用首次挂载后的实测高度，不能退回 160px 默认值而提前卸载。
+            CanvasEngine.clear();
+            nodes=[{id:'tall-auto-node',type:'generator',x:0,y:0,w:440}]; connections=[];
+            viewport={x:20,y:20,scale:1}; render(); await frame();
+            const tall=canvasNodeDomIndex.get('tall-auto-node');
+            tall.style.height='1600px';
+            scheduleClassicNodeRectMeasure(['tall-auto-node']);
+            await new Promise(resolve=>setTimeout(resolve,90));
+            viewport={x:20,y:-2300,scale:1.8}; applyViewport(); await frame();
+            if(!canvasNodeDomIndex.get('tall-auto-node')?.isConnected) throw Error('放大后部分可见的自动高度节点被提前卸载');
+        });
         const types = ['image','prompt','loop','group','promptGroup','llm','generator','batchGenerator','video','linkfox-video','rh','lookbook','ecom-model','ecom-product','ecom-scene','ecom-compose','ecom-video','film-storyboard','film-line-art','film-video','dwpose','depthMap','depthVideo','director3d','poseReplicate','multiView','resultCompare','output','storyboardMerge','panorama','topazVideo'];
         for(const type of types){
             await page.evaluate(type=>{

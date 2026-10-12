@@ -119,7 +119,8 @@ def test_film_mapping_has_model_specific_rules_and_at_insertion():
     assert "before.match(/@([^\\s@]*)$/)" in FILM
     assert "data-film-mention-index" in FILM
     assert "event.key==='Enter'" in FILM
-    assert "ref.roleLabel || ref.name || '参考资产'" in FILM
+    assert "currentRefs=built.refs.filter" in FILM
+    assert "<${kind === 'video' ? 'Video' : 'Audio'} ${refIndex}>" in FILM
     assert "fetch('/api/canvas-llm'" in FILM
 
 

@@ -591,6 +591,8 @@ class PersonDepthComponentManager:
         protocol_version = int(payload.get("protocol_version") or 0)
         if protocol_version == 2:
             return self._download_lan_packages(base, payload)
+        if protocol_version == 3:
+            return self._download_lan_archive(base, payload)
         if protocol_version != 1:
             raise PersonDepthComponentUnavailable("局域网组件传输协议版本不匹配")
         raw_files = payload.get("files")
@@ -640,6 +642,26 @@ class PersonDepthComponentManager:
             return True
         finally:
             shutil.rmtree(staging, ignore_errors=True)
+
+    def _download_lan_archive(self, base: str, payload: Mapping[str, object]) -> bool:
+        packages = payload.get("packages")
+        if not isinstance(packages, list) or len(packages) != 1 or not isinstance(packages[0], Mapping):
+            raise PersonDepthComponentUnavailable("局域网运行时下载包无效")
+        raw = packages[0]
+        spec = PersonDepthPackageSpec(str(raw.get("id") or ""), int(raw.get("size") or 0),
+                                      str(raw.get("sha256") or "").lower(), "", "")
+        if not spec.package_id or spec.size <= 0 or not re.fullmatch(r"[0-9a-f]{64}", spec.sha256):
+            raise PersonDepthComponentUnavailable("局域网运行时下载包校验信息无效")
+        self._update_state(state="downloading", source="lan", source_label="局域网服务器",
+                           downloaded_bytes=0, total_bytes=spec.size, message=f"正在下载{self.display_name}", error="")
+        target = self.download_root / f"lan-{spec.package_id}.zip"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        url = f"{base}/{self.lan_path}/packages/{urllib.parse.quote(spec.package_id, safe='')}"
+        self._download_package_with_retries(url, target, spec, None, "局域网服务器", 0, spec.size)
+        self._install_archives([(spec, target)], "lan", "局域网服务器")
+        self._record_attempt("局域网服务器")
+        self._mark_ready("局域网服务器")
+        return True
 
     @staticmethod
     def _verify_lan_envelope(value: object) -> dict[str, object]:

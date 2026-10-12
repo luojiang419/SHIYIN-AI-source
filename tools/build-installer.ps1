@@ -3,6 +3,8 @@
     [switch]$SkipBackend,
     [switch]$SkipDesktop,
     [switch]$SkipRuntimeSmoke,
+    [switch]$ExcludeOptionalRuntime,
+    [string]$OutputSuffix = "",
     [string]$DwposeSmokeInput = "",
     [switch]$SkipDwposeFreshDownloadSmoke,
     [int]$SmokePort = 3118
@@ -19,6 +21,7 @@ if ($IncrementVersion) {
 
 $version = (Get-Content -LiteralPath (Join-Path $projectRoot 'VERSION') -Raw).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid VERSION: $version" }
+if ($OutputSuffix -notmatch '^(-[A-Za-z0-9-]+)?$') { throw "Invalid installer output suffix: $OutputSuffix" }
 & (Join-Path $PSScriptRoot 'assert-version-sync.ps1') -Root $projectRoot
 if (-not $?) { throw 'Version synchronization check failed.' }
 & npm run canvas:engine-build
@@ -28,7 +31,9 @@ $buildRoot = Join-Path $projectRoot '.build\installer'
 $backendDist = Join-Path $buildRoot 'backend-dist'
 $backendWork = Join-Path $buildRoot 'backend-work'
 $stageRoot = Join-Path $projectRoot 'dist\installer-stage'
-$installerPath = Join-Path $projectRoot "dist\installer\SHIYIN-AI-Setup-$version.exe"
+$installerName = "SHIYIN-AI-Setup-$version.exe"
+if ($OutputSuffix) { $installerName = "SHIYIN-AI-Setup-$version$OutputSuffix.exe" }
+$installerPath = Join-Path $projectRoot "dist\installer\$installerName"
 $officialSeedance25Skill = Join-Path $projectRoot '.agents\skills\sd25-pe\SKILL.md'
 if (-not (Test-Path -LiteralPath $officialSeedance25Skill -PathType Leaf)) {
     throw "Official sd25-pe skill is missing: $officialSeedance25Skill"
@@ -130,7 +135,10 @@ if (-not $SkipBackend) {
 if (-not $SkipDesktop) {
     # 全量基线已包含此前源码，阻止新装或覆盖安装后回灌旧热更新。
     [IO.File]::WriteAllText((Join-Path $projectRoot 'src-tauri\distribution-baseline.txt'), (Get-Date -Format 'yyyyMMddHHmmss'), [Text.UTF8Encoding]::new($false))
-    & npm run desktop:host-build
+    # 安装器在此前已构建 backend-dist；不能调用会清理 .build\installer 的 npm 包装脚本。
+    & npm run css:build
+    if ($LASTEXITCODE -ne 0) { throw 'CSS build failed.' }
+    & npx tauri build --no-bundle
     if ($LASTEXITCODE -ne 0) { throw 'Tauri build failed.' }
 }
 
@@ -147,11 +155,13 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'static') -Destination (Join-Path
 
 # 深度视频运行时由 tools/build-video-depth-runtime.ps1 独立构建并按设备下载。
 # 独立 Node + 官方自包含 CLI，安装用户无需预装 npm；构建门禁验证空 PATH 执行。
-$klingRuntime = Join-Path $buildRoot 'kling-runtime'
-& python (Join-Path $PSScriptRoot 'prepare-kling-runtime.py') --output $klingRuntime | Out-Host
-if ($LASTEXITCODE -ne 0) { throw 'Kling standalone runtime preparation failed.' }
-New-Item -ItemType Directory -Force (Join-Path $stageRoot 'app\runtime') | Out-Null
-Copy-Item -LiteralPath $klingRuntime -Destination (Join-Path $stageRoot 'app\runtime\kling') -Recurse
+if (-not $ExcludeOptionalRuntime) {
+    $klingRuntime = Join-Path $buildRoot 'kling-runtime'
+    & python (Join-Path $PSScriptRoot 'prepare-kling-runtime.py') --output $klingRuntime | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Kling standalone runtime preparation failed.' }
+    New-Item -ItemType Directory -Force (Join-Path $stageRoot 'app\runtime') | Out-Null
+    Copy-Item -LiteralPath $klingRuntime -Destination (Join-Path $stageRoot 'app\runtime\kling') -Recurse
+}
 # 视频提示词 skill 由后端按 app_root/skills 读取，必须随安装包一起发布。
 New-Item -ItemType Directory -Force (Join-Path $stageRoot 'app\skills\video-prompt-polish') | Out-Null
 Get-ChildItem -LiteralPath (Join-Path $projectRoot 'skills\video-prompt-polish') -Force | ForEach-Object {
@@ -186,9 +196,23 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE') -Destination (Join-Pat
 Copy-Item -LiteralPath (Join-Path $projectRoot 'README.md') -Destination (Join-Path $stageRoot 'README.md')
 
 $webRoot = Join-Path $stageRoot 'app\web'
+$historyPython = Join-Path $projectRoot 'python\python.exe'
+if (-not (Test-Path -LiteralPath $historyPython -PathType Leaf)) { $historyPython = 'python' }
+$stagedHistory = Join-Path $webRoot 'update-history.json'
+& $historyPython (Join-Path $PSScriptRoot 'update_history.py') --stage $stagedHistory
+if ($LASTEXITCODE -ne 0) { throw 'Version history staging failed.' }
+
 & node (Join-Path $PSScriptRoot 'stamp-web-cache-version.mjs') --root $webRoot --version $version | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'Web cache-version stamping failed.' }
 Assert-StagedWebAssets $stageRoot $version
+if ($ExcludeOptionalRuntime) {
+    if (Test-Path -LiteralPath (Join-Path $stageRoot 'app\runtime')) {
+        throw 'Staged installer unexpectedly contains an optional runtime.'
+    }
+    $modelFiles = @(Get-ChildItem -LiteralPath (Join-Path $stageRoot 'app') -Recurse -File |
+        Where-Object { $_.Extension.ToLowerInvariant() -in @('.onnx', '.safetensors', '.ckpt', '.pt', '.pth', '.gguf') })
+    if ($modelFiles.Count) { throw "Staged installer unexpectedly contains model weights: $($modelFiles[0].FullName)" }
+}
 
 if (-not $SkipRuntimeSmoke) {
     & (Join-Path $PSScriptRoot 'smoke-desktop.ps1') -Stage $stageRoot -Port $SmokePort -IdleSeconds 1 | Out-Host
@@ -211,10 +235,15 @@ if (-not $SkipRuntimeSmoke) {
 New-Item -ItemType Directory -Force (Join-Path $projectRoot 'dist\installer') | Out-Null
 if (Test-Path -LiteralPath $installerPath) { Remove-Item -LiteralPath $installerPath -Force }
 $iscc = (Get-Command ISCC.exe -ErrorAction Stop).Source
-& $iscc "/DMyAppVersion=$version" (Join-Path $projectRoot 'installer\shiyin_ai.iss')
+$isccArguments = @("/DMyAppVersion=$version")
+if ($OutputSuffix) { $isccArguments += "/DMyOutputSuffix=$OutputSuffix" }
+$isccArguments += (Join-Path $projectRoot 'installer\shiyin_ai.iss')
+& $iscc @isccArguments
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup build failed.' }
 if (-not (Test-Path -LiteralPath $installerPath -PathType Leaf)) { throw "Installer not found: $installerPath" }
 
 # 历史正式安装包是分发产物，不属于可再生缓存，构建新基线时保留。
 
+& $historyPython (Join-Path $PSScriptRoot 'update_history.py') --commit-stage $stagedHistory
+if ($LASTEXITCODE -ne 0) { throw 'Version history archive failed.' }
 Write-Host "Installer built: $installerPath"

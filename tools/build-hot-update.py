@@ -17,8 +17,9 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from distribution.service import atomic_json, digest, DEFAULT_DATA
+from tools.update_history import make_record, stage_record, commit_record
 
-DEFAULT_HOT_UPDATE_MIN_DESKTOP_VERSION = '2.0.6'
+DEFAULT_HOT_UPDATE_MIN_DESKTOP_VERSION = '2.0.7'
 
 
 def version_tuple(value):
@@ -77,6 +78,26 @@ def backend_supports_current_topaz_models(executable):
         return False
 
 
+def backend_supports_atlas_routes(executable):
+    """Prevent publishing a sidecar without the Atlas document upload API."""
+    if not executable.is_file():
+        return False
+    try:
+        from PyInstaller.archive.readers import CArchiveReader
+        archive = CArchiveReader(str(executable)).open_embedded_archive('PYZ.pyz')
+        main_module = archive.extract('main')
+        bridge = archive.extract('canvas_core.atlas.shiyin_bridge')
+        jobs = archive.extract('canvas_core.atlas.edit_jobs')
+        return (
+            'create_atlas_router' in main_module.co_names
+            and 'atlas_router' in main_module.co_names
+            and 'create_router' in bridge.co_names
+            and 'upload_document' in jobs.co_names
+        )
+    except (OSError, AttributeError, KeyError, ValueError):
+        return False
+
+
 def frozen_main_layers(main_module):
     """读取常规 main，或定向热修包装器中的原 main 与覆盖函数。"""
     layers = [main_module]
@@ -126,6 +147,8 @@ def main():
     parser.add_argument('--backend-dir', type=Path, help='使用已验证的后端目录打包，不重新构建后端')
     parser.add_argument('--desktop-exe', type=Path, help='使用已发布的桌面宿主，不重新编译')
     parser.add_argument('--web-dir', type=Path, help='使用已发布的完整前端目录作为底稿')
+    parser.add_argument('--web-base-version', help='使用已构建版本作为静态文件底包')
+    parser.add_argument('--web-overlay', action='append', default=[], help='从 static/ 覆盖到底包的相对路径，可重复')
     parser.add_argument('--bootstrap', action='store_true', help='只发布兼容旧客户端的桌面更新器')
     parser.add_argument('--updater-only', action='store_true', help='发布新版客户端可用的更新器修复小包')
     parser.add_argument('--allow-incompatible-clients', action='store_true', help='允许高于已联网客户端宿主版本的不兼容升级')
@@ -138,6 +161,17 @@ def main():
     args=parser.parse_args()
     if len(args.version)!=14 or not args.version.isdigit(): raise ValueError('热更新版本需14位时间戳')
     version_tuple(args.min_desktop_version)
+    if args.web_base_version or args.web_overlay:
+        if not args.web_base_version or not args.web_overlay:
+            raise ValueError('--web-base-version 和 --web-overlay 必须同时提供')
+        if not re.fullmatch(r'\d{14}', args.web_base_version):
+            raise ValueError('前端底包版本需14位时间戳')
+        base_web=ROOT/'dist/hot-update'/args.web_base_version/'files/app/web'
+        if not base_web.is_dir(): raise FileNotFoundError(f'前端底包不存在：{base_web}')
+        for value in args.web_overlay:
+            relative=Path(value)
+            if relative.is_absolute() or '..' in relative.parts or not (ROOT/'static'/relative).is_file():
+                raise ValueError(f'前端覆盖文件无效：{value}')
     cache=ROOT/'.build/hot-build.json'
     state=json.loads(cache.read_text('utf-8')) if cache.exists() else {}
     desktop_files=list((ROOT/'src-tauri/src').rglob('*.rs'))+list((ROOT/'src-tauri').glob('*.toml'))+list((ROOT/'src-tauri').glob('*.json'))+list((ROOT/'desktop-placeholder').rglob('*'))+[ROOT/'src-tauri/distribution-public-key.hex',ROOT/'src-tauri/build.rs']
@@ -157,6 +191,8 @@ def main():
             prepared.extract('main')
         except (OSError, ValueError, KeyError) as error:
             raise ValueError('指定后端缺失或冻结归档损坏') from error
+        if not backend_supports_atlas_routes(backend/'canvas-backend.exe'):
+            raise ValueError('指定后端缺少重构视界文档上传接口')
         if not backend_supports_try_on_depth(backend/'canvas-backend.exe'):
             raise ValueError('指定后端缺少自由换衣深度生成辅助函数')
     if sum((args.bootstrap, args.updater_only, args.web_only)) > 1:
@@ -166,6 +202,7 @@ def main():
             run(['cargo','build','--release','--manifest-path','src-tauri/Cargo.toml']);state['desktop']=desktop_hash
         if not args.backend_dir and not args.bootstrap and not args.updater_only and (
             state.get('backend')!=backend_hash or not backend_supports_current_topaz_models(backend/'canvas-backend.exe')
+            or not backend_supports_atlas_routes(backend/'canvas-backend.exe')
             or not backend_supports_try_on_depth(backend/'canvas-backend.exe')
         ):
             # PyInstaller可能把语法错误的main当成不可导入模块而继续产出EXE。
@@ -173,6 +210,8 @@ def main():
             run([sys.executable,'-m','PyInstaller','--noconfirm','--distpath','dist/hot-backend','--workpath','.build/hot-backend','canvas-backend.spec']);state['backend']=backend_hash
             if not backend_supports_current_topaz_models(backend/'canvas-backend.exe'):
                 raise RuntimeError('热更新后端仍缺少 Topaz Video 新版模型目录检测，请清理 PyInstaller 缓存后重建')
+            if not backend_supports_atlas_routes(backend/'canvas-backend.exe'):
+                raise RuntimeError('热更新后端仍缺少重构视界文档上传接口，请检查 PyInstaller 构建输入')
             if not backend_supports_try_on_depth(backend/'canvas-backend.exe'):
                 raise RuntimeError('热更新后端缺少自由换衣深度生成辅助函数，请检查 PyInstaller 构建输入')
     snapshot=ROOT/'dist/hot-update'/args.version
@@ -195,7 +234,17 @@ def main():
             html=re.sub(r'([?&]v=)[^\s\"\'&<>]+',lambda m:m[1]+args.version,html)
             target.write_text(html,encoding='utf-8')
     else:
-        shutil.copytree(args.web_dir.resolve() if args.web_dir else ROOT/'static',files/'app/web',ignore=shutil.ignore_patterns('prototypes'))
+        if args.web_dir:
+            shutil.copytree(args.web_dir.resolve(),files/'app/web')
+        elif args.web_base_version:
+            shutil.copytree(base_web,files/'app/web')
+            for value in args.web_overlay:
+                relative=Path(value)
+                target=files/'app/web'/relative
+                target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(ROOT/'static'/relative,target)
+        else:
+            shutil.copytree(ROOT/'static',files/'app/web',ignore=shutil.ignore_patterns('prototypes'))
         # 用发布序号统一静态资源缓存参数，避免重启后 WebView 仍读取旧脚本。
         for path in (files/'app/web').rglob('*.html'):
             html=path.read_text('utf-8')
@@ -206,6 +255,9 @@ def main():
             shutil.copytree(backend,files/'app/backend/canvas-backend')
             shutil.copy2(desktop,files/'SHIYIN AI.exe')
             roots.append('app/backend/canvas-backend')
+    history_kind = 'hot-bootstrap' if args.bootstrap else 'hot-updater' if args.updater_only else 'web' if args.web_only else 'hot'
+    history_record = make_record(history_kind, args.version, args.notes, min_version=args.min_desktop_version)
+    stage_record(ROOT, files/'app/web/update-history.json', history_record)
     manifest={'protocol_version':2 if args.bootstrap else 3,'version':args.version,'min_desktop_version':args.min_desktop_version,'notes':args.notes,'prune_roots':roots,'files':[]}
     for path in sorted(files.rglob('*')):
         if path.is_file():manifest['files'].append({'path':path.relative_to(files).as_posix(),'size':path.stat().st_size,'sha256':digest(path)})
@@ -223,6 +275,7 @@ def main():
         manifest['package']={'name':package_name,'size':package.stat().st_size,'sha256':digest(package)}
     atomic_json(snapshot/'manifest.json',manifest)
     atomic_json(cache,state)
+    commit_record(ROOT, history_record)
     if args.publish:
         token=(DEFAULT_DATA/'admin-token').read_text('ascii')
         if not args.allow_incompatible_clients:

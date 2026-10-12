@@ -1,0 +1,207 @@
+(() => {
+  'use strict';
+
+  const area = document.querySelector('#canvasArea');
+  if (!area) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    .atlas-queue-dock{position:absolute;z-index:13;right:14px;top:50%;width:38px;height:76px;transform:translateY(-50%);overflow:visible}
+    .atlas-queue-dock.open{width:216px;height:min(394px,calc(100% - 28px))}
+    .atlas-queue-handle{position:absolute;right:0;top:50%;width:38px;height:76px;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:1px solid var(--sy-line-strong);border-radius:19px;background:color-mix(in srgb,var(--sy-control) 96%,transparent);color:var(--sy-text);box-shadow:0 8px 24px var(--sy-shadow);cursor:pointer;font:750 12px/1 system-ui}
+    .atlas-queue-handle:hover,.atlas-queue-handle:focus-visible{outline:2px solid var(--sy-accent);outline-offset:2px}
+    .atlas-queue-handle .atlas-queue-symbol{font-size:17px;line-height:1}
+    .atlas-queue-dock.has-running .atlas-queue-handle .atlas-queue-symbol{width:16px;height:16px;border:2px solid color-mix(in srgb,var(--sy-text) 24%,transparent);border-top-color:var(--sy-text);border-radius:50%;font-size:0;animation:atlas-queue-spin .9s linear infinite}
+    .atlas-queue-dock.open .atlas-queue-handle{opacity:0;pointer-events:none}
+    .atlas-queue-panel{position:absolute;right:0;top:50%;width:216px;max-height:100%;transform:translate(8px,-50%) scale(.97);transform-origin:right center;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--sy-line-strong);border-radius:13px;background:color-mix(in srgb,var(--sy-panel) 97%,transparent);color:var(--sy-text);box-shadow:0 18px 44px var(--sy-shadow);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s,transform .2s,visibility .2s}
+    .atlas-queue-dock.open .atlas-queue-panel{transform:translate(0,-50%) scale(1);opacity:1;visibility:visible;pointer-events:auto}
+    .atlas-queue-head{display:flex;align-items:center;gap:7px;padding:9px 10px;border-bottom:1px solid var(--sy-line)}
+    .atlas-queue-head b{margin-right:auto;font-size:12px}.atlas-queue-count{min-width:20px;height:20px;display:grid;place-items:center;border-radius:50%;background:var(--sy-control);font:700 10px/1 system-ui}
+    .atlas-queue-pin{width:27px;height:27px;padding:5px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--sy-muted);cursor:pointer}
+    .atlas-queue-pin svg{width:15px;height:15px;display:block}.atlas-queue-pin:hover,.atlas-queue-pin:focus-visible{border-color:var(--sy-line-strong);background:var(--sy-control);color:var(--sy-text);outline:0}.atlas-queue-pin[aria-pressed="true"]{background:var(--sy-accent);color:var(--sy-accent-text)}.atlas-queue-pin[aria-pressed="true"] svg{transform:rotate(-35deg)}
+    .atlas-queue-list{min-height:0;overflow:auto;display:grid;align-content:start;gap:5px;padding:8px}.atlas-queue-empty{padding:18px 5px;text-align:center;color:var(--sy-muted);font-size:11px;line-height:1.5}
+    .atlas-queue-job{width:100%;min-width:0;display:grid;grid-template-columns:42px minmax(0,1fr);gap:8px;align-items:center;padding:6px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--sy-text);text-align:left;cursor:pointer}
+    .atlas-queue-job:hover,.atlas-queue-job:focus-visible,.atlas-queue-job.selected{border-color:var(--sy-line-strong);background:var(--sy-control);outline:0}
+    .atlas-queue-thumb{position:relative;width:42px;height:50px;display:grid;place-items:center;overflow:hidden;border-radius:6px;background:var(--sy-control)}.atlas-queue-thumb img{width:100%;height:100%;object-fit:cover}.atlas-queue-thumb .atlas-queue-spinner{position:absolute;width:20px;height:20px;border:2px solid color-mix(in srgb,var(--sy-text) 22%,transparent);border-top-color:var(--sy-text);border-radius:50%;animation:atlas-queue-spin .9s linear infinite}.atlas-queue-thumb .atlas-queue-done{position:absolute;right:3px;bottom:3px;width:15px;height:15px;display:grid;place-items:center;border-radius:50%;background:var(--sy-accent);color:var(--sy-accent-text);font:900 10px/1 system-ui}
+    .atlas-queue-job-copy{min-width:0}.atlas-queue-job-copy b,.atlas-queue-job-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.atlas-queue-job-copy b{font-size:11px}.atlas-queue-job-copy small{margin-top:4px;color:var(--sy-muted);font-size:10px}.atlas-queue-time{font-variant-numeric:tabular-nums;color:var(--sy-text)}
+    .atlas-queue-footer{padding:0 10px 9px;color:var(--sy-muted);font-size:10px}.atlas-queue-error{padding:0 10px 9px;color:var(--sy-muted);font-size:10px}
+    .atlas-queue-preview{position:absolute;z-index:12;inset:14px 52px 14px 14px;display:none;place-items:center;padding:14px;border:1px solid var(--sy-line-strong);border-radius:12px;background:color-mix(in srgb,var(--sy-stage) 88%,transparent);backdrop-filter:blur(7px)}.atlas-queue-preview.show{display:grid}
+    .atlas-queue-preview-card{width:min(100%,390px);max-height:100%;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--sy-line-strong);border-radius:12px;background:var(--sy-panel);box-shadow:0 18px 44px var(--sy-shadow)}
+    .atlas-queue-preview-image{position:relative;min-height:150px;max-height:min(52vh,460px);display:grid;place-items:center;overflow:hidden;background:var(--sy-control)}.atlas-queue-preview-image img{display:block;max-width:100%;max-height:min(52vh,460px);object-fit:contain}.atlas-queue-preview-image [hidden]{display:none!important}.atlas-queue-preview-image .atlas-queue-spinner{position:absolute;width:40px;height:40px;border:3px solid color-mix(in srgb,var(--sy-text) 22%,transparent);border-top-color:var(--sy-text);border-radius:50%;animation:atlas-queue-spin .9s linear infinite}.atlas-queue-preview-meta{display:flex;align-items:center;gap:8px;padding:11px}.atlas-queue-preview-copy{min-width:0;flex:1}.atlas-queue-preview-copy b,.atlas-queue-preview-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.atlas-queue-preview-copy b{font-size:12px}.atlas-queue-preview-copy small{font-size:11px;color:var(--sy-muted)}.atlas-queue-preview-meta button{border:1px solid var(--sy-line-strong);border-radius:6px;background:var(--sy-control);color:var(--sy-text);cursor:pointer}.atlas-queue-details{height:29px;padding:0 8px;font-size:11px}.atlas-queue-close{width:29px;height:29px;font-size:17px}
+    @keyframes atlas-queue-spin{to{transform:rotate(360deg)}}
+    @media(max-width:820px){.atlas-queue-dock{right:10px}.atlas-queue-preview{inset:10px 46px 10px 10px}.atlas-queue-dock.open{width:190px}.atlas-queue-panel{width:190px}}
+    @media(prefers-reduced-motion:reduce){.atlas-queue-panel,.atlas-queue-handle{transition:none}.atlas-queue-spinner,.atlas-queue-dock.has-running .atlas-queue-symbol{animation-duration:2s}}
+  `;
+  document.head.append(style);
+
+  const dock = document.createElement('div');
+  dock.className = 'atlas-queue-dock';
+  dock.id = 'atlasQueueDock';
+  dock.setAttribute('aria-label', '生成队列停靠区');
+  dock.innerHTML = '<div class="atlas-queue-panel"><div class="atlas-queue-head"><b>生成队列</b><button class="atlas-queue-pin" type="button" aria-label="固定展开" aria-pressed="false" title="固定展开"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2H6v-2l4-4-1-6Z M12 15v6"/></svg></button><span class="atlas-queue-count">0</span></div><div class="atlas-queue-list"></div><div class="atlas-queue-footer">点击任务快速查看</div><div class="atlas-queue-error" hidden></div></div><button class="atlas-queue-handle" type="button" aria-label="展开生成队列" aria-expanded="false"><span class="atlas-queue-symbol" aria-hidden="true">▣</span><span class="atlas-queue-handle-count">0</span></button>';
+  const preview = document.createElement('div');
+  preview.className = 'atlas-queue-preview';
+  preview.id = 'atlasQueuePreview';
+  preview.innerHTML = '<div class="atlas-queue-preview-card"><div class="atlas-queue-preview-image"><img alt="任务预览"><i class="atlas-queue-spinner" hidden></i></div><div class="atlas-queue-preview-meta"><div class="atlas-queue-preview-copy"><b></b><small></small></div><button class="atlas-queue-details" type="button">任务详情</button><button class="atlas-queue-close" type="button" aria-label="关闭快速预览">×</button></div></div>';
+  area.append(preview, dock);
+  for (const overlay of [dock, preview]) {
+    overlay.addEventListener('pointerdown', event => event.stopPropagation());
+    overlay.addEventListener('wheel', event => event.stopPropagation());
+  }
+
+  const handle = dock.querySelector('.atlas-queue-handle');
+  const pin = dock.querySelector('.atlas-queue-pin');
+  const list = dock.querySelector('.atlas-queue-list');
+  const count = dock.querySelector('.atlas-queue-count');
+  const handleCount = dock.querySelector('.atlas-queue-handle-count');
+  const previewImage = preview.querySelector('img');
+  const previewSpinner = preview.querySelector('.atlas-queue-spinner');
+  const previewTitle = preview.querySelector('.atlas-queue-preview-copy b');
+  const previewStatus = preview.querySelector('.atlas-queue-preview-copy small');
+  const errorNote = dock.querySelector('.atlas-queue-error');
+  const jobs = new Map();
+  let selectedId = null;
+  let pinned = false;
+  let closeTimer = null;
+  let fetching = false;
+  let lastSignature = '';
+
+  function isRunning(job) { return job.status === 'running'; }
+  function isFinished(job) { return job.status === 'succeeded' || job.status === 'partial'; }
+  function elapsed(job) {
+    const start = Number(job.started_at || job.created_at) * 1000;
+    const seconds = Number.isFinite(start) && start > 0 ? Math.max(0, Math.floor((Date.now() - start) / 1000)) : 0;
+    return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+  function title(job) {
+    const ids = [...new Set((job.groups || []).flatMap(group => group.slot_ids || []))];
+    const names = ids.slice(0, 2).map(id => window.atlasQueueSlotName?.(id) || id);
+    return names.length ? `${names.join('、')}${ids.length > 2 ? ' 等' : ''}` : `生成任务 ${String(job.job_id).slice(0, 8)}`;
+  }
+  function status(job) {
+    if (isRunning(job)) return `生成中 ${elapsed(job)}`;
+    return ({succeeded:'已生成', partial:'部分完成', failed:'生成失败', unknown:'状态待确认'})[job.status] || '待处理';
+  }
+  function visibleJobs() {
+    return [...jobs.values()].filter(job => !job.trashed_at && job.status !== 'prepared')
+      .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0)).slice(0, 8);
+  }
+  function signature() {
+    return JSON.stringify(visibleJobs().map(job => [job.job_id, job.status, job.output_url, job.original_url, job.annotated_url, job.trashed_at, job.created_at, (job.groups || []).map(group => group.slot_ids)]));
+  }
+  function renderPreview() {
+    const job = jobs.get(selectedId);
+    if (!job || job.trashed_at || job.status === 'prepared') { preview.classList.remove('show'); selectedId = null; return; }
+    previewTitle.textContent = title(job);
+    previewStatus.textContent = status(job);
+    const src = job.output_url || job.original_url || job.annotated_url || '';
+    if (previewImage.getAttribute('src') !== src) previewImage.src = src;
+    previewImage.hidden = !src;
+    previewSpinner.hidden = !isRunning(job);
+    preview.classList.add('show');
+  }
+  function render() {
+    const visible = visibleJobs();
+    lastSignature = signature();
+    count.textContent = handleCount.textContent = String(visible.length);
+    const runningCount = visible.filter(isRunning).length;
+    dock.classList.toggle('has-running', runningCount > 0);
+    handle.setAttribute('aria-label', `展开生成队列：${visible.length} 个任务，${runningCount} 个生成中`);
+    list.replaceChildren();
+    if (!visible.length) {
+      const empty = document.createElement('div');
+      empty.className = 'atlas-queue-empty';
+      empty.textContent = '暂无生成任务\n开始生成后可在这里查看进度';
+      list.append(empty);
+    }
+    for (const job of visible) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'atlas-queue-job' + (job.job_id === selectedId ? ' selected' : '');
+      button.dataset.jobId = job.job_id;
+      const thumb = document.createElement('span'); thumb.className = 'atlas-queue-thumb';
+      const thumbUrl = job.output_url || job.original_url || job.annotated_url;
+      if (thumbUrl) { const image = document.createElement('img'); image.src = thumbUrl; image.alt = ''; thumb.append(image); }
+      if (isRunning(job)) { const spinner = document.createElement('i'); spinner.className = 'atlas-queue-spinner'; spinner.setAttribute('aria-hidden', 'true'); thumb.append(spinner); }
+      else if (isFinished(job)) { const mark = document.createElement('i'); mark.className = 'atlas-queue-done'; mark.textContent = '✓'; mark.setAttribute('aria-hidden', 'true'); thumb.append(mark); }
+      const copy = document.createElement('span'); copy.className = 'atlas-queue-job-copy';
+      const name = document.createElement('b'); name.textContent = title(job);
+      const state = document.createElement('small'); state.textContent = status(job);
+      if (isRunning(job)) state.classList.add('atlas-queue-time');
+      copy.append(name, state); button.append(thumb, copy);
+      button.addEventListener('click', () => { selectedId = job.job_id; render(); renderPreview(); });
+      list.append(button);
+    }
+    if (selectedId) renderPreview();
+  }
+  function updateTimes() {
+    for (const button of list.querySelectorAll('.atlas-queue-job')) {
+      const job = jobs.get(button.dataset.jobId);
+      if (job && isRunning(job)) button.querySelector('small').textContent = status(job);
+    }
+    if (selectedId && jobs.has(selectedId)) previewStatus.textContent = status(jobs.get(selectedId));
+  }
+  function upsert(job) {
+    if (!job?.job_id) return;
+    jobs.set(job.job_id, job);
+    if (signature() !== lastSignature) render();
+    else updateTimes();
+  }
+  async function refresh() {
+    if (fetching) return;
+    fetching = true;
+    try {
+      const response = await fetch('/api/atlas/jobs', {signal: AbortSignal.timeout(12000)});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const records = await response.json();
+      if (!Array.isArray(records)) throw new Error('任务列表格式无效');
+      jobs.clear();
+      for (const job of records) if (job?.job_id) jobs.set(job.job_id, job);
+      errorNote.hidden = true;
+      if (signature() !== lastSignature) render();
+    } catch (error) {
+      errorNote.textContent = '列表暂时无法更新';
+      errorNote.hidden = false;
+    } finally { fetching = false; }
+  }
+  function open() { clearTimeout(closeTimer); dock.classList.add('open'); handle.setAttribute('aria-expanded', 'true'); }
+  function close() {
+    clearTimeout(closeTimer);
+    if (pinned) return;
+    closeTimer = setTimeout(() => {
+      if (pinned || dock.matches(':hover')) return;
+      dock.classList.remove('open'); handle.setAttribute('aria-expanded', 'false');
+    }, 180);
+  }
+  function setPinned(value) {
+    pinned = value; pin.setAttribute('aria-pressed', String(value));
+    pin.setAttribute('aria-label', value ? '取消固定' : '固定展开'); pin.title = pin.getAttribute('aria-label');
+    if (value) open(); else if (!dock.matches(':hover')) { dock.classList.remove('open'); handle.setAttribute('aria-expanded', 'false'); }
+  }
+  dock.addEventListener('pointerenter', open);
+  dock.addEventListener('pointerleave', close);
+  dock.addEventListener('focusin', open);
+  dock.addEventListener('focusout', event => { if (!dock.contains(event.relatedTarget)) close(); });
+  handle.addEventListener('click', () => dock.classList.contains('open') && !pinned ? close() : open());
+  pin.addEventListener('click', () => setPinned(!pinned));
+  preview.querySelector('.atlas-queue-close').addEventListener('click', () => { preview.classList.remove('show'); selectedId = null; render(); });
+  preview.querySelector('.atlas-queue-details').addEventListener('click', () => {
+    const job = jobs.get(selectedId);
+    if (job) { preview.classList.remove('show'); document.dispatchEvent(new CustomEvent('atlas-queue-open-job', {detail:{job}})); }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    if (document.querySelector('.modal.show,#taskDetails[open]')) return;
+    if (preview.classList.contains('show')) {
+      event.preventDefault(); event.stopImmediatePropagation(); preview.classList.remove('show'); selectedId = null; render();
+    } else if (dock.classList.contains('open') && !pinned) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      dock.classList.remove('open'); handle.setAttribute('aria-expanded', 'false');
+    }
+  }, true);
+  window.AtlasGenerationQueue = {refresh, upsert};
+  render();
+  refresh();
+  setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 5000);
+  setInterval(updateTimes, 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+})();

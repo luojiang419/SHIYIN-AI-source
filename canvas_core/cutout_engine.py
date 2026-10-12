@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import importlib
 import logging
 import os
 import sys
@@ -18,13 +19,22 @@ DEFAULT_MODEL = "facebook/sam-vit-base"
 
 
 def default_model_path() -> str:
-    """安装版使用随包 SAM 权重，避免依赖开发机缓存或首次联网下载。"""
-    bundled = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "models" / "sam-vit-base"
-    if bundled.is_dir():
-        return str(bundled)
-    if getattr(sys, "frozen", False):
-        raise RuntimeError("抠像模型缺失，请更新完整热更新包后重试")
-    return DEFAULT_MODEL
+    """Resolve the on-demand component without adding its runtime to the installer."""
+    if not getattr(sys, "frozen", False):
+        return DEFAULT_MODEL
+    from .storage_bootstrap import CUTOUT_RUNTIME_MANAGER
+    if not CUTOUT_RUNTIME_MANAGER.verify_installed(run_smoke=False):
+        CUTOUT_RUNTIME_MANAGER.ensure_now()
+    root = CUTOUT_RUNTIME_MANAGER.installation_path()
+    if root is None:
+        raise RuntimeError("透明图片抠图运行时下载或校验失败")
+    site_packages = root / "site-packages"
+    if str(site_packages) not in sys.path:
+        sys.path.insert(0, str(site_packages))
+    model = root / "models" / "sam-vit-base"
+    if not model.is_dir():
+        raise RuntimeError("透明图片抠图模型缺失，请重试下载")
+    return str(model)
 
 
 def decode_image(payload: bytes) -> Image.Image:
@@ -137,14 +147,14 @@ class SamSegmenter:
             if self._model is not None:
                 return
             try:
-                import torch
-                from transformers.models.sam.modeling_sam import SamModel
-                from transformers.models.sam.processing_sam import SamProcessor
+                model_path = default_model_path() if self.model_id == DEFAULT_MODEL else self.model_id
+                torch = importlib.import_module("torch")
+                SamModel = importlib.import_module("transformers.models.sam.modeling_sam").SamModel
+                SamProcessor = importlib.import_module("transformers.models.sam.processing_sam").SamProcessor
             except ImportError as exc:
                 logging.getLogger(__name__).exception("SAM 推理组件加载失败")
                 raise RuntimeError("抠像推理组件缺失，请安装包含抠像组件的完整热更新包") from exc
 
-            model_path = default_model_path() if self.model_id == DEFAULT_MODEL else self.model_id
             self._device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
             dtype = torch.float16 if self._device.type == "cuda" else torch.float32
             self._processor = SamProcessor.from_pretrained(model_path)
@@ -154,7 +164,7 @@ class SamSegmenter:
         self._load()
         if session.embedding is not None:
             return
-        import torch
+        torch = importlib.import_module("torch")
 
         inputs = self._processor(images=session.image, return_tensors="pt")
         pixels = inputs["pixel_values"].to(device=self._device, dtype=self._model.dtype)
@@ -172,7 +182,7 @@ class SamSegmenter:
             if session.last_mask is not None and session.last_points == point_key:
                 return session.last_mask
             self.prepare(session)
-            import torch
+            torch = importlib.import_module("torch")
 
             coordinates = [[[float(item["x"]), float(item["y"])] for item in points]]
             labels = [[int(item["label"]) for item in points]]

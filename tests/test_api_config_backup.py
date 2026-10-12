@@ -1,0 +1,134 @@
+import asyncio
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from canvas_core.api_config_backup import seal_api_backup, open_api_backup, merge_api_import
+
+
+class PortableBackupTests(unittest.TestCase):
+    def test_cross_machine_roundtrip_all_fields(self):
+        providers = [{"id":"custom-old", "name":"旧配置", "image_models":["image-a"], "chat_models":["chat-a"],
+                      "video_models":["video-a"], "ms_loras":[{"id":"lora"}], "future_field":{"keep":True}}]
+        secrets = {"API_PROVIDER_CUSTOM_OLD_KEY":"test-secret"}
+        extras = {"runninghub_workflows":{"workflow-id":{"fields":[{"node":"4"}]}}}
+        raw = seal_api_backup(providers, secrets, "test-password", extras)
+        self.assertNotIn(b'test-secret',raw)
+        self.assertEqual(open_api_backup(raw,"test-password"),{"providers":providers,"secrets":secrets,"extras":extras})
+        with self.assertRaisesRegex(ValueError,"密码错误"):
+            open_api_backup(raw,"wrong-password")
+        damaged=json.loads(raw);damaged['data']=damaged['data'][:-8]+'AAAAAAAA'
+        with self.assertRaises(ValueError):open_api_backup(json.dumps(damaged).encode(),"test-password")
+
+    def test_invalid_file_and_duplicate_ids(self):
+        for raw in (b'[]',b'null',b'not-json'):
+            with self.assertRaises(ValueError):open_api_backup(raw,'password')
+        raw=seal_api_backup([{'id':'same'},{'id':'same'}],{},'password')
+        with self.assertRaisesRegex(ValueError,'重复'):open_api_backup(raw,'password')
+
+    def test_merge_keeps_other_configuration_and_order(self):
+        current=[{'id':'a','unknown':1},{'id':'b','unknown':2}]
+        self.assertEqual(merge_api_import(current,[{'id':'b','new':3},{'id':'c'}]),[{'id':'b','new':3},{'id':'c'},{'id':'a','unknown':1}])
+
+
+class ApiBackupIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import main
+        cls.main=main
+
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.providers=[{'id':'custom-old','name':'旧配置','base_url':'https://example.invalid','protocol':'openai','image_models':['old-image'],'video_models':['old-video'],'chat_models':['old-chat'],'unknown_field':{'retained':True}}, {'id':'another','name':'另外配置','protocol':'openai','enabled':False,'image_models':[],'chat_models':[],'video_models':[]}]
+        self.secrets={'API_PROVIDER_CUSTOM_OLD_KEY':'saved-secret'}
+        self.workflows={'w1':{'fields':[{'nodeId':'3','value':'old'}]}}
+        self.removed_ids=['jimeng']
+        database=SimpleNamespace(
+            get_setting=lambda _key,_default:{'value':{'ids':list(self.removed_ids)}},
+            save_setting=lambda _key,value:setattr(self,'removed_ids',list(value['ids'])),
+        )
+        def save(items):self.providers=copy.deepcopy(items)
+        def secrets_update(values):self.secrets.update(values)
+        patches={
+            'require_local_admin':lambda _:None,'require_admin':lambda _:None,
+            'api_backup_providers':lambda:copy.deepcopy(self.providers),
+            'load_api_providers':lambda:copy.deepcopy(self.providers),
+            'save_api_providers':save,'api_backup_secrets':lambda _:dict(self.secrets),
+            'update_env_values':secrets_update,'read_api_env_value':lambda key:self.secrets.get(key,''),
+            'reload_env_globals':lambda:None,'public_api_providers':lambda:copy.deepcopy(self.providers),
+            'public_provider':lambda item:copy.deepcopy(item),
+            'load_runninghub_workflow_store':lambda:copy.deepcopy(self.workflows),
+            'save_runninghub_workflow_store':lambda values:setattr(self,'workflows',copy.deepcopy(values)),
+            'linkfox_tool_gateway':lambda:'https://gateway.example.invalid',
+            'ADMIN_DATABASE':database,
+            'APP_PATHS':SimpleNamespace(data_root=Path(self.tmp.name)),
+        }
+        for key,value in patches.items():
+            patcher=patch.object(self.main,key,value);patcher.start();self.addCleanup(patcher.stop)
+
+    def test_single_card_save_preserves_unrelated_fields_and_secret(self):
+        before=copy.deepcopy(self.providers[1])
+        result=self.main.save_api_card('custom-old',self.main.ApiProviderPayload(id='custom-old',name='改名'),None)
+        self.assertEqual(result['provider']['name'],'改名')
+        self.assertEqual(self.providers[1],before)
+        self.assertEqual(self.providers[0]['video_models'],['old-video'])
+        self.assertTrue(self.providers[0]['unknown_field']['retained'])
+        self.assertEqual(self.secrets['API_PROVIDER_CUSTOM_OLD_KEY'],'saved-secret')
+
+    def test_backup_import_restores_secrets_workflows_and_keeps_others(self):
+        response=asyncio.run(self.main.create_api_backup(self.main.ApiBackupRequest(password='test-password',save_local=True),None))
+        payload=open_api_backup(response.body,'test-password')
+        self.providers=[{'id':'new-local','name':'新增本地','image_models':[]}]
+        self.secrets={};self.workflows={}
+        self.main.validate_api_backup_content(payload)
+        result=self.main.apply_api_backup(payload,'test-password')
+        self.assertEqual(result['added'],2)
+        self.assertEqual([p['id'] for p in self.providers],['custom-old','another','new-local'])
+        self.assertEqual(self.secrets['API_PROVIDER_CUSTOM_OLD_KEY'],'saved-secret')
+        self.assertEqual(self.workflows['w1']['fields'][0]['value'],'old')
+        rollback=Path(self.tmp.name)/'api-config-backups'/result['rollback_backup']
+        self.assertEqual(open_api_backup(rollback.read_bytes(),'test-password')['providers'][0]['id'],'new-local')
+
+    def test_automatic_rollback_is_an_exact_snapshot(self):
+        original=copy.deepcopy(self.providers)
+        incoming={'providers':[{'id':'imported','name':'导入配置','image_models':[]}],
+                  'secrets':{'API_PROVIDER_IMPORTED_KEY':'imported-secret'},
+                  'extras':{'runninghub_workflows':{'new':{}},'removed_provider_ids':[]}}
+        first=self.main.apply_api_backup(incoming,'test-password')
+        rollback_path=Path(self.tmp.name)/'api-config-backups'/first['rollback_backup']
+        rollback=open_api_backup(rollback_path.read_bytes(),'test-password')
+        self.assertEqual(rollback['extras']['restore_mode'],'replace')
+        self.providers.append({'id':'after-import','image_models':[]})
+        self.secrets['API_PROVIDER_AFTER_IMPORT_KEY']='should-be-cleared'
+        self.workflows={'new':{},'after':{}}
+        result=self.main.apply_api_backup(rollback,'test-password')
+        self.assertEqual(result['restore_mode'],'replace')
+        self.assertEqual(self.providers,original)
+        self.assertEqual(self.secrets['API_PROVIDER_AFTER_IMPORT_KEY'],'')
+        self.assertEqual(self.workflows,{'w1':{'fields':[{'nodeId':'3','value':'old'}]}})
+        self.assertEqual(self.removed_ids,['jimeng'])
+
+    def test_import_failure_rolls_back_all_configuration(self):
+        original=copy.deepcopy(self.providers)
+        payload={'providers':[{'id':'imported','image_models':[]}],'secrets':{},'extras':{'runninghub_workflows':{'bad':{}}}}
+        original_save=self.main.save_runninghub_workflow_store
+        def fail_once(values):
+            if 'bad' in values:raise RuntimeError('模拟写入失败')
+            original_save(values)
+        with patch.object(self.main,'save_runninghub_workflow_store',side_effect=fail_once):
+            with self.assertRaises(RuntimeError):self.main.apply_api_backup(payload,'test-password')
+        self.assertEqual(self.providers,original)
+        self.assertIn('w1',self.workflows)
+
+    def test_rejects_foreign_secret_names_before_import(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):
+            self.main.validate_api_backup_content({'providers':[{'id':'custom'}],'secrets':{'UNRELATED_TOKEN':'x'}})
+
+
+if __name__=='__main__':unittest.main()

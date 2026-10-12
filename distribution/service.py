@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import ipaddress
 import json
@@ -15,6 +16,8 @@ import threading
 import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import urllib.error
+import urllib.request
 from urllib.parse import unquote, urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -28,6 +31,68 @@ ALLOWED_ROOTS = ('app/web', 'app/backend/canvas-backend', 'app/skills')
 DEPTH_BATCH_KIND = 'hot-depth-batch'
 DEPTH_BATCH_ROOTS = ('SHIYIN-Depth-Batch.exe', 'worker', 'worker-overlays', 'scripts', 'runtime-manifest.json', 'model-download-manifest.json', 'PORTABLE.md')
 MAX_SERVICE_LOGS = 1000
+
+
+class ExclusiveHTTPServer(ThreadingHTTPServer):
+    """Windows 禁止两个服务抢占同一个监听地址。"""
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if os.name == 'nt':
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+@contextmanager
+def service_instance_lock(data):
+    """Hold an OS file lock for the service lifetime; crashes release it automatically."""
+    lock_path = Path(data).resolve() / '.service.lock'
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open('a+b') as handle:
+        handle.seek(0)
+        if os.name == 'nt':
+            import msvcrt
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                yield False
+                return
+            try:
+                yield True
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                yield False
+                return
+            try:
+                yield True
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def existing_service_healthy(center):
+    """Only accept an authenticated service using this data directory's token."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for path in ('health', 'status'):
+        request = urllib.request.Request(
+            f'http://127.0.0.1:{center.admin_port}/api/{path}',
+            headers={'Authorization': 'Bearer ' + center.token},
+        )
+        try:
+            with opener.open(request, timeout=2) as response:
+                return response.status == 200
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404 and path == 'health':
+                continue
+            return False
+        except OSError:
+            return False
+    return False
 
 
 def digest(path):
@@ -245,7 +310,7 @@ class Center:
         with self.lock:
             if self.server:
                 return
-            server = ThreadingHTTPServer(('0.0.0.0', int(self.config['port'])), self.handler(False))
+            server = ExclusiveHTTPServer(('0.0.0.0', int(self.config['port'])), self.handler(False))
             server.daemon_threads = True
             self.server = server
             threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -466,6 +531,27 @@ class Center:
                 ) if key in manifest
             }
             manifest.update(protocol_version=2, packages=public_packages)
+        elif kind == 'cutout-runtime' and (source / 'manifest.json').is_file():
+            manifest = json.loads((source / 'manifest.json').read_text('utf-8-sig'))
+            if manifest.get('component') != kind or not re.fullmatch(r'\d+\.\d+\.\d+', str(manifest.get('version') or '')):
+                raise ValueError('抠图运行时清单无效')
+            packages = manifest.get('packages')
+            if not isinstance(packages, list) or len(packages) != 1:
+                raise ValueError('抠图运行时必须包含一个下载包')
+            item = packages[0]
+            package_id = str(item.get('id') or '') if isinstance(item, dict) else ''
+            filename = Path(str((item or {}).get('file') or 'shiyin-cutout-runtime-1.0.0-windows-x64.zip')).name
+            package_path = (source / filename).resolve(strict=True)
+            package_path.relative_to(source)
+            sha = digest(package_path)
+            if int(item.get('size') or 0) != package_path.stat().st_size or str(item.get('sha256') or '').lower() != sha:
+                raise ValueError('抠图运行时下载包大小或 SHA-256 不匹配')
+            self.blob(package_path, sha)
+            files.append({'path': filename, 'size': package_path.stat().st_size, 'sha256': sha})
+            version = str(manifest['version'])
+            manifest = {'protocol_version': 3, 'component': kind, 'version': version,
+                        'packages': [{'id': package_id, 'size': package_path.stat().st_size, 'sha256': sha}],
+                        'required_paths': manifest.get('required_paths') or [], 'command': manifest.get('command') or []}
         elif kind in ('person-depth', 'video-depth'):
             current = source / 'current.json'
             if current.exists():
@@ -634,14 +720,17 @@ class Center:
                         if path.startswith('/api/bug-reports/'):
                             if not self.authenticated(): return self.json({'error': '需要管理授权'}, 403)
                             return self.json(owner.bug_report(path.rsplit('/', 1)[-1]))
+                        if path == '/api/health':
+                            if not self.authenticated(): return self.json({'error': '需要管理授权'}, 403)
+                            return self.json({'ok': True})
                         if path == '/api/status':
                             if not self.authenticated(): return self.json({'error': '需要管理授权'}, 403)
                             return self.json(owner.status())
-                        if path in ('/', '/panel.js', '/panel.css'):
-                            name = {'/': 'panel.html', '/panel.js': 'panel.js', '/panel.css': 'panel.css'}[path]
+                        if path in ('/', '/panel.js', '/panel.css', '/distribution.png'):
+                            name = {'/': 'panel.html', '/panel.js': 'panel.js', '/panel.css': 'panel.css', '/distribution.png': 'assets/distribution.png'}[path]
                             raw = (Path(__file__).parent / name).read_bytes()
                             self.send_response(200)
-                            self.send_header('Content-Type', {'/': 'text/html; charset=utf-8', '/panel.js': 'text/javascript', '/panel.css': 'text/css'}[path])
+                            self.send_header('Content-Type', {'/': 'text/html; charset=utf-8', '/panel.js': 'text/javascript', '/panel.css': 'text/css', '/distribution.png': 'image/png'}[path])
                             self.send_header('Content-Length', str(len(raw)))
                             self.send_header('Cache-Control', 'no-store')
                             self.end_headers()
@@ -709,7 +798,7 @@ class Center:
                         package = manifest.get('package', {})
                         if name != package.get('name'): return self.json({'error': '更新包不在发布清单'}, 404)
                         return self.file(owner.data / 'blobs' / package['sha256'])
-                    for kind in ('person-depth', 'video-depth', 'video-depth-runtime'):
+                    for kind in ('person-depth', 'video-depth', 'video-depth-runtime', 'cutout-runtime'):
                         if path.startswith('/' + kind + '/'):
                             release = owner.active(kind)
                             if not release: return self.json({'error': '组件尚未发布'}, 404)
@@ -719,7 +808,7 @@ class Center:
                                 if manifest.get('protocol_version') == 2:
                                     return self.json(json.loads(release['manifest']))
                                 return self.json(manifest)
-                            if manifest.get('protocol_version') == 2 and path.startswith('/' + kind + '/packages/'):
+                            if manifest.get('protocol_version') in (2, 3) and path.startswith('/' + kind + '/packages/'):
                                 package_id = path.removeprefix('/' + kind + '/packages/')
                                 item = next((p for p in manifest.get('packages', []) if p['id'] == package_id), None)
                                 if not item: return self.json({'error': '下载包不在发布清单'}, 404)
@@ -807,22 +896,31 @@ def main():
     parser.add_argument('--port', type=int, default=3011)
     parser.add_argument('--admin-port', type=int, default=3013)
     args = parser.parse_args()
-    center = Center(args.data, args.port, args.admin_port)
-    admin = ThreadingHTTPServer(('127.0.0.1', args.admin_port), center.handler(True))
-    admin.daemon_threads = True
-    if center.config['auto_start']:
-        try: center.start()
-        except OSError as exc: center.log('启动失败，请检查端口占用：' + str(exc))
-    try:
-        admin.serve_forever()
-    except BaseException as exc:
-        atomic_json(center.data / 'service-error.json', {
-            'error': f'{type(exc).__name__}: {exc}', 'time': time.time()
-        })
-        raise
-    finally:
-        center.stop()
-        admin.server_close()
+    with service_instance_lock(args.data) as acquired:
+        if not acquired:
+            return
+        center = Center(args.data, args.port, args.admin_port)
+        try:
+            admin = ExclusiveHTTPServer(('127.0.0.1', args.admin_port), center.handler(True))
+        except OSError as exc:
+            if exc.errno in (98, 10048) and existing_service_healthy(center):
+                center.log('管理端口已有同一分发服务，跳过重复启动')
+                return
+            raise
+        admin.daemon_threads = True
+        if center.config['auto_start']:
+            try: center.start()
+            except OSError as exc: center.log('启动失败，请检查端口占用：' + str(exc))
+        try:
+            admin.serve_forever()
+        except BaseException as exc:
+            atomic_json(center.data / 'service-error.json', {
+                'error': f'{type(exc).__name__}: {exc}', 'time': time.time()
+            })
+            raise
+        finally:
+            center.stop()
+            admin.server_close()
 
 
 if __name__ == '__main__':

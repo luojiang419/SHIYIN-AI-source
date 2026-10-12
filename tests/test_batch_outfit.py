@@ -112,6 +112,9 @@ def test_batch_page_reuses_pose_replicate_runtime_and_shared_prompts():
     assert "BroadcastChannel(SHARED_CHANNEL_NAME)" in POSE_SETTINGS_JS
     assert "pose-replicate-templates-changed" in POSE_SETTINGS_JS
     assert "sharedOverridesForNode(node)" in POSE_SETTINGS_JS
+    assert "function targetCompositionContract(group)" in BATCH_JS
+    assert "target_subject_box" in BATCH_JS
+    assert "composition_contract:compositionContract" in BATCH_JS
 
 
 def test_batch_outfit_supports_multi_garment_stack_and_independent_grid_ratio():
@@ -146,7 +149,7 @@ def test_batch_outfit_target_card_supports_persistent_manual_depth_adjustment():
 
 def test_batch_outfit_renders_persistent_pending_work_slots_until_results_arrive():
     assert "pending_works:group.pendingWorks" in BATCH_JS
-    assert "group.pendingWorks = targetImages.map" in BATCH_JS
+    assert "group.pendingWorks.push(...pendingWorks)" in BATCH_JS
     assert 'class="ec-batch-work-pending"' in BATCH_JS
     assert "ec-batch-work-thumb-pending" in BATCH_JS
     assert "完成后将自动回填" in BATCH_JS
@@ -158,6 +161,14 @@ def test_batch_outfit_renders_persistent_pending_work_slots_until_results_arrive
 def test_batch_outfit_renders_completed_work_thumbnails_newest_first():
     assert "group.works.map((entry,index) => ({entry,index})).reverse()" in BATCH_JS
     assert 'data-batch-work-index="${index}"' in BATCH_JS
+
+
+def test_batch_outfit_allows_new_generation_rounds_while_tasks_are_active():
+    run_group = BATCH_JS.split("async function runGroup(groupId){", 1)[1].split("async function runAll()", 1)[0]
+    assert "${running ? '生成中' : '生成'}" in BATCH_JS
+    assert "if(!group || ['uploading','preparing'].includes(group.status)) return;" in run_group
+    assert "ACTIVE_STATUSES.has(group.status)" not in run_group
+    assert "}).reverse(),\n            ...group.works.map" in BATCH_JS
 
 
 def test_batch_outfit_settings_surface_has_dedicated_directory():
@@ -198,6 +209,9 @@ def test_batch_outfit_images_archive_under_style_folder_idempotently():
 def test_pose_replicate_batch_context_reaches_shared_generation_pipeline():
     payload = task_request(model=True, scene=True)
     payload.batch_outfit = main.BatchOutfitContext(group_id="outfit_group_1", style_name="SS26-001")
+    payload.composition_contract = {
+        "target_subject_box": {"left": 0.28, "top": 0.06, "width": 0.42, "height": 0.71},
+    }
     submit = AsyncMock(return_value={"task_id": "batch-task", "status": "queued"})
     with (
         patch.object(main, "create_canvas_image_task", submit),
@@ -207,6 +221,10 @@ def test_pose_replicate_batch_context_reaches_shared_generation_pipeline():
     image_payload = submit.await_args.args[0]
     assert image_payload.operation == "pose_replicate"
     assert image_payload.prompt_context["batch_outfit"] == {"group_id": "outfit_group_1", "style_name": "SS26-001"}
+    assert image_payload.prompt_context["composition_contract"] == {
+        "source": "target-person-depth",
+        "target_subject_box": {"left": 0.28, "top": 0.06, "width": 0.42, "height": 0.71},
+    }
 
 
 def test_batch_delete_only_accepts_archive_paths_inside_configured_root():

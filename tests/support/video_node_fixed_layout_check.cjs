@@ -12,7 +12,38 @@ const path = require('node:path');
         const page = await browser.newPage({viewport:{width:1440,height:1000}});
         const errors=[];
         page.on('pageerror',error=>errors.push(error.message));
-        await page.goto(`${base}/static/canvas.html?id=video-layout-${Date.now()}`);
+        await page.goto(`${base}/login`);
+        await page.locator('#account').waitFor({state:'visible'});
+        const setupButton=page.getByRole('button',{name:'创建管理员并继续'});
+        if(await setupButton.isVisible().catch(()=>false)){
+            await page.locator('#account').fill('视频端口布局管理员');
+            await page.locator('#password').fill('video-port-layout-password');
+            await page.locator('#confirmPassword').fill('video-port-layout-password');
+            await setupButton.click();
+            await page.waitForURL(`${base}/`);
+        } else {
+            const loginButton=page.getByRole('button',{name:'登录并进入'});
+            if(await loginButton.isVisible().catch(()=>false)){
+                await page.locator('#account').fill('视频端口布局管理员');
+                await page.locator('#password').fill('video-port-layout-password');
+                await loginButton.click();
+                await page.waitForURL(`${base}/`);
+            }
+        }
+        const createdCanvas=await page.request.post(`${base}/api/canvases`,{data:{title:'视频参考端口布局回归',kind:'classic'}});
+        assert.equal(createdCanvas.ok(),true);
+        const canvasRecord=(await createdCanvas.json()).canvas;
+        await page.goto(`${base}/static/canvas.html?id=${encodeURIComponent(canvasRecord.id)}`);
+        await page.waitForFunction(()=>typeof addVideoNode==='function' && typeof render==='function');
+        await page.evaluate(()=>{
+            if(nodes.some(node=>node.id==='h3')) return;
+            const node=addVideoNode({x:520,y:180});
+            node.id='h3';
+            node.apiProvider='minimax-h3';
+            node.model='MiniMax H3';
+            applyMiniMaxH3VideoDefaults(node,{force:true});
+            render();
+        });
         await page.waitForSelector('.node[data-id="h3"]');
         const setReferences = async (count, storedHeight=null) => {
             await page.evaluate(({count,storedHeight})=>{
@@ -87,8 +118,30 @@ const path = require('node:path');
 
         const layouts={};
         layouts.three=await setReferences(3,1000);
+        const inputPorts=await page.locator('.node[data-id="h3"]').evaluate(el=>[...el.querySelectorAll('.port.in.video-role-port')].map(port=>{
+            const rect=port.getBoundingClientRect();
+            return {
+                role:port.dataset.inputRole || '',
+                label:port.dataset.roleLabel || '',
+                centerY:Math.round((rect.top + rect.height / 2) * 100) / 100,
+                pseudoContent:getComputedStyle(port,'::before').content,
+            };
+        }));
+        assert.deepEqual(inputPorts.map(port=>port.role),['','reference-video','reference-audio']);
+        assert.deepEqual(inputPorts.map(port=>port.label),['图片 / 提示词','视频参考','音频参考']);
+        assert.equal(new Set(inputPorts.map(port=>port.centerY)).size,3,'video input ports must not overlap');
+        assert.ok(inputPorts[2].centerY-inputPorts[0].centerY<=74,'video input ports must stay in a compact group');
+        const nodeCenterY=await page.locator('.node[data-id="h3"]').evaluate(el=>{const rect=el.getBoundingClientRect();return Math.round((rect.top+rect.height/2)*100)/100;});
+        assert.ok(Math.abs(inputPorts[1].centerY-nodeCenterY)<1,'the grouped video input ports must be centered on the node');
+        assert.ok(inputPorts.every(port=>port.pseudoContent && port.pseudoContent!=='none'),'video input port labels must be visible');
         await page.evaluate(()=>document.body.classList.add('theme-dark'));
         await page.screenshot({path:path.join(artifacts,'h3-compact-three-inputs.png'),fullPage:true});
+        if(process.env.VIDEO_PORT_ONLY==='1'){
+            const report={inputPorts,nodeCenterY,errors};
+            fs.writeFileSync(path.join(artifacts,'video-reference-ports-report.json'),JSON.stringify(report,null,2));
+            console.log(JSON.stringify(report));
+            return;
+        }
         layouts.six=await setReferences(6,700);
         layouts.seven=await setReferences(7,320);
         layouts.twelve=await setReferences(12,1000);
@@ -164,7 +217,7 @@ const path = require('node:path');
             render();applyViewport();
         });
         await page.screenshot({path:path.join(artifacts,'h3-compact-two-row-grid.png'),fullPage:true});
-        const report={layouts,created,promptLayout,errors};
+        const report={layouts,inputPorts,created,promptLayout,errors};
         fs.writeFileSync(path.join(artifacts,'report.json'),JSON.stringify(report,null,2));
         console.log(JSON.stringify(report));
     } finally {

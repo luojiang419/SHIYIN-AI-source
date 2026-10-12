@@ -3156,7 +3156,11 @@
             return parts.length === 4 && parts[2] >= 8 && parts[3] >= 8 ? parts.join(',') : '0,0,256,256';
         };
         node.colorFidelityReferenceRoi = normalizeBox(node.colorFidelityReferenceRoi);
+        node.colorFidelityReferenceApplyRoi = String(node.colorFidelityReferenceApplyRoi || '').trim();
         node.colorFidelityGeneratedRoi = normalizeBox(node.colorFidelityGeneratedRoi);
+       node.colorFidelityApplyRoi = String(node.colorFidelityApplyRoi || '').trim();
+        node.colorFidelityModel = ['quantile','affine'].includes(node.colorFidelityModel) ? node.colorFidelityModel : 'quantile';
+        ['Lightness','Contrast','Chroma','AShift','BShift'].forEach(key => { const fallback = key === 'Contrast' || key === 'Chroma' ? 1 : 0; node[`colorFidelity${key}`] = Number.isFinite(Number(node[`colorFidelity${key}`])) ? Number(node[`colorFidelity${key}`]) : fallback; });
         node.colorFidelityStrength = Math.min(1, Math.max(.1, Number(node.colorFidelityStrength) || .82));
         node.colorFidelityStatus = node.colorFidelityStatus || 'idle';
         return node;
@@ -3168,7 +3172,15 @@
         return `<div class="special-node color-fidelity-fit-special" data-special-node="color-fidelity-fit">
             <p class="muted-note">只在生成图的指定商品区域内追色；原始生成图不会被覆盖。ROI 格式：x,y,width,height。</p>
             <div class="special-input-grid"><label>参考商品 ROI<input data-color-fidelity-field="colorFidelityReferenceRoi" value="${esc(node.colorFidelityReferenceRoi)}"></label><label>生成结果 ROI<input data-color-fidelity-field="colorFidelityGeneratedRoi" value="${esc(node.colorFidelityGeneratedRoi)}"></label></div>
+            <label>参考图应用区域 ROI（整件同色面料）<input data-color-fidelity-field="colorFidelityReferenceApplyRoi" value="${esc(node.colorFidelityReferenceApplyRoi)}" placeholder="与生成图应用区域一起填写"></label>
+            <label>生成图应用区域 ROI（整块同色面料）<input data-color-fidelity-field="colorFidelityApplyRoi" value="${esc(node.colorFidelityApplyRoi)}" placeholder="留空只处理生成结果 ROI"></label>
             <label class="color-fidelity-strength">追色强度 <output data-color-fidelity-strength-value>${Math.round(node.colorFidelityStrength * 100)}%</output><input type="range" min="0.1" max="1" step="0.01" value="${node.colorFidelityStrength}" data-color-fidelity-strength aria-label="追色强度"></label>
+            <label>色彩模型<select data-color-fidelity-field="colorFidelityModel"><option value="quantile" ${node.colorFidelityModel === 'quantile' ? 'selected' : ''}>Lab 分位数</option><option value="affine" ${node.colorFidelityModel === 'affine' ? 'selected' : ''}>Lab 仿射</option></select></label>
+            ${[['Lightness','亮度 L*',-25,25,.5],['Contrast','对比度',.5,1.5,.01],['Chroma','饱和度',.3,1.8,.01],['AShift','红绿偏移 a*',-30,30,.5],['BShift','黄蓝偏移 b*',-30,30,.5]].map(([key,label,min,max,step]) => `<label>${label} <output data-color-value="colorFidelity${key}">${node['colorFidelity'+key]}</output><input type="range" min="${min}" max="${max}" step="${step}" data-color-fidelity-field="colorFidelity${key}" value="${node['colorFidelity'+key]}"></label>`).join('')}
+            <label>面料名称<input data-color-fidelity-field="colorFidelityProfileName" value="${esc(node.colorFidelityProfileName || '')}" placeholder="例如：棕色斜纹裤 / 面料编号"></label>
+            <div><button type="button" data-color-profile="save">保存当前参数到面料库</button><button type="button" data-color-profile="load">刷新面料库</button></div>
+            <label>复用面料档案<select data-color-profile-select><option value="">选择档案后重新验证</option>${(node.colorFidelityProfiles || []).map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('')}</select></label>
+            <p class="muted-note">保存的是参数草稿，不代表色号已稳定。换新生成图后加载档案，重新选择布面区域并验证。</p>
             <p class="pose-status ${node.colorFidelityStatus === 'running' ? 'running' : result?.passed ? 'success' : result ? 'failed' : ''}"><span></span><b>${esc(status)}</b></p>
             ${result ? `<div class="special-output-row"><span>强度 ${Math.round((result.strength || node.colorFidelityStrength) * 100)}% · 前 ${esc(result.before?.delta_e00_mean)} DeltaE00 / 后 ${esc(result.after?.delta_e00_mean)} DeltaE00 / 覆盖度 ${esc(result.after?.palette_overlap)}</span></div>` : ''}
             <div class="special-output-row"><button type="button" class="special-primary" data-special-action="run-color-fidelity-fit"><i data-lucide="palette"></i><span>${result ? '按当前强度重新追色并复验' : '智能追色并复验'}</span></button></div>
@@ -3176,8 +3188,32 @@
     }
     function bindColorFidelityFit(root, node, options={}){
         normalizeColorFidelityFit(node);
+        const profileKeys = {model:'Model',lightness:'Lightness',contrast:'Contrast',chroma:'Chroma',a_shift:'AShift',b_shift:'BShift',strength:'Strength'};
+        root.querySelectorAll('[data-color-profile]').forEach(button => button.addEventListener('click', async event => {
+            event.stopPropagation();
+            try {
+                const saving = button.dataset.colorProfile === 'save';
+                const name = String(node.colorFidelityProfileName || '').trim();
+                if(saving && !name) throw new Error('请填写面料名称');
+                const payload = {name, metrics:node.colorFidelityResult?.after || {}};
+                Object.entries(profileKeys).forEach(([key,suffix])=>payload[key]=node['colorFidelity'+suffix]);
+                const response = await fetch('/api/canvas/color-fidelity-profiles', saving ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)} : {});
+                if(!response.ok) throw new Error('面料库操作失败：'+response.status);
+                node.colorFidelityProfiles = (await response.json()).profiles || [];
+                notify(options,node,true); options.toast?.(saving ? '已保存参数草稿，可在新图上复用验证' : '面料库已刷新');
+            } catch(error) { options.toast?.(error.message); }
+        }));
+        root.querySelector('[data-color-profile-select]')?.addEventListener('change', event => {
+            if(event.target.value === '') return;
+            const profile = node.colorFidelityProfiles?.[Number(event.target.value)];
+            if(!profile) return;
+            Object.entries(profileKeys).forEach(([key,suffix])=>{ if(profile[key] != null) node['colorFidelity'+suffix]=profile[key]; });
+            node.colorFidelityProfileName=profile.name; node.colorFidelityResult=null;
+            normalizeColorFidelityFit(node); notify(options,node,true);
+        });
         root.querySelectorAll('[data-color-fidelity-field]').forEach(control => {
             control.addEventListener('pointerdown', event => event.stopPropagation());
+            control.addEventListener('input', event => { const key=event.target.dataset.colorFidelityField; node[key]=event.target.value; const value=root.querySelector('[data-color-value="'+key+'"]'); if(value) value.textContent=event.target.value; });
             control.addEventListener('change', event => { node[event.target.dataset.colorFidelityField] = event.target.value; normalizeColorFidelityFit(node); notify(options, node, true); });
         });
         const strength = root.querySelector('[data-color-fidelity-strength]');

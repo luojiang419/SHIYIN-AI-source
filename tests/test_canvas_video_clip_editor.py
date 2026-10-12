@@ -119,13 +119,13 @@ class CanvasVideoClipEditorTests(unittest.TestCase):
         self.assertIn("queueReleasedVideoClipAssets(deletingNode ? [deletingNode] : [])", self.javascript)
         self.assertIn("queueReleasedVideoClipAssets(deletingNodes)", self.javascript)
 
-    def test_kling_video_reference_is_removed_without_affecting_clip_editor(self):
+    def test_kling_video_reference_uses_browser_bridge_without_affecting_clip_editor(self):
         self.assertIn("video_reference_supported:false", self.javascript)
         self.assertIn("video_reference_message", self.javascript)
-        self.assertIn("可灵视频参考已移除", self.javascript)
+        self.assertIn("function shouldUseKlingWebBridge(node)", self.javascript)
         self.assertNotIn("将使用 SkillHub Kling AI 视频参考", self.javascript)
-        self.assertIn("if(isKling && (videoRefs.length || manualVideoUrlForNode(node)))", self.javascript)
-        self.assertIn("let out = outputForNode(node, 460);\n    if(isKling", self.javascript)
+        self.assertIn("if(shouldUseKlingWebBridge(node)) return fillKlingWebDraft(nodeId,true);", self.javascript)
+        self.assertIn("点击节点底部“生成视频”后自动使用 Chrome 插件桥接", self.javascript)
 
     def test_undoing_clip_creation_releases_removed_asset(self):
         self.assertIn("const previousNodes = nodes", self.javascript)

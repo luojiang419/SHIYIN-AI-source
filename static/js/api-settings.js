@@ -1,4 +1,4 @@
-const apiPageSession=window.StudioPageState?.session('api-settings');
+const apiPageSession=window.StudioPageState?.session('api-settings-cards-v1');
 let apiPageDirty=false;
 let apiLinkfoxDirty=false;
 let providers = [];
@@ -3887,11 +3887,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     syncRecommendView();
     apiPageSession?.watch(captureApiPage);
     await apiPageSession?.restore(saved=>{
-        providers=saved.providers || [];selectedId=saved.selectedId || '';apiPageDirty=Boolean(saved.dirty);apiLinkfoxDirty=Boolean(saved.linkfoxDirty);
-        recommendInlineOpen=saved.recommendInlineOpen===true;syncRecommendView();
-        renderEditor();
-        Object.entries(saved.draft || {}).forEach(([id,value])=>{const input=document.getElementById(id);if(input){if(input.type==='checkbox')input.checked=Boolean(value);else input.value=value;}});
-        if(settingsContent) settingsContent.scrollTop=saved.scroll || 0;
+        // 配置以服务端为准，避免旧页面快照在升级或导入后自动回写。
+        selectedId=saved.selectedId || '';apiPageDirty=false;apiLinkfoxDirty=false;
     });
     if(apiPageDirty) scheduleProviderAutoSave(0);
     void loadProviders();

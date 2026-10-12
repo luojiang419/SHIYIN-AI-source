@@ -21,7 +21,7 @@ def snapshot(root, content=b'new', version='20260914180000'):
     return root
 
 
-def package_snapshot(root, content=b'packaged-update', version='20260915130001', full=False):
+def package_snapshot(root, content=b'packaged-update', version='20260915130001', full=False, min_desktop_version='2.0.0'):
     root.mkdir(parents=True)
     name=f'SHIYIN-Hot-Update-{version}.shiyin-update'
     package=root/name
@@ -31,7 +31,7 @@ def package_snapshot(root, content=b'packaged-update', version='20260915130001',
                          'app/backend/canvas-backend/canvas-backend.exe':b'backend-'+content})
     with zipfile.ZipFile(package,'w',compression=zipfile.ZIP_DEFLATED) as archive:
         for path, value in contents.items(): archive.writestr(path,value)
-    atomic_json(root/'manifest.json', {'protocol_version':3,'version':version,'min_desktop_version':'2.0.0',
+    atomic_json(root/'manifest.json', {'protocol_version':3,'version':version,'min_desktop_version':min_desktop_version,
         'prune_roots':['app/web'] + (['app/backend/canvas-backend'] if full else []),
         'files':[{'path':path,'size':len(value),'sha256':hashlib.sha256(value).hexdigest()} for path,value in contents.items()],
         'package':{'name':name,'size':package.stat().st_size,'sha256':hashlib.sha256(package.read_bytes()).hexdigest()}})
@@ -145,6 +145,21 @@ def test_catalog_uses_latest_full_checkpoint_before_current_web_release(server,t
     assert json.loads(second['plan_payload'])['target_version']==target
     headers['X-Shiyin-Version']='2.0.1 / '+target
     with get(url+'/v1/catalog',headers) as response: assert json.load(response)=={'release':None}
+
+
+def test_catalog_skips_a_checkpoint_that_requires_a_newer_desktop_host(server, tmp_path):
+    center, url = server
+    checkpoint = '20260915130001'
+    target = '20260915140000'
+    center.import_release(package_snapshot(tmp_path/'checkpoint', b'checkpoint', checkpoint, full=True,
+        min_desktop_version='2.0.2'), 'hot')
+    center.import_release(package_snapshot(tmp_path/'target', b'latest-web', target,
+        min_desktop_version='2.0.1'), 'hot')
+    headers = {'X-Shiyin-Version':'2.0.1 / 20260915120000', 'X-Shiyin-Capabilities':'package-v3,fast-extract-v1'}
+    with get(url+'/v1/catalog', headers) as response:
+        catalog = json.load(response)
+    assert json.loads(catalog['payload'])['version'] == target
+    assert json.loads(catalog['plan_payload'])['target_version'] == target
 
 
 def test_package_import_rejects_corruption(server,tmp_path):

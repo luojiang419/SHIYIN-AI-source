@@ -5,6 +5,9 @@
 #define MyAppName "SHIYIN AI"
 #define MyAppPublisher "SHIYIN AI"
 #define MyAppExeName "SHIYIN AI.exe"
+#ifndef MyOutputSuffix
+#define MyOutputSuffix ""
+#endif
 
 [Setup]
 AppId={{5D7C3DA8-5D77-4C9A-BF1E-0F1A22D6A4A5}
@@ -18,7 +21,7 @@ DirExistsWarning=no
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist\installer
-OutputBaseFilename=SHIYIN-AI-Setup-{#MyAppVersion}
+OutputBaseFilename=SHIYIN-AI-Setup-{#MyAppVersion}{#MyOutputSuffix}
 SetupIconFile=..\src-tauri\icons\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2

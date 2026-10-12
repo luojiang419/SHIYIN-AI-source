@@ -79,7 +79,7 @@ foreach ($target in $targets) {
         throw "Refusing to clean path outside project root: $fullPath"
     }
     if (Test-Path -LiteralPath $fullPath) {
-        Remove-Item -LiteralPath $fullPath -Recurse -Force
+        Remove-Item -LiteralPath $fullPath -Recurse -Force -ErrorAction SilentlyContinue
         Write-Host "Removed $fullPath"
     }
 }
@@ -96,5 +96,17 @@ foreach ($cacheRoot in $cacheRoots) {
         if ($size) { $remaining += [long]$size }
     }
 }
-if ($remaining -gt 20GB) { throw "Reusable development caches exceed 20 GiB" }
+$limitedCacheRoots = @(
+    (Join-Path $projectRoot ".build"),
+    (Join-Path $projectRoot ".codex-tmp")
+)
+foreach ($limitedCacheRoot in $limitedCacheRoots) {
+    if (Test-Path -LiteralPath $limitedCacheRoot) {
+        $cacheSize = (Get-ChildItem -LiteralPath $limitedCacheRoot -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+        if ($cacheSize -gt 20GB) {
+            Remove-Item -LiteralPath $limitedCacheRoot -Recurse -Force -ErrorAction SilentlyContinue
+            Write-Host ("Removed {0} because it exceeded the 20 GiB limit ({1:N2} GiB)" -f (Split-Path $limitedCacheRoot -Leaf), ($cacheSize / 1GB))
+        }
+    }
+}
 Write-Host ("Reusable development cache: {0:N2} MiB" -f ($remaining / 1MB))

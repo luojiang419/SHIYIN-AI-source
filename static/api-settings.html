@@ -2,10 +2,10 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <script src="/static/js/studio-page-state.js?v=2026.09.10.1"></script>
+    <script src="/static/js/studio-page-state.js?v=20260922101959"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>API 设置</title>
-    <script defer src="/static/js/quick-save.js?v=2026.09.13.browser-download.1"></script>
+    <script defer src="/static/js/quick-save.js?v=20260922101959"></script>
     <script>
         (function(){
             try {
@@ -21,14 +21,15 @@
             } catch(e) {}
         })();
     </script>
-    <link rel="stylesheet" href="/static/vendor/css/tailwind.generated.css?v=2026.07.26.performance.1">
-    <script src="/static/vendor/js/lucide.js?v=2026.06.30.1782781876"></script>
-    <script src="/static/js/theme.js?v=2026.07.31.theme-picker.1&state=2026.09.10.1"></script>
-    <script src="/static/js/focus-guard.js?v=2026.08.02.ime-focus.1"></script>
-    <script src="/static/js/i18n.js?v=2026.06.30.1782788290"></script>
-    <link rel="stylesheet" href="/static/css/theme.css?v=2026.06.30.1782781876">
-    <link rel="stylesheet" href="/static/css/api-settings.css?v=2026.08.28.linkfox-config.3">
-    <link rel="stylesheet" href="/static/css/studio-unified.css?v=2026.08.02.ivory-surfaces.1">
+    <link rel="stylesheet" href="/static/vendor/css/tailwind.generated.css?v=20260922101959">
+    <script src="/static/vendor/js/lucide.js?v=20260922101959"></script>
+    <script src="/static/js/theme.js?v=20260922101959&state=2026.09.10.1"></script>
+    <script src="/static/js/focus-guard.js?v=20260922101959"></script>
+    <script src="/static/js/i18n.js?v=20260922101959"></script>
+    <link rel="stylesheet" href="/static/css/theme.css?v=20260922101959">
+    <link rel="stylesheet" href="/static/css/api-settings.css?v=20260922101959">
+    <link rel="stylesheet" href="/static/css/studio-unified.css?v=20260922101959">
+<link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20260929">
 </head>
 <body>
     <div class="page">
@@ -41,13 +42,28 @@
                 <div id="status" class="status"></div>
             </header>
 
+            <div class="api-catalog-toolbar" aria-label="API 配置分类与操作">
+                <div id="apiCategoryTabs" class="api-category-tabs" role="tablist" aria-label="配置用途">
+                    <button type="button" data-api-category="image" role="tab">图片生成</button>
+                    <button type="button" data-api-category="video" role="tab">视频生成</button>
+                    <button type="button" data-api-category="chat" role="tab">AI 助手</button>
+                    <button type="button" data-api-category="all" role="tab">全部配置 <span id="apiAllCount"></span></button>
+                </div>
+                <div class="api-catalog-actions">
+                    <input id="apiCatalogSearch" type="search" placeholder="搜索配置或模型" aria-label="搜索配置或模型">
+                    <button type="button" onclick="openRecommendApi()"><i data-lucide="sparkles" class="w-4 h-4"></i>推荐 API</button>
+                    <button type="button" onclick="openApiBackup('backup')"><i data-lucide="archive" class="w-4 h-4"></i>备份配置</button>
+                    <button type="button" onclick="openApiBackup('import')"><i data-lucide="download" class="w-4 h-4"></i>导入配置</button>
+                    <button type="button" onclick="openApiBackup('export')"><i data-lucide="upload" class="w-4 h-4"></i>导出配置</button>
+                </div>
+            </div>
+
             <div class="layout">
                 <aside class="sidebar">
-                    <div class="side-section-title" data-i18n="api.providersTitle">平台列表</div>
-                    <div class="provider-order-hint">拖拽调整生成优先级；靠前配置无效时自动顺延</div>
+                    <div class="side-section-title">已添加的 API 配置</div>
+                    <div class="provider-order-hint">双击卡片查看详情；在“全部配置”中拖动可调整优先级</div>
                     <div id="providerList" class="provider-list"></div>
-                    <button class="add-btn" type="button" onclick="addProvider()"><i data-lucide="plus" class="w-4 h-4"></i><span data-i18n="api.addProvider">新增平台</span></button>
-                    <button class="api-link-btn" type="button" onclick="openRecommendApi()"><i data-lucide="sparkles" class="w-4 h-4"></i><span data-i18n="api.recommendApi">推荐API</span></button>
+                    <button class="add-btn" type="button" onclick="addProvider()"><i data-lucide="plus" class="w-4 h-4"></i><span>添加配置</span></button>
                 </aside>
 
                 <main id="settingsContent" class="content">
@@ -58,6 +74,7 @@
                         </div>
                         <div class="content-actions">
                             <button id="deleteBtn" class="action-btn danger-btn api-page-delete-btn" type="button" onclick="deleteProvider()"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span data-i18n="api.delete">删除</span></button>
+                            <button class="action-btn" type="button" onclick="closeProviderEditor()" aria-label="关闭配置详情"><i data-lucide="x" class="w-4 h-4"></i></button>
                         </div>
                     </div>
 
@@ -401,6 +418,7 @@
                             <div id="msLoraList" class="lora-list"></div>
                         </section>
                 </div>
+                <div class="api-editor-footer"><span>修改会自动保存；新增配置请点击保存。</span><button class="action-btn save-btn" type="button" onclick="saveProviderEditor()">保存并关闭</button></div>
             </main>
                 <main id="recommendContent" class="content recommend-content" hidden>
                     <div class="content-head">
@@ -408,10 +426,34 @@
                             <div class="editor-title" data-i18n="api.recommendPanelTitle">推荐平台</div>
                             <div class="editor-sub" data-i18n="api.recommendPanelSub">获取 Key 后保存，右侧会切换到刚保存的平台配置。</div>
                         </div>
+                        <button class="action-btn" type="button" onclick="closeRecommendApi()" aria-label="关闭推荐 API"><i data-lucide="x" class="w-4 h-4"></i></button>
                     </div>
                     <section id="recommendPanel" class="provider-onboarding-card recommend-inline-card"></section>
                 </main>
         </div>
+        </div>
+    </div>
+    <div id="apiPageBackdrop" class="api-page-backdrop" onclick="closeProviderEditor()"></div>
+
+    <div id="apiBackupOverlay" class="api-backup-overlay" hidden>
+        <div class="api-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="apiBackupTitle">
+            <div class="api-backup-heading"><div><h2 id="apiBackupTitle">备份与恢复</h2><p>加密保存 API 配置与密钥，重装后可快速恢复。</p></div><button type="button" onclick="closeApiBackup()" aria-label="关闭"><i data-lucide="x" class="w-4 h-4"></i></button></div>
+            <div class="api-backup-tabs" role="tablist">
+                <button type="button" data-api-backup-tab="backup">创建备份</button>
+                <button type="button" data-api-backup-tab="export">导出文件</button>
+                <button type="button" data-api-backup-tab="import">导入文件</button>
+            </div>
+            <div id="apiBackupExportFields">
+                <p id="apiBackupModeHelp" class="api-backup-help"></p>
+                <label class="api-backup-check"><input id="apiBackupIncludeSecrets" type="checkbox" checked>包含 API Key 与专用密钥，重装后可直接使用</label>
+            </div>
+            <div id="apiBackupImportFields" hidden>
+                <label class="api-backup-field">选择备份文件<input id="apiBackupFile" type="file" accept=".backup,application/json"></label>
+                <div id="apiBackupPreview" class="api-backup-preview" hidden></div>
+            </div>
+            <label class="api-backup-field">备份密码<input id="apiBackupPassword" type="password" autocomplete="new-password" placeholder="至少 8 个字符"></label>
+            <p id="apiBackupMessage" class="api-backup-message" role="status"></p>
+            <div class="api-backup-footer"><button class="action-btn" type="button" onclick="closeApiBackup()">取消</button><button id="apiBackupPreviewBtn" class="action-btn" type="button" onclick="previewApiBackup()" hidden>预览导入</button><button id="apiBackupConfirmBtn" class="action-btn save-btn" type="button" onclick="confirmApiBackup()">创建备份</button></div>
         </div>
     </div>
 
@@ -562,6 +604,7 @@
         </div>
     </div>
 
-    <script src="/static/js/api-settings.js?v=2026.08.29.ecommerce-standard-protocol.1&state=2026.09.10.1"></script>
+    <script src="/static/js/api-settings.js?v=20260922101959&state=2026.09.10.1"></script>
+<script src="/static/js/api-settings-cards.js?v=20260929"></script>
 </body>
 </html>

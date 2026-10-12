@@ -72,6 +72,11 @@ def test_natural_reference_mentions_follow_selected_skill_tags():
     h3_from_legacy = normalize_video_prompt_references("[Image1]中的主体", "minimax-h3", 1, 0)
     assert h3_from_legacy == "<Picture 1>中的主体"
 
+    h3_audio_owner = normalize_video_prompt_references(
+        "音频1属于图2中的人物，参考视频1的动作", "minimax-h3", 2, 1, 1
+    )
+    assert h3_audio_owner == "<Audio 1>属于<Picture 2>中的人物，<Video 1>的动作"
+
 
 def test_reference_manifest_requires_vision_model_to_bind_subjects():
     context, manifest, labels = video_prompt_reference_manifest("minimax-h3", 2, 0, ["演员参考", "尾帧"])
@@ -79,6 +84,18 @@ def test_reference_manifest_requires_vision_model_to_bind_subjects():
     assert labels[0].startswith("<Picture 1>")
     assert "<Subject N>" in context
     assert "同一主体时才合并" in context
+
+
+def test_reference_manifest_registers_opaque_video_and_audio_without_claiming_analysis():
+    context, manifest, _ = video_prompt_reference_manifest(
+        "minimax-h3", 2, 1, ["角色A", "角色B"], 1,
+        ["深度视频：动作与空间关系"], ["角色B的对白"],
+    )
+    assert [item["tag"] for item in manifest] == [
+        "<Picture 1>", "<Picture 2>", "<Video 1>", "<Audio 1>",
+    ]
+    assert "不会把其文件、抽帧或音轨发送给 AI 助手" in context
+    assert "音频N属于图N/图片N" in context
 
 
 def test_kling_omni_manifest_uses_only_registered_asset_tags():

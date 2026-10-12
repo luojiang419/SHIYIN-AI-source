@@ -58,6 +58,14 @@ VIDEO_DEPTH_RUNTIME_MANAGER = PersonDepthComponentManager(
         "canvas_core.video_depth", fromlist=["smoke_video_depth_runtime"]
     ).smoke_video_depth_runtime(command, root, VIDEO_DEPTH_RUNTIME_MANAGER.capabilities),
 )
+CUTOUT_RUNTIME_MANAGER = PersonDepthComponentManager(
+    ACCOUNT_STORE.system_root / "components" / "cutout-runtime",
+    manifest_path=Path(__file__).with_name("cutout_runtime_manifest.json"),
+    component_name="cutout-runtime",
+    display_name="透明图片抠图运行时",
+    lan_path="cutout-runtime",
+    smoke_runner=lambda _command, _root: None,
+)
 ACCOUNT_STORAGE = AccountStorageRegistry(ACCOUNT_STORE, ADMIN_DATA_LAYOUT, ADMIN_DATABASE)
 DATA_LAYOUT = ScopedDataLayoutProxy(ACCOUNT_STORAGE)
 DATABASE = ScopedDatabaseProxy(ACCOUNT_STORAGE)

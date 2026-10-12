@@ -518,6 +518,8 @@ video.node-img { object-fit:cover; background:#1a1a1a; }
 .node-port { position:absolute; top:50%; width:14px; height:14px; border-radius:50%; background:var(--card); border:1.8px solid var(--strong); transform:translateY(-50%); z-index:6; cursor:crosshair; opacity:0; pointer-events:none; transition:opacity .15s ease, background .15s ease, transform .15s ease, box-shadow .15s ease; box-shadow:0 4px 10px rgba(0,0,0,.18); }
 .node-port.port-in { left:-8px; }
 .node-port.port-out { right:-8px; }
+.node-port.port-in.video-role-port { top:calc(50% + var(--video-port-offset,0px)); }
+.node-port.port-in.video-role-port::before { content:attr(data-role-label); position:absolute; right:calc(100% + 6px); top:50%; transform:translateY(-50%); padding:3px 7px; border:1px solid var(--line); border-radius:7px; background:var(--card); color:var(--text); box-shadow:0 5px 14px rgba(0,0,0,.12); font-size:9px; font-weight:850; line-height:1.1; white-space:nowrap; pointer-events:none; }
 .image-node:hover .node-port, .image-node.selected .node-port, .image-node.port-hover .node-port { opacity:1; pointer-events:auto; }
 .shell.port-dragging .node-port { opacity:1; pointer-events:auto; }
 .node-port:hover, .node-port.is-active { background:var(--strong); transform:translateY(-50%) scale(1.22); box-shadow:0 6px 14px rgba(0,0,0,.26); }

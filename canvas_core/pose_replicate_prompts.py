@@ -78,6 +78,7 @@ class PoseReplicatePrompt:
     output_aspect_ratio: str
     prompt_source: str
     reference_order: tuple[dict[str, Any], ...]
+    composition_contract: dict[str, Any]
     user_instruction_original: str
     normalized_instruction: str
 
@@ -90,6 +91,7 @@ class PoseReplicatePrompt:
             "output_aspect_ratio": self.output_aspect_ratio,
             "prompt_source": self.prompt_source,
             "reference_order": [dict(item) for item in self.reference_order],
+            "composition_contract": dict(self.composition_contract),
             "user_instruction_original": self.user_instruction_original,
             "normalized_instruction": self.normalized_instruction,
             "final_prompt": self.final_prompt,
@@ -153,6 +155,76 @@ def normalize_instruction_payload(payload: Mapping[str, Any], *, has_scene: bool
     }
 
 
+def normalize_composition_contract(value: Mapping[str, Any] | None) -> dict[str, Any]:
+    """只接受由目标人物深度图得到的归一化主体框，避免把任意前端文本注入提示词。"""
+    if not isinstance(value, Mapping):
+        return {}
+    raw_box = value.get("target_subject_box")
+    if not isinstance(raw_box, Mapping):
+        return {}
+    try:
+        left = float(raw_box.get("left"))
+        top = float(raw_box.get("top"))
+        width = float(raw_box.get("width"))
+        height = float(raw_box.get("height"))
+    except (TypeError, ValueError):
+        return {}
+    if not (0 <= left < 1 and 0 <= top < 1 and 0.02 <= width <= 1 and 0.02 <= height <= 1):
+        return {}
+    if left + width > 1.001 or top + height > 1.001:
+        return {}
+    return {
+        "source": "target-person-depth",
+        "target_subject_box": {
+            "left": round(left, 4),
+            "top": round(top, 4),
+            "width": round(width, 4),
+            "height": round(height, 4),
+        },
+    }
+
+
+def _target_framing_contract(
+    order: tuple[dict[str, Any], ...],
+    *,
+    has_model_subject: bool,
+    has_scene: bool,
+    composition_contract: Mapping[str, Any],
+) -> str:
+    index = {item["role"]: item["index"] for item in order}
+    target = index["pose_reference"]
+    control = index["control_map"]
+    measurement = ""
+    box = composition_contract.get("target_subject_box") if isinstance(composition_contract, Mapping) else None
+    if isinstance(box, Mapping):
+        measurement = (
+            f"目标人物框约占最终画面宽 {float(box['width']) * 100:.1f}%、高 {float(box['height']) * 100:.1f}%，"
+            f"中心约在横向 {(float(box['left']) + float(box['width']) / 2) * 100:.1f}%、"
+            f"纵向 {(float(box['top']) + float(box['height']) / 2) * 100:.1f}% 处。"
+        )
+    model_rule = (
+        f"图{index['model_subject']}模特主体即使是全身图，也只作为身份和身体来源；必须按图{target}的近远景裁切或重新取景，"
+        "不能为了保留模特参考中的完整身体而扩大最终景别。"
+        if has_model_subject else ""
+    )
+    scene_rule = (
+        f"图{index['scene']}场景是可供选取的完整空间母图：先按图{target}的景别和主体框从中选取单一、连续、透视自然的区域，"
+        "再把人物放入该区域；横幅或大全景场景绝不能把目标近景拉成全身或远景。"
+        if has_scene else ""
+    )
+    return "\n\n".join(part for part in (
+        "【最高优先级：目标图景别与主体画幅】"
+        f"图{target}目标图片与图{control}控制图共同定义最终镜头的景别、人物在画面中的位置、占比和裁切边界。"
+        "最终成片必须回归这个目标镜头，即使服装、模特主体或场景参考的原始画幅、景别和人物大小不同，也不得被它们改写。"
+        + measurement,
+        model_rule,
+        scene_rule,
+        "场景透视、环境光、接触阴影、前后遮挡和景深必须在已锁定的目标景别内重新计算："
+        "人物与同一焦平面的场景元素具有一致清晰度、边缘过渡、透视缩短和颗粒，远近背景按该镜头自然虚化。"
+        "禁止保留锐利的人物剪影贴在虚焦或低清场景上，也禁止为掩盖边缘而把整张图统一模糊。",
+    ) if part)
+
+
 def compile_pose_replicate_prompt(
     control_mode: str,
     *,
@@ -162,6 +234,7 @@ def compile_pose_replicate_prompt(
     output_aspect_ratio: str = "16:9",
     user_instruction: str = "",
     normalized_instruction: Mapping[str, Any] | None = None,
+    composition_contract: Mapping[str, Any] | None = None,
     custom_template: str | None = None,
 ) -> PoseReplicatePrompt:
     mode = str(control_mode or "").strip().lower()
@@ -169,6 +242,13 @@ def compile_pose_replicate_prompt(
     if output_ratio not in POSE_REPLICATE_OUTPUT_RATIOS:
         raise PoseReplicatePromptError("一键复刻输出画幅不受支持")
     order = reference_order(mode, has_model_subject, has_scene, has_fabric_detail)
+    normalized_composition = normalize_composition_contract(composition_contract)
+    framing_rule = _target_framing_contract(
+        order,
+        has_model_subject=has_model_subject,
+        has_scene=has_scene,
+        composition_contract=normalized_composition,
+    )
     fabric_rule = ""
     if has_fabric_detail:
         garment_index = next(item["index"] for item in order if item["role"] == "target_image")
@@ -204,11 +284,14 @@ def compile_pose_replicate_prompt(
             prompt = prompt.replace("{{user_instruction}}", str(user_instruction or ""))
         elif original:
             prompt += "\n\n【用户补充要求】\n" + str(user_instruction)
+        # 内置模板从目录回填时仍执行固定构图契约；用户自定义模板保持字面内容，
+        # 只有批量页实际传来目标深度测量值时才附加该测量约束。
+        is_builtin_template = custom_template == POSE_REPLICATE_V3_TEMPLATES.get(f"{mode}:{scenario}")
         return PoseReplicatePrompt(
-            final_prompt=prompt + fabric_rule, template_id=POSE_REPLICATE_TEMPLATE_ID,
+            final_prompt=prompt + ("\n\n" + framing_rule if normalized_composition or is_builtin_template else "") + fabric_rule, template_id=POSE_REPLICATE_TEMPLATE_ID,
             template_variant=f"{POSE_REPLICATE_TEMPLATE_ID}.{scenario}.{mode}.{POSE_REPLICATE_LOCALE}",
             scenario_id=scenario, control_mode=mode, output_aspect_ratio=output_ratio,
-            prompt_source="custom-template", reference_order=order,
+            prompt_source="custom-template", reference_order=order, composition_contract=normalized_composition,
             user_instruction_original=original, normalized_instruction="",
         )
     normalized = None
@@ -229,7 +312,7 @@ def compile_pose_replicate_prompt(
         "{{user_instruction}}", instruction
     )
     return PoseReplicatePrompt(
-        final_prompt=prompt + fabric_rule,
+        final_prompt=prompt + "\n\n" + framing_rule + fabric_rule,
         template_id=POSE_REPLICATE_TEMPLATE_ID,
         template_variant=f"{POSE_REPLICATE_TEMPLATE_ID}.{scenario}.{mode}.{POSE_REPLICATE_LOCALE}",
         scenario_id=scenario,
@@ -237,6 +320,7 @@ def compile_pose_replicate_prompt(
         output_aspect_ratio=output_ratio,
         prompt_source="assistant-merged" if normalized else "fixed-template",
         reference_order=order,
+        composition_contract=normalized_composition,
         user_instruction_original=original,
         normalized_instruction=instruction,
     )

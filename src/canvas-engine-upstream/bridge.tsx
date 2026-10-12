@@ -27,6 +27,7 @@ declare global {
             active: boolean;
             render: (nodes: CanvasNode[], viewport: ViewportTransform) => void;
             updateViewport: (viewport: ViewportTransform) => void;
+            refreshVisibility: () => void;
             updateTool: (tool: "select" | "pan") => void;
             updatePanButton: (button: "primary" | "middle") => void;
             visibleIds: () => string[];
@@ -40,6 +41,7 @@ declare global {
 type NodeRecord = { node: CanvasNode; element: HTMLElement; revision: string; mounted: boolean };
 const records = new Map<string, NodeRecord>();
 const invalidated = new Set<string>();
+const viewportPadding = 280;
 // 仅限制离屏 DOM 缓存，活动节点不淘汰。媒体不再叠加第二套驻留控制器。
 const detachedLimit = 192;
 function disposeRecord(id: string) {
@@ -59,6 +61,32 @@ function pruneRecords(ids: Set<string>) {
     }
 }
 let currentVisibleIds: string[] = [];
+
+function visibleNodesFor(scene: Scene, size: { width: number; height: number }) {
+    const width = size.width || window.innerWidth;
+    const height = size.height || window.innerHeight;
+    const viewLeft = -scene.viewport.x / scene.viewport.k - viewportPadding;
+    const viewTop = -scene.viewport.y / scene.viewport.k - viewportPadding;
+    const viewRight = viewLeft + width / scene.viewport.k + viewportPadding * 2;
+    const viewBottom = viewTop + height / scene.viewport.k + viewportPadding * 2;
+    const bridge = window.CanvasEngineBridge;
+    return scene.nodes.filter((node) => {
+        if (bridge?.keepMounted(node)) return true;
+        const size = bridge?.nodeSize(node) || { w: node.w || 260, h: node.h || 160 };
+        return node.x + size.w > viewLeft && node.x < viewRight && node.y + size.h > viewTop && node.y < viewBottom;
+    });
+}
+
+function viewportTransform(viewport: ViewportTransform) {
+    return `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`;
+}
+
+function applyViewportTransform(viewport: ViewportTransform) {
+    const world = document.getElementById("world") as HTMLElement | null;
+    if (!world) return;
+    world.style.transform = viewportTransform(viewport);
+    world.style.setProperty("--canvas-inverse-scale", String(1 / viewport.k));
+}
 
 const EngineNode = React.memo(function EngineNode({ node, epoch }: { node: CanvasNode; epoch: number }) {
     const host = useRef<HTMLSpanElement>(null);
@@ -106,22 +134,7 @@ function EngineApp({ scene }: { scene: Scene }) {
         observer.observe(container);
         return () => observer.disconnect();
     }, []);
-    const visibleNodes = useMemo(() => {
-        // Same viewport test as upstream canvas-client-page.tsx at f30b8d7.
-        const padding = 280;
-        const width = size.width || window.innerWidth;
-        const height = size.height || window.innerHeight;
-        const viewLeft = -scene.viewport.x / scene.viewport.k - padding;
-        const viewTop = -scene.viewport.y / scene.viewport.k - padding;
-        const viewRight = viewLeft + width / scene.viewport.k + padding * 2;
-        const viewBottom = viewTop + height / scene.viewport.k + padding * 2;
-        const bridge = window.CanvasEngineBridge;
-        return scene.nodes.filter((node) => {
-            if (bridge?.keepMounted(node)) return true;
-            const size = bridge?.nodeSize(node) || { w: node.w || 260, h: node.h || 160 };
-            return node.x + size.w > viewLeft && node.x < viewRight && node.y + size.h > viewTop && node.y < viewBottom;
-        });
-    }, [scene.nodes, scene.viewport, size]);
+    const visibleNodes = useMemo(() => visibleNodesFor(scene, size), [scene.nodes, scene.viewport, size]);
     currentVisibleIds = visibleNodes.map((node) => node.id);
     useLayoutEffect(() => { pruneRecords(new Set(scene.nodes.map(node => node.id))); });
 
@@ -144,7 +157,22 @@ const nodeVersions = new Map<string, number>();
 if (mount && !mount.hidden) {
     const root = createRoot(mount);
     let scene: Scene = { nodes: [], viewport: { x: 0, y: 0, k: 1 }, tool: "select", panButton: "middle", epoch: 0 };
-    const draw = () => flushSync(() => root.render(<EngineApp scene={scene} />));
+    let viewportRenderFrame = 0;
+    let renderedVisibleKey = "";
+    const draw = () => {
+        flushSync(() => root.render(<EngineApp scene={scene} />));
+        renderedVisibleKey = currentVisibleIds.join("\u0000");
+    };
+    const scheduleViewportVisibilityRender = () => {
+        if (viewportRenderFrame) return;
+        viewportRenderFrame = requestAnimationFrame(() => {
+            viewportRenderFrame = 0;
+            const rect = mount.getBoundingClientRect();
+            const size = { width: rect.width, height: rect.height };
+            const nextVisibleKey = visibleNodesFor(scene, size).map(node => node.id).join("\u0000");
+            if (nextVisibleKey !== renderedVisibleKey) draw();
+        });
+    };
     draw();
     window.CanvasEngine = {
         active: true,
@@ -164,6 +192,14 @@ if (mount && !mount.hidden) {
         updateViewport(viewport) {
             if (scene.viewport.x === viewport.x && scene.viewport.y === viewport.y && scene.viewport.k === viewport.k) return;
             scene = { ...scene, viewport: { ...viewport } };
+            // Dragging only moves the world in most frames. Avoid a synchronous React
+            // commit until crossing a virtualized node boundary actually changes DOM.
+            applyViewportTransform(scene.viewport);
+            scheduleViewportVisibilityRender();
+        },
+        refreshVisibility() {
+            // Node content can change its intrinsic height after mount (for example,
+            // an output grid receiving more results) without a viewport change.
             draw();
         },
         updateTool(tool) {
@@ -178,6 +214,8 @@ if (mount && !mount.hidden) {
         invalidate(ids) { ids.forEach(id => invalidated.add(id)); },
         stats() { return { cached: records.size, mounted: currentVisibleIds.length }; },
         clear() {
+            if (viewportRenderFrame) cancelAnimationFrame(viewportRenderFrame);
+            viewportRenderFrame = 0;
             scene = { ...scene, nodes: [], epoch: scene.epoch + 1 };
             draw();
             for (const id of records.keys()) disposeRecord(id);

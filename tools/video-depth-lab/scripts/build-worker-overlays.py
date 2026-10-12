@@ -73,14 +73,50 @@ def build(source: Path, target: Path):
     CArchiveReader(str(target))  # 验证目录结构可重新读取。
 
 
+def verify_existing(target: Path, metadata: dict) -> None:
+    """原始运行时包不在本机时，只复用哈希及应用源码均匹配的补丁。"""
+    if hashlib.sha256(target.read_bytes()).hexdigest() != metadata.get('sha256'):
+        raise ValueError(f'现有 worker 补丁校验失败：{target.name}')
+    archive = CArchiveReader(str(target))
+    checked = set()
+    for name, entry in archive.toc.items():
+        if name == 'main' and entry[-1] == 's':
+            expected = compile((ROOT / 'worker/main.py').read_text(encoding='utf-8'), 'worker/main.py', 'exec', optimize=1)
+            if marshal.loads(archive.extract(name)) != expected:
+                raise ValueError('worker main 已更新，需要原始运行时包重新生成补丁')
+            checked.add('main')
+        if entry[-1] == 'z':
+            data = archive.extract(name)
+            if data[4:8] != importlib.util.MAGIC_NUMBER:
+                raise ValueError('现有补丁 Python 字节码版本不一致')
+            offset = struct.unpack('!i', data[8:12])[0]
+            toc = dict(marshal.loads(data[offset:]))
+            for module in ('worker.models', 'worker.depth_controls'):
+                _, position, size = toc[module]
+                filename = module.replace('.', '/') + '.py'
+                expected = compile((ROOT / filename).read_text(encoding='utf-8'), filename, 'exec', optimize=1)
+                if marshal.loads(zlib.decompress(data[position:position + size])) != expected:
+                    raise ValueError(f'{module} 已更新，需要原始运行时包重新生成补丁')
+                checked.add(module)
+    if checked != {'main', 'worker.models', 'worker.depth_controls'}:
+        raise ValueError('现有 worker 补丁缺少应用模块')
+
+
 if __name__ == '__main__':
     if sys.version_info[:2] != (3, 12):
         raise SystemExit('worker overlay 必须使用 Python 3.12 构建')
     output = ROOT / 'worker-overlays'
     output.mkdir(exist_ok=True)
     manifest = {}
+    existing = json.loads((output / 'manifest.json').read_text(encoding='utf-8')) if (output / 'manifest.json').exists() else {}
     for variant in ['cpu', 'cuda126', 'cuda128']:
         archive = PROJECT / f'dist/video-depth-runtime/video-depth-runtime-1.0.0-windows-x86_64-{variant}.zip'
+        if not archive.exists() and variant in existing:
+            target = output / f'{variant}.exe'
+            verify_existing(target, existing[variant])
+            manifest[variant] = existing[variant]
+            print(variant, 'reused verified overlay', target.stat().st_size)
+            continue
         with tempfile.TemporaryDirectory() as temp, zipfile.ZipFile(archive) as zip_file:
             exe = Path(temp) / 'video-depth-worker.exe'
             exe.write_bytes(zip_file.read('runtime/video-depth-worker/video-depth-worker.exe'))

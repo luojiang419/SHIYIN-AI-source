@@ -25,10 +25,12 @@ New-Item -ItemType Directory -Force $InstallRoot | Out-Null
 Get-ChildItem -LiteralPath $builtRoot -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $InstallRoot -Recurse -Force }
 $executable = Join-Path $InstallRoot 'SHIYIN-Distribution-Center.exe'
 $wsh = New-Object -ComObject WScript.Shell
-$shortcut = $wsh.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'SHIYIN 分发中心.lnk'))
-$shortcut.TargetPath = $executable
-$shortcut.WorkingDirectory = $InstallRoot
-$shortcut.Save()
+foreach ($folder in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
+    $shortcut = $wsh.CreateShortcut((Join-Path $folder 'SHIYIN 分发中心.lnk'))
+    $shortcut.TargetPath = $executable
+    $shortcut.WorkingDirectory = $InstallRoot
+    $shortcut.Save()
+}
 # 同步已保存的用户偏好，不在重新部署时强制重新开启自启动。
 $startupSync = Start-Process -FilePath $executable -ArgumentList '--sync-startup' -WorkingDirectory $InstallRoot -WindowStyle Hidden -Wait -PassThru
 if ($startupSync.ExitCode -ne 0) { throw 'Failed to synchronize startup preference' }

@@ -31,6 +31,10 @@ class WorksFrontendContractTests(unittest.TestCase):
         cls.main_source = (root / "main.py").read_text(encoding="utf-8")
         cls.compare_js = (root / "static" / "js" / "compare-viewer.js").read_text(encoding="utf-8")
 
+    def test_atlas_gallery_download_sets_png_filename(self):
+        atlas_js = (Path(__file__).resolve().parent.parent / "static" / "atlas" / "ai.js").read_text(encoding="utf-8")
+        self.assertIn("a.download=`atlas-${job.job_id}-final.png`", atlas_js)
+
     def test_works_navigation_is_directly_below_asset_library(self):
         asset = self.index.index("switchUI(this, 'asset-manager')")
         works = self.index.index("switchUI(this, 'works')")
@@ -141,6 +145,63 @@ class WorksBackendTests(unittest.TestCase):
     def setUpClass(cls):
         import main
         cls.main = main
+
+    def test_atlas_result_joins_global_works_and_library_state_is_shared(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as root:
+            data_root = Path(root) / "atlas"
+            job_id = "a1b2c3d4e5f6"
+            job_dir = data_root / "jobs" / job_id
+            job_dir.mkdir(parents=True)
+            Image.new("RGB", (8, 8), "red").save(job_dir / "final.png")
+            Image.new("RGB", (8, 8), "blue").save(job_dir / "original.png")
+            (job_dir / "submission.json").write_text('{"document":{"width":8,"height":8}}', encoding="utf-8")
+            (job_dir / "job.json").write_text(
+                '{"job_id":"a1b2c3d4e5f6","status":"completed","mode":"quick","created_at":100,"groups":[]}',
+                encoding="utf-8",
+            )
+            database = CanvasDatabase(Path(root) / "canvas.db")
+            database.initialize()
+            with (
+                patch.object(self.main, "DATABASE", database),
+                patch.object(self.main, "all_generated_works", return_value=[]),
+                patch.object(self.main, "canvas_generated_work_items", return_value=[]),
+                patch.object(self.main.atlas_edit_jobs, "data_root", return_value=data_root),
+                patch.object(self.main.atlas_edit_jobs, "url", side_effect=lambda p: "/api/atlas/artifacts/" + p.relative_to(data_root).as_posix()),
+                patch.object(self.main, "publish_entity_changed"),
+            ):
+                self.main.WORKS_SNAPSHOT_CACHE.clear()
+                listed = self.main.list_generated_works_sync()
+                self.assertEqual(listed["total"], 1)
+                work = listed["works"][0]
+                self.assertEqual(work["id"], f"atlas-{job_id}")
+                self.assertEqual(work["kind"], "atlas")
+                self.assertEqual(work["resource_status"], "local")
+                self.assertTrue(work["download_name"].endswith(".png"))
+                self.assertEqual(self.main.work_local_file_path(work), str(job_dir / "final.png"))
+
+                saved, _ = self.main.update_work_metadata(work["id"], favorite=True, trashed=True)
+                self.assertTrue(saved["favorite"])
+                self.assertTrue(saved["trashed"])
+                self.assertEqual(self.main.list_generated_works_sync()["total"], 0)
+                self.assertEqual(self.main.list_generated_works_sync(trashed_only=True)["total"], 1)
+                job = self.main.atlas_edit_jobs.read(job_dir / "job.json")
+                self.assertTrue(job["favorite"])
+                self.assertTrue(job["trashed_at"])
+
+                self.main.update_work_metadata(work["id"], trashed=False)
+                self.assertEqual(self.main.list_generated_works_sync()["total"], 1)
+                response = self.main.download_output(
+                    Request({"type": "http", "method": "GET", "path": "/api/download-output", "headers": []}),
+                    work["url"], "atlas-result.png",
+                )
+                self.assertEqual(Path(response.path), job_dir / "final.png")
+                self.assertIn("atlas-result.png", response.headers["content-disposition"])
+                deleted = self.main._delete_selected_work_files([work])
+                self.assertTrue(deleted["success"])
+                self.assertFalse(job_dir.exists())
+                self.assertEqual(self.main.list_generated_works_sync()["total"], 0)
 
     def test_trash_filter_is_applied_before_pagination(self):
         items = [{"id": str(i), "created_at": i, "trashed": i % 2 == 0} for i in range(8)]
@@ -549,7 +610,7 @@ class WorksBackendTests(unittest.TestCase):
                 {"id": "work-b", "url": "/output/second.jpg", "original_name": "second.jpg", "created_at": 20, "trashed": False},
                 {"id": "work-trash", "url": "/output/trash.png", "original_name": "trash.png", "created_at": 20, "trashed": True},
             ]
-            with patch.object(self.main, "all_generated_works", return_value=works):
+            with patch.object(self.main, "all_works_with_canvas", return_value=works):
                 response = asyncio.run(self.main.download_all_generated_works())
             self.assertEqual(response["count"], 2)
             self.assertEqual(response["items"], [
@@ -576,6 +637,8 @@ class WorksBackendTests(unittest.TestCase):
             with (
                 patch.object(self.main, "DATABASE", database),
                 patch.object(self.main, "OUTPUT_OUTPUT_DIR", str(output)),
+                patch.object(self.main, "canvas_generated_work_items", return_value=[]),
+                patch.object(self.main, "atlas_generated_work_items", return_value=[]),
                 patch.object(self.main, "publish_entity_changed"),
             ):
                 result = asyncio.run(self.main.clear_generated_works())

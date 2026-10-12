@@ -621,6 +621,9 @@ let canvasNodeIndex = new Map();
 const canvasNodeDomIndex = new Map();
 const canvasPortDomIndex = new Map();
 const canvasNodeRectIndex = new Map();
+// 虚拟化会在节点离开视口时移除 DOM 索引；实际尺寸仍需保留，
+// 否则自动高度节点会退化为默认高度并在放大浏览时被提前裁剪。
+const classicEngineNodeSizeIndex = new Map();
 const canvasPortGeometryIndex = new Map();
 let canvasGeometryEpoch = 0;
 let videoClipEditor = null;
@@ -760,8 +763,13 @@ expandedPromptTextarea?.addEventListener('input', () => {
     expandedPromptSource.dispatchEvent(new Event('input', {bubbles:true}));
 });
 function activeCanvasTool(event=null){
-    const temporaryTool = Boolean(isControlKeyDown || isSpaceKeyDown);
-    return temporaryTool ? (canvasToolMode === 'select' ? 'pan' : 'select') : canvasToolMode;
+    const controlPressed = Boolean(event?.ctrlKey || event?.metaKey || isControlKeyDown);
+    if(isSpaceKeyDown) return 'pan';
+    if(canvasToolMode === 'pan') return controlPressed ? 'select' : 'pan';
+    // In select mode, the configured primary gesture determines which Ctrl reverses.
+    return canvasPanButton === 'primary'
+        ? (controlPressed ? 'select' : 'pan')
+        : (controlPressed ? 'pan' : 'select');
 }
 function syncCanvasToolUi(){
     const activeTool = activeCanvasTool();
@@ -1849,6 +1857,7 @@ async function fillKlingWebDraft(nodeId, autoSubmit=true){
     const node=nodes.find(item=>item.id===nodeId);
     if(!node || !shouldUseKlingWebBridge(node) || klingWebSendingNodes.has(nodeId)) return;
     klingWebSendingNodes.add(nodeId);
+    let setupDialog;
     try {
         let prompt, refs;
         if(node.type==='film-video'){
@@ -1865,22 +1874,52 @@ async function fillKlingWebDraft(nodeId, autoSubmit=true){
             node.modelParameters={};
             scheduleSave();
         }
-        const references=(refs || []).map(ref=>({url:ref.url,kind:mediaKindForRef(ref),name:ref.name || ''}));
+        const references=(refs || []).filter(ref=>['image','video'].includes(mediaKindForRef(ref))).map(ref=>({url:ref.url,kind:mediaKindForRef(ref),name:ref.name || ''}));
+        let draft;
+        if(node.klingWebDraftId){
+            const previous=await fetch(`/api/kling-web/drafts/${encodeURIComponent(node.klingWebDraftId)}/resume`);
+            if(!previous.ok && previous.status!==404) throw new Error('无法确认上次任务状态，请稍后重新连接，未创建新任务');
+            if(previous.ok){
+                const existing=await previous.json();
+                if(existing.status==='unknown') throw new Error('上次生成结果未确认，请先核对可灵历史记录，勿重复提交');
+                if(['queued','filling','submitting'].includes(existing.status)) draft=existing;
+            }
+        }
+        if(!draft){
         const response=await fetch('/api/kling-web/drafts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,references,node_id:node.id,auto_submit:autoSubmit,settings:{duration:Number(node.duration || 5),resolution:node.resolution || "1080p",aspect_ratio:node.aspectRatio || "16:9",generate_audio:Boolean(node.generateAudio)}})});
-        const draft=await response.json();
+        draft=await response.json();
         if(!response.ok) throw new Error(draft.detail || '发送草稿失败');
+        }
         node.klingWebDraftId=draft.id;
         scheduleSave();
-        const opened=await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}/open`,{method:'POST'});
+        const handoffUrl=`/api/kling-web/connect#${encodeURIComponent(draft.ticket)}`;
+        const opened=draft.status==='queued' ? await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}/open`,{method:'POST'}) : {ok:true};
         if(!opened.ok){
-            const handoff=window.open(`/api/kling-web/connect#${encodeURIComponent(draft.ticket)}`,'_blank');
-            if(!handoff) throw new Error('浏览器阻止了交接窗口，请允许本站弹窗后重新发送');
+            setStatus('请打开连接助手，在当前 Chrome 中接收任务');
         }
         setStatus('正在自动交给 Chrome：上传参考素材、同步参数并提交可灵');
-        const deadline=Date.now()+330000;
+        const started=Date.now(), deadline=started+1200000;
+        const showSetup=async()=>{
+            if(setupDialog) return;
+            setupDialog=document.createElement('dialog');
+            setupDialog.className='kling-account-dialog';
+            setupDialog.innerHTML='<div class="kling-account-content"><h3>连接可灵画布助手</h3><p role="status">正在等待扩展连接，不代表尚未安装。请使用登录可灵的 Chrome 配置。</p><p>原任务已保留，安装并连接后自动继续；15分钟未连接会取消。</p><a data-connect target="_blank" rel="noopener noreferrer">打开连接与安装助手</a><button data-cancel>取消本次任务</button><button data-close>收起</button></div>';
+            setupDialog.querySelector('[data-connect]').href=handoffUrl;
+            setupDialog.querySelector('[data-close]').onclick=()=>setupDialog.close();
+            setupDialog.querySelector('[data-cancel]').onclick=async()=>{
+                const response=await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}`,{method:'DELETE'});
+                if(response.ok) setupDialog.close();
+                else setupDialog.querySelector('[role=status]').textContent='任务已被接收，请等待结果，勿重复提交。';
+            };
+            document.body.appendChild(setupDialog);setupDialog.showModal();
+            try{const response=await fetch('/api/kling-web/connection');if(response.ok){const info=await response.json();if(info.state==='outdated')setupDialog.querySelector('[role=status]').textContent=`扩展版本过旧，请更新至 ${info.minimum_version}。`;}}catch{}
+        };
+        if(!opened.ok) await showSetup();
         while(Date.now()<deadline){
             await new Promise(resolve=>setTimeout(resolve,2000));
             const result=await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}`).then(async r=>{const data=await r.json();if(!r.ok) throw new Error(data.detail || '读取草稿状态失败');return data;});
+            if(result.status==='queued' && Date.now()-started>10000) await showSetup();
+            if(result.status!=='queued' && setupDialog?.open) setupDialog.close();
             if(['filled','submitted'].includes(result.status)){setStatus(result.message);node.klingWebStatus=result.status;scheduleSave();return;}
             if(result.status==='unknown') throw new Error(result.message);
             if(['failed','cancelled'].includes(result.status)) throw new Error(result.message || '填充失败');
@@ -1888,7 +1927,7 @@ async function fillKlingWebDraft(nodeId, autoSubmit=true){
         await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}`,{method:'DELETE'});
         throw new Error('未收到插件填充结果，请检查 Chrome 插件连接和可灵页面');
     } catch(error){showErrorModal(error.message || String(error),'可灵网页填充');}
-    finally{klingWebSendingNodes.delete(nodeId);}
+    finally{setupDialog?.remove();klingWebSendingNodes.delete(nodeId);}
 }
 async function ensureKlingGenerationAvailable(opts={}){
     if(!klingCliState.loaded && !klingCliState.loading) await loadKlingCapabilities();
@@ -1919,7 +1958,7 @@ function h3VideoResolutionForAspect(aspectRatio='', resolution=''){
 function syncMiniMaxH3VideoDimensions(node, changedField='aspectRatio'){
     if(isYouyunH3VideoNode(node)){
         node.aspectRatio = ['21:9','16:9','4:3','1:1','3:4','9:16','adaptive'].includes(node.aspectRatio) ? node.aspectRatio : '16:9';
-        node.resolution = ['768P','1080P','2K','4K'].includes(node.resolution) ? node.resolution : '768P';
+        node.resolution = ['768P','1080P','2K'].includes(node.resolution) ? node.resolution : '768P';
         node.duration = Math.max(4, Math.min(30, Number(node.duration) || 5));
         return node;
     }
@@ -2474,7 +2513,11 @@ function scheduleClassicNodeRectMeasure(ids=[]){
             return !previous || previous.w !== item.rect.w || previous.h !== item.rect.h;
         }).map(item => item.id));
         invalidateCanvasGeometry(measured.map(item => item.id));
-        measured.forEach(item => canvasNodeRectIndex.set(item.id, item.rect));
+        measured.forEach(item => {
+            canvasNodeRectIndex.set(item.id, item.rect);
+            classicEngineNodeSizeIndex.set(item.id, {w:item.rect.w, h:item.rect.h});
+        });
+        if(resizedIds.size) window.CanvasEngine?.refreshVisibility?.();
         nodes.filter(node => node.type === 'group' && node.autoArrangeInputGroup
             && node.items?.some(id => resizedIds.has(id)))
             .forEach(group => scheduleCanvasGroupAutoFit(group.id));
@@ -4714,7 +4757,7 @@ function addPoseReplicateNode(point){
 }
 function addColorFidelityFitNode(point){
     const p = point || defaultPoint(120, 40);
-    return addNode({id:uid('color-fit'), type:'colorFidelityFit', x:p.x, y:p.y, w:520, h:420, colorFidelityReferenceRoi:'0,0,256,256', colorFidelityGeneratedRoi:'0,0,256,256', colorFidelityStrength:.82, colorFidelityStatus:'idle'});
+    return addNode({id:uid('color-fit'), type:'colorFidelityFit', x:p.x, y:p.y, w:520, h:420, colorFidelityReferenceRoi:'0,0,256,256', colorFidelityReferenceApplyRoi:'', colorFidelityGeneratedRoi:'0,0,256,256', colorFidelityApplyRoi:'', colorFidelityStrength:.82, colorFidelityStatus:'idle'});
 }
 function addAngleNode(point){
     const p = point || defaultPoint(140, 60);
@@ -4775,6 +4818,7 @@ function classicFilmInputAllowsMultiple(nodeId, inputRole){
     if(inputRole === 'workflow') return nodes.find(item => item.id === nodeId)?.type === 'film-prepare-assets';
     const target=nodes.find(item => item.id === nodeId);
     if(target?.type === 'linkfox-video') return inputRole === 'reference-image';
+    if(['video','ecom-video'].includes(target?.type)) return ['reference-video','reference-audio'].includes(inputRole);
     return Boolean(target && (target.type === 'film-storyboard' || target.type === 'film-video' || target.type === 'film-line-art') && inputRole);
 }
 function addMultiViewNode(point){
@@ -9507,6 +9551,9 @@ function render(){
     }
     const perfEnd = window.CanvasPerformance?.start?.('classic.upstream-render', {nodes:nodes.length, connections:connections.length});
     canvasNodeIndex = new Map(nodes.map(node => [node.id, node]));
+    for(const id of classicEngineNodeSizeIndex.keys()){
+        if(!canvasNodeIndex.has(id)) classicEngineNodeSizeIndex.delete(id);
+    }
     board?.classList.toggle('selection-multiple', Boolean(canvas && selected.size > 1));
     updateCanvasStats();
     prepareEngineNodeRevisions();
@@ -9575,8 +9622,19 @@ window.CanvasEngineBridge = {
     },
     onNodeDispose(node, element){ window.CanvasSpecialNodes?.disposePanoramasIn?.(element); },
     nodeSize(node){
+        const measured = classicEngineNodeSizeIndex.get(node.id);
+        if(measured?.w > 0 && measured?.h > 0) return measured;
         const size = defaultNodeSize(node.type);
-        return {w:Number(node.w) || Number(size.w) || 260, h:Number(node.h) || Number(size.h) || 160};
+        const width = Number(node.w) || Number(size.w) || 260;
+        const storedHeight = Number(node.h) || Number(size.h);
+        if(storedHeight > 0) return {w:width, h:storedHeight};
+        // Auto-height nodes have no durable `h`. Estimate output grids from their
+        // persisted items; other dynamic forms get a conservative pre-measure bound.
+        if(node.type === 'output'){
+            const items = (node.images || []).length + (node._pending || []).length;
+            return {w:width, h:Math.max(240, 92 + Math.ceil(items / 2) * 190)};
+        }
+        return {w:width, h:960};
     },
     keepMounted(node){
         const el = canvasNodeDomIndex.get(node.id);
@@ -10868,7 +10926,9 @@ function bindClassicSpecialNode(el, node){
         getColorFidelityInputs:target => ({reference:classicSpecialInputImage(target, 'color-reference'), generated:classicSpecialInputImage(target, 'color-generated')}),
         runColorFidelityFit:async (target, inputs) => {
             const parseRoi = value => String(value || '').split(',').map(item => Number(item.trim()));
-            const response = await cascadeFetch('/api/canvas/color-fidelity-fit', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reference_url:inputs.reference.url, generated_url:inputs.generated.url, reference_roi:parseRoi(target.colorFidelityReferenceRoi), generated_roi:parseRoi(target.colorFidelityGeneratedRoi), strength:target.colorFidelityStrength})});
+            const applyRoi = String(target.colorFidelityApplyRoi || '').trim();
+            const referenceApplyRoi = String(target.colorFidelityReferenceApplyRoi || '').trim();
+            const response = await cascadeFetch('/api/canvas/color-fidelity-fit', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reference_url:inputs.reference.url, generated_url:inputs.generated.url, reference_roi:parseRoi(target.colorFidelityReferenceRoi), generated_roi:parseRoi(target.colorFidelityGeneratedRoi), ...(referenceApplyRoi ? {reference_apply_roi:parseRoi(referenceApplyRoi)} : {}), ...(applyRoi ? {generated_apply_roi:parseRoi(applyRoi)} : {}), strength:target.colorFidelityStrength, model:target.colorFidelityModel, lightness:target.colorFidelityLightness, contrast:target.colorFidelityContrast, chroma:target.colorFidelityChroma, a_shift:target.colorFidelityAShift, b_shift:target.colorFidelityBShift})});
             if(!response.ok) throw new Error(await responseErrorMessage(response, '智能追色失败'));
             return response.json();
         },
@@ -12157,7 +12217,7 @@ function renderNode(node){
     if(node.type === 'film-video' && isKlingVideoNode(node)){
         ensureKlingCapabilities();
         body.querySelector('.film-video-settings')?.insertAdjacentHTML('beforeend', shouldUseKlingWebBridge(node)
-            ? `<div class="muted-note">已连接视频参考，生成时自动使用 Chrome 插件桥接和视频 3.0 Omni。</div><button type="button" class="tool-btn" data-kling-web-fill="${escapeAttr(node.id)}">发送到可灵并生成</button>`
+            ? `<div class="muted-note">已连接视频参考；点击节点底部“生成视频”后自动使用 Chrome 插件桥接和视频 3.0 Omni。</div>`
             : `${klingConnectionPanelHtml()}<div class="muted-note">当前使用可灵 CLI 生成；连接视频参考后自动切换浏览器插件桥接。</div>`);
     }
     if(window.CanvasFilmWorkflow?.handles(node)) body.innerHTML = window.CanvasFilmWorkflow.bodyHtml(node);
@@ -12230,18 +12290,26 @@ function renderNode(node){
     const ecommercePorts = window.CanvasEcommerceNodes?.inputPorts?.(node.type) || [];
     const lookbookPorts = window.CanvasLookbookNode?.inputPorts?.(node.type) || [];
     const filmPorts = window.CanvasFilmWorkflow?.ports(node) || window.CanvasFilmNodes?.inputPorts?.(node) || [];
-    const rolePorts = filmPorts.length ? filmPorts : ecommercePorts;
-    const inputPorts = filmPorts.length ? filmPorts : (lookbookPorts.length ? lookbookPorts : ecommercePorts);
-    const rolePortClass = `pose-role-port${filmPorts.length ? ' film-role-port' : ''}`;
+    const videoPorts = ['video','ecom-video'].includes(node.type) ? [
+        {role:'',label:'图片 / 提示词',title:'连接参考图片、提示词或上游生成结果'},
+        {role:'reference-video',label:'视频参考',title:'连接深度视频或其他参考视频，用于动作与空间位置关系'},
+        ...(isMiniMaxH3VideoNode(node) ? [{role:'reference-audio',label:'音频参考',title:'连接参考音频；可在提示词中写明“音频N属于图N”'}] : []),
+    ] : [];
+    const inputPorts = filmPorts.length ? filmPorts : (videoPorts.length ? videoPorts : (lookbookPorts.length ? lookbookPorts : ecommercePorts));
+    const rolePortClass = filmPorts.length
+        ? 'pose-role-port film-role-port'
+        : videoPorts.length
+            ? 'video-role-port'
+            : 'pose-role-port';
     const canInput = inputPorts.length > 0 || ['generator','batchGenerator','comfy','ltxDirector','output','llm','msgen','video','linkfox-video','topazVideo','rh','panorama','multiView','dwpose','autoCutout','depthMap','depthVideo','resultCompare','angle','storyboardMerge','lookbook'].includes(node.type) || (node.type === 'loop' && (node.imageInput || node.showPrompt));
     const canOutput = window.CanvasFilmWorkflow?.isStep(node.type) || window.CanvasLookbookNode?.canOutput?.(node.type) || window.CanvasEcommerceNodes?.canOutput?.(node.type) || window.CanvasFilmNodes?.canOutput?.(node.type) || ['image','prompt','loop','group','promptGroup','generator','batchGenerator','comfy','ltxDirector','llm','msgen','video','linkfox-video','topazVideo','rh','blenderDirector','director3d','output','panorama','multiView','dwpose','autoCutout','depthMap','depthVideo','director3d','poseReplicate','colorFidelityFit','angle','storyboardMerge'].includes(node.type);
     if(node.type === 'linkfox-video'){
         const ports=window.CanvasLinkfoxVideo.inputPorts(node);
         el.insertAdjacentHTML('beforeend',ports.map((port,index)=>`<div class="port in pose-role-port" data-input-role="${escapeAttr(port.role)}" data-role-label="${escapeAttr(port.label)}" style="top:${(index+1)*100/(ports.length+1)}%;" title="${escapeAttr(port.title)}"></div>`).join(''));
     } else if(filmPorts.length || inputPorts.length > 1){
-        el.insertAdjacentHTML('beforeend', inputPorts.map((port,index) => `<div class="port in ${rolePortClass}" data-input-role="${escapeAttr(port.id || port.role)}" data-role-label="${escapeAttr(port.label)}" style="--film-port-index:${index};--canvas-port-index:${index};--canvas-port-count:${inputPorts.length};--canvas-port-top:${(((index + 1) / (inputPorts.length + 1)) * 100).toFixed(3)}%;${node.type === 'lookbook' ? `--lookbook-port-top:${72 + index * 46}px;` : ''}" aria-label="${escapeAttr(`输入端口：${port.label}`)}" title="${escapeAttr(port.title)}"></div>`).join(''));
+        el.insertAdjacentHTML('beforeend', inputPorts.map((port,index) => `<div class="port in ${rolePortClass}" data-input-role="${escapeAttr(port.id || port.role)}" data-role-label="${escapeAttr(port.label)}" style="--film-port-index:${index};--canvas-port-index:${index};--canvas-port-count:${inputPorts.length};--canvas-port-top:${(((index + 1) / (inputPorts.length + 1)) * 100).toFixed(3)}%;--video-port-offset:${(index - (inputPorts.length - 1) / 2) * 36}px;${node.type === 'lookbook' ? `--lookbook-port-top:${72 + index * 46}px;` : ''}" aria-label="${escapeAttr(`输入端口：${port.label}`)}" title="${escapeAttr(port.title)}"></div>`).join(''));
     } else if(ecommercePorts.length || lookbookPorts.length){
-        el.insertAdjacentHTML('beforeend', inputPorts.map((port,index) => `<div class="port in ${rolePortClass}" data-input-role="${escapeAttr(port.id || port.role)}" data-role-label="${escapeAttr(port.label)}" style="--film-port-index:${index};--canvas-port-index:${index};--canvas-port-count:${inputPorts.length};--canvas-port-top:${(((index + 1) / (inputPorts.length + 1)) * 100).toFixed(3)}%;${node.type === 'lookbook' ? `--lookbook-port-top:${72 + index * 46}px;` : ''}" aria-label="${escapeAttr(`输入端口：${port.label}`)}" title="${escapeAttr(port.title)}"></div>`).join(''));
+        el.insertAdjacentHTML('beforeend', inputPorts.map((port,index) => `<div class="port in ${rolePortClass}" data-input-role="${escapeAttr(port.id || port.role)}" data-role-label="${escapeAttr(port.label)}" style="--film-port-index:${index};--canvas-port-index:${index};--canvas-port-count:${inputPorts.length};--canvas-port-top:${(((index + 1) / (inputPorts.length + 1)) * 100).toFixed(3)}%;--video-port-offset:${(index - (inputPorts.length - 1) / 2) * 36}px;${node.type === 'lookbook' ? `--lookbook-port-top:${72 + index * 46}px;` : ''}" aria-label="${escapeAttr(`输入端口：${port.label}`)}" title="${escapeAttr(port.title)}"></div>`).join(''));
     } else if(node.type === 'multiView'){
         el.insertAdjacentHTML('beforeend', classicMultiViewInputSlots(node).map(([role, label], index) => `<div class="port in classic-multi-view-port" data-input-role="${escapeAttr(role)}" data-role-label="${escapeAttr(label)}" data-port-index="${index}" style="--multi-view-port-index:${index};--multi-view-port-top:${125 + index * 44}px" aria-label="${escapeAttr(`输入端口：${label}`)}" title="连接${escapeAttr(label)}"></div>`).join(''));
     } else if(node.type === 'poseReplicate'){
@@ -14782,8 +14850,8 @@ function generatorInlinePromptHtml(node, connectedPromptCount=0, options={}){
     const autoParse = node?.type === 'video'
         && !String(node?.prompt || '').trim()
         && count === 0
-        && connectedMedia.includes('image')
-        && connectedMedia.every(kind => kind === 'image');
+        && connectedMedia.some(kind => ['image','video','audio'].includes(kind))
+        && connectedMedia.every(kind => ['image','video','audio'].includes(kind));
     const polishButton = (options.polish || node?.type === 'video' || node?.type === 'ecom-video')
         ? `<button type="button" class="prompt-polish-btn${autoParse ? ' auto-parse' : ''}" data-video-prompt-polish data-video-prompt-mode="${autoParse ? 'auto-parse' : 'polish'}" title="${autoParse ? '按图片顺序分析画面并生成视频提示词' : '按当前视频模型规范润色提示词'}"><i data-lucide="${autoParse ? 'scan-eye' : 'wand-sparkles'}"></i><span>${autoParse ? '自动解析' : '润色'}</span></button>`
         : '';
@@ -14830,7 +14898,7 @@ function syncVideoPromptActionButton(wrap, node){
     if(!button || node?.type !== 'video') return;
     const connectedMedia = generatorSources(node).flatMap(source => source.refs || []).map(ref => mediaKindForRef(ref));
     const promptInputs = generatorSources(node).filter(source => source.prompt && !source.refs?.length);
-    const autoParse = !String(node.prompt || '').trim() && !connectedCanvasPromptText(node) && !promptInputs.length && connectedMedia.some(kind=>['image','video'].includes(kind)) && connectedMedia.every(kind=>['image','video'].includes(kind));
+    const autoParse = !String(node.prompt || '').trim() && !connectedCanvasPromptText(node) && !promptInputs.length && connectedMedia.some(kind=>['image','video','audio'].includes(kind)) && connectedMedia.every(kind=>['image','video','audio'].includes(kind));
     button.dataset.videoPromptMode = autoParse ? 'auto-parse' : 'polish';
     button.classList.toggle('auto-parse', autoParse);
     button.title = autoParse ? '按图片顺序分析画面并生成视频提示词' : '按当前视频模型规范润色提示词';
@@ -15200,7 +15268,7 @@ function youyunH3VideoSettingsHtml(node){
             <label class="field"><div class="setting-title">${tr('canvas.videoAspect')}</div><select class="select-lite video-aspect compact-select">
                 ${['21:9','16:9','4:3','1:1','3:4','9:16','adaptive'].map(value => `<option value="${value}" ${value === (node.aspectRatio || MINIMAX_H3_VIDEO_DEFAULTS.aspectRatio) ? 'selected' : ''}>${value}</option>`).join('')}
             </select></label>
-            <label class="field"><div class="setting-title">${tr('canvas.videoResolution')}</div><select class="select-lite video-resolution compact-select">${['768P','1080P','2K','4K'].map(value => `<option value="${value}" ${value === node.resolution ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
+            <label class="field"><div class="setting-title">${tr('canvas.videoResolution')}</div><select class="select-lite video-resolution compact-select">${['768P','1080P','2K'].map(value => `<option value="${value}" ${value === node.resolution ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
         </div>
         <div class="gen-settings-row">
             <div class="field"><div class="setting-title">参考能力</div><div class="text-[11px] text-gray-500">最多 9 图、3 视频、3 音频，素材合计不超过 12 个</div></div>
@@ -15225,7 +15293,7 @@ function h3VideoSettingsHtml(node){
         </div>
         <div class="gen-settings-row">
             <label class="field"><div class="setting-title">采样步数</div><input class="setting-input" data-h3-steps type="number" step="1" value="${Number(node.steps || 12)}"></label>
-            <div class="field"><div class="setting-title">参考能力</div><div class="text-[11px] text-gray-500">全能参考最多 9 图 + 3 视频；关键帧模式使用前两张图</div></div>
+            <div class="field"><div class="setting-title">参考能力</div><div class="text-[11px] text-gray-500">全能参考最多 9 图 + 3 视频 + 3 音频，合计最多 12 个；关键帧模式使用前两张图</div></div>
         </div>
         <div class="gen-settings-row">
             <button type="button" class="setting-check ${node.multimodal ? 'active' : ''}" data-video-toggle="multimodal"><span class="check-dot"></span>${tr('canvas.videoMultimodal')}</button>
@@ -15284,13 +15352,16 @@ function klingCliVideoSettingsHtml(node){
 }
 function klingVideoSettingsHtml(node){
     if(!shouldUseKlingWebBridge(node)) return klingCliVideoSettingsHtml(node);
+    if(!['720p','1080p','4K'].includes(node.resolution)) node.resolution='720p';
+    if(!['16:9','9:16','1:1','auto'].includes(node.aspectRatio)) node.aspectRatio='16:9';
+    node.duration=Math.max(3,Math.min(15,Number(node.duration) || 5));
     const fields=[
         ['duration','时长',Array.from({length:13},(_,i)=>String(i+3)),String(node.duration || 5)],
         ['resolution','分辨率',['720p','1080p','4K'],node.resolution || '1080p'],
         ['aspect_ratio','比例',['16:9','9:16','1:1','auto'],node.aspectRatio || '16:9'],
         ['enable_audio','音画同步',['true','false'],String(Boolean(node.generateAudio))]
     ];
-    return `<div class="muted-note">已连接视频参考，生成时自动使用 Chrome 插件桥接和视频 3.0 Omni；无需 CLI 授权。</div><div class="kling-parameter-grid">${fields.map(([key,label,values,current])=>`<label class="field"><div class="setting-title">${label}</div><select class="select-lite" data-kling-parameter="${key}">${values.map(value=>`<option value="${value}" ${value===current?'selected':''}>${value==='true'?'开启':value==='false'?'关闭':value==='auto'?'智能':value}</option>`).join('')}</select></label>`).join('')}</div><button type="button" class="tool-btn" data-kling-web-fill="${escapeAttr(node.id)}">发送到可灵并生成</button>`;
+    return `<div class="muted-note">已连接视频参考；点击节点底部“生成视频”后自动使用 Chrome 插件桥接和视频 3.0 Omni，无需 CLI 授权。</div><div class="kling-parameter-grid">${fields.map(([key,label,values,current])=>`<label class="field"><div class="setting-title">${label}</div><select class="select-lite" data-kling-parameter="${key}">${values.map(value=>`<option value="${value}" ${value===current?'selected':''}>${value==='true'?'开启':value==='false'?'关闭':value==='auto'?'智能':value}</option>`).join('')}</select></label>`).join('')}</div>`;
 }
 function legacyVideoSettingsHtml(node){
     return `<div class="gen-settings-row">
@@ -17363,7 +17434,7 @@ async function runVideoNode(nodeId, opts={}){
             resolution:node.resolution || '',
             images:refs,
             videos:isH3
-                ? videoRefs.map(ref => ref.url).filter(Boolean).slice(0, 3)
+                ? (isYouyunH3VideoNode(node) ? videoRefs : videoRefs.slice(0, 3)).map(ref => ref.url).filter(Boolean)
                 : manualVideoUrlForNode(node)
                     ? [manualVideoUrlForNode(node)]
                     : videoRefs.map(ref => tempShUploadedUrlForNode(node, ref.url)),
@@ -17375,6 +17446,7 @@ async function runVideoNode(nodeId, opts={}){
             generate_audio:Boolean(node.generateAudio),
             mute_audio:isYouyunH3VideoNode(node) && Boolean(node.muteAudio),
             multimodal:Boolean(node.multimodal),
+            use_frame_roles:Boolean(node.useFrameRoles),
             steps:Number(node.steps || 12),
             model_parameters:isKling ? {...(node.modelParameters || {})} : {},
             canvas_id:canvas?.id || '',
@@ -20859,7 +20931,7 @@ async function copyCurrentOutputImage(){
 }
 function groupSelectedImages(){
     if(!ensureCanvas()) return;
-    // Ctrl/Cmd+G 应覆盖当前选中的整条节点流，而不只是图片和提示词。
+    // Ctrl/Cmd+G 仅创建视觉容器；节点流和端口连接保持原样。
     // 组节点本身不作为子项，避免产生循环嵌套；其余节点均参与边界计算和整体移动。
     const targets = [...selected]
         .map(id => nodes.find(n => n.id === id))
@@ -20874,7 +20946,6 @@ function groupSelectedImages(){
         group = {id:uid('grp'), type:'group', x:p.x, y:p.y, w:300, h:220, items:[]};
     }
     nodes.push(group);
-    if(targets.length) handoffExistingInputsToGroup(group, targets);
     selected.clear();
     selected.add(group.id);
     syncGeneratorInputs();
@@ -22392,8 +22463,8 @@ function canvasVideoPromptReferences(node){
             const url = ref?.url || ref?.path || ref;
             if(!url || typeof url !== 'string') return;
             const kind = mediaKindForRef(ref);
-            if(!['image','video'].includes(kind)) return;
-            refs.push({url, kind, label:source.title || source.name || ref.name || ''});
+            if(!['image','video','audio'].includes(kind)) return;
+            refs.push({url, kind, label:connection.inputRole === 'reference-video' ? '视频参考（动作与空间位置关系）' : connection.inputRole === 'reference-audio' ? '音频参考（声音、节奏与说话人）' : source.title || source.name || ref.name || ''});
         });
     });
     return refs.filter((item,index,array) => array.findIndex(other => other.url === item.url) === index);
@@ -22404,7 +22475,7 @@ function canvasFilmPromptReferences(assets=[]){
         const url = ref?.url || ref?.path || ref;
         if(!url || typeof url !== 'string') return null;
         const kind = mediaKindForRef(ref);
-        return ['image','video'].includes(kind) ? {url, kind, label:item?.role || item?.inputRole || ref?.name || ''} : null;
+        return ['image','video','audio'].includes(kind) ? {url, kind, label:item?.role || item?.inputRole || ref?.name || ''} : null;
     }).filter(Boolean).filter((item,index,array) => array.findIndex(other => other.url === item.url) === index);
 }
 async function polishCanvasVideoPrompt(node, prompt, refs=[], onProgress=null){
@@ -22414,10 +22485,13 @@ async function polishCanvasVideoPrompt(node, prompt, refs=[], onProgress=null){
     const visionModel = resolveChatModel(node?.visionModel || '', visionProvider);
     const images = refs.filter(item => item.kind === 'image').map(item => item.url).slice(0,20);
     const videos = refs.filter(item => item.kind === 'video').map(item => item.url).slice(0,3);
+    const audios = refs.filter(item => item.kind === 'audio').map(item => item.url).slice(0,3);
     const labels = refs.filter(item => item.kind === 'image').slice(0,20).map((item,index) => `参考素材${index + 1}${item.label ? `：${item.label}` : ''}`);
+    const videoLabels = refs.filter(item => item.kind === 'video').slice(0,3).map((item,index) => `视频参考${index + 1}${item.label ? `：${item.label}` : ''}`);
+    const audioLabels = refs.filter(item => item.kind === 'audio').slice(0,3).map((item,index) => `音频参考${index + 1}${item.label ? `：${item.label}` : ''}`);
     const data = await submitCanvasPromptTask('/api/canvas-prompt-polish-tasks', {
         prompt:text, provider:visionProvider, model:visionModel, video_provider:node?.apiProvider || '', video_model:node?.model || '',
-        text_to_video:!images.length && !videos.length, images, image_labels:labels, videos,
+        text_to_video:!images.length && !videos.length && !audios.length, images, image_labels:labels, videos, video_labels:videoLabels, audios, audio_labels:audioLabels,
         web_search:node?.promptWebSearch === true,
         duration:Number(node?.duration || 0) || null, aspect_ratio:node?.aspectRatio || '', resolution:node?.resolution || ''
     }, '提示词润色', onProgress);
@@ -22459,14 +22533,18 @@ async function submitCanvasPromptTask(endpoint, payload, label='提示词任务'
 async function autoParseCanvasVideoPrompt(node, refs=[], onProgress=null, promptOverride=''){
     const images = (refs || []).filter(item => item.kind === 'image').map(item => item.url).filter(Boolean).slice(0,20);
     const videos=(refs || []).filter(item=>item.kind==='video').map(item=>item.url);
-    if(!images.length && !videos.length) throw new Error('自动解析至少需要图片或视频');
+    const audios=(refs || []).filter(item=>item.kind==='audio').map(item=>item.url);
+    if(!images.length && !videos.length && !audios.length) throw new Error('自动解析至少需要图片、视频或音频');
     const labels = (refs || []).filter(item => item.kind === 'image').slice(0,20).map((item,index) => `参考素材${index + 1}${item.label ? `：${item.label}` : ''}`);
     const prompt = String(promptOverride || [String(node?.prompt || '').trim(), connectedCanvasPromptText(node)].filter(Boolean).join('\n\n')).trim();
     const visionProvider = resolveVideoVisionProviderId(node?.visionProvider || '');
     const visionModel = resolveChatModel(node?.visionModel || '', visionProvider);
     const data = await submitCanvasPromptTask('/api/canvas-video-auto-parse-tasks', {
         provider:visionProvider, model:visionModel, ms_model:'', video_provider:node?.apiProvider || '', video_model:node?.model || '',
-        prompt, images, image_labels:labels, videos, web_search:node?.promptWebSearch === true,
+        prompt, images, image_labels:labels, videos,
+        video_labels:(refs || []).filter(item=>item.kind==='video').map((item,index)=>`视频参考${index + 1}${item.label ? `：${item.label}` : ''}`),
+        audios, audio_labels:(refs || []).filter(item=>item.kind==='audio').map((item,index)=>`音频参考${index + 1}${item.label ? `：${item.label}` : ''}`),
+        web_search:node?.promptWebSearch === true,
         duration:Number(node?.duration || 0) || null, aspect_ratio:node?.aspectRatio || '', resolution:node?.resolution || ''
     }, '自动解析', onProgress);
     const text = String(data.text || '').trim();
@@ -22500,7 +22578,7 @@ function bindVideoPromptPolish(wrap, node, refs=[]){
         const currentPrompt = [String(original || '').trim(), connectedPromptBeforeTask].filter(Boolean).join('\n\n');
         const imageRefs = (refs || []).filter(item => item?.kind === 'image' && item?.url);
         const autoParseNow = !currentPrompt && refs.some(item=>item?.url)
-            && (refs || []).filter(item => item?.url).every(item => ['image','video'].includes(item?.kind));
+            && (refs || []).filter(item => item?.url).every(item => ['image','video','audio'].includes(item?.kind));
         const mode = autoParseNow ? 'auto-parse' : 'polish';
         button.disabled = true; button.classList.add('is-loading');
         const label = button.querySelector('span'); if(label) label.textContent = mode === 'auto-parse' ? '解析中…' : '润色中…';
@@ -23601,6 +23679,8 @@ function canConnect(fromId, toId, inputRole=''){
             return ['prompt','promptGroup','loop','llm','group'].includes(from.type)
                 && !wouldCreateGeneratorCycle(fromId,toId);
         }
+        if(to.type === 'film-video' && inputRole === 'reference-video') return mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === 'video') && !wouldCreateGeneratorCycle(fromId,toId);
+        if(to.type === 'film-video' && inputRole === 'reference-audio') return mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === 'audio') && !wouldCreateGeneratorCycle(fromId,toId);
         return ['image','group','output','panorama','dwpose','autoCutout','depthMap','director3d','poseReplicate','angle','generator','rh','multiView','film-storyboard','film-line-art','batchGenerator','ecom-model','ecom-product','ecom-scene','ecom-compose'].includes(from.type)
             && !wouldCreateGeneratorCycle(fromId,toId);
     }
@@ -23629,8 +23709,16 @@ function canConnect(fromId, toId, inputRole=''){
         return ['image','group','output','ecom-model','ecom-product','ecom-scene','ecom-compose','panorama','dwpose','autoCutout','depthMap','director3d','poseReplicate','angle','generator','rh','lookbook'].includes(from.type) && !wouldCreateGeneratorCycle(fromId,toId);
     }
     if(to.type === 'ecom-video'){
+        if(inputRole === 'reference-video') return mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === 'video') && !wouldCreateGeneratorCycle(fromId,toId);
+        if(inputRole === 'reference-audio') return isMiniMaxH3VideoNode(to) && mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === 'audio') && !wouldCreateGeneratorCycle(fromId,toId);
         if(inputRole && inputRole !== 'video-input') return false;
         return ['ecom-compose','image','group','output','prompt','promptGroup','loop','llm','generator','rh','panorama','dwpose','angle'].includes(from.type)
+            && !wouldCreateGeneratorCycle(fromId,toId);
+    }
+    if(to.type === 'video' && ['reference-video','reference-audio'].includes(inputRole)){
+        const kind = inputRole === 'reference-video' ? 'video' : 'audio';
+        return (kind === 'video' || isMiniMaxH3VideoNode(to))
+            && mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === kind)
             && !wouldCreateGeneratorCycle(fromId,toId);
     }
     if(to.type === 'topazVideo'){
@@ -24066,25 +24154,6 @@ function arrangeSelectedCanvasNodes(){
     if(!arranged && batches.length < 2) return;
     render();
     scheduleSave();
-}
-function handoffExistingInputsToGroup(group, children){
-    if(!group || group.type !== 'group') return false;
-    const childIds = new Set((children || []).filter(n => ['image','prompt'].includes(n?.type)).map(n => n.id));
-    if(!childIds.size) return false;
-    const targetIds = new Set();
-    connections.forEach(c => {
-        if(!childIds.has(c.from)) return;
-        const target = nodes.find(n => n.id === c.to);
-        if(target && CANVAS_GENERATOR_TYPES.includes(target.type)) targetIds.add(target.id);
-    });
-    if(!targetIds.size) return false;
-    connections = connections.filter(c => !(childIds.has(c.from) && targetIds.has(c.to)));
-    targetIds.forEach(targetId => {
-        if(!connections.some(c => c.from === group.id && c.to === targetId) && canConnect(group.id, targetId)){
-            connections.push({id:uid('c'), from:group.id, to:targetId});
-        }
-    });
-    return true;
 }
 function updateGroupMembership(movedNodes){
     const pairs = [

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 
 <head>
@@ -2354,11 +2354,16 @@
                     </svg>
                     <span class="nav-text" data-i18n="nav.ecommerce">电商专用</span>
                 </div>
-                <div class="nav-item" onclick="switchUI(this, 'gpt-chat')">
+                <div class="nav-item" onclick="switchUI(this, 'atlas')">
                     <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                        <path d="M4 9V5a1 1 0 0 1 1-1h4"></path>
+                        <path d="M15 4h4a1 1 0 0 1 1 1v4"></path>
+                        <path d="M20 15v4a1 1 0 0 1-1 1h-4"></path>
+                        <path d="M9 20H5a1 1 0 0 1-1-1v-4"></path>
+                        <path d="m7 15 3.5-3.5 2.5 2.5 4-5"></path>
+                        <circle cx="16.5" cy="7.5" r="1"></circle>
                     </svg>
-                    <span class="nav-text" data-i18n="nav.gpt">AI助手</span>
+                    <span class="nav-text">Atlas · 重构视界</span>
                 </div>
                 <div class="nav-item" onclick="switchUI(this, 'canvas')">
                     <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2486,7 +2491,7 @@
 
         <main class="stage">
             <iframe id="frame-ecommerce" data-src="/static/ecommerce.html?v=2026.09.18.batch-pose-parity.1" class="active" loading="eager" scrolling="yes" allowfullscreen></iframe>
-            <iframe id="frame-gpt-chat" data-src="/static/gpt-chat.html?v=2026.08.02.ivory-surfaces.1" loading="eager" scrolling="yes"></iframe>
+            <iframe id="frame-atlas" data-src="/static/atlas/index.html?v=2026.08.02.ivory-surfaces.1" loading="eager" scrolling="yes"></iframe>
             <iframe id="frame-asset-manager" data-src="/static/asset-manager.html?v=2026.08.02.ivory-surfaces.1" loading="eager" scrolling="yes"></iframe>
             <iframe id="frame-works" data-src="/static/works.html?v=2026.08.02.ivory-surfaces.1" loading="eager" scrolling="yes" allowfullscreen></iframe>
             <iframe id="frame-api-settings" data-src="/static/api-settings.html?v=2026.08.02.ivory-surfaces.1" loading="eager" scrolling="yes"></iframe>
@@ -2720,7 +2725,7 @@
         const SIDEBAR_PINNED_KEY = 'studio_sidebar_pinned';
         const SIDEBAR_MANUAL_MODE_KEY = 'studio_sidebar_manual_mode_v1';
         const DEFAULT_PAGE_ID = 'ecommerce';
-        const PAGE_IDS = ['ecommerce','gpt-chat','canvas','asset-manager','works','api-settings','app-settings','personal-preferences','depth-map-tuner'];
+        const PAGE_IDS = ['ecommerce','atlas','canvas','asset-manager','works','api-settings','app-settings','personal-preferences','depth-map-tuner'];
         const PROJECT_URL = 'https://github.com/luojiang419/SHIYIN-AI-source';
         const ADMIN_PAGE_IDS = new Set(['api-settings', 'app-settings', 'depth-map-tuner']);
         const STUDIO_BOOT_TIMEOUT_MS = 6000;
@@ -3510,9 +3515,9 @@
                 // 只为当前入口页等待一次就绪，超时后仍解除遮罩。
                 const activeFrame = document.getElementById('frame-' + id);
                 await waitForStudioFrame(activeFrame);
+                if(currentStudioAccount.is_admin) await ensureShiyingApiKeyOnboarding();
                 finishStudioBoot();
                 if(currentStudioAccount.is_admin) {
-                    ensureShiyingApiKeyOnboarding();
                     checkForUpdates();
                 }
             } catch(error) {

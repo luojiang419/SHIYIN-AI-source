@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $projectRoot
 
-& (Join-Path $PSScriptRoot 'build-installer.ps1') -IncrementVersion
+& (Join-Path $PSScriptRoot 'build-installer.ps1') -IncrementVersion -ExcludeOptionalRuntime
 if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
 
 $version = (Get-Content -LiteralPath (Join-Path $projectRoot 'VERSION') -Raw).Trim()

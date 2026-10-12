@@ -1,0 +1,250 @@
+// 分类只是同一份配置的视图；平台 ID 和全局优先级保持稳定。
+let apiCategory = 'all';
+let apiEditorOpen = false;
+let apiNewProviderId = '';
+let apiExplicitSave = false;
+let apiBackupMode = 'backup';
+let apiBackupReady = false;
+let apiBackupBusy = false;
+let apiEditRevision = 0;
+const apiById = id => document.getElementById(id);
+const apiOriginalRenderEditor = renderEditor;
+const apiOriginalSyncEditor = syncEditor;
+const apiOriginalRecommend = openRecommendApi;
+const apiOriginalScheduleSave = scheduleProviderAutoSave;
+const apiOriginalRecommendedSave = saveRecommendedApi;
+saveRecommendedApi = async function(index){
+    apiEditorOpen=true;
+    return apiOriginalRecommendedSave(index);
+};
+
+function apiCapabilities(item){
+    const labels = [];
+    if(item.image_models?.length) labels.push(['image','图片']);
+    if(item.video_models?.length || item.id === LINKFOX_PROVIDER_ID) labels.push(['video','视频']);
+    if(item.chat_models?.length) labels.push(['chat','AI 助手']);
+    return labels;
+}
+renderProviderList = function(){
+    const search = (apiById('apiCatalogSearch')?.value || '').trim().toLowerCase();
+    const items = visibleProviders().filter(item => {
+        const matchesCategory = apiCategory === 'all' || apiCapabilities(item).some(([type]) => type === apiCategory)
+            || (item.id === 'runninghub' && ['image','video'].includes(apiCategory) && (item.rh_apps?.length || item.rh_workflows?.length));
+        return matchesCategory && [item.name,item.id,item.base_url,...(item.image_models||[]),...(item.video_models||[]),...(item.chat_models||[])].join(' ').toLowerCase().includes(search);
+    });
+    apiById('apiAllCount').textContent = visibleProviders().length;
+    document.querySelectorAll('[data-api-category]').forEach(button => {
+        button.classList.toggle('active',button.dataset.apiCategory === apiCategory);
+        button.setAttribute('aria-selected',String(button.dataset.apiCategory === apiCategory));
+    });
+    providerList.innerHTML = items.map(item => {
+        const models = apiCategory === 'all' ? unique([...(item.image_models||[]),...(item.video_models||[]),...(item.chat_models||[])]) : (item[`${apiCategory}_models`] || []);
+        const ready = item.has_key || item.has_wallet_key || item.configured;
+        const state = item.enabled === false ? '已停用' : ready ? '已配置' : ['jimeng','codex','kling-cli'].includes(item.protocol) ? '本机连接' : '待配置';
+        return `<article class="api-config-card" tabindex="0" data-config-id="${escapeAttr(item.id)}" ${apiCategory==='all'&&!search?providerDragAttrs(item):''} aria-label="${escapeAttr(item.name||item.id)}，双击编辑">
+            <div class="api-card-head"><strong>${escapeHtml(item.name||item.id)}</strong><span class="api-card-protocol">${escapeHtml(item.protocol||'OpenAI')}</span></div>
+            <div class="api-card-actions"><button type="button" data-card-action="edit" title="编辑配置" aria-label="编辑 ${escapeAttr(item.name||item.id)}"><i data-lucide="pencil"></i></button>${isFixedProvider(item)?'<span title="系统固定配置，可编辑"><i data-lucide="lock-keyhole"></i></span>':'<button type="button" data-card-action="delete" title="删除配置" aria-label="删除配置"><i data-lucide="trash-2"></i></button>'}</div>
+            <div class="api-card-status">${escapeHtml(state)}<span>${apiCapabilities(item).map(([,label])=>label).join(' · ')||'待添加模型'}</span></div>
+            <div class="api-card-address" title="${escapeAttr(item.base_url||'')}">${escapeHtml(item.base_url||'本机服务 / 未设置地址')}</div>
+            <div class="api-card-models">${models.slice(0,3).map(model=>`<span>${escapeHtml(model)}</span>`).join('')||'<span>尚未选择模型</span>'}${models.length>3?`<span>+${models.length-3}</span>`:''}</div>
+            <div class="api-card-foot"><span>${models.length} 个模型${item.id==='runninghub'?` · ${(item.rh_apps||[]).length} 应用 / ${(item.rh_workflows||[]).length} 工作流`:''}</span><span>优先级 ${providers.indexOf(item)+1}</span></div>
+        </article>`;
+    }).join('') + '<button class="api-config-card api-add-card" type="button" onclick="addProvider()"><i data-lucide="plus"></i><span>添加配置</span></button>';
+    refreshIcons();
+};
+
+// 编辑器原有专用字段复用；仅渲染时不把默认值回写到旧配置。
+renderEditor = function(){
+    const item = provider();
+    if(!item){ renderProviderList(); return; }
+    const original = structuredClone(item);
+    apiOriginalRenderEditor();
+    Object.keys(item).forEach(key=>delete item[key]);
+    Object.assign(item,original);
+    renderProviderList();
+};
+syncEditor = function(){
+    if(!apiEditorOpen)return;
+    const item=provider(), endpoints={image_generation_endpoint:item?.image_generation_endpoint,image_edit_endpoint:item?.image_edit_endpoint};
+    apiOriginalSyncEditor();
+    for(const [key,value] of Object.entries(endpoints))if(value!==undefined)item[key]=value;
+};
+scheduleProviderAutoSave = function(delay){
+    apiEditRevision++;
+    if(apiNewProviderId){apiPageDirty=true;setStatus('新增配置尚未保存');return;}
+    apiOriginalScheduleSave(delay);
+};
+selectProvider = function(id){
+    if(!providers.some(item=>item.id===id)) return;
+    selectedId=id; apiEditorOpen=true; recommendInlineOpen=false;
+    document.body.classList.add('api-editor-open');
+    settingsContent.setAttribute('role','dialog');settingsContent.setAttribute('aria-modal','true');
+    settingsContent.setAttribute('aria-label','编辑 API 配置');
+    syncRecommendView();renderEditor();settingsContent.scrollTop=0;
+    requestAnimationFrame(()=>nameInput?.focus());
+};
+addProvider = function(){
+    let id='custom-api', index=2;
+    while(providers.some(item=>item.id===id)) id=`custom-api-${index++}`;
+    providers.push({id,name:'新配置',base_url:'',protocol:'openai',enabled:true,image_models:[],video_models:[],chat_models:[],has_key:false});
+    apiNewProviderId=id;selectProvider(id);
+};
+async function closeProviderEditor(){
+    if(recommendInlineOpen){closeRecommendApi();document.body.classList.remove('api-editor-open');return;}
+    clearTimeout(providerAutoSaveTimer);providerAutoSaveTimer=null;
+    if(apiNewProviderId){
+        if(!confirm('放弃尚未保存的新配置？')) return;
+        providers=providers.filter(item=>item.id!==apiNewProviderId);apiNewProviderId='';apiPageDirty=false;
+    } else if(apiEditorOpen && apiPageDirty){if(!await saveProviders({render:false}))return;}
+    apiEditorOpen=false;document.body.classList.remove('api-editor-open');renderProviderList();
+    apiPageSession?.checkpoint();
+}
+async function saveProviderEditor(){
+    clearTimeout(providerAutoSaveTimer);providerAutoSaveTimer=null;
+    apiExplicitSave=true;
+    try{
+        if(provider()?.id===LINKFOX_PROVIDER_ID){if(!await saveLinkfoxConfig())return;}
+        else if(!await saveProviders({render:false}))return;
+        apiNewProviderId='';apiEditorOpen=false;document.body.classList.remove('api-editor-open');renderProviderList();
+    } finally {apiExplicitSave=false;}
+}
+deleteProvider = async function(){
+    const item=provider();if(!item||isFixedProvider(item))return;
+    if(!confirm(`删除“${item.name||item.id}”配置？所有分类中的此配置都会移除。`))return;
+    try{
+        await apiRequest(`/api/providers/cards/${encodeURIComponent(item.id)}`,{method:'DELETE'});
+        apiEditorOpen=false;document.body.classList.remove('api-editor-open');apiPageDirty=false;
+        providers=providers.filter(p=>p.id!==item.id);saveProviderOrder();renderProviderList();apiPageSession?.checkpoint();broadcastStudioApiChange();
+    }catch(error){setStatus(error.message);}
+};
+openRecommendApi=function(){apiOriginalRecommend();document.body.classList.add('api-editor-open');};
+const apiCloseRecommend=closeRecommendApi;
+closeRecommendApi=function(){apiCloseRecommend();document.body.classList.toggle('api-editor-open',apiEditorOpen);};
+
+async function apiRequest(url,options={}){
+    const response=await fetch(url,options);
+    const data=await response.json();
+    if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'配置操作失败，请检查输入');
+    return data;
+}
+// 单卡片保存：不提交分类过滤结果，也不规范化未编辑的其他平台。
+persistProviders=async function(){
+    if(apiNewProviderId&&!apiExplicitSave)return false;
+    try{
+        syncEditor();const item=provider();if(!item||item.is_virtual)return true;
+        const payload=structuredClone(item), revision=apiEditRevision;
+        payload.clear_key=item._clearKey===true;payload.clear_wallet_key=item._clearWalletKey===true;
+        payload.clear_volcengine_access_key_id=item._clearVolcengineAccessKey===true;
+        payload.clear_volcengine_secret_access_key=item._clearVolcengineSecretKey===true;
+        const data=await apiRequest(`/api/providers/cards/${encodeURIComponent(item.id)}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        if(revision===apiEditRevision)Object.assign(item,data.provider);
+        else for(const key of ['has_key','key_preview','has_wallet_key','wallet_key_preview'])if(key in data.provider)item[key]=data.provider[key];
+        ['api_key','wallet_api_key','volcengine_access_key_id','volcengine_secret_access_key','_clearKey','_clearWalletKey','_clearVolcengineAccessKey','_clearVolcengineSecretKey'].forEach(key=>delete item[key]);
+        apiNewProviderId='';apiPageDirty=revision!==apiEditRevision;apiPageSession?.checkpoint();renderProviderList();setStatus(apiPageDirty?'正在保存后续修改…':'配置已保存');broadcastStudioApiChange();return true;
+    }catch(error){setStatus(`保存失败：${error.message}`);return false;}
+};
+const apiOriginalDrop=handleProviderDrop;
+handleProviderDrop=async function(event,id){
+    if(apiCategory!=='all')return;
+    const before=providers.slice();const oldSave=saveProviders;
+    saveProviders=()=>Promise.resolve(true);
+    try{apiOriginalDrop(event,id);}finally{saveProviders=oldSave;}
+    try{await apiRequest('/api/providers/cards-order',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(providers.map(p=>p.id))});broadcastStudioApiChange();}
+    catch(error){providers=before;saveProviderOrder();renderProviderList();setStatus(error.message);}
+};
+
+function openApiBackup(mode){
+    apiBackupMode=mode;apiBackupReady=false;apiById('apiBackupOverlay').hidden=false;
+    document.querySelectorAll('[data-api-backup-tab]').forEach(el=>el.classList.toggle('active',el.dataset.apiBackupTab===mode));
+    apiById('apiBackupExportFields').hidden=mode==='import';apiById('apiBackupImportFields').hidden=mode!=='import';
+    apiById('apiBackupPreview').hidden=true;apiById('apiBackupPreviewBtn').hidden=mode!=='import';
+    apiById('apiBackupConfirmBtn').textContent=mode==='import'?'确认导入':mode==='backup'?'创建备份':'导出文件';
+    apiById('apiBackupConfirmBtn').disabled=mode==='import';apiById('apiBackupMessage').textContent='';
+    apiById('apiBackupModeHelp').textContent=mode==='backup'?'在本机保存一份加密备份，并下载文件。请将下载文件保存到重装后仍可访问的位置。':'导出全部配置、模型、优先级、LoRA 与工作流设置。可选择是否包含密钥。';
+    refreshIcons();apiById('apiBackupPassword').focus();
+    if(mode==='import')loadLocalApiBackups();
+}
+async function loadLocalApiBackups(){
+    let select=apiById('apiLocalBackup');
+    if(!select){select=document.createElement('select');select.id='apiLocalBackup';select.setAttribute('aria-label','从本机备份选择');select.className='api-local-backup';apiById('apiBackupImportFields').prepend(select);
+        select.addEventListener('change',async()=>{
+            if(!select.value)return;
+            try{
+                const response=await fetch(`/api/providers/backups/${encodeURIComponent(select.value)}`);
+                if(!response.ok)throw Error('读取本机备份失败');
+                const transfer=new DataTransfer();transfer.items.add(new File([await response.blob()],select.value,{type:'application/octet-stream'}));
+                apiById('apiBackupFile').files=transfer.files;apiById('apiBackupFile').dispatchEvent(new Event('input'));
+            }catch(error){apiById('apiBackupMessage').textContent=error.message;}
+        });
+    }
+    try{const data=await apiRequest('/api/providers/backups');select.innerHTML='<option value="">从本机备份选择（也可上传文件）</option>'+(data.backups||[]).map(item=>`<option value="${escapeAttr(item.name)}">${escapeHtml(item.name)}</option>`).join('');}
+    catch(error){select.innerHTML='<option>暂无可读取的本机备份，请选择文件</option>';}
+}
+function closeApiBackup(){if(apiBackupBusy)return;apiById('apiBackupOverlay').hidden=true;apiById('apiBackupPassword').value='';apiById('apiBackupFile').value='';apiBackupReady=false;}
+function apiBackupForm(){
+    const file=apiById('apiBackupFile').files[0];if(!file)throw Error('请选择备份文件');
+    const form=new FormData();form.append('file',file);form.append('password',apiById('apiBackupPassword').value);return form;
+}
+function apiBackupWorking(value){
+    apiBackupBusy=value;apiById('apiBackupConfirmBtn').disabled=value||(apiBackupMode==='import'&&!apiBackupReady);
+    apiById('apiBackupPreviewBtn').disabled=value;
+}
+async function previewApiBackup(){
+    apiBackupReady=false;apiBackupWorking(true);
+    try{
+        const data=await apiRequest('/api/providers/backup/preview',{method:'POST',body:apiBackupForm()});
+        const preview=apiById('apiBackupPreview');preview.hidden=false;
+        const changeText=data.restore_mode==='replace'
+            ? `将精确回退到该快照：更新 ${data.updated} 项，恢复 ${data.added} 项，移除快照后新增的 ${data.removed} 项。`
+            : `将更新 ${data.updated} 项，新增 ${data.added} 项，保留本机其他 ${data.retained} 项。`;
+        preview.textContent=`检测到 ${data.total} 项配置 · ${data.has_secrets?'包含密钥':'不含密钥'}\n${changeText}\n图片 ${data.model_counts.image} / 视频 ${data.model_counts.video} / AI 助手 ${data.model_counts.chat}\n按备份恢复优先级；导入前自动备份本机配置。`;
+        apiBackupReady=true;apiById('apiBackupMessage').textContent='确认后才会写入配置。';
+    }catch(error){apiById('apiBackupMessage').textContent=error.message;}
+    finally{apiBackupWorking(false);}
+}
+async function confirmApiBackup(){
+    if(apiBackupBusy)return;apiBackupWorking(true);
+    try{
+        const password=apiById('apiBackupPassword').value;
+        if(apiBackupMode==='import'){
+            if(!apiBackupReady)throw Error('请先预览备份');
+            const data=await apiRequest('/api/providers/backup/import',{method:'POST',body:apiBackupForm()});
+            clearTimeout(providerAutoSaveTimer);apiPageDirty=false;apiNewProviderId='';
+            providers=(data.providers||[]).filter(p=>p.id!==LINKFOX_PROVIDER_ID);providers.push(LINKFOX_PROVIDER);
+            saveProviderOrder();await loadLinkfoxConfig();renderProviderList();apiPageSession?.checkpoint();broadcastStudioApiChange();
+            apiById('apiBackupMessage').textContent=`已恢复 ${data.total} 项配置。导入前备份：${data.rollback_backup}（使用本次备份密码）。`;
+            apiBackupReady=false;
+        }else{
+            if(password.length<8)throw Error('备份密码至少 8 个字符');
+            const response=await fetch('/api/providers/backup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password,include_secrets:apiById('apiBackupIncludeSecrets').checked,save_local:apiBackupMode==='backup'})});
+            if(!response.ok){const data=await response.json();throw Error(data.detail||'备份失败');}
+            const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
+            link.href=url;link.download=(response.headers.get('Content-Disposition')||'').match(/filename="([^"]+)"/)?.[1]||'shiyin-api.backup';
+            link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+            apiById('apiBackupMessage').textContent=apiBackupMode==='backup'?'已保存本机备份，并下载加密备份文件。':'已下载加密配置文件，请保留备份密码。';
+        }
+    }catch(error){apiById('apiBackupMessage').textContent=error.message;}
+    finally{apiBackupWorking(false);}
+}
+document.addEventListener('DOMContentLoaded',()=>{
+    document.body.classList.add('api-cards-page');
+    document.querySelector('.page-head .sub').textContent='按用途管理 API 配置、模型和密钥。旧配置可直接编辑，无需重新添加。';
+    document.querySelectorAll('[data-api-category]').forEach(button=>button.addEventListener('click',()=>{apiCategory=button.dataset.apiCategory;renderProviderList();}));
+    apiById('apiCatalogSearch').addEventListener('input',renderProviderList);
+    providerList.addEventListener('dblclick',event=>{if(event.target.closest('button'))return;const card=event.target.closest('[data-config-id]');if(card)selectProvider(card.dataset.configId);});
+    providerList.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('[data-config-id]'))selectProvider(event.target.dataset.configId);});
+    providerList.addEventListener('click',event=>{const action=event.target.closest('[data-card-action]'),card=event.target.closest('[data-config-id]');if(!action||!card)return;event.stopPropagation();if(action.dataset.cardAction==='edit')selectProvider(card.dataset.configId);else{selectedId=card.dataset.configId;deleteProvider();}});
+    document.querySelectorAll('[data-api-backup-tab]').forEach(button=>button.addEventListener('click',()=>{if(!apiBackupBusy)openApiBackup(button.dataset.apiBackupTab);}));
+    ['apiBackupFile','apiBackupPassword'].forEach(id=>apiById(id).addEventListener('input',()=>{apiBackupReady=false;apiById('apiBackupPreview').hidden=true;if(apiBackupMode==='import')apiById('apiBackupConfirmBtn').disabled=true;}));
+    document.addEventListener('keydown',event=>{if(event.key==='Escape'){if(!apiById('apiBackupOverlay').hidden)closeApiBackup();else if(!document.querySelector('.picker-overlay[style*="flex"],.rh-workflow-editor-overlay.open'))closeProviderEditor();}});
+    document.addEventListener('keydown',event=>{
+        if(event.key!=='Tab'||document.querySelector('.picker-overlay[style*="flex"],.rh-workflow-editor-overlay.open'))return;
+        const modal=!apiById('apiBackupOverlay').hidden?apiById('apiBackupOverlay'):apiEditorOpen?settingsContent:null;
+        if(!modal)return;
+        const focusable=[...modal.querySelectorAll('button,input,select,textarea,a[href],[tabindex="0"]')].filter(el=>!el.disabled&&el.getClientRects().length);
+        if(!focusable.length)return;
+        if(event.shiftKey&&document.activeElement===focusable[0]){event.preventDefault();focusable.at(-1).focus();}
+        else if(!event.shiftKey&&document.activeElement===focusable.at(-1)){event.preventDefault();focusable[0].focus();}
+    });
+    renderProviderList();
+});

@@ -8,7 +8,7 @@ from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 runpy.run_path('tools/video-depth-lab/scripts/build-worker-overlays.py', run_name='__main__')
 
 # 点击抠图运行时和 SAM 权重作为按需组件分发，不再进入全量安装器。
-hiddenimports = collect_submodules("uvicorn") + collect_submodules("websockets") + [
+hiddenimports = collect_submodules("uvicorn") + collect_submodules("websockets") + collect_submodules("canvas_core.atlas") + [
     "multipart",
     "cv2",
     "numpy",
@@ -27,6 +27,7 @@ a = Analysis(
         ("canvas_core/cutout_runtime_manifest.json", "canvas_core"),
         ("canvas_core/video_depth_manifest.json", "canvas_core"),
         ("canvas_core/video_depth_runtime_manifest.json", "canvas_core"),
+        ("canvas_core/atlas/templates", "canvas_core/atlas/templates"),
         ("skills/fashion-editorial-sequence-director", "skills/fashion-editorial-sequence-director"),
         ("skills/linkfox-expert-aigc-videogen-image-to-video", "skills/linkfox-expert-aigc-videogen-image-to-video"),
     ],

@@ -109,7 +109,8 @@ class KlingRemoteWebAccessTests(unittest.TestCase):
         self.assertIn("async function runPersistentSmartKlingVideo(payload)", self.smart)
         self.assertIn("fetch('/api/canvas-video-tasks'", self.smart)
         self.assertIn("/api/canvas-video-tasks/${encodeURIComponent(taskId)}", self.smart)
-        self.assertIn("if(isKling) return await runPersistentSmartKlingVideo(payload);", self.smart)
+        self.assertIn("const items=await runPersistentSmartKlingVideo(payload);", self.smart)
+        self.assertIn("await submitSmartKlingWebDraft(node,built.prompt,built.refs);", self.smart)
 
 
 if __name__ == "__main__":

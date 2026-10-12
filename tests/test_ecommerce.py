@@ -2476,7 +2476,9 @@ class EcommerceFrontendContractTests(unittest.TestCase):
     def test_shell_prompts_for_missing_shiying_api_key_on_first_run(self):
         self.assertIn('id="shiying-api-key-modal"', self.index_html)
         self.assertIn("async function ensureShiyingApiKeyOnboarding", self.index_html)
-        self.assertIn("if(shiying?.has_key) return", self.index_html)
+        self.assertIn("if(shiying?.has_key && assistant.status === 'configured' && saveState.status === 'configured') return false", self.index_html)
+        self.assertIn("/api/onboarding/ai-assistant", self.index_html)
+        self.assertIn("gpt-5.6-terra", self.index_html)
         self.assertIn("api_key:key", self.index_html)
         self.assertIn("function broadcastStudioApiChange", self.index_html)
         self.assertIn("broadcastStudioApiChange({type:'providers-changed'", self.index_html)

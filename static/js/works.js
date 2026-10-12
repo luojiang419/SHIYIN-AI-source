@@ -105,6 +105,7 @@
         toast.timer=setTimeout(()=>el.worksToast.classList.remove('show'),2200);
     }
     function kindLabel(item){
+        if(item.kind==='atlas') return '重构视界';
         const operations={try_on:'works.tryOn',pose_transfer:'works.poseTransfer',prop_replace:'works.propReplace',angle_change:'works.angleChange',background_change:'works.backgroundChange',universal:'works.universal'};
         if(item.kind==='ecommerce') return operations[item.operation] ? t(operations[item.operation]) : t('works.ecommerce');
         if(item.kind==='online') return t('works.online');
@@ -134,7 +135,7 @@
     function renderKinds(){
         const current=state.kind;
         const kinds=[...new Set(state.works.filter(serverVisible).map(item=>item.kind).filter(Boolean))].sort();
-        el.worksKind.innerHTML=`<option value="">${escapeHtml(t('works.allTypes'))}</option>`+kinds.map(kind=>`<option value="${escapeHtml(kind)}">${escapeHtml(kind==='ecommerce'?t('works.ecommerce'):kind==='online'?t('works.online'):kind)}</option>`).join('');
+        el.worksKind.innerHTML=`<option value="">${escapeHtml(t('works.allTypes'))}</option>`+kinds.map(kind=>`<option value="${escapeHtml(kind)}">${escapeHtml(kind==='ecommerce'?t('works.ecommerce'):kind==='online'?t('works.online'):kind==='atlas'?'重构视界':kind)}</option>`).join('');
         state.kind=kinds.includes(current)?current:'';
         el.worksKind.value=state.kind;
     }

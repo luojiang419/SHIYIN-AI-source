@@ -18,6 +18,11 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         const taskPollCounts = new Map();
         page.on('pageerror', error => errors.push(error.message));
         await page.route('**/fixture.png*', route => route.fulfill({status:200,contentType:'image/png',body:png}));
+        await page.route('**/fixture-depth.svg*', route => route.fulfill({
+            status:200,
+            contentType:'image/svg+xml',
+            body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="black"/><rect x="30" y="10" width="40" height="75" fill="white"/></svg>',
+        }));
         await page.route('**/api/app-settings', route => route.fulfill({json:{depth_map_mode:depthMode,depth_model_preference:'auto',depth_map_controls:{farPoint:0,nearPoint:100,midtone:0,contrast:100,brightness:0,smooth:0,invert:false}}}));
         await page.route('**/api/person-depth/component/status', route => route.fulfill({json:{state:'ready',ready:true,install_available:true,progress:1}}));
         await page.route('**/api/depth/status', route => route.fulfill({json:{state:'ready',ready:true}}));
@@ -31,7 +36,9 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         });
         await page.route('**/api/ai/upload', route => {
             uploadIndex += 1;
-            return route.fulfill({json:{files:[{url:`/fixture.png?upload=${uploadIndex}`,name:`fixture-${uploadIndex}.png`,natural_w:600,natural_h:800,kind:'image'}]}});
+            const isDepthMap = (route.request().postData() || '').includes('batch-outfit-');
+            const url = isDepthMap ? `/fixture-depth.svg?upload=${uploadIndex}` : `/fixture.png?upload=${uploadIndex}`;
+            return route.fulfill({json:{files:[{url,name:`fixture-${uploadIndex}.png`,natural_w:600,natural_h:800,kind:'image'}]}});
         });
         await page.route('**/api/canvas/pose-replicate-tasks', async route => {
             submittedPayloads.push(route.request().postDataJSON());
@@ -46,6 +53,10 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
             if(pollCount <= 2) return route.fulfill({json:{task_id:id,status:'running'}});
             return route.fulfill({json:{task_id:id,status:'succeeded',result:{images:[`/fixture.png?result=${index}`],work_ids:[`work-generated-${index}`],batch_outfit_archive:[{source_url:`/fixture.png?result=${index}`,name:`result-${index}.png`,relative_path:`SS26-001/result-${index}.png`}]}}});
         });
+        const registration = await page.request.post(`${base}/api/account/register`, {
+            data:{account:`batchui${Date.now()}`,password:'BatchUiCheck2026'},
+        });
+        assert.equal(registration.status(), 201, await registration.text());
         await page.goto(`${base}/static/ecommerce.html`);
         await page.waitForSelector('[data-operation="batch_outfit"]');
         assert.equal(await page.locator('#operationTabs [data-operation]').count(), 4);
@@ -111,13 +122,19 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         assert.equal(await page.locator('.ec-batch-work-thumb-pending').count(), 2);
         assert.equal(await page.locator('.ec-batch-work-pending').count(), 1);
         assert.match((await page.locator('.ec-batch-works-shell > header > strong').textContent()).trim(), /生成中 2/);
+        assert.equal((await page.locator('[data-batch-run]').first().textContent()).trim(), '生成中');
+        assert.equal(await page.locator('[data-batch-run]').first().isDisabled(), false);
+        await page.locator('[data-batch-group]').first().locator('[data-batch-run]').click();
+        await page.waitForFunction(() => EcommerceBatchOutfit.snapshot().groups[0].pending_works.length === 4);
+        assert.equal(await page.locator('.ec-batch-work-thumb-pending').count(), 4);
+        assert.equal(await page.locator('.ec-batch-work-thumbs button').first().getAttribute('data-batch-work-index'), '3');
         assert.equal(await page.locator('[data-batch-download-selected]').isDisabled(), true);
         assert.equal(await page.evaluate(() => {
             const spinner = document.querySelector('.ec-batch-work-pending .ec-spinner');
             return spinner ? getComputedStyle(spinner).animationName : '';
         }), 'ec-spin');
         if(screenshotPath) await page.screenshot({path:screenshotPath.replace(/(\.[^.]+)$/, '-pending$1'), fullPage:true});
-        await page.waitForFunction(() => EcommerceBatchOutfit.snapshot().groups[0].works.length === 2);
+        await page.waitForFunction(() => EcommerceBatchOutfit.snapshot().groups[0].works.length === 4);
         assert.equal((await page.evaluate(() => EcommerceBatchOutfit.snapshot().groups[0].pending_works.length)), 0);
         assert.equal(await page.locator('.ec-batch-work-thumb-pending').count(), 0);
         assert.equal(await page.locator('.ec-batch-work-preview img').count(), 1);
@@ -127,20 +144,23 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         });
         assert.equal(mainPreview.imageHeight, mainPreview.buttonHeight);
         assert.equal(mainPreview.fit, 'contain');
-        assert.deepEqual(await page.locator('.ec-batch-work-thumbs button:not(.ec-batch-work-thumb-pending)').evaluateAll(items => items.map(item => item.dataset.batchWorkIndex)), ['1','0']);
-        assert.match(await page.locator('.ec-batch-work-thumbs button').first().locator('img').getAttribute('src'), /result=2/);
-        assert.equal(submittedPayloads.length, 2);
+        assert.deepEqual(await page.locator('.ec-batch-work-thumbs button:not(.ec-batch-work-thumb-pending)').evaluateAll(items => items.map(item => item.dataset.batchWorkIndex)), ['3','2','1','0']);
+        assert.match(await page.locator('.ec-batch-work-thumbs button').first().locator('img').getAttribute('src'), /result=4/);
+        assert.equal(submittedPayloads.length, 4);
         assert.ok(submittedPayloads.every(payload => payload.mode === 'depth'));
         assert.equal(new Set(submittedPayloads.map(payload => payload.inputs.target_image.url)).size, 2);
         assert.equal(new Set(submittedPayloads.map(payload => payload.inputs.control_map.url)).size, 1);
+        assert.deepEqual(submittedPayloads[0].composition_contract, {
+            target_subject_box:{left:0.3,top:0.1,width:0.4,height:0.75},
+        });
 
         depthMode = 'professional';
         await page.locator('[data-batch-group]').first().locator('[data-batch-run]').click();
-        await page.waitForFunction(() => EcommerceBatchOutfit.snapshot().groups[0].works.length === 4);
+        await page.waitForFunction(() => EcommerceBatchOutfit.snapshot().groups[0].works.length === 6);
         assert.equal(professionalDepthRequests, 1);
         assert.equal(depthRequests, 1);
         assert.match((await page.evaluate(() => EcommerceBatchOutfit.snapshot().groups[0].control_settings_signature)), /^professional\|/);
-        assert.ok(submittedPayloads.slice(2).every(payload => payload.control_signature.includes('professional|')));
+        assert.ok(submittedPayloads.slice(4).every(payload => payload.control_signature.includes('professional|')));
 
         await page.evaluate(() => {
             const saved = EcommerceBatchOutfit.snapshot();

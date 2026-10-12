@@ -129,13 +129,13 @@
         const controlMap = cleanImage(value.controlMap || value.control_map);
         const baseControlMap = cleanImage(value.baseControlMap || value.base_control_map) || controlMap;
         const works = (Array.isArray(value.works) ? value.works : []).map(cleanWork).filter(Boolean);
-        const taskIds = (Array.isArray(value.taskIds) ? value.taskIds : value.task_ids || []).map(item => String(item || '')).filter(Boolean).slice(-40);
-        const runTaskIds = (Array.isArray(value.runTaskIds) ? value.runTaskIds : value.run_task_ids || []).map(item => String(item || '')).filter(Boolean).slice(-TARGET_IMAGE_MAX);
+        const taskIds = (Array.isArray(value.taskIds) ? value.taskIds : value.task_ids || []).map(item => String(item || '')).filter(Boolean).slice(-200);
+        const runTaskIds = (Array.isArray(value.runTaskIds) ? value.runTaskIds : value.run_task_ids || []).map(item => String(item || '')).filter(Boolean).slice(-200);
         const taskStatuses = (value.taskStatuses && typeof value.taskStatuses === 'object')
             ? {...value.taskStatuses}
             : (value.task_statuses && typeof value.task_statuses === 'object') ? {...value.task_statuses} : {};
         const pendingWorks = (Array.isArray(value.pendingWorks) ? value.pendingWorks : value.pending_works || [])
-            .map(cleanPendingWork).filter(Boolean).slice(0, TARGET_IMAGE_MAX);
+            .map(cleanPendingWork).filter(Boolean);
         runTaskIds.forEach((taskId, index) => {
             const taskStatus = String(taskStatuses[taskId] || value.status || 'queued');
             if(ACTIVE_STATUSES.has(taskStatus) && !pendingWorks.some(item => item.taskId === taskId)) {
@@ -337,13 +337,13 @@
     function groupHtml(group, index){
         const selected = group.id === state.selectedGroupId;
         const running = ACTIVE_STATUSES.has(group.status) || ['uploading','preparing'].includes(group.status);
-        const canGenerate = hasRequiredInputs(group) && !running;
+        const canGenerate = hasRequiredInputs(group) && !['uploading','preparing'].includes(group.status);
         const preview = group.works[group.works.length - 1];
         return `<article class="ec-batch-group ${selected ? 'is-selected' : ''}" data-batch-group="${escapeHtml(group.id)}" tabindex="0">
             <header class="ec-batch-group-head">
                 <span class="ec-batch-group-number">${String(index + 1).padStart(2,'0')}</span>
                 <div><strong>${escapeHtml(group.styleName)}</strong><small class="status-${escapeHtml(group.status)}">${escapeHtml(statusText(group))}</small></div>
-                <button type="button" data-batch-run="${escapeHtml(group.id)}" ${canGenerate ? '' : 'disabled'}>${running ? '处理中' : '生成'}</button>
+                <button type="button" data-batch-run="${escapeHtml(group.id)}" ${canGenerate ? '' : 'disabled'}>${running ? '生成中' : '生成'}</button>
                 <button type="button" class="danger" data-batch-remove-group="${escapeHtml(group.id)}" ${running ? 'disabled' : ''} aria-label="删除换款任务">×</button>
             </header>
             <div class="ec-batch-group-slots">
@@ -364,7 +364,7 @@
             ? state.groups.map(groupHtml).join('')
             : `<div class="ec-batch-empty"><span>＋</span><h3>添加第一个换款任务</h3><p>添加目标图和服装参考，可为每张服装绑定面料细节。清晰有色织纹在基础深度换装后尝试增强，无法可靠识别时保留原图。</p><button type="button" data-batch-empty-add>添加换款</button></div>`;
         if(el.runAll) {
-            const runnable = state.groups.filter(group => hasRequiredInputs(group) && !ACTIVE_STATUSES.has(group.status));
+            const runnable = state.groups.filter(group => hasRequiredInputs(group) && !['uploading','preparing'].includes(group.status));
             el.runAll.disabled = !runnable.length;
             el.runAll.textContent = runnable.length > 1 ? `一键生成全部 · ${runnable.length}` : '一键生成全部';
         }
@@ -568,11 +568,11 @@
                 </div>
                 <button class="ec-batch-work-nav next" type="button" data-batch-work-step="1" aria-label="下一张作品" ${nextDisabled ? 'disabled' : ''}>›</button>`;
         const thumbs = [
-            ...group.works.map((entry,index) => ({entry,index})).reverse().map(({entry,index}) => `<button type="button" class="${index === state.selectedImageIndex ? 'active' : ''}" data-batch-work-index="${index}" aria-label="查看作品 ${index + 1}"><img src="${escapeHtml(entry.url)}" alt="作品 ${index + 1}"><span>${index + 1}</span></button>`),
             ...group.pendingWorks.map((pending,index) => {
                 const displayIndex = group.works.length + index;
                 return `<button type="button" class="ec-batch-work-thumb-pending ${displayIndex === state.selectedImageIndex ? 'active' : ''}" data-batch-work-index="${displayIndex}" aria-label="作品 ${pending.targetIndex + 1} 生成中"><span class="ec-spinner" aria-hidden="true"></span><small>生成中</small></button>`;
-            }),
+            }).reverse(),
+            ...group.works.map((entry,index) => ({entry,index})).reverse().map(({entry,index}) => `<button type="button" class="${index === state.selectedImageIndex ? 'active' : ''}" data-batch-work-index="${index}" aria-label="查看作品 ${index + 1}"><img src="${escapeHtml(entry.url)}" alt="作品 ${index + 1}"><span>${index + 1}</span></button>`),
         ].join('');
         el.works.innerHTML = `<div class="ec-batch-works-shell">
             <header><div><span>SELECTED STYLE</span><h2>${escapeHtml(group.styleName)}</h2></div><strong>${pendingCount ? `生成中 ${pendingCount} · ` : ''}${state.selectedImageIndex + 1} / ${total}</strong></header>
@@ -889,6 +889,38 @@
         });
     }
 
+    async function targetCompositionContract(group){
+        // 人物深度图的非黑区域与目标图逐像素配准，可作为最终景别的可审计主体框。
+        const depth = group?.baseControlMap || group?.controlMap;
+        if(!depth?.url) return {};
+        const image = await loadImage(depth.url);
+        const scale = Math.min(1, 640 / Math.max(image.naturalWidth || image.width, image.naturalHeight || image.height));
+        const width = Math.max(1, Math.round((image.naturalWidth || image.width) * scale));
+        const height = Math.max(1, Math.round((image.naturalHeight || image.height) * scale));
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+        const context = canvas.getContext('2d', {willReadFrequently:true}); context.drawImage(image, 0, 0, width, height);
+        const data = context.getImageData(0, 0, width, height).data;
+        let left = width, top = height, right = -1, bottom = -1, active = 0;
+        for(let y = 0; y < height; y++) for(let x = 0; x < width; x++) {
+            const offset = (y * width + x) * 4;
+            if(data[offset + 3] < 16 || Math.max(data[offset], data[offset + 1], data[offset + 2]) < 16) continue;
+            active++; left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y);
+        }
+        if(!active || right < left || bottom < top) return {};
+        const subjectWidth = (right - left + 1) / width;
+        const subjectHeight = (bottom - top + 1) / height;
+        // 专业全图深度没有独立人物蒙版，不能把整张图误报为人物框。
+        if(subjectWidth > .96 && subjectHeight > .96) return {};
+        return {
+            target_subject_box:{
+                left:Number((left / width).toFixed(4)),
+                top:Number((top / height).toFixed(4)),
+                width:Number(subjectWidth.toFixed(4)),
+                height:Number(subjectHeight.toFixed(4)),
+            },
+        };
+    }
+
     function renderAdjustedDepth(image, controls, canvas, maxSize=1200){
         const scale = Math.min(1,maxSize / Math.max(image.naturalWidth || image.width,image.naturalHeight || image.height));
         const width = Math.max(1,Math.round((image.naturalWidth || image.width) * scale));
@@ -1044,7 +1076,7 @@
 
     async function runGroup(groupId){
         const group = groupById(groupId);
-        if(!group || ACTIVE_STATUSES.has(group.status) || ['uploading','preparing'].includes(group.status)) return;
+        if(!group || ['uploading','preparing'].includes(group.status)) return;
         const targetImages = inputImages(group, 'target_image');
         if(!group.inputs.pose_reference?.url || !targetImages.length) {
             group.error = '目标图和服装参考为必填项';
@@ -1053,31 +1085,36 @@
         }
         showError('');
         group.error = '';
-        group.pendingWorks = targetImages.map((_, index) => cleanPendingWork({
+        const pendingWorks = targetImages.map((_, index) => cleanPendingWork({
             id:`pending_${Date.now()}_${index}_${Math.random().toString(36).slice(2,8)}`,
             targetIndex:index,
             status:'queued',
         }, index));
-        if(group.id === state.selectedGroupId) state.selectedImageIndex = group.works.length;
+        group.pendingWorks.push(...pendingWorks);
+        if(group.id === state.selectedGroupId) state.selectedImageIndex = displayWorkCount(group) - 1;
         group.status = 'queued';
         group.updatedAt = Date.now();
         persist();
         render();
         try {
             const controlMap = await ensureControlMap(group);
+            let compositionContract = {};
+            try {
+                compositionContract = await targetCompositionContract(group);
+            } catch(error) {
+                console.warn('无法从目标深度图读取构图主体框，将使用目标图的视觉构图约束。', error);
+            }
             const route = resolveGenerationRoute(group);
             const studioState = api().state;
             const ratio = ['source','1:1','16:9','9:16','4:3','3:4','4:5'].includes(studioState.aspectRatio) ? studioState.aspectRatio : 'source';
             const resolution = ['1k','2k','4k'].includes(studioState.resolution) ? studioState.resolution : '2k';
             const quality = ['low','medium','high'].includes(studioState.quality) ? studioState.quality : 'high';
             const policyInputs = {mode:'depth', modelSubject:group.inputs.model_subject || null, scene:group.inputs.scene || null};
-            group.runTaskIds = [];
-            group.taskStatuses = {};
             group.updatedAt = Date.now();
             persist();
             render();
             const submissions = targetImages.map(async (targetImage, index) => {
-                const pending = group.pendingWorks.find(item => item.targetIndex === index && !item.taskId);
+                const pending = pendingWorks[index];
                 const payload = {
                     mode:'depth',
                     inputs:{
@@ -1092,6 +1129,7 @@
                     generation:{provider_id:route.provider_id, model:route.model, resolution, aspect_ratio:ratio, quality, count:1},
                     prompt_policy:global.PoseReplicateSettings.sharedPromptPolicy(policyInputs),
                     control_signature:`batch-outfit-depth|${group.controlSettingsSignature}|${group.inputs.pose_reference.url}`,
+                    composition_contract:compositionContract,
                     batch_outfit:{group_id:group.id, style_name:group.styleName},
                 };
                 try {
@@ -1104,8 +1142,9 @@
                     if(!taskId) throw new Error('一键复刻任务没有返回任务 ID');
                     group.currentTaskId = taskId;
                     group.taskIds.push(taskId);
-                    group.taskIds = group.taskIds.slice(-40);
+                    group.taskIds = group.taskIds.slice(-200);
                     group.runTaskIds.push(taskId);
+                    group.runTaskIds = group.runTaskIds.slice(-200);
                     group.taskStatuses[taskId] = String(task.status || 'queued');
                     if(pending) {
                         pending.taskId = taskId;
@@ -1133,16 +1172,17 @@
             persist();
             render();
         } catch(error) {
-            group.status = 'failed';
+            pendingWorks.forEach(pending => removePendingWork(group, pending.id));
+            refreshRunStatus(group);
+            if(!group.runTaskIds.length) group.status = 'failed';
             group.error = error.message || '批量换款生成失败';
-            group.pendingWorks = [];
             persist();
             render();
         }
     }
 
     async function runAll(){
-        const runnable = state.groups.filter(group => hasRequiredInputs(group) && !ACTIVE_STATUSES.has(group.status) && !['uploading','preparing'].includes(group.status));
+        const runnable = state.groups.filter(group => hasRequiredInputs(group) && !['uploading','preparing'].includes(group.status));
         if(!runnable.length) {
             showError('请先为至少一组补齐目标图和服装参考');
             return;

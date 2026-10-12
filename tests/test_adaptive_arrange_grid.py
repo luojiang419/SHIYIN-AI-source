@@ -116,7 +116,7 @@ def test_classic_canvas_batches_disconnected_same_type_nodes_before_grid_layout(
     ]
 
     arrange_start = CANVAS_JS.index("function arrangeSelectedCanvasNodes()")
-    arrange_end = CANVAS_JS.index("function handoffExistingInputsToGroup", arrange_start)
+    arrange_end = CANVAS_JS.index("function updateGroupMembership", arrange_start)
     arrange_body = CANVAS_JS[arrange_start:arrange_end]
     assert "const batches = canvasArrangeLayoutBatches(components);" in arrange_body
     assert "arrangeCanvasLayerItems(items, rectById, baseX, nextY);" in arrange_body

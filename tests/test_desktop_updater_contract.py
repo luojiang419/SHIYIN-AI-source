@@ -117,6 +117,11 @@ class DesktopUpdaterContractTests(unittest.TestCase):
         self.assertIn("showStatusModal('检查更新失败'", source)
         self.assertNotIn("if (options.manual) alert(`检查更新失败", source)
         self.assertIn("setTimeout(() => checkAndDownload().catch(() => {}), 1200)", source)
+        self.assertIn("function presentUpdate(info)", source)
+        self.assertIn("deferredUpdateInfo = info", source)
+        self.assertIn("document.addEventListener('visibilitychange'", source)
+        self.assertIn("if (activeModal) return;", source)
+        self.assertNotIn("if (activeModal || document.hidden) return;", source)
         self.assertIn("options.continuationOnly && !result.continuation", source)
         self.assertIn("setTimeout(applyUpdate, 0)", source)
         self.assertIn('catchup.json', UPDATER.read_text(encoding="utf-8"))
@@ -146,7 +151,10 @@ class DesktopUpdaterContractTests(unittest.TestCase):
         self.assertEqual(package["scripts"]["desktop:build"], "npm run update:publish")
         self.assertIn('publish-lan-hot-update.ps1', package['scripts']['update:publish'])
         self.assertIn("tauri build --no-bundle", package["scripts"]["desktop:host-build"])
-        self.assertIn("npm run desktop:host-build", installer_build)
+        self.assertTrue(
+            "npm run desktop:host-build" in installer_build
+            or "npx tauri build --no-bundle" in installer_build
+        )
         installer_verify = INSTALLER_VERIFY_SCRIPT.read_text(encoding="utf-8")
         self.assertIn('SHIYIN-AI-Setup-$Version.exe', installer_verify)
         self.assertIn('ProductVersion', installer_verify)

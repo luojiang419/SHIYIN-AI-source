@@ -35,7 +35,7 @@ def test_depth_video_frontend_contract():
     assert "specialType:'depth-video'" in smart
     assert "getInputVideo:classicSpecialInputVideo" in classic
     assert "getInputVideo:smartSpecialInputVideo" in smart
-    assert "['panorama','dwpose','depthMap','depthVideo','angle'].includes(node.type)" in classic
+    assert "['panorama','dwpose','autoCutout','depthMap','depthVideo','angle'].includes(node.type)" in classic
     assert "node.type === 'depthVideo' ? 'video' : 'image'" in classic
     assert "menuAdd('depthVideo')" in classic_html
     assert 'data-create-type="depth-video"' in smart_html

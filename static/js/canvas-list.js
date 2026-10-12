@@ -809,9 +809,18 @@ async function exportCanvas(id){
             throw new Error(L('服务器未返回有效的 ZIP 工程包','The server did not return a ZIP project package'));
         }
         updateCanvasPackageProgress(95, L('工程包已生成，正在保存...','Package ready. Saving...'));
-        const saved = await window.ShiyinQuickSave?.save({blob, name:filename});
+        // 统一交给保存器：桌面端手动模式打开目录选择器，静默模式写入快捷目录，
+        // 浏览器环境则回退为普通下载。直接 click anchor 会绕过桌面保存服务。
+        const saved = await window.ShiyinQuickSave?.saveAll([{blob, name:filename}]);
         if(saved?.handled){
-            updateCanvasPackageProgress(100, L('工程包已保存到快捷保存目录','Package saved to quick-save directory'), 'success');
+            if(saved.cancelled){
+                updateCanvasPackageProgress(0, L('已取消保存工程包','Saving the project package was cancelled'), 'error');
+            } else {
+                const message = saved.mode === 'silent'
+                    ? L('工程包已保存到快捷保存目录','Package saved to quick-save directory')
+                    : L('工程包已保存','Project package saved');
+                updateCanvasPackageProgress(100, message, 'success');
+            }
             return;
         }
         objectUrl = URL.createObjectURL(blob);

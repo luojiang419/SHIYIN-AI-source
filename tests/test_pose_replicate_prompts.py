@@ -132,15 +132,48 @@ def test_v31_scene_routes_rebuild_camera_lighting_contact_and_imaging(mode, has_
 
     for rule in (
         "场景不是背板",
-        "最终空间与摄影条件的主参考",
-        "【先确定场景中的相机和人物位置】",
+        "可选取的最终空间、透视",
+        "【先锁定目标景别，再确定场景中的人物位置】",
+        "最终景别、主体比例与裁切边界",
+        "近景目标改成远景",
         "【全主体重打光：脸、头发、身体、服装、配饰一起处理】",
         "【接触、投影、遮挡与环境反馈】",
         "【统一摄影成像与边缘】",
-        "不能保留旧图视角再将场景当背板",
+        "选取合适连续区域并重新投影",
         "【输出前场景融合检查】",
     ):
         assert rule in result.final_prompt
+
+
+def test_target_depth_subject_box_overrides_full_body_model_and_wide_scene_framing():
+    composition = {
+        "target_subject_box": {"left": 0.28, "top": 0.06, "width": 0.42, "height": 0.71},
+    }
+    result = compile_pose_replicate_prompt(
+        "depth",
+        has_model_subject=True,
+        has_scene=True,
+        output_aspect_ratio="3:4",
+        composition_contract=composition,
+    )
+
+    assert result.composition_contract == {"source": "target-person-depth", "target_subject_box": composition["target_subject_box"]}
+    assert "目标人物框约占最终画面宽 42.0%、高 71.0%" in result.final_prompt
+    assert "模特主体即使是全身图" in result.final_prompt
+    assert "横幅或大全景场景绝不能把目标近景拉成全身或远景" in result.final_prompt
+    assert "人物与同一焦平面的场景元素具有一致清晰度" in result.final_prompt
+    assert result.audit_payload()["composition_contract"] == result.composition_contract
+
+
+def test_invalid_target_depth_subject_box_is_not_injected_into_prompt():
+    result = compile_pose_replicate_prompt(
+        "depth",
+        has_scene=True,
+        composition_contract={"target_subject_box": {"left": 0.9, "top": 0, "width": 0.2, "height": 0.5}},
+    )
+
+    assert result.composition_contract == {}
+    assert "目标人物框约占最终画面" not in result.final_prompt
 
 
 def test_skeleton_mode_does_not_claim_depth_surface_or_fold_geometry():

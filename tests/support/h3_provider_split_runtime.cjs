@@ -53,10 +53,16 @@ async function run(){
     const smartMiniMaxH3ConnectionNote=()=> '本地 H3';
     let smartYouyunH3State={loading:false,generationEnabled:true,defaults:{available_points:1150},error:''};
     ${fn(smart,'smartYouyunH3ConnectionNote')}
+    ${fn(smart,'smartVideoNodeInputPorts')}
     ${['isYouyunH3SmartSettings','isMiniMaxH3SmartSettings','h3SmartVideoResolutions','h3SmartAspectForResolution','h3SmartResolutionForAspect','syncH3SmartVideoDimensions','renderVideoProviderControl','renderVideoModelControl','renderVideoDurationControl','videoAspectIconClass','renderH3VideoAspectControl','renderH3VideoResolutionControl','renderH3VideoStepsControl','renderVideoToggleControl','renderApiVideoParams'].map(n=>fn(smart,n)).join('\n')}
     window.drawSmart=()=>{renderApiVideoParams();};drawSmart();
     dynamicParams.addEventListener('click',e=>{const button=e.target.closest('[data-smart-param]');if(button){settings[button.dataset.smartParam]=button.dataset.smartValue;if(button.dataset.smartParam==='videoProvider')settings.videoModel='';syncH3SmartVideoDimensions(settings);drawSmart();}});
   `});
+  const smartPortRoles=await page.evaluate(()=>[
+    smartVideoNodeInputPorts({runSettings:{apiKind:'video',videoProvider:'minimax-h3'}}).map(item=>item.role || 'main'),
+    smartVideoNodeInputPorts({runSettings:{apiKind:'video',videoProvider:'kling-cli'}}).map(item=>item.role || 'main')
+  ]);
+  assert.deepEqual(smartPortRoles,[['main','reference-video','reference-audio'],['main','reference-video']]);
   for(const panel of ['classic','film','smart']){
     assert.match(await page.locator('#'+panel).textContent(),/0\.4MP 9:16/);
     assert.match(await page.locator('#'+panel).textContent(),/采样步数/);
@@ -68,7 +74,7 @@ async function run(){
   await page.locator('#smart [data-smart-param="videoProvider"][data-smart-value="youyun-h3"]').click();
   for(const panel of ['classic','film','smart']){
     const text=await page.locator('#'+panel).textContent();
-    assert.match(text,/768P/);assert.match(text,/4K/);assert.match(text,/移除音轨/);assert.doesNotMatch(text,/采样步数|0\.2MP/);
+    assert.match(text,/768P/);assert.match(text,/2K/);assert.doesNotMatch(text,/4K/);assert.match(text,/移除音轨/);assert.doesNotMatch(text,/采样步数|0\.2MP/);
     assert.match(text,/优云智算H3.*可用积分 1,150/);
   }
   await page.evaluate(()=>{
@@ -119,7 +125,7 @@ async function run(){
   assert.equal(await page.evaluate(()=>isMiniMaxH3SmartSettings({videoProvider:'other',videoModel:'MiniMax H3'})),false);
   await page.screenshot({path:'.codex-tmp/h3-provider-split/local-panels.png',fullPage:true});
   assert.deepEqual(browserErrors,[]);
-  console.log('PASS: classic / film / smart local-cloud-local switching, 18 local presets, 4 cloud tiers, duration bounds, local steps, cloud audio/watermark, strict provider identity');
+  console.log('PASS: classic / film / smart local-cloud-local switching, 18 local presets, 3 cloud tiers, duration bounds, local steps, cloud audio/watermark, strict provider identity');
  }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

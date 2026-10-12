@@ -32,6 +32,9 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
         hasMoved: false,
         startedOnBackground: false,
     });
+    // The bridge applies viewport changes directly to the DOM between React renders.
+    // Keep interaction math aligned with that latest viewport instead of stale props.
+    const viewportRef = useRef(viewport);
     const scaleRef = useRef(viewport.k);
     const frameRef = useRef<number | null>(null);
     const nextViewportRef = useRef<ViewportTransform | null>(null);
@@ -39,9 +42,24 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
     const [isTemporaryPanPressed, setIsTemporaryPanPressed] = useState(false);
     const [isPanning, setIsPanning] = useState(false);
 
+    const resolveActiveTool = (controlPressed: boolean, spacePressed: boolean) => {
+        if (spacePressed) return "pan";
+        if (tool === "pan") return controlPressed ? "select" : "pan";
+        return panButton === "primary"
+            ? (controlPressed ? "select" : "pan")
+            : (controlPressed ? "pan" : "select");
+    };
+
     useEffect(() => {
+        viewportRef.current = viewport;
         scaleRef.current = viewport.k;
-    }, [viewport.k]);
+    }, [viewport]);
+
+    const publishViewport = (nextViewport: ViewportTransform) => {
+        viewportRef.current = nextViewport;
+        scaleRef.current = nextViewport.k;
+        onViewportChange(nextViewport);
+    };
 
     useEffect(
         () => () => {
@@ -57,7 +75,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
         };
 
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.code !== "Space" && event.code !== "ControlLeft" && event.code !== "ControlRight") return;
+            if (event.code !== "Space" && event.code !== "ControlLeft" && event.code !== "ControlRight" && event.code !== "MetaLeft" && event.code !== "MetaRight") return;
             if (isEditableTarget(event)) return;
             if (event.code === "Space") event.preventDefault();
             if (event.code === "Space") temporaryPanKeys.current.space = true;
@@ -66,7 +84,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
         };
 
         const handleKeyUp = (event: KeyboardEvent) => {
-            if (event.code !== "Space" && event.code !== "ControlLeft" && event.code !== "ControlRight") return;
+            if (event.code !== "Space" && event.code !== "ControlLeft" && event.code !== "ControlRight" && event.code !== "MetaLeft" && event.code !== "MetaRight") return;
             if (event.code === "Space" && !isEditableTarget(event)) event.preventDefault();
             // Ctrl 与空格都可临时切换工具；只在两者都松开后才恢复。
             if (event.code === "Space") temporaryPanKeys.current.space = false;
@@ -100,16 +118,17 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
             event.stopPropagation();
         } else if (target?.closest("[data-canvas-no-zoom],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown")) return;
 
-        const newScale = viewport.k * (event.deltaY > 0 ? 0.92 : 1.08);
+        const currentViewport = viewportRef.current;
+        const newScale = currentViewport.k * (event.deltaY > 0 ? 0.92 : 1.08);
         const rect = containerRef.current?.getBoundingClientRect();
         if (!rect) return;
 
         const mouseX = event.clientX - rect.left;
         const mouseY = event.clientY - rect.top;
-        const worldX = (mouseX - viewport.x) / viewport.k;
-        const worldY = (mouseY - viewport.y) / viewport.k;
+        const worldX = (mouseX - currentViewport.x) / currentViewport.k;
+        const worldY = (mouseY - currentViewport.y) / currentViewport.k;
 
-        onViewportChange({
+        publishViewport({
             x: mouseX - worldX * newScale,
             y: mouseY - worldY * newScale,
             k: newScale,
@@ -118,17 +137,19 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
 
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
         const target = event.target instanceof Element ? event.target : null;
-        const temporaryTool = isTemporaryPanPressed;
-        const activeTool = temporaryTool ? (tool === "select" ? "pan" : "select") : tool;
+        const activeTool = resolveActiveTool(
+            event.ctrlKey || event.metaKey || temporaryPanKeys.current.control,
+            temporaryPanKeys.current.space,
+        );
         const isBackgroundClick = !target?.closest("[data-node-id],[data-connection-id],.node[data-id],.link-hit[data-connection-id]");
-        const panMouseButton = panButton === "primary" ? 0 : 1;
-        const shouldPan = isBackgroundClick && (activeTool === "pan" ? event.button === 0 : event.button === panMouseButton);
+        const shouldPan = isBackgroundClick && (activeTool === "pan" ? event.button === 0 : event.button === 1);
         if (activeTool === "pan" && (!target || !event.currentTarget.contains(target))) return;
         if (target?.closest("[data-canvas-no-zoom]") && activeTool !== "pan") return;
         if (target?.closest("[data-connection-create-menu]")) return;
         if (event.button === 0 && isBackgroundClick && document.activeElement instanceof HTMLElement && (document.activeElement.isContentEditable || document.activeElement instanceof HTMLMediaElement)) document.activeElement.blur();
 
         if (shouldPan) {
+            const currentViewport = viewportRef.current;
             event.preventDefault();
             event.stopPropagation();
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -136,8 +157,8 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
                 isPanning: true,
                 startX: event.clientX,
                 startY: event.clientY,
-                initialX: viewport.x,
-                initialY: viewport.y,
+                initialX: currentViewport.x,
+                initialY: currentViewport.y,
                 hasMoved: false,
                 startedOnBackground: isBackgroundClick,
             };
@@ -182,7 +203,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
             if (frameRef.current) return;
             frameRef.current = requestAnimationFrame(() => {
                 frameRef.current = null;
-                if (nextViewportRef.current) onViewportChange(nextViewportRef.current);
+                if (nextViewportRef.current) publishViewport(nextViewportRef.current);
             });
         };
 
@@ -206,7 +227,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
             window.removeEventListener("pointercancel", handlePointerUp);
             document.body.style.cursor = "";
         };
-    }, [onCanvasDeselect, onViewportChange]);
+    }, [onCanvasDeselect, publishViewport]);
 
     useEffect(() => {
         const container = containerRef.current;
@@ -225,8 +246,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
         };
     }, [containerRef, handleWheel]);
 
-    const temporaryTool = isTemporaryPanPressed;
-    const activeTool = temporaryTool ? (tool === "select" ? "pan" : "select") : tool;
+    const activeTool = resolveActiveTool(temporaryPanKeys.current.control, temporaryPanKeys.current.space);
     const cursor = isPanning ? "grabbing" : activeTool === "pan" ? "grab" : undefined;
 
     return (

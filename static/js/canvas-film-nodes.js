@@ -27,7 +27,7 @@
         minimax: {id:'minimax', name:'MiniMax H3', prefix:'Picture ', template:'<Picture {index}> is {role}', maxImages:9},
     };
     const isYouyunH3 = node => node?.apiProvider === 'youyun-h3';
-    const YOUYUN_H3_RESOLUTIONS = ['768P','1080P','2K','4K'];
+    const YOUYUN_H3_RESOLUTIONS = ['768P','1080P','2K'];
     const H3_DEFAULT_RESOLUTION = '0.2MP 16:9 - 608x352';
     const H3_RESOLUTION_PRESETS = [
         '0.2MP 21:9 - 672x288','0.3MP 21:9 - 896x384','0.5MP 21:9 - 1120x480',
@@ -164,6 +164,10 @@
                 {role:'storyboard',label:'分镜图',title:'连接分镜图或首帧参考'},
                 {role:'prompt',label:'提示词',title:'连接外部提示词、提示词组或 AI 输出'},
                 ...Array.from({length:count}, (_,i) => actorAssetPorts(i,'演员')).flat(),
+                {role:'reference-video',label:'视频参考',title:'连接深度视频或其他参考视频，用于动作与空间位置关系；润色/解析只登记标签，不把视频发送给 AI 助手'},
+                ...(modelRule(node.apiProvider, node.model).id === 'minimax' ? [
+                    {role:'reference-audio',label:'参考音频',title:'最多 3 个参考音频，需同时连接参考图片或参考视频'},
+                ] : []),
             ];
         }
         if(node.type === LINE_ART_TYPE){
@@ -186,7 +190,7 @@
             ? ({scene:'场景',sketch:'线稿分镜',depth:'深度图',reference:'参考图（构图与色光）'}[role] || role)
                 : node.type === LINE_ART_TYPE
                     ? ({source:'视频帧 / 分镜组'}[role] || role)
-                : ({storyboard:'分镜图',prompt:'提示词'}[role] || role));
+                : ({storyboard:'分镜图',prompt:'提示词','reference-video':'视频参考','reference-audio':'参考音频'}[role] || role));
     }
     function modelRule(provider='', model=''){
         if(provider === 'youyun-h3' || provider === 'minimax-h3') return MODEL_RULES.minimax;
@@ -218,8 +222,8 @@
     }
     function mapping(node, assets=[], options={}){
         const rule = modelRule(node.apiProvider || options.provider, node.model || options.model);
-        const assetRefs = assetList(node, assets);
-        const refs = (node.type === LINE_ART_TYPE ? assetRefs : assetRefs.slice(0, rule.maxImages)).map((ref,index) => ({
+        const assetRefs = assetList(node, assets).filter(ref => (ref.kind || 'image') === 'image');
+        const refs = (node.type === LINE_ART_TYPE || isYouyunH3(node) ? assetRefs : assetRefs.slice(0, rule.maxImages)).map((ref,index) => ({
             ...ref,
             assetIndex:index + 1,
             asset_index:index + 1,
@@ -354,7 +358,7 @@
         const refs = (options.assets?.(node) || []).filter(item => (item?.ref || item)?.url);
         const kinds = refs.map(item => String((item?.ref || item)?.kind || 'image').toLowerCase());
         const hasPrompt = Boolean(effectivePrompt(node, options) || options.promptConnected?.(node));
-        const autoParse = node.type === 'film-video' && !hasPrompt && kinds.some(kind=>['image','video'].includes(kind)) && kinds.every(kind=>['image','video'].includes(kind));
+        const autoParse = node.type === 'film-video' && !hasPrompt && kinds.some(kind=>['image','video','audio'].includes(kind)) && kinds.every(kind=>['image','video','audio'].includes(kind));
         const polish = node.type === 'film-video' ? `<button type="button" class="prompt-polish-btn film-prompt-polish${autoParse ? ' auto-parse' : ''}" data-film-action="polish" data-film-prompt-mode="${autoParse ? 'auto-parse' : 'polish'}" title="${autoParse ? '按图片顺序分析画面并生成视频提示词' : '按当前视频模型规范润色提示词'}"><i data-lucide="${autoParse ? 'scan-eye' : 'wand-sparkles'}"></i><span>${autoParse ? '自动解析' : '润色'}</span></button>` : '';
         const searchToggle = node.type === 'film-video' ? `<label class="video-prompt-search-toggle"><input type="checkbox" data-video-prompt-search ${node.promptWebSearch === true ? 'checked' : ''}>联网案例增强（可选）</label>` : '';
         return `<label class="film-prompt-field"><span>生成需求</span><div class="film-prompt-editor-wrap"><textarea data-film-field="prompt" rows="5" placeholder="${node.type==='film-storyboard' ? (node.storyboardMode==='batch' ? '填写所有镜头共用的补充要求；每镜构图、动作与色光自动参照对应图片' : '填写画面、服化道和光线要求；输入 @ 可引用资产') : '输入镜头、动作、镜头运动、节奏和声音要求；输入 @ 可引用映射资产'}">${esc(node.prompt)}</textarea>${polish}</div></label>${searchToggle}`;
@@ -403,7 +407,7 @@
             </div>
             <div class="gen-settings-row film-video-secondary-grid">
                 <label class="field"><div class="setting-title">采样步数</div><input class="setting-input" data-film-field="steps" type="number" step="1" value="${Number(node.steps || 12)}"></label>
-                <div class="field film-video-reference-field"><div class="setting-title">参考能力</div><div class="film-video-field-note">全能参考最多 9 图 + 3 视频；关键帧模式使用前两张图</div></div>
+                <div class="field film-video-reference-field"><div class="setting-title">参考能力</div><div class="film-video-field-note">全能参考最多 9 图 + 3 视频 + 3 音频，合计最多 12 个；关键帧模式使用前两张图</div></div>
             </div>
             <div class="gen-settings-row film-video-toggle-grid">
                 <button type="button" class="setting-check ${node.multimodal ? 'active' : ''}" data-film-toggle="multimodal"><span class="check-dot"></span>全能参考</button>
@@ -496,19 +500,26 @@
             const end=Number.isFinite(input.selectionStart) ? input.selectionStart : input.value.length;
             input.setSelectionRange(start,end);
             const built=buildPrompt(node,options.assets?.(node)||[],options);
-            const mention = built.map.rule.id === 'kling'
-                ? `<<<image_${ref.assetIndex || (built.map.refs.indexOf(ref) + 1)}>>>`
-                : (ref.roleLabel || ref.name || '参考资产');
+            const kind=String(ref.kind || 'image').toLowerCase();
+            const kindRefs=built.refs.filter(item=>String(item.kind || 'image').toLowerCase()===kind);
+            const refIndex=Math.max(1,kindRefs.findIndex(item=>item.url===ref.url)+1);
+            const mention = kind === 'image'
+                ? (built.map.rule.id === 'kling' ? `<<<image_${ref.assetIndex || (built.map.refs.indexOf(ref) + 1)}>>>` : built.map.rule.id === 'minimax' ? `<Picture ${ref.assetIndex || (built.map.refs.indexOf(ref) + 1)}>` : `图片${ref.assetIndex || (built.map.refs.indexOf(ref) + 1)}`)
+                : built.map.rule.id === 'minimax'
+                    ? `<${kind === 'video' ? 'Video' : 'Audio'} ${refIndex}>`
+                    : built.map.rule.id === 'kling' && kind === 'video'
+                        ? `<<<video_${refIndex}>>>`
+                        : `${kind === 'video' ? '视频' : '音频'}${refIndex}`;
             insertAtCursor(input,mention);
             close();
         };
         const renderMenu=()=>{
             const built=buildPrompt(node,options.assets?.(node)||[],options);
             const state=mentionState();
-            if(!state || !built.map.refs.length){ close(); return; }
+            if(!state || !built.refs.length){ close(); return; }
             mentionStart=state.start;
             const query=state.query.toLocaleLowerCase();
-            currentRefs=built.map.refs.filter(ref=>{
+            currentRefs=built.refs.filter(ref=>{
                 const haystack=`${ref.roleLabel || ''} ${ref.name || ''}`.toLocaleLowerCase();
                 return !query || haystack.includes(query);
             });
@@ -604,14 +615,20 @@
     }
     async function autoParseVideoPrompt(node, assets=[], options={}, onProgress=null, promptOverride=null){
         const refs = mapping(node, assets, options).refs.filter(item => item.url && (item.kind || 'image') === 'image').slice(0,20);
-        const videos=assetList(node,assets).filter(item=>item.kind==='video').map(item=>item.url);
-        if(!refs.length && !videos.length) throw new Error('自动解析至少需要图片或视频');
+        const media=assetList(node,assets);
+        const videoRefs=media.filter(item=>item.kind==='video');
+        const audioRefs=media.filter(item=>item.kind==='audio');
+        const videos=videoRefs.map(item=>item.url);
+        const audios=audioRefs.map(item=>item.url);
+        if(!refs.length && !videos.length && !audios.length) throw new Error('自动解析至少需要图片、视频或音频');
         const provider = options.visionProvider?.(node) || node.visionProvider || '';
         const model = options.visionModel?.(node) || node.visionModel || '';
         const data = await submitFilmPromptTask('/api/canvas-video-auto-parse-tasks', {
             provider, model, video_provider:node.apiProvider || '', video_model:node.model || '',
             prompt:promptOverride===null ? effectivePrompt(node, options) : promptOverride,
-            videos, images:refs.map(item=>item.url), image_labels:refs.map((item,index)=>`参考素材${index + 1}：${item.roleLabel || '参考资产'}`),
+            videos, video_labels:videoRefs.map((item,index)=>`视频参考${index + 1}：${item.roleLabel || item.name || '动作与空间关系参考'}`),
+            audios, audio_labels:audioRefs.map((item,index)=>`音频参考${index + 1}：${item.roleLabel || item.name || '声音与说话人参考'}`),
+            images:refs.map(item=>item.url), image_labels:refs.map((item,index)=>`参考素材${index + 1}：${item.roleLabel || '参考资产'}`),
             web_search:node.promptWebSearch === true,
             duration:Number(node.duration || 0) || null, aspect_ratio:node.aspectRatio || '', resolution:node.resolution || ''
         }, '自动解析', onProgress);
@@ -683,7 +700,7 @@
                 const refs=(options.assets?.(node)||[]).filter(item=>(item?.ref||item)?.url);
                 const kinds=refs.map(item=>String((item?.ref||item)?.kind||'image').toLowerCase());
                 const hasPrompt=Boolean(effectivePrompt(node, options) || options.promptConnected?.(node));
-                const autoParse=!hasPrompt && kinds.some(kind=>['image','video'].includes(kind)) && kinds.every(kind=>['image','video'].includes(kind));
+                const autoParse=!hasPrompt && kinds.some(kind=>['image','video','audio'].includes(kind)) && kinds.every(kind=>['image','video','audio'].includes(kind));
                 polishButton.dataset.filmPromptMode=autoParse?'auto-parse':'polish';
                 polishButton.classList.toggle('auto-parse',autoParse);
                 polishButton.title=autoParse?'按图片顺序分析画面并生成视频提示词':'按当前视频模型规范润色提示词';
@@ -706,9 +723,8 @@
                 const currentRefs=currentAssets
                     .map(item=>item?.ref||item)
                     .filter(item=>item?.url);
-                const currentImageRefs=currentRefs.filter(item=>String(item?.kind || 'image').toLowerCase()==='image');
                 const autoParseNow=!currentPrompt && currentRefs.length>0
-                    && currentRefs.every(item=>['image','video'].includes(String(item?.kind || 'image').toLowerCase()));
+                    && currentRefs.every(item=>['image','video','audio'].includes(String(item?.kind || 'image').toLowerCase()));
                 const mode=autoParseNow ? 'auto-parse' : 'polish';
                 const label=polishButton.querySelector('span'); if(label) label.textContent=mode === 'auto-parse' ? '解析中…' : '润色中…';
                 prompt.value='';

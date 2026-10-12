@@ -86,7 +86,7 @@ def test_prompt_polish_injects_director_rules_without_overriding_user_intent():
 def test_classic_video_button_switches_to_auto_parse_for_images_without_prompt():
     assert "data-video-prompt-mode" in CANVAS
     assert "自动解析" in CANVAS
-    assert "connectedMedia.every(kind => kind === 'image')" in CANVAS
+    assert "connectedMedia.every(kind => ['image','video','audio'].includes(kind))" in CANVAS
     assert "autoParseCanvasVideoPrompt" in CANVAS
     assert "'/api/canvas-video-auto-parse-tasks'" in CANVAS
     assert "mode === 'auto-parse'" in CANVAS
@@ -197,6 +197,54 @@ def test_auto_parse_endpoint_keeps_four_images_and_story_prompt_together(monkeyp
     assert "牛仔裤" in request.message
     assert "所有图片标签" in request.message
     assert result["image_count"] == 4
+    assert result["reference_coverage"]["complete"] is True
+
+
+def test_depth_video_and_audio_are_registered_but_not_sent_to_prompt_assistant(monkeypatch):
+    captured = {}
+
+    async def fake_canvas_llm(request):
+        captured["request"] = request
+        return {"text": reference_prompt("<Picture 1> follows <Video 1>; <Audio 1> belongs to <Picture 1>.")}
+
+    monkeypatch.setattr(main, "canvas_llm", fake_canvas_llm)
+    payload = main.CanvasVideoAutoParseRequest(
+        prompt="音频1属于图1，动作和空间关系参考视频1。",
+        images=["https://example.test/actor.png"],
+        videos=["https://example.test/depth.mp4"],
+        audios=["https://example.test/voice.wav"],
+        video_labels=["深度视频：只参考动作与空间关系"],
+        audio_labels=["图1人物的声音"],
+        video_provider="minimax-h3",
+        video_model="MiniMax H3",
+    )
+    result = asyncio.run(main.canvas_video_auto_parse(payload))
+    request = captured["request"]
+    assert request.images == payload.images
+    assert request.videos == []
+    assert "<Audio 1>属于<Picture 1>" in request.message
+    assert result["video_count"] == 1
+    assert result["audio_count"] == 1
+    assert result["reference_coverage"]["complete"] is True
+
+
+def test_prompt_polish_keeps_opaque_reference_tags_without_sending_video(monkeypatch):
+    captured = {}
+
+    async def fake_canvas_llm(request, progress_callback=None):
+        captured["request"] = request
+        return {"text": reference_prompt("<Picture 1> follows <Video 1>; <Audio 1> belongs to <Picture 1>.")}
+
+    monkeypatch.setattr(main, "canvas_llm", fake_canvas_llm)
+    result = asyncio.run(main.canvas_prompt_polish(main.CanvasPromptPolishRequest(
+        prompt="图1参考视频1的动作，音频1属于图1。",
+        images=["https://example.test/actor.png"],
+        videos=["https://example.test/depth.mp4"],
+        audios=["https://example.test/voice.wav"],
+        video_provider="minimax-h3",
+        video_model="MiniMax H3",
+    )))
+    assert captured["request"].videos == []
     assert result["reference_coverage"]["complete"] is True
 
 

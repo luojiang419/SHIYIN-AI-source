@@ -35,10 +35,19 @@ def verify(stage: Path, version: str) -> dict:
     for module in ("main", "canvas_core.accounts", "canvas_core.ccswitch_import"):
         if module not in python_modules:
             raise ValueError(f"后端缺少模块：{module}")
+    # 抠图运行时和 SAM 权重是首次使用时下载的独立组件，不能重新混入基准安装包。
+    forbidden_runtime = ("torch", "transformers", "tokenizers", "safetensors")
+    internal = stage / "app/backend/canvas-backend/_internal"
+    bundled_runtime = [name for name in forbidden_runtime if (internal / name).exists()]
+    if bundled_runtime:
+        raise ValueError(f"安装包仍包含按需抠图运行时：{bundled_runtime}")
+    if (internal / "models" / "sam-vit-base").exists():
+        raise ValueError("安装包仍包含按需 SAM 模型")
     if "LOCAL_VISION_BUILTIN_API_KEY" in python_archive.extract("main").co_names:
         raise ValueError("冻结后端仍包含预置服务密钥")
     return {"version": version, "file_count": len(files), "bytes": sum(file.stat().st_size for file in files),
-            "no_user_data": True, "account_onboarding": True, "backend_modules": True, "result": "pass"}
+            "no_user_data": True, "account_onboarding": True, "backend_modules": True,
+            "cutout_runtime_on_demand": True, "result": "pass"}
 
 
 if __name__ == "__main__":

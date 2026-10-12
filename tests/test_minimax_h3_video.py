@@ -234,6 +234,20 @@ class MiniMaxH3VideoTests(unittest.TestCase):
         value = asyncio.run(self.main.minimax_h3_reference_value(FakeClient(), "https://assets.example/ref.png", "image"))
         self.assertTrue(value.startswith("data:image/png;base64,"))
 
+    def test_local_h3_submits_audio_reference_and_normalizes_owner_tags(self):
+        payload = self.main.CanvasVideoRequest(
+            prompt="音频1属于图1，参考视频1的动作",
+            provider_id="minimax-h3",
+            model="MiniMax H3",
+            images=[{"url": "data:image/png;base64,AA=="}],
+            videos=["data:video/mp4;base64,AA=="],
+            audios=["data:audio/mpeg;base64,AA=="],
+            multimodal=True,
+        )
+        body = asyncio.run(self.main.minimax_h3_video_request(object(), payload))
+        self.assertEqual(body["prompt"], "<Audio 1>属于<Picture 1>，<Video 1>的动作")
+        self.assertEqual(body["reference_audios"], ["data:audio/mpeg;base64,AA=="])
+
 
 if __name__ == "__main__":
     unittest.main()

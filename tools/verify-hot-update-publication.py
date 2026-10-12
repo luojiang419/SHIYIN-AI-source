@@ -8,11 +8,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import requests
 
 
-def verify(snapshot: Path, url: str):
+def verify(snapshot: Path, url: str, client_version: str = "2.0.5/20260922173125"):
     expected = json.loads((snapshot / "manifest.json").read_text(encoding="utf-8"))
     client = requests.Session()
     client.trust_env = False
-    client.headers.update({"X-Shiyin-Version": "2.0.5/20260922173125", "X-Shiyin-Capabilities": "package-v3,fast-extract-v1"})
+    client.headers.update({"X-Shiyin-Version": client_version, "X-Shiyin-Capabilities": "package-v3,fast-extract-v1"})
     response = client.get(url.rstrip("/") + "/v1/catalog", timeout=15)
     response.raise_for_status()
     envelope = response.json()
@@ -20,7 +20,7 @@ def verify(snapshot: Path, url: str):
     key.verify(bytes.fromhex(envelope["signature"]), envelope["payload"].encode())
     manifest = json.loads(envelope["payload"])
     assert manifest["version"] == expected["version"]
-    assert manifest["min_desktop_version"] == "2.0.5"
+    assert manifest["min_desktop_version"] == expected["min_desktop_version"]
     if envelope.get("plan_payload"):
         key.verify(bytes.fromhex(envelope["plan_signature"]), envelope["plan_payload"].encode())
         assert json.loads(envelope["plan_payload"])["target_version"] == expected["version"]
@@ -43,5 +43,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("--url", default="http://192.168.0.24:3011")
+    parser.add_argument("--client-version", default="2.0.5/20260922173125")
     args = parser.parse_args()
-    verify(args.snapshot.resolve(), args.url)
+    verify(args.snapshot.resolve(), args.url, args.client_version)

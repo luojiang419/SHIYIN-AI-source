@@ -13,6 +13,13 @@ def test_resource_gate_runtime():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_resource_notice_yields_to_active_text_editors():
+    source = (Path(__file__).resolve().parents[1] / 'static' / 'js' / 'canvas-resource-ready.js').read_text(encoding='utf-8')
+    assert 'function textEditorActiveIn(node)' in source
+    assert 'if(textEditorActiveIn(node)) groups.delete(node);' in source
+    assert "root.addEventListener('focusin',schedule,true);" in source
+
+
 def test_session_heartbeat_does_not_block_authentication_on_write_lock(tmp_path):
     store = AccountStore(tmp_path)
     store.initialize()

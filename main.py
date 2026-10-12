@@ -34,7 +34,7 @@ from contextlib import asynccontextmanager
 from contextvars import copy_context
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple, Callable
-from threading import Lock, Thread
+from threading import Lock, RLock, Thread
 import httpx
 from PIL import Image, ImageFilter, ImageOps
 from io import BytesIO
@@ -50,6 +50,13 @@ if PROJECT_MODULE_DIR not in sys.path:
     sys.path.insert(0, PROJECT_MODULE_DIR)
 
 from canvas_core.paths import APP_PATHS
+from canvas_core.api_config_backup import (
+    MAX_FILE_BYTES as API_BACKUP_MAX_BYTES,
+    merge_api_import,
+    open_api_backup,
+    preview_api_import,
+    seal_api_backup,
+)
 from canvas_core.universal_photography import MATERIAL_IN_SCENE, build_universal_photography_contract
 from canvas_core.runtime import RUNTIME_OPTIONS, request_shutdown, run_uvicorn
 from canvas_core.storage_bootstrap import (
@@ -58,6 +65,7 @@ from canvas_core.storage_bootstrap import (
     ADMIN_DATABASE,
     DATA_LAYOUT,
     DATABASE,
+    CUTOUT_RUNTIME_MANAGER,
     DEPTH_MODEL_MANAGER,
     DWPOSE_MODEL_MANAGER,
     MAINTENANCE,
@@ -122,6 +130,14 @@ from canvas_core.video_prompt_adapter import (
     build_adaptation_system, adaptation_message, clean_adapted_prompt, validate_adapted_prompt,
 )
 from canvas_core.canvas_placeholder_migration import migrate_orphan_output_pending_once
+from canvas_core.ccswitch_import import (
+    CCSWITCH_ALLOWED_BASE_URL,
+    CCSWITCH_ASSISTANT_MODEL,
+    CCSWITCH_ASSISTANT_PROTOCOL,
+    CCSWITCH_RESPONSES_ENDPOINT,
+    public_candidate as public_ccswitch_candidate,
+    read_current_codex_candidate,
+)
 from canvas_core.grid_crop import detect_grid
 from canvas_core.video_clip import (
     VideoClipError,
@@ -385,6 +401,7 @@ ADMIN_ONLY_HTTP_PATHS = {
 
 ADMIN_ONLY_HTTP_PREFIXES = (
     "/api/admin/",
+    "/api/onboarding/",
     "/api/providers/",
     "/api/app-settings/",
 )
@@ -422,6 +439,18 @@ def require_local_admin(request: Request) -> AccountIdentity:
 from canvas_core.kling_web_bridge import create_router as create_kling_web_router
 kling_web_router = create_kling_web_router(request_identity, lambda url: output_file_from_url(url))
 app.include_router(kling_web_router)
+
+# Atlas 代码由 G:\app\A+\scripts\sync-to-shiyin-ai.ps1 同步；宿主只提供账户与 provider 上下文。
+from canvas_core.atlas.shiyin_bridge import create_router as create_atlas_router
+from canvas_core.atlas import edit_jobs as atlas_edit_jobs
+atlas_router = create_atlas_router(
+    data_root=lambda: ACCOUNT_STORAGE.current_layout().media_generated / "atlas",
+    provider=lambda provider_id: get_api_provider_exact(provider_id),
+    provider_key=lambda provider_id: provider_env_key_value(provider_id),
+    providers=lambda: load_api_providers(),
+    image_protocol=lambda provider, model: effective_protocol(provider, model),
+)
+app.include_router(atlas_router)
 
 
 @app.middleware("http")
@@ -591,7 +620,7 @@ ACTIVE_CANVAS_BY_ACCOUNT: dict[str, str] = {}
 ACTIVE_CANVAS_ID = ""
 ACTIVE_CANVAS_LAST_SEEN = 0.0
 STARTUP_CANVAS_GRACE_SECONDS = 12.0
-APP_VERSION = "2.0.3"
+APP_VERSION = "2.0.7"
 GITHUB_REPO_URL = "https://github.com/luojiang419/SHIYIN-AI-source"
 GITHUB_VERSION_URL = "https://raw.githubusercontent.com/luojiang419/SHIYIN-AI-source/main/VERSION"
 GITHUB_TREE_URL = "https://api.github.com/repos/luojiang419/SHIYIN-AI-source/git/trees/main?recursive=1"
@@ -740,6 +769,7 @@ async def startup_event():
     PERSON_DEPTH_COMPONENT_MANAGER.set_lan_source(str(lan_config.get("person_depth_lan_source") or ""))
     VIDEO_DEPTH_MODEL_MANAGER.set_lan_source(str(lan_config.get("person_depth_lan_source") or ""))
     VIDEO_DEPTH_RUNTIME_MANAGER.set_lan_source(str(lan_config.get("person_depth_lan_source") or ""))
+    CUTOUT_RUNTIME_MANAGER.set_lan_source(str(lan_config.get("person_depth_lan_source") or ""))
     # 供应商清理、密钥初始化和遗留占位修复都不是服务就绪的必要条件，
     # 与文件扫描一起延后到健康检查之后，避免桌面宿主等待这些磁盘操作。
     # 历史任务恢复可能读取大量持久化记录，同样不阻塞 /api/health 和首屏窗口。
@@ -858,7 +888,7 @@ RUNNINGHUB_THUMBNAIL_EXTS = (".jpg",)
 BLENDER_BRIDGE = BlenderBridgeClient()
 
 HISTORY_LOCK = Lock()
-GLOBAL_CONFIG_LOCK = Lock()
+GLOBAL_CONFIG_LOCK = RLock()
 CONVERSATION_LOCK = Lock()
 CANVAS_LOCK = Lock()
 RUNNINGHUB_WORKFLOW_LOCK = Lock()
@@ -883,6 +913,8 @@ RUNNINGHUB_MODEL_REGISTRY_URL = "https://raw.githubusercontent.com/HM-RunningHub
 RUNNINGHUB_LLM_BASE_URL = "https://llm.runninghub.cn/v1"
 SHIYING_DEFAULT_BASE_URL = "https://www.shiying-api.com"
 SHIYING_DEFAULT_IMAGE_MODELS = ["gemini-3-pro-image-preview"]
+LOCAL_QWEN_IMAGE_BASE_URL = "http://127.0.0.1:8190"
+LOCAL_QWEN_IMAGE_MODEL = "qwen-image-2.1-UC-Q6_K.gguf"
 GRSAI_DEFAULT_BASE_URL = "https://grsaiapi.com"
 GRSAI_DEFAULT_IMAGE_MODELS = ["nano-banana-2", "gpt-image-2"]
 LOCAL_VISION_DEFAULT_BASE_URL = "http://115.231.35.105:12345/v1"
@@ -893,6 +925,7 @@ MINIMAX_H3_DEFAULT_BASE_URL = MINIMAX_H3_ENV_BASE_URL or MINIMAX_H3_LOCAL_BASE_U
 MINIMAX_H3_DEFAULT_VIDEO_MODELS = ["MiniMax H3"]
 YOUYUN_H3_DEFAULT_BASE_URL = "https://cp.compshare.cn"
 YOUYUN_H3_DEFAULT_VIDEO_MODELS = ["MiniMax-H3"]
+YOUYUN_H3_MAX_REQUEST_BYTES = 72 * 1024 * 1024
 KLING_CLI_PLACEHOLDER_VIDEO_MODELS = ["可灵（连接后选择模型）"]
 KLING_VIDEO_3_0_OMNI_MODEL = "kling-v3-omni"
 MINIMAX_H3_DEFAULT_RESOLUTION = "0.2MP 16:9 - 608x352"
@@ -1445,6 +1478,20 @@ def api_provider_templates():
             "ms_defaults_version": 0,
         },
         {
+            "id": "local-qwen-image",
+            "name": "本地 Qwen Image 2.1",
+            "base_url": LOCAL_QWEN_IMAGE_BASE_URL,
+            "protocol": "openai",
+            "image_request_mode": "openai",
+            "image_generation_endpoint": "",
+            "image_edit_endpoint": "",
+            "enabled": True,
+            "primary": False,
+            "image_models": [LOCAL_QWEN_IMAGE_MODEL],
+            "chat_models": [],
+            "video_models": [],
+        },
+        {
             "id": "local-vision",
             "name": "本地视觉模型",
             "base_url": LOCAL_VISION_DEFAULT_BASE_URL,
@@ -1566,7 +1613,7 @@ def api_provider_templates():
 
 
 def default_api_providers():
-    return [dict(item) for item in api_provider_templates() if item.get("id") in {"grsai", "shiying", "local-vision", "ecommerce-vision", "minimax-h3", "youyun-h3", "kling-cli"}] + [
+    return [dict(item) for item in api_provider_templates() if item.get("id") in {"grsai", "shiying", "local-qwen-image", "local-vision", "ecommerce-vision", "minimax-h3", "youyun-h3", "kling-cli"}] + [
         {"id": "linkfox", "name": "LinkFox", "protocol": "openai", "base_url": "", "enabled": True,
          "primary": False, "image_models": [], "chat_models": [], "video_models": list(LINKFOX_MODEL_SPECS)}]
 
@@ -1664,6 +1711,16 @@ def merge_default_api_providers(providers):
             protocols = normalize_model_protocols(current.get("model_protocols"))
             protocols.update(shiying_default["model_protocols"])
             current["model_protocols"] = protocols
+    local_qwen_default = next((d for d in default_api_providers() if d["id"] == "local-qwen-image"), None)
+    if local_qwen_default:
+        current = next((item for item in merged if item.get("id") == "local-qwen-image"), None)
+        if not current:
+            merged.append(local_qwen_default)
+        else:
+            current["base_url"] = str(current.get("base_url") or local_qwen_default["base_url"])
+            current["protocol"] = "openai"
+            current["image_request_mode"] = "openai"
+            current["image_models"] = model_list_from_values([*(current.get("image_models") or []), LOCAL_QWEN_IMAGE_MODEL])
     grsai_default = next((d for d in default_api_providers() if d["id"] == "grsai"), None)
     if grsai_default:
         current = next((item for item in merged if item.get("id") == "grsai"), None)
@@ -1788,7 +1845,9 @@ def merge_default_api_providers(providers):
             *[item for item in (current.get("video_models") or []) if str(item or "").strip() not in JIMENG_LEGACY_VIDEO_MODELS],
             *JIMENG_DEFAULT_VIDEO_MODELS,
         ])
-    return merged
+    setting = ADMIN_DATABASE.get_setting("api_cards_removed", {})
+    removed = set((setting.get("value") or {}).get("ids", [])) if isinstance(setting, dict) else set()
+    return [item for item in merged if item.get("id") not in removed]
 
 def normalize_model_list(values):
     return model_list_from_values(values)
@@ -2255,6 +2314,73 @@ def save_api_providers(providers):
                     update_env_values({key_name: legacy_key})
         ADMIN_DATABASE.save_providers(providers)
     publish_entity_changed("platform", "global")
+
+
+def ecommerce_assistant_config_is_empty() -> bool:
+    """只有系统默认且无密钥的 AI助手才允许首次启动自动接入。"""
+    if provider_env_key_value("ecommerce-vision"):
+        return False
+    providers = load_api_providers()
+    current = next((item for item in providers if item.get("id") == "ecommerce-vision"), None)
+    default_item = next((item for item in api_provider_templates() if item.get("id") == "ecommerce-vision"), None)
+    if not current or not default_item:
+        return current is None
+    expected = normalize_provider(default_item)
+    fields = (
+        "name",
+        "base_url",
+        "protocol",
+        "request_protocol",
+        "responses_endpoint",
+        "enabled",
+        "chat_models",
+        "model_protocols",
+    )
+    return all(current.get(field) == expected.get(field) for field in fields)
+
+
+def import_ccswitch_assistant_candidate(candidate: Dict[str, str]) -> Dict[str, Any]:
+    if (
+        str(candidate.get("base_url") or "").rstrip("/") != CCSWITCH_ALLOWED_BASE_URL
+        or not str(candidate.get("api_key") or "").strip()
+    ):
+        raise ValueError("CC Switch AI助手候选配置无效")
+    if not ecommerce_assistant_config_is_empty():
+        return {"imported": False, "status": "configured"}
+    providers = load_api_providers()
+    current = next((item for item in providers if item.get("id") == "ecommerce-vision"), None)
+    if current is None:
+        template = next(item for item in api_provider_templates() if item.get("id") == "ecommerce-vision")
+        current = normalize_provider(template)
+        providers.append(current)
+    updated = normalize_provider({
+        **current,
+        "name": "AI助手",
+        "base_url": CCSWITCH_ALLOWED_BASE_URL,
+        "protocol": "openai",
+        "request_protocol": CCSWITCH_ASSISTANT_PROTOCOL,
+        "responses_endpoint": CCSWITCH_RESPONSES_ENDPOINT,
+        "enabled": True,
+        "chat_models": [CCSWITCH_ASSISTANT_MODEL],
+        "model_protocols": {CCSWITCH_ASSISTANT_MODEL: "responses"},
+    })
+    providers = [updated if item.get("id") == "ecommerce-vision" else item for item in providers]
+    key_name = provider_key_env("ecommerce-vision")
+    previous_key = provider_env_key_value("ecommerce-vision")
+    update_env_values({key_name: candidate["api_key"]})
+    try:
+        save_api_providers(providers)
+    except Exception:
+        update_env_values({key_name: previous_key})
+        raise
+    ADMIN_DATABASE.save_setting("ccswitch_assistant_import", {
+        "source": "cc-switch",
+        "base_url": CCSWITCH_ALLOWED_BASE_URL,
+        "model": CCSWITCH_ASSISTANT_MODEL,
+        "request_protocol": CCSWITCH_ASSISTANT_PROTOCOL,
+        "completed_at": int(time.time() * 1000),
+    })
+    return {"imported": True, "status": "imported", "provider": public_provider(updated)}
 
 
 def executable_is_available(value: str) -> bool:
@@ -2971,6 +3097,11 @@ class AppSettingsUpdateRequest(BaseModel):
     person_depth_lan_source: Optional[str] = None
 
 
+class QuickSaveOnboardingRequest(BaseModel):
+    mode: str = Field(pattern="^(manual|silent)$")
+    directory: str = ""
+
+
 @app.get("/pair")
 def pair_page():
     return RedirectResponse("/", status_code=303)
@@ -3208,11 +3339,23 @@ def get_personal_preferences():
 
 @app.put("/api/personal-preferences")
 def save_personal_preferences(payload: Dict[str, Any]):
-    allowed = {"image", "video", "defaultImageProvider", "defaultVideoProvider", "quickSave"}
+    allowed = {"image", "video", "defaultImageProvider", "defaultVideoProvider", "quickSave", "atlas"}
     clean = {key: value for key, value in payload.items() if key in allowed}
     for kind in ("image", "video"):
         if kind in clean and not isinstance(clean[kind], dict):
             raise HTTPException(status_code=422, detail="平台偏好格式无效")
+    if "atlas" in clean:
+        value = clean["atlas"]
+        if not isinstance(value, dict) or value.get("mode", "precise") not in {"precise", "quick"} or value.get("resolution", "2K") not in {"2K", "4K"}:
+            raise HTTPException(status_code=422, detail="重构视界生成参数无效")
+        clean["atlas"] = {
+            "usePreference": bool(value.get("usePreference", True)),
+            "mode": value.get("mode", "precise"),
+            "providerId": str(value.get("providerId") or "")[:80],
+            "model": str(value.get("model") or "")[:160],
+            "resolution": value.get("resolution", "2K"),
+            "adaptiveResolution": bool(value.get("adaptiveResolution", False)),
+        }
     if "quickSave" in clean:
         value = clean["quickSave"]
         if not isinstance(value, dict) or value.get("mode") not in ("silent", "manual"):
@@ -3326,6 +3469,48 @@ def app_settings_response(config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+QUICK_SAVE_ONBOARDING_SETTING = "quick_save_onboarding_v1"
+
+
+def quick_save_onboarding_state() -> Dict[str, Any]:
+    config = read_app_config(APP_PATHS.data_root)
+    mode = str(config.get("quick_save_mode") or "manual")
+    directory = str(config.get("quick_save_dir") or "").strip()
+    marker = ADMIN_DATABASE.get_setting(QUICK_SAVE_ONBOARDING_SETTING, {})
+    marker_value = marker.get("value") if isinstance(marker, dict) else {}
+    completed = bool(isinstance(marker_value, dict) and marker_value.get("completed"))
+    already_configured = mode == "silent" and bool(directory)
+    return {
+        "status": "configured" if completed or already_configured else "pending",
+        "mode": mode,
+        "directory": directory,
+    }
+
+
+@app.get("/api/onboarding/save-mode")
+def get_quick_save_onboarding(request: Request):
+    require_local_admin(request)
+    return quick_save_onboarding_state()
+
+
+@app.post("/api/onboarding/save-mode")
+def save_quick_save_onboarding(payload: QuickSaveOnboardingRequest, request: Request):
+    require_local_admin(request)
+    directory = str(payload.directory or "").strip()
+    if payload.mode == "silent" and not directory:
+        raise HTTPException(status_code=400, detail="启用快捷保存前必须选择保存目录")
+    settings = save_app_settings(AppSettingsUpdateRequest(
+        quick_save_mode=payload.mode,
+        quick_save_dir=directory if payload.mode == "silent" else None,
+    ))
+    ADMIN_DATABASE.save_setting(QUICK_SAVE_ONBOARDING_SETTING, {
+        "completed": True,
+        "mode": payload.mode,
+        "completed_at": int(time.time() * 1000),
+    })
+    return {"status": "configured", "mode": settings["quick_save_mode"], "directory": settings["quick_save_dir"]}
+
+
 @app.put("/api/app-settings")
 def save_app_settings(payload: AppSettingsUpdateRequest):
     try:
@@ -3392,6 +3577,7 @@ def save_app_settings(payload: AppSettingsUpdateRequest):
     PERSON_DEPTH_COMPONENT_MANAGER.set_lan_source(str(config.get("person_depth_lan_source") or ""))
     VIDEO_DEPTH_MODEL_MANAGER.set_lan_source(str(config.get("person_depth_lan_source") or ""))
     VIDEO_DEPTH_RUNTIME_MANAGER.set_lan_source(str(config.get("person_depth_lan_source") or ""))
+    CUTOUT_RUNTIME_MANAGER.set_lan_source(str(config.get("person_depth_lan_source") or ""))
     sync_depth_model_preference(config)
     return app_settings_response(config)
 
@@ -4482,8 +4668,29 @@ class ColorFidelityFitRequest(BaseModel):
     reference_url: str
     generated_url: str
     reference_roi: List[int] = Field(min_length=4, max_length=4)
+    reference_apply_roi: Optional[List[int]] = Field(default=None, min_length=4, max_length=4)
     generated_roi: List[int] = Field(min_length=4, max_length=4)
+    generated_apply_roi: Optional[List[int]] = Field(default=None, min_length=4, max_length=4)
     strength: float = Field(default=0.82, ge=0.1, le=1.0)
+    feather: int = Field(default=16, ge=0, le=64)
+    model: str = Field(default="quantile")
+    lightness: float = Field(default=0, ge=-25, le=25)
+    contrast: float = Field(default=1, ge=.5, le=1.5)
+    chroma: float = Field(default=1, ge=.3, le=1.8)
+    a_shift: float = Field(default=0, ge=-30, le=30)
+    b_shift: float = Field(default=0, ge=-30, le=30)
+
+
+class ColorFidelityProfileRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    model: str = Field(default="quantile", pattern="^(quantile|affine)$")
+    strength: float = Field(default=.82, ge=.1, le=1)
+    lightness: float = Field(default=0, ge=-25, le=25)
+    contrast: float = Field(default=1, ge=.5, le=1.5)
+    chroma: float = Field(default=1, ge=.3, le=1.8)
+    a_shift: float = Field(default=0, ge=-30, le=30)
+    b_shift: float = Field(default=0, ge=-30, le=30)
+    metrics: Dict[str, Any] = Field(default_factory=dict)
 
 
 class PoseReplicateInputs(BaseModel):
@@ -4524,6 +4731,7 @@ class PoseReplicateTaskRequest(BaseModel):
     generation: PoseReplicateGeneration = Field(default_factory=PoseReplicateGeneration)
     prompt_policy: PoseReplicatePromptPolicy = Field(default_factory=PoseReplicatePromptPolicy)
     control_signature: str = ""
+    composition_contract: Dict[str, Any] = Field(default_factory=dict)
     batch_outfit: Optional[BatchOutfitContext] = None
     batch_size: int = Field(default=1, ge=1, le=20)
 
@@ -4755,6 +4963,7 @@ class CanvasVideoRequest(BaseModel):
     enable_upsample: bool = False
     watermark: bool = False
     mute_audio: bool = False
+    use_frame_roles: bool = False
     seed: Optional[int] = None
     camerafixed: bool = False
     return_last_frame: bool = False
@@ -4912,6 +5121,7 @@ class ApiProviderPayload(BaseModel):
     request_protocol: str = ""
     responses_endpoint: str = ""
     image_request_mode: str = "openai"
+    image_edit_route: str = "general"
     image_generation_endpoint: str = ""
     image_edit_endpoint: str = ""
     enabled: bool = True
@@ -5018,6 +5228,9 @@ class CanvasPromptPolishRequest(BaseModel):
     images: List[str] = []
     image_labels: List[str] = []
     videos: List[str] = []
+    video_labels: List[str] = []
+    audios: List[str] = []
+    audio_labels: List[str] = []
     duration: Optional[float] = None
     aspect_ratio: str = ""
     resolution: str = ""
@@ -5025,7 +5238,7 @@ class CanvasPromptPolishRequest(BaseModel):
     search_context: str = Field(default="", max_length=12000)
 
 class CanvasVideoAutoParseRequest(BaseModel):
-    """仅有图片输入时，为视频节点自动解析并生成规范化提示词。"""
+    """为视频节点解析可见图片，并为不送入助手的参考视频/音频规划稳定标签。"""
     provider: str = ""
     model: str = ""
     ms_model: str = ""
@@ -5035,6 +5248,9 @@ class CanvasVideoAutoParseRequest(BaseModel):
     images: List[str] = []
     videos: List[str] = Field(default_factory=list, max_length=3)
     image_labels: List[str] = []
+    video_labels: List[str] = []
+    audios: List[str] = Field(default_factory=list, max_length=3)
+    audio_labels: List[str] = []
     duration: Optional[float] = None
     aspect_ratio: str = ""
     resolution: str = ""
@@ -6534,7 +6750,10 @@ def api_headers(json_body=True, provider=None, model=""):
         key_env = provider_key_env(provider["id"])
         api_key = os.getenv(key_env, "")
         provider_name = provider.get("name") or provider["id"]
-        if not api_key:
+        local_qwen = provider.get("id") == "local-qwen-image" and is_loopback_address(
+            urllib.parse.urlsplit(str(provider.get("base_url") or "")).hostname or ""
+        )
+        if not api_key and not local_qwen:
             raise HTTPException(status_code=400, detail=f"未配置 {provider_name} 的 API Key，请在 API 平台管理中填写。")
     else:
         api_key = AI_API_KEY
@@ -6542,6 +6761,8 @@ def api_headers(json_body=True, provider=None, model=""):
             raise HTTPException(status_code=400, detail="未配置 COMFLY_API_KEY，请在 API/.env 中填写。")
     if provider and effective_protocol(provider, model) == "gemini":
         headers = {"Accept": "application/json", "x-goog-api-key": api_key}
+    elif provider and not api_key and local_qwen:
+        headers = {"Accept": "application/json"}
     else:
         headers = {"Accept": "application/json", "Authorization": bearer_auth_value(api_key)}
     if json_body:
@@ -8299,6 +8520,37 @@ def media_url_from_path(path: str):
     return None
 
 
+def color_fidelity_profiles_path() -> str:
+    return os.path.join(DATA_DIR, 'color-fidelity-profiles.json')
+
+
+@app.get('/api/canvas/color-fidelity-profiles')
+def get_color_fidelity_profiles():
+    try:
+        with open(color_fidelity_profiles_path(), 'r', encoding='utf-8') as handle:
+            return {'profiles': json.load(handle)}
+    except FileNotFoundError:
+        return {'profiles': []}
+
+
+@app.post('/api/canvas/color-fidelity-profiles')
+def save_color_fidelity_profile(payload: ColorFidelityProfileRequest):
+    path = color_fidelity_profiles_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with open(path, 'r', encoding='utf-8') as handle:
+            profiles = json.load(handle)
+    except FileNotFoundError:
+        profiles = []
+    item = payload.model_dump()
+    item['id'] = hashlib.sha256((payload.name + json.dumps(item, sort_keys=True)).encode()).hexdigest()[:16]
+    item['updated_at'] = time.time()
+    profiles = [profile for profile in profiles if profile.get('name') != payload.name] + [item]
+    with open(path, 'w', encoding='utf-8') as handle:
+        json.dump(profiles, handle, ensure_ascii=False, indent=2)
+    return {'profile': item, 'profiles': profiles}
+
+
 @app.post('/api/canvas/color-fidelity-fit')
 async def canvas_color_fidelity_fit(payload: ColorFidelityFitRequest):
     """智能追色的无损任务：仅替换指定商品 ROI，并保留原始生成文件。"""
@@ -8308,25 +8560,90 @@ async def canvas_color_fidelity_fit(payload: ColorFidelityFitRequest):
         raise HTTPException(status_code=404, detail='参考图或生成图不可用')
     try:
         import numpy as np
-        from canvas_core.color_fidelity import crop_rgb, inspect_color_fidelity, smart_color_match_preview
+        from canvas_core.color_fidelity import (
+            apply_lab_controls,
+            crop_rgb,
+            feathered_mask_blend,
+            feathered_roi_blend,
+            inspect_color_fidelity,
+            masked_fit_samples,
+            seeded_fabric_mask,
+            smart_color_match_auto,
+            smart_color_match_preview,
+        )
         with Image.open(reference_path) as image:
             reference = np.asarray(image.convert('RGB'))
         with Image.open(generated_path) as image:
             generated = np.asarray(image.convert('RGB'))
         reference_crop = crop_rgb(reference, payload.reference_roi)
         generated_crop = crop_rgb(generated, payload.generated_roi)
+        apply_roi = payload.generated_apply_roi or payload.generated_roi
         before = inspect_color_fidelity(reference_crop, generated_crop).as_dict()
-        fitted_crop = smart_color_match_preview(reference_crop, generated_crop, payload.strength)
-        x, y, w, h = (int(value) for value in payload.generated_roi)
-        generated[y:y + h, x:x + w] = fitted_crop
+        candidate_strengths = (payload.strength,)
+        if payload.reference_apply_roi and payload.generated_apply_roi:
+            reference_mask = seeded_fabric_mask(reference, payload.reference_roi, payload.reference_apply_roi)
+            fabric_mask = seeded_fabric_mask(generated, payload.generated_roi, apply_roi)
+            if int(reference_mask.sum()) < 4096 or int(fabric_mask.sum()) < 4096:
+                raise ValueError("fabric_mask_too_small")
+            reference_fit = masked_fit_samples(reference, reference_mask)
+            generated_fit = masked_fit_samples(generated, fabric_mask)
+            fitted_crop, selected = smart_color_match_auto(reference_fit, generated_fit, candidate_strengths, (payload.model,))
+            target_pixels = generated[fabric_mask > 0].reshape(1, -1, 3)
+            fitted_pixels = smart_color_match_preview(
+                reference_fit, generated_fit, selected['strength'], selected['strategy'], target_pixels
+            ).reshape(-1, 3)
+            fitted_full = generated.copy()
+            fitted_full[fabric_mask > 0] = fitted_pixels
+            generated = feathered_mask_blend(generated, fitted_full, fabric_mask, payload.feather)
+            control_mask = fabric_mask
+            mask_pixels = int(fabric_mask.sum())
+            fitting_scope = 'reference-and-generated-fabric-masks'
+        elif payload.generated_apply_roi:
+            fitted_crop, selected = smart_color_match_auto(reference_crop, generated_crop, candidate_strengths, (payload.model,))
+            fabric_mask = seeded_fabric_mask(generated, payload.generated_roi, apply_roi)
+            if int(fabric_mask.sum()) < 4096:
+                raise ValueError("fabric_mask_too_small")
+            target_pixels = generated[fabric_mask > 0].reshape(1, -1, 3)
+            fitted_pixels = smart_color_match_preview(
+                reference_crop, generated_crop, selected['strength'], selected['strategy'], target_pixels
+            ).reshape(-1, 3)
+            fitted_full = generated.copy()
+            fitted_full[fabric_mask > 0] = fitted_pixels
+            generated = feathered_mask_blend(generated, fitted_full, fabric_mask, payload.feather)
+            control_mask = fabric_mask
+            mask_pixels = int(fabric_mask.sum())
+            fitting_scope = 'reference-sample-and-generated-fabric-mask'
+        else:
+            fitted_crop, selected = smart_color_match_auto(reference_crop, generated_crop, candidate_strengths, (payload.model,))
+            apply_crop = crop_rgb(generated, apply_roi)
+            fitted_apply_crop = smart_color_match_preview(
+                reference_crop, generated_crop, selected['strength'], selected['strategy'], apply_crop
+            )
+            generated = feathered_roi_blend(generated, fitted_apply_crop, apply_roi, payload.feather)
+            control_mask = np.zeros(generated.shape[:2], dtype=np.uint8)
+            x, y, w, h = (int(value) for value in apply_roi)
+            control_mask[y:y + h, x:x + w] = 1
+            mask_pixels = int(apply_roi[2] * apply_roi[3])
+            fitting_scope = 'single-roi-compatibility'
+        if payload.model not in {'quantile', 'affine'}:
+            raise ValueError('unsupported_color_match_strategy')
+        controlled = apply_lab_controls(generated, payload.lightness, payload.contrast, payload.chroma, payload.a_shift, payload.b_shift)
+        generated = feathered_mask_blend(generated, controlled, control_mask, payload.feather)
         destination = os.path.join(OUTPUT_OUTPUT_DIR, f'colorfit_{uuid.uuid4().hex}.png')
         Image.fromarray(generated).save(destination, 'PNG')
-        after = inspect_color_fidelity(reference_crop, fitted_crop).as_dict()
+        after = inspect_color_fidelity(reference_crop, crop_rgb(generated, payload.generated_roi)).as_dict()
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {'original_url': payload.generated_url, 'image_url': media_url_from_path(destination),
-            'reference_roi': payload.reference_roi, 'generated_roi': payload.generated_roi,
-            'strength': payload.strength, 'before': before, 'after': after,
+            'reference_roi': payload.reference_roi, 'reference_apply_roi': payload.reference_apply_roi,
+            'generated_roi': payload.generated_roi,
+            'generated_apply_roi': apply_roi,
+            'mask_pixels': mask_pixels,
+            'fitting_scope': fitting_scope,
+            'strength': selected['strength'], 'strategy': selected['strategy'], 'score': selected['score'],
+            'feather': payload.feather, 'before': before, 'after': after,
+            'controls': {'model': payload.model, 'lightness': payload.lightness, 'contrast': payload.contrast,
+                         'chroma': payload.chroma, 'a_shift': payload.a_shift, 'b_shift': payload.b_shift},
             'passed': after['confidence'].startswith('可信')}
 
 MEDIA_REFERENCE_URL_RE = re.compile(r"(?P<url>/(?:assets/(?:input|output|uploads)|output)/[^\s\"'<>),;]+)")
@@ -13070,10 +13387,15 @@ async def generate_ai_image(
     image_refs = refs if semantic_mask else [ref for ref in refs if ref not in mask_refs]
     image_request_mode = effective_image_request_mode(provider, model)
     request_timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0) if (is_gpt2 or is_apimart or image_request_mode == "openai-json") else AI_REQUEST_TIMEOUT
-    async with httpx.AsyncClient(timeout=request_timeout) as client:
+    local_qwen = provider.get("id") == "local-qwen-image" and is_loopback_address(
+        urllib.parse.urlsplit(base_url).hostname or ""
+    )
+    async with httpx.AsyncClient(timeout=request_timeout, trust_env=not local_qwen) as client:
         response = None
         async def post_openai_edits(edit_files=None):
             data = {"model": model, "prompt": prompt, "size": size}
+            if local_qwen:
+                data["response_format"] = "b64_json"
             if quality:
                 data["quality"] = quality
             return await client.post(
@@ -13173,7 +13495,7 @@ async def generate_ai_image(
                         detail=f"编辑接口 /images/edits 调用失败，且该平台不支持 /images/generations：{edit_failed_text[:300] or edit_failed_status}"
                     )
         else:
-            body = {"model": model, "prompt": prompt, "size": size, "response_format": "url", "n": 1}
+            body = {"model": model, "prompt": prompt, "size": size, "response_format": "b64_json" if local_qwen else "url", "n": 1}
             if quality:
                 body["quality"] = quality
             response = await client.post(
@@ -13820,6 +14142,9 @@ def view_image(filename: str, type: str = "input", subfolder: str = ""):
 @app.get("/api/download-output")
 def download_output(request: Request, url: str, name: str = "", inline: bool = False):
     path = output_file_from_url(url)
+    atlas_match = re.fullmatch(r"/api/atlas/artifacts/jobs/([a-f0-9]{12})/final\.png", urllib.parse.urlparse(str(url or "")).path)
+    if not path and atlas_match:
+        path = work_local_file_path({"source": "atlas", "job_id": atlas_match.group(1)}) or None
     if not path and internal_media_request_path(url):
         path = work_local_file_path({"url": url})
     if path:
@@ -16156,6 +16481,307 @@ async def api_providers():
     return {"providers": public_api_providers()}
 
 
+class ApiBackupRequest(BaseModel):
+    password: str
+    include_secrets: bool = True
+    save_local: bool = False
+
+
+def api_backup_secret_keys(providers):
+    keys = {provider_key_env(str(item.get("id") or "")) for item in providers if item.get("id")}
+    keys.update({runninghub_wallet_key_env(), volcengine_access_key_env(), volcengine_secret_key_env(), "LINKFOX_AGENT_API_KEY", "LINKFOXAGENT_API_KEY", "LINKFOX_TOOL_GATEWAY"})
+    return keys
+
+
+def api_backup_secrets(providers):
+    return {key: value for key in api_backup_secret_keys(providers)
+            if (value := (os.getenv(key, "") or read_api_env_value(key)))}
+
+
+def api_backup_providers():
+    # 原始记录优先，保留当前界面尚不认识的字段；补全缺少的系统配置。
+    raw = ADMIN_DATABASE.load_providers()
+    raw_ids = {item.get("id") for item in raw}
+    return raw + [item for item in load_api_providers() if item.get("id") not in raw_ids]
+
+
+def api_card_removal_ids():
+    setting = ADMIN_DATABASE.get_setting("api_cards_removed", {})
+    value = setting.get("value") if isinstance(setting, dict) else {}
+    ids = value.get("ids", []) if isinstance(value, dict) else []
+    return sorted({str(item).strip().lower() for item in ids if str(item).strip()})
+
+
+def api_backup_extras(*, restore_mode="merge"):
+    return {
+        "restore_mode": restore_mode,
+        "runninghub_workflows": load_runninghub_workflow_store(),
+        "linkfox_gateway": linkfox_tool_gateway(),
+        "removed_provider_ids": api_card_removal_ids(),
+    }
+
+
+def clear_api_card_removal(ids):
+    removed = set(api_card_removal_ids())
+    if removed.intersection(ids):
+        ADMIN_DATABASE.save_setting("api_cards_removed", {"ids": sorted(removed - set(ids))})
+
+
+@app.get("/api/providers/backups")
+def list_api_backups(request: Request):
+    require_local_admin(request)
+    folder = APP_PATHS.data_root / "api-config-backups"
+    files = sorted(folder.glob("*.backup"), key=lambda path: path.stat().st_mtime, reverse=True) if folder.exists() else []
+    return {"backups": [{"name": path.name, "size": path.stat().st_size} for path in files[:100] if not path.is_symlink()]}
+
+
+@app.get("/api/providers/backups/{filename}")
+def download_api_backup(filename: str, request: Request):
+    require_local_admin(request)
+    folder = (APP_PATHS.data_root / "api-config-backups").resolve()
+    path = folder / filename
+    if path.is_symlink() or path.resolve().parent != folder or not path.is_file() or path.suffix != ".backup":
+        raise HTTPException(status_code=404, detail="备份不存在")
+    return FileResponse(path, filename=path.name, media_type="application/octet-stream", headers={"Cache-Control":"no-store"})
+
+
+def validate_api_backup_content(incoming):
+    allowed = api_backup_secret_keys(incoming["providers"])
+    if any(key not in allowed for key in incoming["secrets"]):
+        raise HTTPException(status_code=400, detail="备份包含不属于 API 配置的密钥")
+    ids = set()
+    try:
+        for item in incoming["providers"]:
+            checked = normalize_provider(item)
+            if checked["id"] != item["id"] or checked["id"] in ids:
+                raise ValueError("无效或重复的平台 ID")
+            ids.add(checked["id"])
+        extra = incoming.get("extras", {})
+        if extra.get("restore_mode", "merge") not in {"merge", "replace"}:
+            raise ValueError("恢复模式无效")
+        if not isinstance(extra.get("runninghub_workflows", {}), dict):
+            raise ValueError("工作流配置无效")
+        removed_ids = extra.get("removed_provider_ids", [])
+        if not isinstance(removed_ids, list) or any(
+            not isinstance(item, str) or not item.strip() or not PROVIDER_ID_RE.fullmatch(item)
+            for item in removed_ids
+        ):
+            raise ValueError("已删除平台记录无效")
+        gateway = extra.get("linkfox_gateway")
+        if gateway and (not isinstance(gateway,str) or urllib.parse.urlsplit(gateway).scheme not in {"http","https"}):
+            raise ValueError("LinkFox 网关无效")
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(status_code=400, detail=f"备份配置无效：{exc}") from exc
+
+
+@app.post("/api/providers/backup")
+async def create_api_backup(payload: ApiBackupRequest, request: Request):
+    require_local_admin(request)
+    providers = api_backup_providers()
+    try:
+        content = seal_api_backup(providers, api_backup_secrets(providers) if payload.include_secrets else {}, payload.password, api_backup_extras())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    filename = f"shiyin-api-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.backup"
+    if payload.save_local:
+        backup_dir = APP_PATHS.data_root / "api-config-backups"
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        atomic_write_bytes(backup_dir / filename, content)
+    return Response(content, media_type="application/octet-stream", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"
+    })
+
+
+async def read_api_backup_upload(file: UploadFile, password: str):
+    raw = await file.read(API_BACKUP_MAX_BYTES + 1)
+    try:
+        return open_api_backup(raw, password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/providers/backup/preview")
+async def preview_api_backup(request: Request, file: UploadFile = File(...), password: str = Form(...)):
+    require_local_admin(request)
+    incoming = await read_api_backup_upload(file, password)
+    validate_api_backup_content(incoming)
+    current = load_api_providers()
+    summary = preview_api_import(current, incoming["providers"])
+    restore_mode = incoming.get("extras", {}).get("restore_mode", "merge")
+    return {**summary, "restore_mode": restore_mode,
+            "removed": summary["retained"] if restore_mode == "replace" else 0,
+            "has_secrets": bool(incoming["secrets"]), "model_counts": {
+        kind: sum(len(item.get(f"{kind}_models") or []) for item in incoming["providers"])
+        for kind in ("image", "chat", "video")
+    }}
+
+
+@app.post("/api/providers/backup/import")
+async def import_api_backup(request: Request, file: UploadFile = File(...), password: str = Form(...)):
+    require_local_admin(request)
+    incoming = await read_api_backup_upload(file, password)
+    validate_api_backup_content(incoming)
+    return apply_api_backup(incoming, password)
+
+
+def apply_api_backup(incoming, password):
+    with GLOBAL_CONFIG_LOCK:
+        return apply_api_backup_locked(incoming, password)
+
+
+def apply_api_backup_locked(incoming, password):
+    current = api_backup_providers()
+    previous_extras = api_backup_extras(restore_mode="replace")
+    extras = incoming.get("extras", {})
+    restore_mode = extras.get("restore_mode", "merge")
+    allowed_keys = api_backup_secret_keys(incoming["providers"])
+    if any(key not in allowed_keys for key in incoming["secrets"]):
+        raise HTTPException(status_code=400, detail="备份包含不属于 API 配置的密钥")
+    try:
+        normalized = incoming["providers"]
+        merged = normalized if restore_mode == "replace" else merge_api_import(current, normalized)
+        rollback = seal_api_backup(current, api_backup_secrets(current), password, previous_extras)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=f"备份配置无效：{exc}") from exc
+    backup_dir = APP_PATHS.data_root / "api-config-backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    rollback_path = backup_dir / f"before-import-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.backup"
+    atomic_write_bytes(rollback_path, rollback)
+    updates = dict(incoming["secrets"])
+    if restore_mode == "replace":
+        for key in api_backup_secret_keys(current):
+            updates.setdefault(key, "")
+    if "linkfox_gateway" in extras:
+        updates["LINKFOX_TOOL_GATEWAY"] = str(extras.get("linkfox_gateway") or "")
+    previous_secrets = {key: os.getenv(key, "") or read_api_env_value(key) for key in updates}
+    previous_removed_ids = api_card_removal_ids()
+    try:
+        save_api_providers(merged)
+        if updates:
+            update_env_values(updates)
+            reload_env_globals()
+        if "runninghub_workflows" in extras:
+            workflows = extras["runninghub_workflows"] if restore_mode == "replace" else {
+                **previous_extras["runninghub_workflows"], **extras["runninghub_workflows"]
+            }
+            save_runninghub_workflow_store(workflows)
+        if restore_mode == "replace":
+            ADMIN_DATABASE.save_setting("api_cards_removed", {"ids": sorted(set(extras.get("removed_provider_ids", [])))})
+        else:
+            clear_api_card_removal([item["id"] for item in normalized])
+    except Exception:
+        save_api_providers(current)
+        save_runninghub_workflow_store(previous_extras["runninghub_workflows"])
+        ADMIN_DATABASE.save_setting("api_cards_removed", {"ids": previous_removed_ids})
+        if previous_secrets:
+            update_env_values(previous_secrets)
+            reload_env_globals()
+        raise
+    summary = preview_api_import(current, normalized)
+    return {**summary, "restore_mode": restore_mode,
+            "removed": summary["retained"] if restore_mode == "replace" else 0,
+            "rollback_backup": rollback_path.name,
+            "providers": public_api_providers()}
+
+
+@app.put("/api/providers/cards/{provider_id}")
+def save_api_card(provider_id: str, payload: ApiProviderPayload, request: Request):
+    require_admin(request)
+    if payload.id != provider_id:
+        raise HTTPException(status_code=400, detail="平台 ID 不能修改")
+    values = payload.model_dump(exclude_unset=True)
+    secret_fields = {"api_key": provider_key_env(provider_id), "wallet_api_key": runninghub_wallet_key_env(),
+                     "volcengine_access_key_id": volcengine_access_key_env(), "volcengine_secret_access_key": volcengine_secret_key_env()}
+    controls = set(secret_fields) | {"clear_key", "clear_wallet_key", "clear_volcengine_access_key_id", "clear_volcengine_secret_access_key"}
+    with GLOBAL_CONFIG_LOCK:
+        items = api_backup_providers()
+        old = next((item for item in items if item.get("id") == provider_id), None)
+        candidate = {**(old or {}), **{k: v for k, v in values.items() if k not in controls}}
+        checked = normalize_provider(candidate)
+        if checked["id"] != provider_id:
+            raise HTTPException(status_code=400, detail="平台 ID 无效")
+        updates = {}
+        for field, env_key in secret_fields.items():
+            if field == "wallet_api_key" and provider_id != "runninghub":
+                continue
+            if field.startswith("volcengine_") and provider_id != "volcengine":
+                continue
+            clear = "clear_key" if field == "api_key" else "clear_wallet_key" if field == "wallet_api_key" else "clear_" + field
+            if values.get(clear):
+                updates[env_key] = ""
+            elif values.get(field):
+                updates[env_key] = values[field].strip()
+        before = {key: os.getenv(key, "") or read_api_env_value(key) for key in updates}
+        saved = [candidate if item.get("id") == provider_id else item for item in items]
+        if old is None:
+            saved.append(candidate)
+        try:
+            update_env_values(updates)
+            save_api_providers(saved)
+            clear_api_card_removal([provider_id])
+        except Exception:
+            update_env_values(before)
+            raise
+        reload_env_globals()
+    return {"provider": public_provider(candidate)}
+
+
+@app.delete("/api/providers/cards/{provider_id}")
+def delete_api_card(provider_id: str, request: Request):
+    require_admin(request)
+    fixed = {"linkfox","modelscope","runninghub","volcengine","grsai","lingjing","codex","ecommerce-vision","local-vision"}
+    if provider_id in fixed:
+        raise HTTPException(status_code=400, detail="系统固定配置不能删除")
+    with GLOBAL_CONFIG_LOCK:
+        items = api_backup_providers()
+        remaining = [item for item in items if item.get("id") != provider_id]
+        if not remaining:
+            raise HTTPException(status_code=400, detail="至少保留一个配置")
+        save_api_providers(remaining)
+        setting = ADMIN_DATABASE.get_setting("api_cards_removed", {})
+        removed = set((setting.get("value") or {}).get("ids", [])) if isinstance(setting, dict) else set()
+        removed.add(provider_id)
+        ADMIN_DATABASE.save_setting("api_cards_removed", {"ids": sorted(removed)})
+    return {"deleted": provider_id}
+
+
+@app.put("/api/providers/cards-order")
+def reorder_api_cards(order: List[str], request: Request):
+    require_admin(request)
+    with GLOBAL_CONFIG_LOCK:
+        items = api_backup_providers()
+        rank = {key: index for index, key in enumerate(order)}
+        items.sort(key=lambda item: rank.get(item["id"], len(rank)))
+        first = next((item["id"] for item in items if item.get("enabled",True)), "")
+        for item in items:
+            item["primary"] = item["id"] == first
+        save_api_providers(items)
+    return {"saved": True}
+
+
+@app.get("/api/onboarding/ai-assistant")
+async def onboarding_ai_assistant(request: Request):
+    require_local_admin(request)
+    if not ecommerce_assistant_config_is_empty():
+        return {"status": "configured", "candidate": None}
+    candidate = await asyncio.to_thread(read_current_codex_candidate)
+    if not candidate:
+        return {"status": "not_found", "candidate": None}
+    return {"status": "detected", "candidate": public_ccswitch_candidate(candidate)}
+
+
+@app.post("/api/onboarding/ai-assistant/import-ccswitch")
+async def import_onboarding_ai_assistant(request: Request):
+    require_local_admin(request)
+    if not ecommerce_assistant_config_is_empty():
+        return {"status": "configured", "imported": False, "candidate": None}
+    candidate = await asyncio.to_thread(read_current_codex_candidate)
+    if not candidate:
+        raise HTTPException(status_code=404, detail="没有读取到可用的 CC Switch 时颖 Codex 配置")
+    result = import_ccswitch_assistant_candidate(candidate)
+    return {**result, "candidate": public_ccswitch_candidate(candidate)}
+
+
 @app.get("/api/runtime/providers")
 async def runtime_providers():
     """返回创作所需的模型目录，不包含 API 地址、密钥或配置状态。"""
@@ -16868,6 +17494,15 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
     if not re.match(r"^https?://", base_url):
         raise HTTPException(status_code=400, detail="请求地址必须以 http:// 或 https:// 开头")
     api_key = volcengine_provider_api_key(api_key) if protocol == "volcengine" else (api_key or "").strip()
+    if not api_key and base_url.rstrip("/") == LOCAL_QWEN_IMAGE_BASE_URL:
+        try:
+            async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+                response = await client.get(f"{base_url}/v1/models")
+                response.raise_for_status()
+            ids = [str(item.get("id") or "") for item in response.json().get("data", []) if item.get("id")]
+            return {"total": len(ids), "image_models": ids, "chat_models": [], "video_models": [], "all": ids}
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail=f"本地图像服务不可用：{exc}") from exc
     if not api_key:
         key_name = "方舟 API Key" if protocol == "volcengine" else "API Key"
         raise HTTPException(status_code=400, detail=f"请先填写或保存 {key_name}")
@@ -18318,17 +18953,33 @@ async def prepare_image_generation_prompt(payload: OnlineImageRequest, selection
                 "assistant_calls": int(context.get("assistant_calls") or 0),
             },
         }
-    result = await optimize_image_prompt(
-        prompt,
-        selection["provider_id"],
-        selection["model"],
-        references,
-        payload.optimizer_provider_id,
-        payload.optimizer_model,
-        payload.optimizer_web_search,
-        payload.prompt_context,
-    )
+    local_qwen = selection["provider_id"] == "local-qwen-image"
+    try:
+        result = await optimize_image_prompt(
+            prompt,
+            selection["provider_id"],
+            selection["model"],
+            references,
+            payload.optimizer_provider_id,
+            payload.optimizer_model,
+            payload.optimizer_web_search,
+            payload.prompt_context,
+        )
+    except Exception as exc:
+        if not local_qwen:
+            raise
+        result = {"metadata": {"status": "failed", "error": type(exc).__name__}}
     if result.get("metadata", {}).get("status") != "optimized":
+        if local_qwen:
+            return {
+                "prompt": prompt,
+                "original_prompt": prompt,
+                "metadata": {
+                    **(result.get("metadata") or {}),
+                    "status": "fallback-local",
+                    "reference_count": len(references),
+                },
+            }
         detail = result.get("metadata", {}).get("error") or "AI助手没有返回有效的 Nano Banana Pro 规范提示词"
         raise HTTPException(status_code=424, detail=f"图片提示词自动优化失败，已停止提交原始提示词：{detail}")
     return result
@@ -22279,6 +22930,7 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
             has_fabric_detail=bool(input_items["fabric_detail"] and input_items["fabric_detail"].url),
             user_instruction=original_instruction,
             normalized_instruction=normalized_result.get("analysis"),
+            composition_contract=payload.composition_contract,
             custom_template=payload.prompt_policy.custom_template,
         )
         size = pose_replicate_image_size(
@@ -22311,6 +22963,7 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
         "assistant_calls": int(assistant_metadata.get("assistant_calls") or 0),
         "user_instruction_original": compiled.user_instruction_original,
         "normalized_instruction": compiled.normalized_instruction,
+        "composition_contract": dict(compiled.composition_contract),
         "reference_order": [dict(item) for item in compiled.reference_order],
     }
     prompt_context['fabric_enhancement'] = bool(input_items['fabric_detail'] and input_items['fabric_detail'].url)
@@ -22909,6 +23562,7 @@ def minimax_h3_resolution(aspect_ratio: str = "", resolution: str = "") -> str:
 
 async def minimax_h3_reference_value(client, url: str, kind: str) -> str:
     value = str(url or "").strip()
+    kind_label = {"image": "图片", "video": "视频", "audio": "音频"}.get(kind, "素材")
     if not value:
         return ""
     if value.startswith(f"data:{kind}/"):
@@ -22919,7 +23573,7 @@ async def minimax_h3_reference_value(client, url: str, kind: str) -> str:
             raw = Path(path).read_bytes()
         except OSError as exc:
             raise HTTPException(status_code=400, detail="MiniMax H3 参考素材读取失败") from exc
-        mime = mimetypes.guess_type(path)[0] or ("image/png" if kind == "image" else "video/mp4")
+        mime = mimetypes.guess_type(path)[0] or {"image": "image/png", "video": "video/mp4", "audio": "audio/mpeg"}.get(kind, "application/octet-stream")
     elif value.startswith("http://") or value.startswith("https://"):
         try:
             response = await client.get(value)
@@ -22927,20 +23581,25 @@ async def minimax_h3_reference_value(client, url: str, kind: str) -> str:
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=400, detail="MiniMax H3 远程参考素材下载失败") from exc
         raw = response.content
-        mime = (response.headers.get("content-type") or mimetypes.guess_type(value)[0] or ("image/png" if kind == "image" else "video/mp4")).split(";", 1)[0]
+        mime = (response.headers.get("content-type") or mimetypes.guess_type(value)[0] or {"image": "image/png", "video": "video/mp4", "audio": "audio/mpeg"}.get(kind, "application/octet-stream")).split(";", 1)[0]
     else:
-        raise HTTPException(status_code=400, detail=f"MiniMax H3 的参考{('图' if kind == 'image' else '视频')}地址无效")
-    max_bytes = 20 * 1024 * 1024 if kind == "image" else 50 * 1024 * 1024
+        raise HTTPException(status_code=400, detail=f"MiniMax H3 的参考{kind_label}地址无效")
+    max_bytes = {"image": 20, "video": 50, "audio": 15}.get(kind, 20) * 1024 * 1024
     if len(raw) > max_bytes:
-        raise HTTPException(status_code=400, detail=f"MiniMax H3 参考{('图' if kind == 'image' else '视频')}不能超过 {20 if kind == 'image' else 50}MB")
+        raise HTTPException(status_code=400, detail=f"MiniMax H3 参考{kind_label}不能超过 {max_bytes // (1024 * 1024)}MB")
     if not mime.startswith(f"{kind}/"):
-        raise HTTPException(status_code=400, detail=f"MiniMax H3 参考素材不是有效{('图片' if kind == 'image' else '视频')}")
+        raise HTTPException(status_code=400, detail=f"MiniMax H3 参考素材不是有效{kind_label}")
     return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
 async def minimax_h3_video_request(client, payload: CanvasVideoRequest) -> Dict[str, Any]:
     image_refs = [ref for ref in (payload.images or []) if str(ref.url or "").strip()]
     video_refs = [str(url or "").strip() for url in (payload.videos or []) if str(url or "").strip()]
-    use_references = bool((image_refs or video_refs) and (payload.multimodal or video_refs or len(image_refs) > 2))
+    audio_refs = [str(url or "").strip() for url in (payload.audios or []) if str(url or "").strip()]
+    if len(image_refs) > 9 or len(video_refs) > 3 or len(audio_refs) > 3 or len(image_refs) + len(video_refs) + len(audio_refs) > 12:
+        raise HTTPException(status_code=400, detail="MiniMax H3 最多 9 张参考图片、3 个参考视频、3 个参考音频，合计最多 12 个；请移除超限素材后重试。")
+    if audio_refs and not (image_refs or video_refs):
+        raise HTTPException(status_code=400, detail="MiniMax H3 的参考音频需要同时提供至少一张参考图片或一个参考视频")
+    use_references = bool((image_refs or video_refs or audio_refs) and (payload.multimodal or video_refs or audio_refs or len(image_refs) > 2))
     body = {
         "mode": "references" if use_references else "keyframes",
         "prompt": normalize_video_prompt_references(
@@ -22948,6 +23607,7 @@ async def minimax_h3_video_request(client, payload: CanvasVideoRequest) -> Dict[
             "minimax-h3",
             image_count=len(image_refs),
             video_count=len(video_refs),
+            audio_count=len(audio_refs),
         ),
         "resolution": minimax_h3_resolution(payload.aspect_ratio, payload.resolution),
         "duration": max(1, min(15, int(payload.duration or 5))),
@@ -22960,6 +23620,9 @@ async def minimax_h3_video_request(client, payload: CanvasVideoRequest) -> Dict[
         ]
         body["reference_videos"] = [
             await minimax_h3_reference_value(client, url, "video") for url in video_refs[:3]
+        ]
+        body["reference_audios"] = [
+            await minimax_h3_reference_value(client, url, "audio") for url in audio_refs[:3]
         ]
         if not body["reference_images"] and not body["reference_videos"]:
             raise HTTPException(status_code=400, detail="MiniMax H3 全能参考模式至少需要 1 张图片或 1 个参考视频")
@@ -23033,17 +23696,11 @@ async def generate_minimax_h3_video(client, payload: CanvasVideoRequest, provide
     raise HTTPException(status_code=504, detail=f"MiniMax H3 生成任务超时：{job_id}")
 
 def compshare_youyun_h3_resolution(value: str = "") -> str:
-    """Map legacy H3 canvas presets to the documented CompShare quality tiers."""
+    """使用优云当前公开的质量档位，不提交已移除的 4K。"""
     normalized = str(value or "").strip().upper()
-    if normalized in {"768P", "1080P", "2K", "4K"}:
-        return normalized
-    if "4K" in normalized:
-        return "4K"
-    if "2K" in normalized:
-        return "2K"
-    if "1080" in normalized:
-        return "1080P"
-    return "768P"
+    if normalized == "4K":
+        raise HTTPException(status_code=400, detail="优云智算H3 当前支持 768P、1080P、2K，请重新选择分辨率。")
+    return normalized if normalized in {"768P", "1080P", "2K"} else "768P"
 
 
 def youyun_h3_headers(provider: Dict[str, Any]) -> Dict[str, str]:
@@ -23058,44 +23715,70 @@ def youyun_h3_headers(provider: Dict[str, Any]) -> Dict[str, str]:
 
 async def youyun_h3_reference_value(client, url: str, kind: str) -> str:
     value = str(url or "").strip()
+    labels = {"image": "图片", "video": "视频", "audio": "音频"}
+    limits = {"image": 30, "video": 50, "audio": 15}
+    label, limit = labels[kind], limits[kind]
+    max_bytes = limit * 1024 * 1024
     if not value:
-        return ""
-    if value.startswith(f"data:{kind}/"):
-        return value
-    path = output_file_from_url(value)
-    if path:
+        raise HTTPException(status_code=400, detail=f"优云智算H3 参考{label}地址不能为空")
+    if value.startswith("data:"):
         try:
-            raw = Path(path).read_bytes()
-        except OSError as exc:
-            raise HTTPException(status_code=400, detail="优云智算H3 参考素材读取失败") from exc
-        mime = mimetypes.guess_type(path)[0] or ("image/png" if kind == "image" else "video/mp4")
-    elif value.startswith("http://") or value.startswith("https://"):
-        try:
-            response = await client.get(value)
-            response.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise HTTPException(status_code=400, detail="优云智算H3 远程参考素材下载失败") from exc
-        raw = response.content
-        mime = (response.headers.get("content-type") or mimetypes.guess_type(value)[0] or ("image/png" if kind == "image" else "video/mp4")).split(";", 1)[0]
+            header, encoded = value.split(",", 1)
+            mime = header[5:].split(";", 1)[0].lower()
+            if len(encoded) > max_bytes * 4:
+                raise HTTPException(status_code=400, detail=f"优云智算H3 参考{label}不能超过 {limit} MiB")
+            raw = base64.b64decode(encoded, validate=True) if ";base64" in header else urllib.parse.unquote_to_bytes(encoded)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=f"优云智算H3 参考{label}的 Data URL 无效") from exc
     else:
-        raise HTTPException(status_code=400, detail=f"优云智算H3 的参考{('图' if kind == 'image' else '视频')}地址无效")
-    max_bytes = {"image": 30, "video": 50, "audio": 15}.get(kind, 15) * 1024 * 1024
+        path = output_file_from_url(value)
+        if path:
+            try:
+                if Path(path).stat().st_size > max_bytes:
+                    raise HTTPException(status_code=400, detail=f"优云智算H3 参考{label}不能超过 {limit} MiB")
+                raw = Path(path).read_bytes()
+            except OSError as exc:
+                raise HTTPException(status_code=400, detail=f"优云智算H3 参考{label}读取失败") from exc
+            mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        elif value.startswith(("http://", "https://")):
+            host = (urllib.parse.urlparse(value).hostname or "").lower()
+            try:
+                public = ipaddress.ip_address(host).is_global
+            except ValueError:
+                public = bool(host and "." in host and host != "localhost" and not host.endswith((".localhost", ".local", ".internal")))
+            if public:
+                # 公网素材交给平台下载，避免大视频转 Base64 后超过 72 MiB 请求限制。
+                return value
+            try:
+                response = await client.get(value)
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise HTTPException(status_code=400, detail=f"优云智算H3 内网参考{label}下载失败") from exc
+            raw = response.content
+            mime = (response.headers.get("content-type") or mimetypes.guess_type(value)[0] or "application/octet-stream").split(";", 1)[0].lower()
+        else:
+            raise HTTPException(status_code=400, detail=f"优云智算H3 参考{label}地址无效")
     if len(raw) > max_bytes:
-        labels = {"image": "图片", "video": "视频", "audio": "音频"}
-        limits = {"image": 30, "video": 50, "audio": 15}
-        raise HTTPException(status_code=400, detail=f"优云智算H3 参考{labels.get(kind, '素材')}不能超过 {limits.get(kind, 15)}MB")
+        raise HTTPException(status_code=400, detail=f"优云智算H3 参考{label}不能超过 {limit} MiB")
     if not mime.startswith(f"{kind}/"):
-        raise HTTPException(status_code=400, detail=f"优云智算H3 参考素材不是有效{('图片' if kind == 'image' else '视频')}")
+        raise HTTPException(status_code=400, detail=f"优云智算H3 参考素材不是有效{label}")
     return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
 async def youyun_h3_video_request(client, payload: CanvasVideoRequest) -> Dict[str, Any]:
     image_refs = [ref for ref in (payload.images or []) if str(ref.url or "").strip()]
     video_refs = [str(url or "").strip() for url in (payload.videos or []) if str(url or "").strip()]
     audio_refs = [str(url or "").strip() for url in (payload.audios or []) if str(url or "").strip()]
-    use_references = bool((image_refs or video_refs or audio_refs) and (payload.multimodal or video_refs or audio_refs or len(image_refs) > 2))
+    if len(image_refs) > 9 or len(video_refs) > 3 or len(audio_refs) > 3 or len(image_refs) + len(video_refs) + len(audio_refs) > 12:
+        raise HTTPException(status_code=400, detail="优云智算H3 最多 9 张参考图片、3 个参考视频、3 个参考音频，合计最多 12 个；请移除超限素材后重试。")
+    if audio_refs and not (image_refs or video_refs):
+        raise HTTPException(status_code=400, detail="优云智算H3 的参考音频需要同时提供至少一张参考图片或一个参考视频")
+    explicit_frames = payload.use_frame_roles or any(str(ref.role or "").lower() in {"first_frame", "last_frame"} for ref in image_refs)
+    if explicit_frames and (video_refs or audio_refs or len(image_refs) > 2 or any(ref.role == "reference_image" for ref in image_refs)):
+        raise HTTPException(status_code=400, detail="优云智算H3 首尾帧模式不能混用参考图片、参考视频或参考音频；请关闭首尾帧模式并使用全能参考。")
+    use_references = not explicit_frames and bool((image_refs or video_refs or audio_refs) and (payload.multimodal or video_refs or audio_refs or len(image_refs) > 2))
     prompt = normalize_video_prompt_references(
         str(payload.prompt or "").strip(), "minimax-h3",
-        image_count=len(image_refs), video_count=len(video_refs),
+        image_count=len(image_refs), video_count=len(video_refs), audio_count=len(audio_refs),
     )
     content = [{"type": "text", "text": prompt}] if prompt else []
     body = {
@@ -23109,26 +23792,32 @@ async def youyun_h3_video_request(client, payload: CanvasVideoRequest) -> Dict[s
         "mute_audio": bool(payload.mute_audio),
     }
     if use_references:
-        for ref in image_refs[:9]:
+        for ref in image_refs:
             content.append({"type": "image_url", "image_url": {"url": await youyun_h3_reference_value(client, ref.url, "image")}, "role": "reference_image"})
-        for url in video_refs[:3]:
+        for url in video_refs:
             content.append({"type": "video_url", "video_url": {"url": await youyun_h3_reference_value(client, url, "video")}, "role": "reference_video"})
-        remaining_audio_slots = max(0, 12 - (len(content) - (1 if prompt else 0)))
-        for url in audio_refs[:min(3, remaining_audio_slots)]:
+        for url in audio_refs:
             content.append({"type": "audio_url", "audio_url": {"url": await youyun_h3_reference_value(client, url, "audio")}, "role": "reference_audio"})
-        if audio_refs and not (image_refs or video_refs):
-            raise HTTPException(status_code=400, detail="优云智算H3 的参考音频需要同时提供至少一张图片或一个参考视频")
         if len(content) == (1 if prompt else 0):
             raise HTTPException(status_code=400, detail="优云智算H3 全能参考模式至少需要 1 张图片或 1 个参考视频")
     else:
-        first = next((ref for ref in image_refs if str(ref.role or "").lower() == "first_frame"), image_refs[0] if image_refs else None)
-        last = next((ref for ref in image_refs if str(ref.role or "").lower() == "last_frame"), image_refs[1] if len(image_refs) > 1 else None)
+        tagged = any(str(ref.role or "").lower() in {"first_frame", "last_frame"} for ref in image_refs)
+        if tagged:
+            first = next((ref for ref in image_refs if ref.role == "first_frame"), None)
+            last = next((ref for ref in image_refs if ref.role == "last_frame"), None)
+            if sum(ref.role == "first_frame" for ref in image_refs) > 1 or sum(ref.role == "last_frame" for ref in image_refs) > 1 or any(ref.role not in {"first_frame", "last_frame"} for ref in image_refs):
+                raise HTTPException(status_code=400, detail="优云智算H3 首尾帧最多各一张，请明确每张图片的首帧/尾帧角色。")
+        else:
+            first = image_refs[0] if image_refs else None
+            last = image_refs[1] if len(image_refs) > 1 else None
         if first:
             content.append({"type": "image_url", "image_url": {"url": await youyun_h3_reference_value(client, first.url, "image")}, "role": "first_frame"})
         if last:
             content.append({"type": "image_url", "image_url": {"url": await youyun_h3_reference_value(client, last.url, "image")}, "role": "last_frame"})
     if not content:
         raise HTTPException(status_code=400, detail="优云智算H3 至少需要提示词或参考素材")
+    if len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > YOUYUN_H3_MAX_REQUEST_BYTES:
+        raise HTTPException(status_code=400, detail="优云智算H3 请求体超过 72 MiB，请减少素材或使用可公开访问的素材链接。")
     return body
 
 
@@ -24319,7 +25008,7 @@ async def youyun_h3_status():
     return {
         "available": True,
         "generation_enabled": balance["available_points"] > 0,
-        "resolutions": ["768P", "1080P", "2K", "4K"],
+        "resolutions": ["768P", "1080P", "2K"],
         "defaults": {"available_points": balance["available_points"]},
         "error": "" if balance["available_points"] > 0 else "优云智算H3 可用积分为 0",
     }
@@ -24597,6 +25286,9 @@ async def prepare_video_generation_prompt(payload: CanvasVideoRequest, provider:
     protocol = str(provider.get("protocol") or "")
     original_prompt = payload.prompt
     source_videos = []
+    opaque_reference_videos = bool(payload.videos) and (
+        is_minimax_h3_provider(provider) or is_youyun_h3_provider(provider)
+    )
     parse_images = payload.auto_parse_media or not payload.prompt.strip()
     if payload.provider_id == 'linkfox' or (is_kling_cli_provider(provider) and (payload.auto_adapt_prompt or payload.prompt_origin_key)):
         if payload.audios:
@@ -24659,6 +25351,9 @@ async def prepare_video_generation_prompt(payload: CanvasVideoRequest, provider:
     if source_videos:
         system += ('源视频不直接传给目标接口；已有提示词时以该词的动作、镜头和节奏为依据，只做文本转换。'
                    '最终只能引用图片清单，不得保留Video/视频N等不存在的绑定。不能声称复制了原视频像素或音轨。')
+    if opaque_reference_videos:
+        system += ('本次视频输入是只交给目标视频模型的动作与空间关系参考。AI助手只收到引用清单，'
+                   '不会收到视频文件或抽帧；必须使用清单中的视频标签，但不得声称看过视频内容或补写未由用户说明的细节。')
     message = adaptation_message(
         payload.prompt, profile, [ref.model_dump() for ref in payload.images], payload.videos, payload.audios,
         {"model": payload.model, "duration": payload.duration, "aspect_ratio": payload.aspect_ratio,
@@ -24687,7 +25382,7 @@ async def prepare_video_generation_prompt(payload: CanvasVideoRequest, provider:
                 message=message + ("\n上次校验失败，本次修正：" + problem if problem else ""),
                 system_prompt=system, provider=route["provider_id"], model=route["model"],
                 images=[ref.url for ref in payload.images] if parse_images or analyze_video else [],
-                videos=(source_videos or payload.videos) if parse_images else [], web_search=False,
+                videos=[] if opaque_reference_videos else ((source_videos or payload.videos) if parse_images else []), web_search=False,
             )
             # 迁移既有创意与素材角色，不重新做视觉解析，避免重新解释参考图改变创意。
             result = await asyncio.wait_for(canvas_llm(request), timeout=180)
@@ -25407,8 +26102,9 @@ def normalize_video_prompt_references(
     profile: str,
     image_count: int = 0,
     video_count: int = 0,
+    audio_count: int = 0,
 ) -> str:
-    """将图1/图片1/视频1等自然引用确定性转换为目标格式标签。"""
+    """将图片、视频、音频的自然引用转换为各自编号的目标标签。"""
     output = str(prompt or "")
     image_patterns = [
         r"<<<\s*image_(\d+)\s*>>>",
@@ -25434,6 +26130,12 @@ def normalize_video_prompt_references(
         output = _replace_numbered_prompt_mentions(
             output, video_patterns, lambda index: _video_prompt_reference_tag(profile, "video", index), video_count
         )
+    if audio_count > 0:
+        output = _replace_numbered_prompt_mentions(
+            output, [r"<\s*Audio\s+(\d+)\s*>", r"@?(?:参考)?音频\s*(\d+)", r"(?<!<)\baudio\s*#?\s*(\d+)\b"],
+            lambda index: _video_prompt_reference_tag(profile, "audio", index), audio_count
+        )
+
     if profile == "minimax-h3":
         subject_patterns = [r"<<<\s*element_(\d+)\s*>>>", r"(?:主体|人物)\s*(\d+)", r"(?<!<)\belement\s*#?\s*(\d+)\b"]
     else:
@@ -25649,13 +26351,21 @@ _VIDEO_ACTION_CHOREOGRAPHY_REQUIREMENTS = (
 )
 
 
-def video_prompt_reference_coverage(text: str, profile: str, image_count: int) -> Dict[str, Any]:
-    """确定性检查最终提示词是否覆盖全部规范图片标签。"""
+def video_prompt_reference_coverage(
+    text: str,
+    profile: str,
+    image_count: int,
+    video_count: int = 0,
+    audio_count: int = 0,
+) -> Dict[str, Any]:
+    """确定性检查最终提示词是否覆盖全部已连接参考素材标签。"""
     output = str(text or "")
-    expected = [
-        _video_prompt_reference_tag(profile, "image", index)
-        for index in range(1, max(0, int(image_count or 0)) + 1)
-    ]
+    expected = []
+    for kind, count in (("image", image_count), ("video", video_count), ("audio", audio_count)):
+        expected.extend(
+            _video_prompt_reference_tag(profile, kind, index)
+            for index in range(1, max(0, int(count or 0)) + 1)
+        )
     found = [tag for tag in expected if tag in output]
     missing = [tag for tag in expected if tag not in output]
     return {"expected": expected, "found": found, "missing": missing, "complete": not missing}
@@ -25666,6 +26376,9 @@ def video_prompt_reference_manifest(
     image_count: int,
     video_count: int,
     image_labels: Optional[List[str]] = None,
+    audio_count: int = 0,
+    video_labels: Optional[List[str]] = None,
+    audio_labels: Optional[List[str]] = None,
 ) -> tuple[str, List[Dict[str, Any]], List[str]]:
     """创建稳定的参考素材编号、视觉解析要求和多模态标签。"""
     entries: List[Dict[str, Any]] = []
@@ -25676,17 +26389,21 @@ def video_prompt_reference_manifest(
         label = str(labels[index - 1] or "").strip() if index <= len(labels) else ""
         entries.append({"kind": "image", "index": index, "tag": tag, "label": label})
         canonical_image_labels.append(f"{tag}；用户口语图{index}/图片{index}" + (f"；{label}" if label else ""))
-    for index in range(1, max(0, video_count) + 1):
-        entries.append({
-            "kind": "video",
-            "index": index,
-            "tag": _video_prompt_reference_tag(profile, "video", index),
-            "label": "",
-        })
+    media_labels = {"video": video_labels or [], "audio": audio_labels or []}
+    for kind, count in (("video", video_count), ("audio", audio_count)):
+        for index in range(1, max(0, count) + 1):
+            kind_labels = media_labels[kind]
+            label = str(kind_labels[index - 1] or "").strip() if index <= len(kind_labels) else ""
+            entries.append({
+                "kind": kind,
+                "index": index,
+                "tag": _video_prompt_reference_tag(profile, kind, index),
+                "label": label,
+            })
     if not entries:
         return "", entries, canonical_image_labels
     mapping_lines = [
-        f"- 用户提到{'图/图片' if item['kind'] == 'image' else '视频'}{item['index']}时，必须写成 {item['tag']}。"
+        f"- 用户提到{ {'image': '图/图片', 'video': '视频', 'audio': '音频'}[item['kind']] }{item['index']}时，必须写成 {item['tag']}。"
         + (f" 资产说明：{item['label']}。" if item.get("label") else "")
         for item in entries
     ]
@@ -25732,6 +26449,10 @@ def video_prompt_reference_manifest(
         "不能只使用第一张和最后一张，也不能因为多张图片看起来属于同一主体而静默丢弃中间图片。"
         "若多张图片共同定义同一主体，必须在主体定义中列出全部来源图片标签，并在镜头描述中说明每张图片提供的外观、动作、构图或细节证据；"
         "每个图片标签至少在最终输出中出现一次，且不得凭空添加未收到的图片。"
+        "参考视频和参考音频是只传给目标视频模型的绑定素材，本次不会把其文件、抽帧或音轨发送给 AI 助手；"
+        "只能依据用户文字和资产说明把对应标签规划为动作、空间位置关系、声音、节奏或说话人参考，不得声称看过或听过其内容。"
+        "每个已登记的视频和音频标签都必须在最终提示词中至少出现一次。"
+        "若用户写明‘音频N属于图N/图片N/其中主体’，必须原样保持这组归属关系，并把双方转换成当前模型的规范标签；不得把音频串给其他图片主体。"
         + reference_format_rule
     )
     return context, entries, canonical_image_labels
@@ -25867,44 +26588,37 @@ def _video_auto_parse_system_prompt(
 
 @app.post("/api/canvas-video-auto-parse")
 async def canvas_video_auto_parse(payload: CanvasVideoAutoParseRequest, progress_callback=None):
-    """将全部图片按顺序与用户提示词、模型 skill 合并到同一个多模态请求。"""
-    if payload.videos:
-        video_provider = payload.video_provider or 'comfly'
-        prepared, info = await prepare_video_generation_prompt(CanvasVideoRequest(
-            prompt=payload.prompt, auto_adapt_prompt=True, auto_parse_media=True,
-            provider_id=video_provider, model=payload.video_model,
-            prompt_optimizer_provider=payload.provider, prompt_optimizer_model=payload.model,
-            duration=int(payload.duration or 5), aspect_ratio=payload.aspect_ratio, resolution=payload.resolution,
-            images=[AIReference(url=url, label=payload.image_labels[i] if i < len(payload.image_labels) else '')
-                    for i, url in enumerate(payload.images)], videos=payload.videos,
-        ), get_api_provider(video_provider))
-        return {
-            'text': prepared.prompt,
-            **info,
-            'skill_id': _video_prompt_skill(video_provider, payload.video_model)[1],
-            'prompt_profile': target_profile(video_provider, payload.video_model),
-        }
+    """解析可见图片；视频/音频仅登记标签，不把媒体内容发送给 AI 助手。"""
     images = [str(item or "").strip() for item in (payload.images or []) if str(item or "").strip()][:20]
-    if not images:
-        raise HTTPException(status_code=400, detail="自动解析至少需要一张图片")
+    videos = [str(item or "").strip() for item in (payload.videos or []) if str(item or "").strip()][:3]
+    audios = [str(item or "").strip() for item in (payload.audios or []) if str(item or "").strip()][:3]
+    if not images and not videos and not audios:
+        raise HTTPException(status_code=400, detail="自动解析至少需要一张图片、一个参考视频或一个参考音频")
     _, skill_id = _video_prompt_skill(payload.video_provider, payload.video_model)
     prompt_profile = target_profile(payload.video_provider, payload.video_model)
     labels = [str(item or "").strip() for item in (payload.image_labels or [])]
     reference_context, manifest, canonical_labels = video_prompt_reference_manifest(
-        prompt_profile, image_count=len(images), video_count=0, image_labels=labels
+        prompt_profile,
+        image_count=len(images),
+        video_count=len(videos),
+        image_labels=labels,
+        audio_count=len(audios),
+        video_labels=payload.video_labels,
+        audio_labels=payload.audio_labels,
     )
     raw_user_prompt = str(payload.prompt or "").strip()
     user_prompt = normalize_video_prompt_references(
         raw_user_prompt,
         prompt_profile,
         image_count=len(images),
-        video_count=0,
+        video_count=len(videos),
+        audio_count=len(audios),
     )
     if user_prompt:
         user_message = (
             "用户创作提示词（故事情节与创作意图，必须作为叙事主线）：\n"
             f"{user_prompt}\n\n"
-            "请将上述故事与全部参考图片综合为最终视频提示词，并逐一使用所有图片标签。"
+            "请将上述故事与全部可见参考图片综合为最终视频提示词，并逐一使用所有图片标签以及清单中的视频、音频标签。"
         )
     else:
         if len(images) > 1:
@@ -25913,10 +26627,15 @@ async def canvas_video_auto_parse(payload: CanvasVideoAutoParseRequest, progress
                 "第 1 张作为开场视觉锚点，随后图片依次作为发展、动作变化、揭示或收束的视觉依据；"
                 "不要把图片当成互不相关的素材清单，也不要重排、跳过或只使用首尾图片。"
             )
-        else:
+        elif images:
             sequence_hint = (
                 "本次只有 1 张图片：把它作为开场视觉锚点，在同一主体和空间事实基础上设计可连续延展的动作、"
                 "反应、环境反馈与有动机的运镜，不要虚构画面外的新主体。"
+            )
+        else:
+            sequence_hint = (
+                "本次没有可发送给 AI 助手的图片，参考视频/音频也不会被上传或抽帧解析；"
+                "只能依据资产说明与引用标签规划其动作、空间关系、声音或节奏职责，不得虚构看见或听见的内容。"
             )
         user_message = (
             "用户没有提供文字提示词。请启动自主导演模式：完全依据本次全部图片，"
@@ -25926,7 +26645,7 @@ async def canvas_video_auto_parse(payload: CanvasVideoAutoParseRequest, progress
             "每个镜头至少写出准备、执行/互动、反应/收束三个连续节拍，并用先后顺序和触发因果连接起来，"
             "自动选择有叙事目的且不是固定机位的自然运镜，"
             "创作一段有清晰时间推进、主体动作、镜头调度、节奏变化与收束点的精彩视频提示词，"
-            "并严格按当前视频模型 skill 的官方结构输出；最终必须逐一使用所有图片标签。"
+            "并严格按当前视频模型 skill 的官方结构输出；最终必须逐一使用清单中的全部参考素材标签。"
         )
     if payload.search_context.strip():
         user_message += (
@@ -25968,7 +26687,8 @@ async def canvas_video_auto_parse(payload: CanvasVideoAutoParseRequest, progress
         text,
         prompt_profile,
         image_count=len(images),
-        video_count=0,
+        video_count=len(videos),
+        audio_count=len(audios),
     )
     if not text:
         raise HTTPException(status_code=502, detail="视觉模型未返回最终视频提示词")
@@ -25983,23 +26703,27 @@ async def canvas_video_auto_parse(payload: CanvasVideoAutoParseRequest, progress
         videos=[],
         progress_callback=progress_callback,
     )
-    text = normalize_video_prompt_references(text, prompt_profile, image_count=len(images), video_count=0)
+    text = normalize_video_prompt_references(
+        text, prompt_profile, image_count=len(images), video_count=len(videos), audio_count=len(audios)
+    )
     if len(text) > prompt_limit:
         text = _hard_limit_video_prompt(text, prompt_limit)
-    coverage = video_prompt_reference_coverage(text, prompt_profile, len(images))
+    coverage = video_prompt_reference_coverage(
+        text, prompt_profile, len(images), len(videos), len(audios)
+    )
     if not coverage["complete"]:
         # 模型偶尔会完成故事却漏写一个规范图片标签；用同一 provider/model 做一次
         # 轻量格式修复，保留原故事和图片顺序，避免用户因一次格式疏漏反复点击。
         repair_system = (
             final_system
-            + "\n现在进入引用修复模式：只修复最终提示词中的图片引用覆盖，不改变主体、动作、故事、"
-            "时序、镜头或声音。必须保留原文，并在合适的主体/镜头描述处补齐所有缺失的规范图片标签；"
-            "每张图片只能使用当前映射中的标签，禁止添加未收到的图片。只输出修复后的完整最终提示词。"
+            + "\n现在进入引用修复模式：只修复最终提示词中的参考素材引用覆盖，不改变主体、动作、故事、"
+            "时序、镜头或声音。必须保留原文，并在合适的主体/镜头/声音描述处补齐所有缺失的规范素材标签；"
+            "每份素材只能使用当前映射中的标签，禁止添加未收到的素材。只输出修复后的完整最终提示词。"
         )
         missing_tags = "、".join(coverage["missing"])
         repair_request = CanvasLLMRequest(
             message=(
-                f"下方是刚生成但缺少图片引用 {missing_tags} 的视频提示词。请按要求修复并完整输出：\n\n{text}"
+                f"下方是刚生成但缺少参考素材引用 {missing_tags} 的视频提示词。请按要求修复并完整输出：\n\n{text}"
             ),
             system_prompt=repair_system,
             provider=payload.provider or "comfly",
@@ -26015,11 +26739,17 @@ async def canvas_video_auto_parse(payload: CanvasVideoAutoParseRequest, progress
         repaired_result = await llm_call(repair_request)
         repaired_text = clean_video_prompt_output(str(repaired_result.get("text") or "").strip())
         repaired_text = normalize_video_prompt_references(
-            repaired_text, prompt_profile, image_count=len(images), video_count=0
+            repaired_text,
+            prompt_profile,
+            image_count=len(images),
+            video_count=len(videos),
+            audio_count=len(audios),
         )
         if repaired_text:
             text = repaired_text
-            coverage = video_prompt_reference_coverage(text, prompt_profile, len(images))
+            coverage = video_prompt_reference_coverage(
+                text, prompt_profile, len(images), len(videos), len(audios)
+            )
         if not coverage["complete"]:
             missing = "、".join(coverage["missing"])
             raise HTTPException(
@@ -26036,6 +26766,8 @@ async def canvas_video_auto_parse(payload: CanvasVideoAutoParseRequest, progress
         "prompt_profile": prompt_profile,
         "input_prompt": raw_user_prompt,
         "image_count": len(images),
+        "video_count": len(videos),
+        "audio_count": len(audios),
         "reference_manifest": manifest,
         "reference_coverage": coverage,
         "prompt_limit": prompt_limit,
@@ -26161,17 +26893,23 @@ async def canvas_prompt_polish(payload: CanvasPromptPolishRequest, progress_call
     """根据所选视频模型规范，调用多模态视觉模型轻量润色提示词。"""
     _, skill_id = _video_prompt_skill(payload.video_provider, payload.video_model)
     prompt_profile = target_profile(payload.video_provider, payload.video_model)
+    video_count = len(payload.videos or [])
+    audio_count = len(payload.audios or [])
     normalized_prompt = normalize_video_prompt_references(
         payload.prompt,
         prompt_profile,
         image_count=len(payload.images or []),
-        video_count=len(payload.videos or []),
+        video_count=video_count,
+        audio_count=audio_count,
     )
     reference_context, reference_manifest, canonical_image_labels = video_prompt_reference_manifest(
         prompt_profile,
         image_count=len(payload.images or []),
-        video_count=len(payload.videos or []),
+        video_count=video_count,
         image_labels=payload.image_labels,
+        audio_count=audio_count,
+        video_labels=payload.video_labels,
+        audio_labels=payload.audio_labels,
     )
     system_prompt = video_prompt_polish_system_prompt(
         payload.video_provider, payload.video_model, payload.text_to_video, reference_context
@@ -26208,7 +26946,9 @@ async def canvas_prompt_polish(payload: CanvasPromptPolishRequest, progress_call
         ms_model=payload.ms_model,
         images=payload.images,
         image_labels=canonical_image_labels,
-        videos=payload.videos,
+        # 深度/参考视频和音频只作为目标视频模型的绑定素材；润色器只收到标签清单，
+        # 不上传媒体、不抽帧，也不让 AI 助手误把深度图像当成成片外观。
+        videos=[],
         # 图片请求不直接附加搜索工具；后台任务会先用同一模型完成文本搜索。
         web_search=False,
         retry_524=2,
@@ -26235,24 +26975,59 @@ async def canvas_prompt_polish(payload: CanvasPromptPolishRequest, progress_call
         llm_model=payload.model,
         ms_model=payload.ms_model,
         images=payload.images,
-        videos=payload.videos,
+        videos=[],
         progress_callback=progress_callback,
     )
     text = normalize_video_prompt_references(
         text,
         prompt_profile,
         image_count=len(payload.images or []),
-        video_count=len(payload.videos or []),
+        video_count=video_count,
+        audio_count=audio_count,
     )
     if len(text) > prompt_limit:
         text = _hard_limit_video_prompt(text, prompt_limit)
-    coverage = video_prompt_reference_coverage(text, prompt_profile, len(payload.images or []))
+    coverage = video_prompt_reference_coverage(
+        text, prompt_profile, len(payload.images or []), video_count, audio_count
+    )
     if not coverage["complete"]:
         missing = "、".join(coverage["missing"])
-        raise HTTPException(
-            status_code=422,
-            detail=f"润色后的提示词未覆盖全部参考图，缺少：{missing}。请重试，系统不会静默交付不完整引用。",
+        repair_request = CanvasLLMRequest(
+            message=f"下方提示词缺少参考素材标签 {missing}。请保持原文语义和音频归属不变，只在合适位置补齐标签并输出完整正文：\n\n{text}",
+            system_prompt=(
+                system_prompt
+                + "\n现在只修复参考素材标签覆盖：不得改变故事、主体、动作、空间关系、镜头、声音或音频归属；"
+                "不得声称看过未发送的参考视频/音频。只输出补齐后的完整提示词。"
+            ),
+            provider=payload.provider or "comfly",
+            model=payload.model,
+            ms_model=payload.ms_model,
+            images=payload.images,
+            image_labels=canonical_image_labels,
+            videos=[],
+            web_search=False,
+            retry_524=1,
         )
+        repaired = await canvas_llm(repair_request, progress_callback=progress_callback)
+        repaired_text = clean_video_prompt_output(str(repaired.get("text") or "").strip())
+        repaired_text = normalize_video_prompt_references(
+            repaired_text,
+            prompt_profile,
+            image_count=len(payload.images or []),
+            video_count=video_count,
+            audio_count=audio_count,
+        )
+        if repaired_text:
+            text = _hard_limit_video_prompt(repaired_text, prompt_limit) if len(repaired_text) > prompt_limit else repaired_text
+            coverage = video_prompt_reference_coverage(
+                text, prompt_profile, len(payload.images or []), video_count, audio_count
+            )
+        if not coverage["complete"]:
+            missing = "、".join(coverage["missing"])
+            raise HTTPException(
+                status_code=422,
+                detail=f"润色后的提示词未覆盖全部参考素材，缺少：{missing}。系统已自动修复但仍不完整，未交付该结果。",
+            )
     validate_generated_video_prompt(text, skill_id, prompt_limit)
     return {
         **result,
@@ -28422,6 +29197,12 @@ def normalize_work_display_names(works: List[Dict[str, Any]], offset: int = 0) -
 
 def work_local_file_path(work: Dict[str, Any]) -> str:
     url = str(work.get("url") or "").strip()
+    if str(work.get("source") or "") == "atlas":
+        job_id = str(work.get("job_id") or "")
+        if re.fullmatch(r"[a-f0-9]{12}", job_id):
+            path = atlas_edit_jobs.folder("jobs", job_id) / "final.png"
+            return os.fspath(path) if path.is_file() else ""
+        return ""
     candidates = []
     path = output_file_from_url(url)
     if path and os.path.isfile(path):
@@ -28483,21 +29264,6 @@ def work_local_file_modified_at(work: Dict[str, Any]) -> float:
         return float(os.path.getmtime(path) or 0)
     except (OSError, TypeError, ValueError):
         return 0.0
-
-
-def generated_work_output_file_path(work: Dict[str, Any]) -> str:
-    path = output_file_from_url(str(work.get("url") or ""))
-    if not path or not os.path.isfile(path):
-        return ""
-    allowed_roots = [os.path.abspath(OUTPUT_OUTPUT_DIR), os.path.abspath(OUTPUT_DIR)]
-    absolute = os.path.abspath(path)
-    for root in allowed_roots:
-        try:
-            if os.path.commonpath([root, absolute]) == root:
-                return absolute
-        except ValueError:
-            continue
-    return ""
 
 
 def reveal_file_in_folder(path: str) -> None:
@@ -28651,6 +29417,57 @@ def all_generated_works() -> List[Dict[str, Any]]:
     return finalize_work_items(works)
 
 
+def atlas_generated_work_items(metadata: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """把已有的 Atlas 最终图片映射到全局作品，不复制媒体文件。"""
+    metadata = metadata if isinstance(metadata, dict) else {}
+    works = []
+    with atlas_edit_jobs.LOCK:
+        for record in (atlas_edit_jobs.data_root() / "jobs").glob("*/job.json"):
+            job_id = record.parent.name
+            output = record.parent / "final.png"
+            if not re.fullmatch(r"[a-f0-9]{12}", job_id) or not output.is_file():
+                continue
+            try:
+                job = json.loads(record.read_text(encoding="utf-8"))
+                stat = output.stat()
+            except (OSError, ValueError):
+                continue
+            work_id = f"atlas-{job_id}"
+            saved_meta = metadata.get(work_id) if isinstance(metadata.get(work_id), dict) else {}
+            original_name = f"atlas-{job_id}-final.png"
+            works.append({
+                "id": work_id,
+                "job_id": job_id,
+                "history_id": f"atlas:{job_id}",
+                "output_index": 0,
+                "name": str(saved_meta.get("name") or original_name)[:160],
+                "original_name": original_name,
+                "url": atlas_edit_jobs.url(output),
+                "kind": "atlas",
+                "media_type": "image",
+                "operation": str(job.get("mode") or ""),
+                "created_at": float(job.get("created_at") or stat.st_mtime),
+                "prompt": "",
+                "provider_id": "shiying",
+                "provider_name": "SHIYIN",
+                "model": "Atlas · 重构视界",
+                "width": int((job.get("canvas") or {}).get("width") or 0),
+                "height": int((job.get("canvas") or {}).get("height") or 0),
+                "task_id": job_id,
+                "source_url": atlas_edit_jobs.url(record.parent / "original.png"),
+                "references": [],
+                "favorite": bool(job.get("favorite")),
+                "favorite_updated_at": float(saved_meta.get("favorite_updated_at") or 0),
+                "trashed": bool(job.get("trashed_at")),
+                "trashed_at": float(job.get("trashed_at") or 0),
+                "metadata_updated_at": float(saved_meta.get("updated_at") or 0),
+                "media_revision": f"{stat.st_mtime_ns:x}-{stat.st_size:x}",
+                "resource_status": "local",
+                "source": "atlas",
+            })
+    return works
+
+
 def canvas_generated_work_items(metadata: Optional[Dict[str, Dict[str, Any]]] = None, *, exclude_urls=None) -> List[Dict[str, Any]]:
     """把无限画布中的图片/视频资产适配成作品管理使用的统一记录。"""
     metadata = metadata if isinstance(metadata, dict) else {}
@@ -28724,13 +29541,25 @@ def all_works_with_canvas(metadata: Optional[Dict[str, Dict[str, Any]]] = None) 
     seen_urls = {str(item.get("url") or "").strip() for item in generated if str(item.get("url") or "").strip()}
     # 在文件解析/内容探测之前去重；同一图片可被数十个画布节点引用。
     canvas_items = canvas_generated_work_items(metadata, exclude_urls=seen_urls)
-    works = generated + canvas_items
+    works = generated + canvas_items + atlas_generated_work_items(metadata)
     works.sort(key=lambda item: (float(item.get("created_at") or 0), str(item.get("id") or "")), reverse=True)
     normalize_work_display_names(works)
     return works
 
 
 WORKS_SNAPSHOT_CACHE = WorksSnapshotCache()
+
+def works_snapshot_stamp() -> tuple:
+    atlas_stamp = []
+    for record in (atlas_edit_jobs.data_root() / "jobs").glob("*/job.json"):
+        try:
+            job_stat = record.stat()
+            output = record.parent / "final.png"
+            output_stat = output.stat() if output.is_file() else None
+            atlas_stamp.append((record.parent.name, job_stat.st_mtime_ns, output_stat.st_mtime_ns if output_stat else 0))
+        except OSError:
+            continue
+    return database_stamp(DATABASE.path), tuple(sorted(atlas_stamp))
 
 
 def list_generated_works_sync(
@@ -28749,7 +29578,7 @@ def list_generated_works_sync(
     if normalized_media not in {"all", "image", "video"}:
         normalized_media = "all"
     works = WORKS_SNAPSHOT_CACHE.get(
-        str(DATABASE.path), lambda: database_stamp(DATABASE.path), all_works_with_canvas,
+        str(DATABASE.path), works_snapshot_stamp, all_works_with_canvas,
     )
     filtered: List[Dict[str, Any]] = []
     query = str(search or "").strip().lower()
@@ -28813,24 +29642,33 @@ def update_work_metadata(work_id: str, *, name: Optional[str] = None, favorite: 
         target = next((item for item in all_works_with_canvas(metadata) if item.get("id") == work_id), None)
     if not target:
         raise HTTPException(status_code=404, detail="作品不存在或对应文件记录已被移除")
+    is_atlas = target.get("source") == "atlas"
+    if is_atlas and (favorite is not None or trashed is not None):
+        atlas_edit_jobs.update_job_library(target["job_id"], {
+            **({"favorite": favorite} if favorite is not None else {}),
+            **({"trashed": trashed} if trashed is not None else {}),
+        })
     now = time.time()
     with WORK_METADATA_LOCK:
         metadata = work_metadata()
         entry = dict(metadata.get(work_id) or {})
+        if is_atlas:
+            for key in ("favorite", "favorite_updated_at", "trashed", "trashed_at"):
+                entry.pop(key, None)
         if name is not None:
             normalized_name = re.sub(r"[\r\n\t]+", " ", str(name)).strip()[:160]
             if normalized_name and normalized_name != target.get("original_name"):
                 entry["name"] = normalized_name
             else:
                 entry.pop("name", None)
-        if favorite is not None:
+        if favorite is not None and not is_atlas:
             if favorite:
                 entry["favorite"] = True
                 entry["favorite_updated_at"] = now
             else:
                 entry.pop("favorite", None)
                 entry.pop("favorite_updated_at", None)
-        if trashed is not None:
+        if trashed is not None and not is_atlas:
             if trashed:
                 entry["trashed"] = True
                 entry["trashed_at"] = now
@@ -28848,12 +29686,13 @@ def update_work_metadata(work_id: str, *, name: Optional[str] = None, favorite: 
     publish_entity_changed("history", "works", revision)
     refreshed = finalize_work_items([indexed])[0] if indexed else next((item for item in all_works_with_canvas(metadata) if item.get("id") == work_id), target)
     if not indexed:
+        atlas_state = atlas_edit_jobs.read(atlas_edit_jobs.folder("jobs", target["job_id"]) / "job.json") if is_atlas else {}
         refreshed.update({
             "name": str(entry.get("name") or refreshed.get("original_name") or refreshed.get("name") or "")[:160],
-            "favorite": bool(entry.get("favorite")),
+            "favorite": bool(atlas_state.get("favorite")) if is_atlas else bool(entry.get("favorite")),
             "favorite_updated_at": float(entry.get("favorite_updated_at") or entry.get("updated_at") or 0),
-            "trashed": bool(entry.get("trashed")),
-            "trashed_at": float(entry.get("trashed_at") or 0),
+            "trashed": bool(atlas_state.get("trashed_at")) if is_atlas else bool(entry.get("trashed")),
+            "trashed_at": float(atlas_state.get("trashed_at") or 0) if is_atlas else float(entry.get("trashed_at") or 0),
             "metadata_updated_at": float(entry.get("updated_at") or 0),
         })
     return refreshed, revision
@@ -28963,6 +29802,40 @@ def _remove_canvas_work_reference(work: Dict[str, Any]) -> bool:
 
 def _delete_selected_work_files(works: List[Dict[str, Any]]) -> Dict[str, Any]:
     """真实删除选中的媒体文件，并同步删除作品记录/画布引用。"""
+    atlas_works = [item for item in works if item.get("source") == "atlas"]
+    if atlas_works:
+        ordinary = [item for item in works if item.get("source") != "atlas"]
+        result = _delete_selected_work_files(ordinary) if ordinary else {
+            "success": True, "deleted_records": 0, "deleted_files": 0,
+            "skipped_files": 0, "removed_canvas_assets": 0,
+            "deleted_batch_archives": 0, "file_errors": [], "revision": 0,
+        }
+        removed_ids = []
+        with atlas_edit_jobs.LOCK:
+            for item in atlas_works:
+                job_id = str(item.get("job_id") or "")
+                if not re.fullmatch(r"[a-f0-9]{12}", job_id):
+                    continue
+                job_dir = atlas_edit_jobs.folder("jobs", job_id)
+                try:
+                    if job_dir.is_dir():
+                        shutil.rmtree(job_dir)
+                        result["deleted_files"] += 1
+                        result["deleted_records"] += 1
+                    else:
+                        result["skipped_files"] += 1
+                    removed_ids.append(str(item["id"]))
+                except OSError as exc:
+                    result["file_errors"].append({"path": str(job_dir), "error": str(exc)[:240]})
+        if removed_ids:
+            with WORK_METADATA_LOCK:
+                metadata = work_metadata()
+                for work_id in removed_ids:
+                    metadata.pop(work_id, None)
+                result["revision"] = DATABASE.put_document("works", "metadata", metadata)
+            publish_entity_changed("history", "works", result["revision"])
+        result["success"] = not result["file_errors"]
+        return result
     selected_ids = {str(item.get("id") or "").strip() for item in works if str(item.get("id") or "").strip()}
     seen_paths = set()
     deleted_files = 0
@@ -29219,58 +30092,16 @@ def works_download_items(works: List[Dict[str, Any]]) -> List[Dict[str, str]]:
 
 @app.get("/api/works/download-all")
 async def download_all_generated_works():
-    works = [item for item in all_generated_works() if not item.get("trashed") and str(item.get("url") or "").strip()]
+    works = [item for item in all_works_with_canvas() if not item.get("trashed") and str(item.get("url") or "").strip()]
     items = works_download_items(works)
     return {"items": items, "count": len(items)}
 
 
 @app.delete("/api/works")
 async def clear_generated_works():
-    works = all_generated_works()
-    history_ids = sorted({str(item.get("history_id") or "").strip() for item in works if str(item.get("history_id") or "").strip()})
-    work_ids = {str(item.get("id") or "").strip() for item in works if str(item.get("id") or "").strip()}
-    deleted_files = 0
-    skipped_files = 0
-    file_errors = []
-    seen_paths = set()
-    for work in works:
-        path = generated_work_output_file_path(work)
-        if not path:
-            if str(work.get("url") or "").strip().startswith(("/assets/", "/output/")):
-                skipped_files += 1
-            continue
-        if path in seen_paths:
-            continue
-        seen_paths.add(path)
-        try:
-            os.remove(path)
-            deleted_files += 1
-        except FileNotFoundError:
-            skipped_files += 1
-        except Exception as exc:
-            file_errors.append({"path": path, "error": str(exc)[:240]})
-    with HISTORY_LOCK:
-        deleted_records = DATABASE.delete_history_ids(history_ids)
-    revision = 0
-    with WORK_METADATA_LOCK:
-        metadata = work_metadata()
-        if work_ids:
-            metadata = {key: value for key, value in metadata.items() if key not in work_ids}
-        if not metadata:
-            metadata = {}
-        revision = DATABASE.put_document("works", "metadata", metadata)
-    publish_entity_changed("history", "works", revision)
-    publish_entity_changed("history", "global")
-    return {
-        "success": True,
-        "total": len(works),
-        "deleted_records": len(deleted_records),
-        "deleted_files": deleted_files,
-        "skipped_files": skipped_files,
-        "file_errors": file_errors[:20],
-        "revision": revision,
-    }
-
+    works = all_works_with_canvas()
+    result = await asyncio.to_thread(_delete_selected_work_files, works)
+    return {**result, "total": len(works)}
 
 @app.post("/api/history/delete")
 async def delete_history(req: DeleteHistoryRequest):

@@ -2286,6 +2286,13 @@ async function runSmartFilmNode(node){
     const settingsForNodeRun=node.runSettings && Object.keys(node.runSettings).length ? {...node.runSettings} : {...settings};
     const built=api.buildPrompt({...node,apiProvider:node.apiProvider || settingsForNodeRun.videoProvider || settingsForNodeRun.provider_id,model:node.model || settingsForNodeRun.videoModel || settingsForNodeRun.model},assets,{provider:node.apiProvider,model:node.model,promptText:target => smartFilmConnectedPromptTextForSubmission(target)});
     if(!built.prompt){ toast('请先输入生成需求或连接影视参考资产'); return; }
+    if((node.apiProvider || settingsForNodeRun.videoProvider) === 'kling-cli' && videoRefsOnly(built.refs).length){
+        try {
+            await submitSmartKlingWebDraft(node,built.prompt,built.refs);
+            node.runError=''; scheduleSave(); render();
+        } catch(error){ node.runError=error.message || String(error); toast(node.runError.slice(0,180)); render(); scheduleSave(); }
+        return;
+    }
     const meta=snapshotRunMeta(built.prompt,node.id,built.prompt,built.refs);
     meta.settings=settingsForStorage(settingsForNodeRun);
     const activeRuns=(smartFilmActiveRuns.get(node.id) || 0) + 1;
@@ -4366,6 +4373,17 @@ function providerVideoModels(providerId){
 function isKlingSmartSettings(source=settings){
     return Boolean(source && source.videoProvider === 'kling-cli');
 }
+function smartVideoNodeInputPorts(node){
+    if(!node || node.specialType) return [];
+    const runSettings=node.runSettings && typeof node.runSettings==='object' ? node.runSettings : {};
+    if(runSettings.apiKind!=='video') return [];
+    const h3=['minimax-h3','youyun-h3'].includes(runSettings.videoProvider);
+    return [
+        {role:'',label:'图片 / 提示词',title:'连接参考图片、提示词或上游生成结果'},
+        {role:'reference-video',label:'视频参考',title:'连接深度视频或其他参考视频，用于动作与空间位置关系'},
+        ...(h3 ? [{role:'reference-audio',label:'音频参考',title:'连接参考音频；可在提示词中写明“音频N属于图N”'}] : []),
+    ];
+}
 function smartKlingModelsForMode(mode){
     const models = smartKlingCliState.capabilities?.[mode];
     return Array.isArray(models) ? models : [];
@@ -4472,6 +4490,32 @@ function smartYouyunH3ConnectionNote(){
         return `优云智算H3 · 可用积分 ${points.toLocaleString('zh-CN')}${smartYouyunH3State.generationEnabled ? ' · 已就绪' : ''}`;
     return smartYouyunH3State.error || '优云智算H3 不可用，请检查 API 设置。';
 }
+
+async function submitSmartKlingWebDraft(node,prompt,refs,runSettings={}){
+    if(!String(prompt || '').trim()) throw new Error('请先输入提示词，再生成视频');
+    const references=(refs || []).filter(ref=>ref?.url && ['image','video'].includes(mediaKindForItem(ref))).map(ref=>({url:ref.url,kind:mediaKindForItem(ref),name:ref.name || ''}));
+    if(!references.some(ref=>ref.kind==='video')) throw new Error('视频参考已断开，请重新连接后生成');
+    const response=await fetch('/api/kling-web/drafts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        prompt,references,node_id:node.id,auto_submit:true,
+        settings:{duration:Number(node.duration || runSettings.videoDuration || 5),resolution:node.resolution || runSettings.videoResolution || '1080p',aspect_ratio:node.aspectRatio || runSettings.videoAspect || '16:9',generate_audio:Boolean(node.generateAudio || runSettings.videoGenerateAudio)}
+    })});
+    const draft=await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(draft.detail || '发送可灵生成任务失败');
+    node.klingWebDraftId=draft.id; scheduleSave();
+    if(draft.status==='queued') await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}/open`,{method:'POST'});
+    toast('正在自动交给 Chrome：上传参考素材、同步参数并提交可灵');
+    const deadline=Date.now()+20*60*1000;
+    while(Date.now()<deadline){
+        await sleep(2000);
+        const statusResponse=await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}`,{cache:'no-store'});
+        const result=await statusResponse.json().catch(()=>({}));
+        if(!statusResponse.ok) throw new Error(result.detail || '读取可灵任务状态失败');
+        if(['filled','submitted'].includes(result.status)){node.klingWebStatus=result.status;toast(result.message || '已提交到可灵');return result;}
+        if(result.status==='unknown') throw new Error(result.message || '已点击生成但回执不明，请检查可灵历史，勿重复提交');
+        if(['failed','cancelled'].includes(result.status)) throw new Error(result.message || '可灵桥接失败');
+    }
+    throw new Error('未收到可灵插件回执，请检查 Chrome 插件连接和可灵页面');
+}
 function smartKlingConnectionNote(){
     const state = smartKlingCliState;
     if(state.loading) return '正在读取可灵账号模型…';
@@ -4573,7 +4617,7 @@ function isMiniMaxH3SmartSettings(source=settings){
     return Boolean(source && (['minimax-h3','youyun-h3'].includes(source.videoProvider) || (!source.videoProvider && source.videoModel === 'MiniMax H3')));
 }
 function h3SmartVideoResolutions(source=settings){
-    if(isYouyunH3SmartSettings(source)) return ['768P','1080P','2K','4K'];
+    if(isYouyunH3SmartSettings(source)) return ['768P','1080P','2K'];
     return [
         '0.2MP 21:9 - 672x288','0.3MP 21:9 - 896x384','0.5MP 21:9 - 1120x480',
         '0.2MP 16:9 - 608x352','0.3MP 16:9 - 736x416','0.4MP 16:9 - 864x480','0.5MP 16:9 - 960x544','0.6MP 16:9 - 1056x608',
@@ -10396,6 +10440,7 @@ function smartNodeHtml(node){
         }
     }
     const body = nodeBodyHtml(node, layout);
+    const videoInputPorts=smartVideoNodeInputPorts(node);
     const deleteBtn = isGroup ? '' : `<button class="mini-x node-delete" type="button" title="${escapeHtml(tr('smart.deleteNode'))}"><i data-lucide="trash-2"></i></button>`;
     const multiViewModeHtml = node.specialType === 'multi-view' ? `<div class="multi-view-mode-switch" role="group" aria-label="三视图模式"><button type="button" data-multi-view-mode="person" class="${smartMultiViewMode(node) === 'person' ? 'active' : ''}" aria-pressed="${smartMultiViewMode(node) === 'person'}">人物三视图</button><button type="button" data-multi-view-mode="building" class="${smartMultiViewMode(node) === 'building' ? 'active' : ''}" aria-pressed="${smartMultiViewMode(node) === 'building'}">建筑三视图</button></div>` : '';
     const hint = isSpecial ? '' : isSmartGroup ? '双击添加 · 拖入归组 · 选中后生成' : slotFailed ? escapeHtml(tr('smart.slotFailedHint')) : isPending ? escapeHtml(tr('smart.hintPending')) : (displayCount > 1 ? escapeHtml(tr('smart.hintMulti')) : displayCount ? escapeHtml(tr('smart.hintSingle')) : escapeHtml(tr('smart.hintEmpty')));
@@ -10408,7 +10453,7 @@ function smartNodeHtml(node){
         ${isCompactMember && (isPrompt || isLoop) ? '<div class="smart-group-member-grab" title="拖动移出分组"></div>' : ''}
         <div class="node-hint">${hint}</div>
         ${displayCount || node.pending || isQueued || isJimengPending || isPrompt || isLoop || isSmartGroup || isSpecial ? '<div class="node-resize-handle" data-resize="1"></div>' : ''}
-        ${node.specialType === 'linkfox-video' ? window.CanvasLinkfoxVideo.inputPorts(node).map((port,index,ports)=>`<div class="node-port port-in" data-port="in" data-input-role="${escapeAttr(port.role)}" data-role-label="${escapeAttr(port.label)}" style="top:${(index+1)*100/(ports.length+1)}%;" title="${escapeAttr(port.title)}"></div>`).join('') : node.specialType === 'film-storyboard' || node.specialType === 'film-video' || node.specialType === 'film-line-art' ? window.CanvasFilmNodes.inputPorts(node).map((port,index) => `<div class="node-port port-in film-role-port" data-port="in" data-input-role="${escapeAttr(port.role)}" data-role-label="${escapeAttr(port.label)}" style="--film-port-index:${index};" title="${escapeAttr(port.title)}"></div>`).join('') : node.specialType === 'pose-replicate' ? [['pose-reference','目标图片'],['target-image','服装参考'],['model-subject','模特主体'],['scene','场景'],['fabric-detail','面料细节']].map(([role,label], index) => `<div class="node-port port-in" data-port="in" data-input-role="${role}" data-role-label="${label}" style="--pose-port-index:${index};" aria-label="输入端口：${label}" title="连接${label}"></div>`).join('') : node.specialType === 'multi-view' ? smartMultiViewInputSlots(node).map(([role, label], index) => `<div class="node-port port-in multi-view-port" data-port="in" data-input-role="${escapeAttr(role)}" data-role-label="${escapeAttr(label)}" data-port-index="${index}" style="--multi-view-port-index:${index};--multi-view-port-top:${74 + index * 44}px" aria-label="${escapeAttr(`输入端口：${label}`)}" title="连接${escapeAttr(label)}"></div>`).join('') : '<div class="node-port port-in" data-port="in" title="input"></div>'}
+        ${node.specialType === 'linkfox-video' ? window.CanvasLinkfoxVideo.inputPorts(node).map((port,index,ports)=>`<div class="node-port port-in" data-port="in" data-input-role="${escapeAttr(port.role)}" data-role-label="${escapeAttr(port.label)}" style="top:${(index+1)*100/(ports.length+1)}%;" title="${escapeAttr(port.title)}"></div>`).join('') : node.specialType === 'film-storyboard' || node.specialType === 'film-video' || node.specialType === 'film-line-art' ? window.CanvasFilmNodes.inputPorts(node).map((port,index) => `<div class="node-port port-in film-role-port" data-port="in" data-input-role="${escapeAttr(port.role)}" data-role-label="${escapeAttr(port.label)}" style="--film-port-index:${index};" title="${escapeAttr(port.title)}"></div>`).join('') : node.specialType === 'pose-replicate' ? [['pose-reference','目标图片'],['target-image','服装参考'],['model-subject','模特主体'],['scene','场景'],['fabric-detail','面料细节']].map(([role,label], index) => `<div class="node-port port-in" data-port="in" data-input-role="${role}" data-role-label="${label}" style="--pose-port-index:${index};" aria-label="输入端口：${label}" title="连接${label}"></div>`).join('') : node.specialType === 'multi-view' ? smartMultiViewInputSlots(node).map(([role, label], index) => `<div class="node-port port-in multi-view-port" data-port="in" data-input-role="${escapeAttr(role)}" data-role-label="${escapeAttr(label)}" data-port-index="${index}" style="--multi-view-port-index:${index};--multi-view-port-top:${74 + index * 44}px" aria-label="${escapeAttr(`输入端口：${label}`)}" title="连接${escapeAttr(label)}"></div>`).join('') : videoInputPorts.length ? videoInputPorts.map((port,index)=>`<div class="node-port port-in video-role-port" data-port="in" data-input-role="${escapeAttr(port.role)}" data-role-label="${escapeAttr(port.label)}" style="--video-port-offset:${(index - (videoInputPorts.length - 1) / 2) * 36}px;" aria-label="${escapeAttr(`输入端口：${port.label}`)}" title="${escapeAttr(port.title)}"></div>`).join('') : '<div class="node-port port-in" data-port="in" title="input"></div>'}
         <div class="node-port port-out" data-port="out" title="output"></div>
     </div>`;
 }
@@ -12496,7 +12541,7 @@ function smartFilmPromptReferences(assets=[]){
         const url = ref?.url || ref?.path || ref;
         if(!url || typeof url !== 'string') return null;
         const kind = mediaKindForItem(ref);
-        return ['image','video'].includes(kind) ? {url, kind, label:item?.role || item?.inputRole || ref?.name || ''} : null;
+        return ['image','video','audio'].includes(kind) ? {url, kind, label:item?.role || item?.inputRole || ref?.name || ''} : null;
     }).filter(Boolean).filter((item,index,array) => array.findIndex(other => other.url === item.url) === index);
 }
 async function polishSmartVideoPrompt(node, prompt, refs=[], onProgress=null){
@@ -12506,10 +12551,13 @@ async function polishSmartVideoPrompt(node, prompt, refs=[], onProgress=null){
     const visionModel = resolveChatModel(node?.visionModel || '', visionProvider);
     const images = refs.filter(item => item.kind === 'image').map(item => item.url).slice(0,20);
     const videos = refs.filter(item => item.kind === 'video').map(item => item.url).slice(0,3);
+    const audios = refs.filter(item => item.kind === 'audio').map(item => item.url).slice(0,3);
     const labels = refs.filter(item => item.kind === 'image').slice(0,20).map((item,index) => `参考素材${index + 1}${item.label ? `：${item.label}` : ''}`);
+    const videoLabels = refs.filter(item => item.kind === 'video').slice(0,3).map((item,index) => `视频参考${index + 1}${item.label ? `：${item.label}` : ''}`);
+    const audioLabels = refs.filter(item => item.kind === 'audio').slice(0,3).map((item,index) => `音频参考${index + 1}${item.label ? `：${item.label}` : ''}`);
     const data = await submitSmartCanvasPromptTask('/api/canvas-prompt-polish-tasks', {
         prompt:text, provider:visionProvider, model:visionModel, video_provider:node?.apiProvider || node?.runSettings?.videoProvider || '', video_model:node?.model || node?.runSettings?.videoModel || '',
-        text_to_video:!images.length && !videos.length, images, image_labels:labels, videos,
+        text_to_video:!images.length && !videos.length && !audios.length, images, image_labels:labels, videos, video_labels:videoLabels, audios, audio_labels:audioLabels,
         web_search:node?.promptWebSearch === true,
         duration:Number(node?.duration || node?.runSettings?.videoDuration || 0) || null,
         aspect_ratio:node?.aspectRatio || node?.runSettings?.videoAspect || '',
@@ -16948,7 +16996,8 @@ function addConnection(fromId, toId, kind='flow', inputRole=''){
     const isFilmInput=Boolean(target && (target.specialType === 'film-storyboard' || target.specialType === 'film-video') && inputRole);
     const isLinkfoxInput=Boolean(target?.specialType === 'linkfox-video' && ['reference-image','last-frame'].includes(inputRole));
     const isLineArtInput=Boolean(target && target.specialType === 'film-line-art' && inputRole);
-    const isFilmInputAny=isFilmInput || isLineArtInput || isLinkfoxInput;
+    const isVideoReferenceInput=Boolean(target && smartVideoNodeInputPorts(target).some(port=>port.role===inputRole) && ['reference-video','reference-audio'].includes(inputRole));
+    const isFilmInputAny=isFilmInput || isLineArtInput || isLinkfoxInput || isVideoReferenceInput;
     const removedConnections = [];
     if(inputRole && !(target?.specialType === 'multi-view' && MULTI_VIEW_MULTI_INPUT_ROLES.has(inputRole)) && !isFilmInputAny) {
         canvas.connections = canvas.connections.filter(c => {
@@ -16980,7 +17029,17 @@ function connectInputNode(fromId, toId, inputRole=''){
             const hasPrompt = ['smart-prompt','smart-loop'].includes(from.type)
                 || (isSmartGroupNode(from) && promptTextItemsForNode(from).some(Boolean));
             if(!hasPrompt) return false;
+        } else if(to.specialType === 'film-video' && inputRole === 'reference-video'){
+            if(!imagesForNode(from).some(item => item?.url && mediaKindForItem(item) === 'video')) return false;
+        } else if(to.specialType === 'film-video' && inputRole === 'reference-audio'){
+            if(!imagesForNode(from).some(item => item?.url && mediaKindForItem(item) === 'audio')) return false;
         } else if(!imagesForNode(from).some(item => item?.url && mediaKindForItem(item) === 'image')) return false;
+    }
+    const videoInputPorts=smartVideoNodeInputPorts(to);
+    if(videoInputPorts.length && inputRole){
+        if(!videoInputPorts.some(port=>port.role===inputRole)) return false;
+        const expected=inputRole==='reference-video' ? 'video' : inputRole==='reference-audio' ? 'audio' : '';
+        if(expected && !imagesForNode(from).some(item=>item?.url && mediaKindForItem(item)===expected)) return false;
     }
     if(to.specialType === 'pose-replicate'){
         if(!['pose-reference','target-image','model-subject','scene','fabric-detail'].includes(inputRole)) return false;
@@ -19212,6 +19271,17 @@ async function runGeneration(){
     try {
         if(isApiLikeEngine(settings.engine) && settings.apiKind === 'video'){
             const outVideos = await runApiVideoGeneration(prompt, refs,settings,node);
+            if(outVideos.klingWebSubmitted){
+                if(branchNode){
+                    nodes=nodes.filter(item=>item.id!==branchNode.id);
+                    canvas.connections=(canvas.connections || []).filter(connection=>connection.from!==branchNode.id && connection.to!==branchNode.id);
+                } else {
+                    pendingNode.pending=0;pendingNode.running=false;pendingNode.runFinishedAt=nowMs();pendingNode.runElapsedMs=Math.max(0,pendingNode.runFinishedAt-Number(pendingNode.runStartedAt || pendingNode.runFinishedAt));pendingNode.generationSlots=[];
+                }
+                toast('已提交到可灵，可在可灵历史记录中查看生成进度');
+                if(sourceVisualState) restoreSourceVisualState(node, sourceVisualState);
+                clearPromptInput({preserveDraft:true});settings=previousSettings;render();scheduleSave();return;
+            }
             if(!outVideos.length) throw new Error(tr('smart.errNoOutVideos'));
             finalizePendingNode(pendingNode, outVideos, pendingMeta, 'video');
             if(sourceVisualState) restoreSourceVisualState(node, sourceVisualState);
@@ -19442,6 +19512,11 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNo
     try {
         const isKling = isKlingSmartSettings(runSettings);
         if(isKling){
+            if(videoRefsOnly(refs).length){
+                const bridgeNode=sourceNode || activeComposerNode() || selectedNode() || {id:''};
+                await submitSmartKlingWebDraft(bridgeNode,prompt,refs,runSettings);
+                const submitted=[];submitted.klingWebSubmitted=true;return submitted;
+            }
             if(!smartKlingCliState.authenticated || !smartKlingCliState.generationEnabled){
                 throw new Error(smartKlingConnectionNote());
             }
@@ -19468,7 +19543,7 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNo
         const trustedMode = Boolean(runSettings.videoTrustedAsset);
         const trustedSource = trustedMode ? (['library','cloud','manual'].includes(runSettings.videoTrustedSource) ? runSettings.videoTrustedSource : 'library') : 'none';
         // 仅「素材库链接」来源才走 asset:// 认证地址 + 后端可信素材路由；上传云端/手动网址走普通直链。
-        const useAssetUris = trustedSource === 'library';
+        const useAssetUris = !isH3 && trustedSource === 'library';
         const targetPlatform = videoProviderPlatform(runSettings.videoProvider || 'comfly');
         let mismatchedAsset = false;
         const effUrl = ref => {
@@ -19490,9 +19565,10 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNo
         });
         const manualVideo = manualSmartVideoLink(runSettings)?.url || '';
         const refVideos = isH3
-            ? videoRefsOnly(refs).map(ref => ref?.url).filter(Boolean).slice(0, 3)
+            ? (isYouyunH3SmartSettings(runSettings) ? videoRefsOnly(refs) : videoRefsOnly(refs).slice(0, 3)).map(ref => ref?.url).filter(Boolean)
             : manualVideo ? manualSmartMediaLinks(runSettings).map(item => item.url).filter(Boolean) : videoRefsOnly(uploadedRefs).map(ref => effUrl(ref)).filter(Boolean);
-        const refAudios = audioRefsOnly(uploadedRefs).map(ref => effUrl(ref)).filter(Boolean).slice(0, 3);
+        const sourceAudios = audioRefsOnly(isH3 ? refs : uploadedRefs);
+        const refAudios = (isYouyunH3SmartSettings(runSettings) ? sourceAudios : sourceAudios.slice(0, 3)).map(ref => effUrl(ref)).filter(Boolean);
         if(mismatchedAsset) toast('部分认证素材属于其它平台，已回退为普通素材。切换到对应平台的视频接口才能用 asset:// 认证地址。');
         const payload = {
             prompt,
@@ -19511,6 +19587,7 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNo
             camerafixed: Boolean(runSettings.videoCameraFixed),
             generate_audio: Boolean(runSettings.videoGenerateAudio),
             multimodal: Boolean(runSettings.videoMultimodal),
+            use_frame_roles: Boolean(runSettings.videoUseFrameRoles),
             trusted_asset: useAssetUris,
             steps: isH3
                 ? (Number.isFinite(Number(runSettings.videoSteps)) ? Number(runSettings.videoSteps) : 12)

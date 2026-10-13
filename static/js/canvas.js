@@ -7855,6 +7855,11 @@ function setImageEditMode(mode, userTouched=false){
     const prevImageEditMode = imageEditMode;
     if(mode !== 'brush') removeEditTextInlineEditor(true);
     imageEditMode = ['preview','crop','outpaint','mask','brush','resize','grid','cutout'].includes(mode) ? mode : 'crop';
+    const modal = document.getElementById('imageEditModal');
+    const actionContainer = modal.querySelector(imageEditMode === 'grid' ? '.image-edit-actions' : '.image-edit-head-end');
+    // 宫格切分时集中底部操作，复用原按钮以保留保存状态与关闭行为。
+    [modal.querySelector('[data-image-editor-close]'), document.getElementById('imageEditApplyBtn')].forEach(button => actionContainer.appendChild(button));
+    modal.querySelector('[data-image-editor-footer-close]').style.display = imageEditMode === 'grid' ? 'none' : '';
     const isCutout=imageEditMode==='cutout';
     document.getElementById('imageEditStage').style.display=isCutout?'none':'';
     document.getElementById('imageCutoutStage').style.display=isCutout?'block':'none';

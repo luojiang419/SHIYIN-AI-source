@@ -1960,7 +1960,7 @@ function smartNodeResizeLimits(node){
     node=node || {};
     const depthMapMinWidth=node.specialType === 'depth-map' ? 520 : 0;
     const depthMapMinHeight=node.specialType === 'depth-map' ? 560 : 0;
-    const multiViewMinHeight=node.specialType === 'multi-view' ? 780 : 0;
+    const multiViewMinHeight=node.specialType === 'multi-view' ? (smartMultiViewMode(node) === 'building' ? 780 : 1100) : 0;
     const specialLimits={
         'film-storyboard':[420,400],
         'film-line-art':[420,400],
@@ -2423,7 +2423,7 @@ function createMultiViewNode(point, sourceNode=null){
     const baseY = sourceRect ? sourceRect.y : (point?.y || 0) - 320;
     const node = {
         id:uid('multi-view'), type:'smart-image', specialType:'multi-view',
-        x:baseX, y:baseY, w:700, h:780, title:'创建三视图', images:[],
+        x:baseX, y:baseY, w:700, h:1100, title:'创建三视图', images:[],
         runSettings:settingsForStorage(normalizeSmartMultiViewSettings(sourceNode ? smartSettingsForNode(sourceNode) : settings)),
         multiViewMode:'person', multiViewStatus:'idle', multiViewInputs:[], multiViewOutputs:[], scale:MEDIA_NODE_DEFAULT_SCALE, created_at:Date.now(),
         buildingPrompt:'', buildingStage:'idle', buildingOutputs:[], buildingPlan:null, buildingErrors:{}, buildingPendingTasks:[], buildingInputSignature:'', buildingOutputNodeId:''
@@ -2552,7 +2552,9 @@ function multiViewBodyHtml(node){
     normalizeSmartMultiViewNode(node);
     const buildingMode = smartMultiViewMode(node) === 'building';
     const buildingBusy = buildingMode && window.CanvasBuildingMultiView?.isBusy(node);
-    const buildingControlDisabled = buildingBusy ? 'disabled' : '';
+    const buildingControlDisabled = buildingBusy || node.multiViewStatus === 'running' ? 'disabled' : '';
+    const outputPlan = window.CanvasBuildingMultiView.personOutputPlan(node);
+    const plannedCount = node.multiViewStatus === 'running' ? (node.multiViewRunIndices?.length || outputPlan.length) : outputPlan.length;
     const inputSlots = smartMultiViewInputSlots(node);
     const runSettings = smartMultiViewSettingsForNode(node);
     const inputs = multiViewConnections(node);
@@ -2561,7 +2563,7 @@ function multiViewBodyHtml(node){
     const outputCount = outputs.filter(Boolean).length;
     const status = buildingMode
         ? smartBuildingStatus(node, outputCount)
-        : node.multiViewStatus === 'running' ? `正在生成 ${Math.max(0, 5 - outputCount)} 张资产…` : node.multiViewStatus === 'error' ? (node.multiViewError || '生成失败，可重试') : outputCount >= 5 ? '5 张资产已生成' : '连接任意一张模特或产品图片后点击生成';
+        : node.multiViewStatus === 'running' ? `正在生成 ${Math.max(0, plannedCount - outputCount)} 张资产…` : node.multiViewStatus === 'error' ? (node.multiViewError || '生成失败，可重试') : outputCount > 0 ? `${outputCount} 张资产已生成` : '连接任意一张模特或产品图片后点击生成';
     const groupLabel = role => window.CanvasBuildingMultiView?.groupLabel(role) || (role.startsWith('model-') ? '模特主体' : role.startsWith('product-upper-') ? '上装' : role.startsWith('product-lower-') ? '下装' : '细节与配饰');
     const slots = inputSlots.map(([role, label, kind], index) => {
         const connectionCount = (canvas?.connections || []).filter(connection => connection.to === node.id && connection.inputRole === role && (connection.kind || 'flow') === 'input').length;
@@ -2569,17 +2571,17 @@ function multiViewBodyHtml(node){
         const detail = count ? (kind === 'prompt' ? '提示词已连接' : `${count} 张已连接`) : '可选输入';
         return `<div class="multi-view-slot-row" data-input-role="${escapeAttr(role)}" data-port-index="${index}"><span><small class="multi-view-slot-group">${escapeHtml(groupLabel(role))}</small><i data-lucide="${count ? 'circle-check' : 'circle-dashed'}"></i><strong>${escapeHtml(label)}</strong></span><b class="${count ? 'has-input' : ''}">${escapeHtml(detail)}</b></div>`;
     }).join('');
-    const outputPreview = outputs.some(Boolean) || node.multiViewStatus === 'running' ? `<div class="multi-view-output-grid">${Array.from({length:5}, (_, index) => {
+    const outputPreview = outputs.some(Boolean) || node.multiViewStatus === 'running' ? `<div class="multi-view-output-grid">${(buildingMode ? [0,1,2,3,4] : Array.from(new Set([...(node.multiViewRunIndices || []), ...outputs.map((item, index) => item ? index : null).filter(index => index != null)]))).map(index => {
         const item = outputs[index];
         const label = outputNames[index] || `视图 ${index + 1}`;
         return item
-            ? `<div class="multi-view-output-item"><img src="${escapeAttr(displayMediaUrl(item))}" alt="${escapeAttr(label)}" loading="lazy"><span>${escapeHtml(label)}</span></div>`
-            : `<div class="multi-view-output-item multi-view-output-placeholder">${node.multiViewStatus === 'running' ? '<div class="multi-view-placeholder-spinner"></div>' : '<i data-lucide="circle-alert"></i>'}<span>${escapeHtml(node.multiViewStatus === 'running' ? '正在生成…' : '生成失败')}</span></div>`;
+            ? `<div class="multi-view-output-item" data-multi-view-index="${index}"><img src="${escapeAttr(displayMediaUrl(item))}" alt="${escapeAttr(label)}" loading="lazy"><span>${escapeHtml(label)}</span></div>`
+            : `<div class="multi-view-output-item multi-view-output-placeholder" data-multi-view-index="${index}">${node.multiViewStatus === 'running' ? '<div class="multi-view-placeholder-spinner"></div>' : '<i data-lucide="circle-alert"></i>'}<span>${escapeHtml(node.multiViewStatus === 'running' ? '正在生成…' : '生成失败')}</span></div>`;
     }).join('')}</div>` : '';
-    const promptEditor = buildingMode ? `<label class="building-prompt"><span>建筑风格需求</span><textarea data-building-prompt placeholder="建筑类型、年代、材质、环境、真实感要求" ${buildingControlDisabled}>${escapeHtml(node.buildingPrompt || '')}</textarea></label>` : '';
+    const promptEditor = buildingMode ? `<label class="building-prompt"><span>建筑风格需求</span><textarea data-building-prompt placeholder="建筑类型、年代、材质、环境、真实感要求" ${buildingControlDisabled}>${escapeHtml(node.buildingPrompt || '')}</textarea></label>` : window.CanvasBuildingMultiView.personControlsHtml(node, escapeHtml);
     const summary = buildingMode
         ? '<div><strong>建筑多视图</strong><small>线稿锚定 · 四向建筑勘景资产</small></div><span>6 个输入 · 5 个输出槽</span>'
-        : '<div><strong>多视图节点</strong><small>输入端口按「模特 / 上装 / 下装 / 细节」对应</small></div><span>12 个输入 · 5 张输出</span>';
+        : '<div><strong>多视图节点</strong><small>输入端口按「模特 / 上装 / 下装 / 细节」对应</small></div><span>12 个输入 · 默认 1 张输出</span>';
     return `<div class="special-node multi-view-special" data-special-node="multi-view">
         <div class="multi-view-summary">${summary}</div>
         <div class="multi-view-input-list">${slots}</div>
@@ -2597,7 +2599,7 @@ function multiViewBodyHtml(node){
                 <select class="select-lite" data-multi-view-quality aria-label="生成质量" ${buildingControlDisabled}>
                     ${['auto','low','medium','high'].map(value => `<option value="${value}" ${runSettings.quality === value ? 'selected' : ''}>Q ${value === 'medium' ? 'med' : value}</option>`).join('')}
                 </select>
-                <span class="multi-view-fixed-output">${buildingMode ? '线稿 + 正 / 侧 / 背 / 顶' : '固定输出 1×16:9 + 1×3:4 + 3×9:16'}</span>
+                <span class="multi-view-fixed-output">${buildingMode ? '线稿 + 正 / 侧 / 背 / 顶' : '合并图 16:9 · 附加图按需生成'}</span>
             </div>
         </div>
         <div class="special-output-row multi-view-run-row"><span data-edit-status>${escapeHtml(status)}</span>${buildingMode ? smartBuildingActionsHtml(node) : `<button type="button" class="special-primary" data-special-action="run-multi-view" ${node.multiViewStatus === 'running' ? 'disabled' : ''}><i data-lucide="${node.multiViewStatus === 'running' ? 'loader-2' : 'sparkles'}"></i><span>${node.multiViewStatus === 'running' ? '生成中' : '生成三视图'}</span></button>`}</div>
@@ -3200,10 +3202,11 @@ function imageLayout(images, scale=1, node=null){
     if(node?.specialType === 'batch-generator') return {cols:1, rows:1, width:Math.max(400, Math.round(Number(node.w) || 440)), height:Math.max(470, Math.round(Number(node.h) || 520)), thumb:96, single:true};
     if(node?.specialType === 'multi-view') {
         const hasOutputs = (node.images || []).some(item => item?.url);
+        const minHeight = smartMultiViewMode(node) === 'building' ? 780 : 1100;
         const savedHeight = Number(node.h);
         const height = !hasOutputs && (!Number.isFinite(savedHeight) || [560, 680, 720].includes(savedHeight))
-            ? 780
-            : Math.max(780, savedHeight || 780);
+            ? minHeight
+            : Math.max(minHeight, savedHeight || minHeight);
         return {cols:1, rows:1, width:Math.max(620, Math.round(Number(node.w) || 700)), height, thumb:96, single:true};
     }
     if(node?.type === 'smart-group'){
@@ -11822,13 +11825,14 @@ function multiViewReferencePlan(view, refs, outputKind='view'){
     refs.accessories.forEach(item => push(item, 'accessory', '作为配饰细节参考'));
     return plan;
 }
-function multiViewPromptFor(view, refs, outputKind='view', referencePlan=[]){
+function multiViewPromptFor(view, refs, outputKind='view', referencePlan=[], extraPrompt=''){
     const angle = view === 'front' ? '正面' : view === 'side' ? '侧面' : '背面';
-    const common = '写实高级棚拍质感，统一中性柔光与自然阴影衰减，纯白无缝背景，主体完整清晰，画面保持干净的纯视觉摄影内容。';
+    const supplement = String(extraPrompt || '').trim();
+    const common = '写实高级棚拍质感，统一中性柔光与自然阴影衰减，纯白无缝背景，主体完整清晰，画面保持干净的纯视觉摄影内容。' + (supplement ? `用户补充要求：${supplement}。在保持参考主体身份及指定产品结构一致的前提下落实搭配要求，未提供参考的鞋子、配饰和服装可按文字补充；所有视图保持同一套搭配。` : '');
     const sourceRule = refs.modelAny && refs.productAny
         ? '同时保持模特身份与服装/产品结构严格一致。'
         : refs.modelAny
-            ? '服装结构仅取自模特参考中真实可见的外观与层次。'
+            ? '保持模特参考中可见服装的外观与层次，未指定部位可按用户补充要求搭配。'
             : '根据产品参考生成中性无脸展示，主体身份保持匿名。';
     const mapping = referencePlan.length
         ? `参考图对应关系（必须严格遵守，按提交顺序）：${referencePlan.map((ref, index) => `参考图${index + 1}「${ref.label}」${ref.instruction}`).join('；')}。`
@@ -12332,6 +12336,10 @@ async function generateSmartMultiView(node){
     if(!refs.modelAny && !refs.productAny){ toast('请至少连接一张模特或产品图片'); return; }
     const base = smartMultiViewSettingsForNode(node);
     if(!base.provider_id || !base.model){ toast('请先在 API 设置中配置图片生成模型'); return; }
+    const outputPlan = window.CanvasBuildingMultiView.personOutputPlan(node);
+    const extraPrompt = node.multiViewPrompt || '';
+    node.multiViewRunIndices = outputPlan.map(item => item.index);
+    node.multiViewError = '';
     const startedAt = nowMs();
     node.multiViewStatus = 'running'; node.images = []; node.multiViewOutputs = [null, null, null, null, null];
     render(); scheduleSave();
@@ -12341,7 +12349,7 @@ async function generateSmartMultiView(node){
         const taskLabel = outputKind === 'board' ? '三视图横板' : outputKind === 'detail' ? '独立细节图' : `${view}视图`;
         const [rw, rh] = ratio.split(':').map(value => Number(value));
         const runSettings = {...base, engine:'api', apiKind:'image', ratio:'custom', resolution:base.resolution || '2k', customRatio:ratio, customRatioWidth:rw, customRatioHeight:rh, customSize:'', customWidth:'', customHeight:'', quality:base.quality || 'high', count:1};
-        const submitted = await runApiGeneration(multiViewPromptFor(view, refs, outputKind, viewRefs), viewRefs, runSettings);
+        const submitted = await runApiGeneration(multiViewPromptFor(view, refs, outputKind, viewRefs, extraPrompt), viewRefs, runSettings);
         const taskId = submitted?.taskIds?.[0];
         if(!taskId) throw new Error(`${taskLabel}任务创建失败`);
         if(submitted.providerId){
@@ -12363,15 +12371,17 @@ async function generateSmartMultiView(node){
         return item;
     };
     try {
-        // 固定资产顺序：纯三视图横板、独立细节图、正面、侧面、背面。
-        const outputs = await Promise.all([taskFor('front', 'board', 0), taskFor('detail', 'detail', 1), taskFor('front', 'view', 2), taskFor('side', 'view', 3), taskFor('back', 'view', 4)]);
+        const settled = await Promise.allSettled(outputPlan.map(item => taskFor(item.view, item.outputKind, item.index)));
+        const outputs = settled.filter(item => item.status === 'fulfilled').map(item => item.value);
         node.images = outputs;
+        const failed = settled.filter(item => item.status === 'rejected');
+        if(failed.length) throw new Error(`${failed.length} 张生成失败，已保留 ${outputs.length} 张成功图片：${failed[0].reason?.message || '请重试'}`);
         node.multiViewStatus = 'done';
         node.multiViewRunAt = nowMs();
         node.multiViewElapsedMs = node.multiViewRunAt - startedAt;
         selectedId = node.id; selectedIds = []; selectedImage = {nodeId:node.id, index:0};
         render(); scheduleSave();
-        toast('三视图已生成 5 张资产');
+        toast(`三视图已生成 ${outputs.length} 张资产`);
     } catch(error){
         node.multiViewStatus = 'error';
         node.multiViewError = error.message || '三视图生成失败';
@@ -12669,6 +12679,22 @@ function bindSmartSpecialNode(el, node){
             render();
             scheduleSave();
         }));
+        const multiViewPrompt = el.querySelector('[data-multi-view-prompt]');
+        multiViewPrompt?.addEventListener('input', event => {
+            event.stopPropagation();
+            node.multiViewPrompt = event.target.value;
+            scheduleSave();
+        });
+        el.querySelectorAll('[data-multi-view-output]').forEach(control => {
+            control.addEventListener('mousedown', event => event.stopPropagation());
+            control.addEventListener('click', event => event.stopPropagation());
+            control.addEventListener('change', event => {
+                event.stopPropagation();
+                node.multiViewOptionalOutputs = Array.from(el.querySelectorAll('[data-multi-view-output]:checked'), input => input.dataset.multiViewOutput);
+                render();
+                scheduleSave();
+            });
+        });
         const buildingPrompt = el.querySelector('[data-building-prompt]');
         const fitBuildingPrompt = () => fitAutoTextNode(node, el, [buildingPrompt], {minLines:3});
         buildingPrompt?.addEventListener('input', event => {
@@ -12693,7 +12719,7 @@ function bindSmartSpecialNode(el, node){
         const model = el.querySelector('[data-multi-view-model]');
         const resolution = el.querySelector('[data-multi-view-resolution]');
         const quality = el.querySelector('[data-multi-view-quality]');
-        [provider, model, resolution, quality, buildingPrompt].filter(Boolean).forEach(control => {
+        [provider, model, resolution, quality, buildingPrompt, multiViewPrompt].filter(Boolean).forEach(control => {
             control.addEventListener('mousedown', event => event.stopPropagation());
             control.addEventListener('click', event => event.stopPropagation());
         });

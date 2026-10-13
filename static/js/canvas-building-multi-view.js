@@ -42,6 +42,24 @@
         BUILDING_STAGES.VIEWS_GENERATING
     ]);
     const ALL_INPUT_SLOTS = Object.freeze([...PERSON_INPUT_SLOTS, ...BUILDING_INPUT_SLOTS]);
+    const PERSON_OUTPUT_PLAN = Object.freeze([
+        {key:'board', label:'合并三视图横板', view:'front', outputKind:'board', index:0},
+        {key:'detail', label:'细节图', view:'detail', outputKind:'detail', index:1},
+        {key:'front', label:'正面单图', view:'front', outputKind:'view', index:2},
+        {key:'side', label:'侧面单图', view:'side', outputKind:'view', index:3},
+        {key:'back', label:'背面单图', view:'back', outputKind:'view', index:4}
+    ]);
+
+    function personOutputPlan(node){
+        const selected = Array.isArray(node?.multiViewOptionalOutputs) ? node.multiViewOptionalOutputs : [];
+        return PERSON_OUTPUT_PLAN.filter(item => item.index === 0 || selected.includes(item.key));
+    }
+    function personControlsHtml(node, escapeHtml){
+        const disabled = isBusy(node) ? 'disabled' : '';
+        const selected = personOutputPlan(node);
+        return `<label class="multi-view-prompt"><span>补充提示词（可选）</span><textarea data-multi-view-prompt placeholder="例如：搭配白色运动鞋和黑色手提包，外套敞开，三栏穿搭保持一致。" ${disabled}>${escapeHtml(node.multiViewPrompt || '')}</textarea><small>用于本次所有输出，可描述服装搭配、鞋子、配饰和姿态。</small></label>
+            <fieldset class="multi-view-output-options" ${disabled}><legend>输出计划 · 本次 ${selected.length} 张</legend><div class="multi-view-board-note">默认生成：正面 / 侧面 / 背面合成一张 16:9 图片</div><div class="multi-view-option-list">${PERSON_OUTPUT_PLAN.slice(1).map(item => `<label><input type="checkbox" data-multi-view-output="${item.key}" ${selected.includes(item) ? 'checked' : ''}><span>${item.label}</span></label>`).join('')}</div><small>附加图片勾选后才生成，每项增加 1 张。</small></fieldset>`;
+    }
 
     function mode(node){
         return node?.multiViewMode === MODES.BUILDING ? MODES.BUILDING : MODES.PERSON;
@@ -49,6 +67,8 @@
     function normalizeNode(node){
         if(!node) return node;
         node.multiViewMode = mode(node);
+        if(typeof node.multiViewPrompt !== 'string') node.multiViewPrompt = '';
+        node.multiViewOptionalOutputs = personOutputPlan(node).slice(1).map(item => item.key);
         if(typeof node.buildingPrompt !== 'string') node.buildingPrompt = '';
         if(!Object.values(BUILDING_STAGES).includes(node.buildingStage)) node.buildingStage = BUILDING_STAGES.IDLE;
         if(!Array.isArray(node.multiViewOutputs)) node.multiViewOutputs = node.multiViewMode === MODES.PERSON && Array.isArray(node.generatedOutputs) ? [...node.generatedOutputs] : [];
@@ -178,6 +198,9 @@
     window.CanvasBuildingMultiView = Object.freeze({
         MODES,
         PERSON_INPUT_SLOTS,
+        PERSON_OUTPUT_PLAN,
+        personOutputPlan,
+        personControlsHtml,
         BUILDING_INPUT_SLOTS,
         BUILDING_OUTPUT_SLOTS,
         BUILDING_STAGES,

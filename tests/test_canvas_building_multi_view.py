@@ -61,7 +61,7 @@ def test_prompt_ports_only_accept_prompt_sources_and_inactive_connections_are_hi
 
 
 def test_shared_script_and_building_styles_are_loaded_by_both_canvases():
-    script = 'src="/static/js/canvas-building-multi-view.js?v=2026.08.22.building-mode.3"'
+    script = 'src="/static/js/canvas-building-multi-view.js?v=2026.08.22.building-mode.3&multi-view=20261013.1"'
     assert script in CANVAS_HTML
     assert script in SMART_HTML
     # 构建缓存版本会随发布日递增，检查固定资源签名和 rev 参数即可，
@@ -177,7 +177,7 @@ def test_smart_building_input_signature_invalidates_stale_confirmations_and_busy
     assert "function smartBuildingInputSignature(node" in SMART_JS
     assert "smartBuildingAssertInputStable(node)" in SMART_JS
     assert "建筑参考图或提示词在生成过程中发生变化" in SMART_JS
-    assert "const buildingControlDisabled = buildingBusy ? 'disabled' : '';" in SMART_JS
+    assert "const buildingControlDisabled = buildingBusy || node.multiViewStatus === 'running' ? 'disabled' : '';" in SMART_JS
     assert "node.buildingPlan = null;" in SMART_JS
 
 

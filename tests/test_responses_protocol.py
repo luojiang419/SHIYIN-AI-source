@@ -1,8 +1,9 @@
 import asyncio
 import json
+import ssl
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,6 +49,18 @@ class FakeStreamContext:
 
     async def __aexit__(self, exc_type, exc, tb):
         return False
+
+
+class TLSFailingResponse(FakeResponse):
+    def __init__(self, error):
+        super().__init__(200, headers={"content-type": "text/event-stream"})
+        self.error = error
+
+    def aiter_lines(self):
+        async def iterator():
+            yield 'data: {"type":"response.created","response":{"status":"in_progress"}}'
+            raise self.error
+        return iterator()
 
 
 class FakeAsyncClient:
@@ -515,6 +528,85 @@ class ResponsesProtocolTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 502)
         self.assertIn("连续 2 次", str(raised.exception.detail))
         self.assertIn("已自动重试 1 次", str(raised.exception.detail))
+
+    def test_raw_tls_stream_failure_retries_with_a_new_client(self):
+        failed = FakeAsyncClient(post_responses=[TLSFailingResponse(
+            ssl.SSLError(1, "[SSL: DECRYPTION_FAILED_OR_BAD_RECORD_MAC] bad record mac"),
+        )])
+        recovered = FakeAsyncClient(post_responses=[FakeResponse(200, stream_lines=[
+            'data: {"type":"response.output_text.delta","delta":"解析已恢复"}',
+            'data: {"type":"response.completed","response":{"status":"completed"}}',
+        ])])
+        transport = {"provider": {"id": "ecommerce-vision"}, "protocol": "responses",
+                     "url": "https://relay.test/v1/responses", "headers": {}, "model": "vision"}
+        with patch.object(self.main.httpx, "AsyncClient", side_effect=[failed, recovered]) as factory, \
+             patch.object(self.main.asyncio, "sleep", new_callable=AsyncMock), \
+             patch.object(self.main, "log_net_error") as log:
+            result = asyncio.run(self.main.request_llm_json(
+                transport, [{"role": "user", "content": "分析图片"}], retry_524=1,
+            ))
+        self.assertEqual(result["output_text"], "解析已恢复")
+        self.assertEqual(factory.call_count, 2)
+        self.assertEqual(len(failed.requests), 1)
+        self.assertEqual(len(recovered.requests), 1)
+        self.assertEqual(log.call_args.kwargs["url"], transport["url"])
+
+    def test_persistent_raw_tls_failure_stops_at_retry_budget(self):
+        transport = {"provider": {"id": "ecommerce-vision"}, "protocol": "responses",
+                     "url": "https://relay.test/v1/responses", "headers": {}, "model": "vision"}
+        clients = [FakeAsyncClient(post_responses=[TLSFailingResponse(ssl.SSLError(1, "bad record mac"))])
+                   for _ in range(3)]
+        with patch.object(self.main.httpx, "AsyncClient", side_effect=clients) as factory, \
+             patch.object(self.main.asyncio, "sleep", new_callable=AsyncMock) as sleep, \
+             patch.object(self.main, "log_net_error"):
+            with self.assertRaises(self.main.HTTPException) as raised:
+                asyncio.run(self.main.request_llm_json(transport, [], retry_524=20))
+        self.assertEqual(factory.call_count, 3)
+        self.assertEqual(sleep.await_count, 2)
+        self.assertEqual(raised.exception.status_code, 502)
+        self.assertIn("TLS/SSL", raised.exception.detail)
+        self.assertIn("已自动重试 2 次", raised.exception.detail)
+        self.assertNotIn("解析上游响应失败", raised.exception.detail)
+
+    def test_raw_certificate_verification_error_is_not_retried(self):
+        transport = {"provider": {}, "protocol": "responses",
+                     "url": "https://relay.test/v1/responses", "headers": {}, "model": "vision"}
+        client = FakeAsyncClient(post_responses=[TLSFailingResponse(
+            ssl.SSLCertVerificationError(1, "certificate verify failed"),
+        )])
+        with patch.object(self.main.httpx, "AsyncClient", return_value=client) as factory, \
+             patch.object(self.main.asyncio, "sleep", new_callable=AsyncMock) as sleep, \
+             patch.object(self.main, "log_net_error"):
+            with self.assertRaises(self.main.HTTPException) as raised:
+                asyncio.run(self.main.request_llm_json(transport, [], retry_524=2))
+        self.assertEqual(factory.call_count, 1)
+        sleep.assert_not_awaited()
+        self.assertIn("证书校验失败", raised.exception.detail)
+
+    def test_chat_completions_raw_tls_failure_uses_same_retry_path(self):
+        failed = FakeAsyncClient()
+        failed.post = AsyncMock(side_effect=ssl.SSLError(1, "bad record mac"))
+        recovered = FakeAsyncClient(post_responses=[FakeResponse(200, {"choices": []})])
+        transport = {"provider": {}, "protocol": "chat_completions",
+                     "url": "https://relay.test/v1/chat/completions", "headers": {}, "model": "vision"}
+        with patch.object(self.main.httpx, "AsyncClient", side_effect=[failed, recovered]), \
+             patch.object(self.main.asyncio, "sleep", new_callable=AsyncMock), \
+             patch.object(self.main, "log_net_error"):
+            result = asyncio.run(self.main.request_llm_json(transport, [], retry_524=1))
+        self.assertEqual(result, {"choices": []})
+        failed.post.assert_awaited_once()
+        self.assertEqual(len(recovered.requests), 1)
+
+    def test_cancelled_stream_is_not_retried(self):
+        transport = {"provider": {}, "protocol": "responses",
+                     "url": "https://relay.test/v1/responses", "headers": {}, "model": "vision"}
+        client = FakeAsyncClient(post_responses=[TLSFailingResponse(asyncio.CancelledError())])
+        with patch.object(self.main.httpx, "AsyncClient", return_value=client) as factory, \
+             patch.object(self.main.asyncio, "sleep", new_callable=AsyncMock) as sleep:
+            with self.assertRaises(asyncio.CancelledError):
+                asyncio.run(self.main.request_llm_json(transport, [], retry_524=2))
+        self.assertEqual(factory.call_count, 1)
+        sleep.assert_not_awaited()
 
 
 if __name__ == "__main__":

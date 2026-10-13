@@ -13,6 +13,7 @@ const path=require('node:path');
   const tasks=new Map();let latest;let count=0;
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const story={version:process.env.LOOKBOOK_STORY_TEST_VERSION||'lookbook-editorial-story-v3',source_signature:'ui-signature',title:'并肩赴约',ad_brief:'《并肩赴约》\n故事：门口等待同伴，沿台阶走下，在街角并肩同行。\n立意：自然穿着与从等待到同行的松弛情绪。\n服装展示：侧背剪裁、露腰系带结构、走动的面料垂坠。\n摄影意图：门内侧拍、台阶低位、街角侧后观察，机位为服装服务。'};
+  const planning={lookbook_plan:'保留已完成的分镜方案',lookbook_bible:{wardrobe:'原造型'},lookbook_shot_cards:[{index:1,beat:'街角同行'}]};
   await page.route('**/api/ecommerce/tasks',async route=>{
     if(route.request().method()!=='POST')return route.continue();
     const payload=route.request().postDataJSON();
@@ -24,6 +25,7 @@ const path=require('node:path');
     if(!item)return route.continue();
     const options={...item.payload.options};
     if(item.ready)Object.assign(options,{lookbook_story:story,lookbook_context_signature:'ui-signature'});
+    if(item.planned)Object.assign(options,planning);
     await route.fulfill({json:{id,status:item.status,error:item.status==='failed'?'测试：第二阶段失败，故事保留':'',progress_status:item.ready?'故事已完成，正在编写服装展示与多机位提示词…':'正在综合参考图，构思以服装为主的故事与立意…',options,request:{...item.payload,options}}});
   });
   try{
@@ -66,6 +68,8 @@ const path=require('node:path');
     await page.waitForFunction(()=>document.querySelector('[data-lookbook-field="lookbookPrompt"]')?.value.includes('并肩赴约'));
     assert.equal(await input().inputValue(),story.ad_brief);
     assert.equal(await page.evaluate(()=>CanvasLookbookNode.sourceInstruction(nodes.find(n=>n.id==='wardrobe-lookbook'))),'');
+    latest.planned=true;
+    await page.waitForFunction(()=>nodes.find(n=>n.id==='wardrobe-lookbook')?.lookbookShotCards?.length===1);
     await page.screenshot({path:path.join(output,'story-backfilled.png')});
     latest.status='failed';
     await page.waitForFunction(()=>nodes.find(n=>n.id==='wardrobe-lookbook')?.runStatus==='failed');
@@ -73,10 +77,16 @@ const path=require('node:path');
     await page.reload();
     await page.waitForFunction(()=>document.querySelector('[data-lookbook-field="lookbookPrompt"]')?.value.includes('并肩赴约'));
     assert.equal(await input().inputValue(),story.ad_brief);
+    assert.deepEqual(await page.evaluate(()=>{
+      const node=nodes.find(n=>n.id==='wardrobe-lookbook');
+      return {lookbook_plan:node.lookbookPlan,lookbook_bible:node.lookbookBible,lookbook_shot_cards:node.lookbookShotCards};
+    }),planning);
     // 下一次任务返回期间编辑文本，不得覆盖；原始故事仍存在任务响应。
     await page.locator('[data-lookbook-run]').click();
     await page.waitForFunction(()=>nodes.find(n=>n.id==='wardrobe-lookbook')?.ecomTaskId==='ui-story-2');
     assert.equal(latest.payload.options.instruction,'');
+    assert.deepEqual(latest.payload.options.lookbook_bible,planning.lookbook_bible);
+    assert.deepEqual(latest.payload.options.lookbook_shot_cards,planning.lookbook_shot_cards);
     await input().fill('用户新要求：保留白色两件式，安静优雅地走过街角');
     latest.ready=true;
     await page.waitForFunction(()=>nodes.find(n=>n.id==='wardrobe-lookbook')?.lookbookStoryNotice?.includes('未被覆盖'));
@@ -104,7 +114,7 @@ const path=require('node:path');
     },story);
     assert.deepEqual(checks,{stale:false,composing:false,applied:true});
     assert.deepEqual(errors,[]);
-    const result={status:'passed',defaultWorkflow:defaults,apiCalls:'mocked; no paid generation',realPersistence:true,backfillWhileFocused:true,failedStageRetainsStory:true,reloadRestoresStory:true,originalInstructionPreserved:true,editedInputPreserved:true,restoreOriginal:true,staleTaskBlocked:true,compositionBlocked:true,pageErrors:errors};
+    const result={status:'passed',defaultWorkflow:defaults,apiCalls:'mocked; no paid generation',realPersistence:true,backfillWhileFocused:true,failedStageRetainsStory:true,reloadRestoresStory:true,failedGenerationRetainsPlanning:true,retrySubmitsCachedPlanning:true,originalInstructionPreserved:true,editedInputPreserved:true,restoreOriginal:true,staleTaskBlocked:true,compositionBlocked:true,pageErrors:errors};
     fs.writeFileSync(path.join(output,'verification.json'),JSON.stringify(result,null,2));
     console.log(JSON.stringify(result));
   }catch(error){

@@ -162,17 +162,32 @@
     function sourceInstruction(node){
         return node.lookbookStory?.ad_brief === node.lookbookPrompt ? String(node.lookbookStoryInput || '') : String(node.lookbookPrompt || '');
     }
+    function applyPlanningCheckpoint(node,options){
+        let changed=false;
+        const fields={lookbookReferenceAnalysis:'lookbook_reference_analysis',lookbookPlan:'lookbook_plan',lookbookBible:'lookbook_bible',lookbookShotCards:'lookbook_shot_cards',lookbookLayoutIntent:'lookbook_layout_intent'};
+        for(const [field,key] of Object.entries(fields)){
+            const value=options[key];
+            if(value==null || value==='' || (Array.isArray(value)&&!value.length))continue;
+            if(JSON.stringify(node[field])===JSON.stringify(value))continue;
+            node[field]=value;changed=true;
+        }
+        return changed;
+    }
     function applyStoryResult(node,taskId,task,pending){
         const options=task?.options?.lookbook_story ? task.options : (task?.request?.options || {});
         const story=options.lookbook_story;
         if(!story?.ad_brief || !story.source_signature || !['lookbook-wardrobe-story-v1','lookbook-editorial-story-v2','lookbook-editorial-story-v3'].includes(story.version))return false;
         if(node.lookbookActiveRunId!==pending?.lookbookGroupId || node.ecomTaskId!==taskId)return false;
-        if(node.lookbookStoryAppliedTaskId===taskId || composingNodes.has(node))return false;
-        if(Number(node.lookbookInputRevision||0)!==Number(pending.lookbookInputRevision) || node.lookbookPrompt!==pending.lookbookPromptAtStart){
+        if(composingNodes.has(node))return false;
+        const alreadyApplied=node.lookbookStoryAppliedTaskId===taskId;
+        const expectedPrompt=alreadyApplied?String(story.ad_brief):pending.lookbookPromptAtStart;
+        if(Number(node.lookbookInputRevision||0)!==Number(pending.lookbookInputRevision) || node.lookbookPrompt!==expectedPrompt){
             const notice='本次故事已保存在任务中；你已修改输入，当前需求未被覆盖。';
             if(node.lookbookStoryNotice===notice)return false;
             node.lookbookStoryNotice=notice; return true;
         }
+        // 分镜完成就保存检查点；后续生图失败也可复用，不等最终成功。
+        if(alreadyApplied)return applyPlanningCheckpoint(node,options);
         node.lookbookStory=story;
         node.lookbookAutoDecision=options.lookbook_auto_decision || {};
         node.lookbookStoryInput=String(options.instruction||'');
@@ -185,6 +200,7 @@
         if(options.lookbook_cell_aspect_ratio||request.aspect_ratio)node.aspectRatio=String(options.lookbook_cell_aspect_ratio||request.aspect_ratio);
         if(request.resolution)node.resolution=String(request.resolution);
         if(request.quality)node.quality=String(request.quality);
+        applyPlanningCheckpoint(node,options);
         return true;
     }
     async function choose(style){

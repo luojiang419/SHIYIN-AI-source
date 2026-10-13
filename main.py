@@ -16,6 +16,7 @@ import subprocess
 import time
 import traceback
 import shutil
+import ssl
 import asyncio
 import sqlite3
 import logging
@@ -6631,26 +6632,27 @@ async def request_responses_stream_json(client, transport, body, on_text_delta=N
 
 async def request_llm_json(transport, messages, retry_524=2, on_text_delta=None):
     """执行一次文本请求；Responses 使用 SSE，旧协议保持原有 JSON POST。"""
-    async with httpx.AsyncClient(timeout=AI_REQUEST_TIMEOUT) as client:
-        use_responses_stream = str(transport.get("protocol") or "").strip().lower() == "responses"
-        body = build_llm_request_body(transport, messages, stream=use_responses_stream)
+    use_responses_stream = str(transport.get("protocol") or "").strip().lower() == "responses"
+    body = build_llm_request_body(transport, messages, stream=use_responses_stream)
+    try:
+        body_size = len(json.dumps(body, ensure_ascii=False, separators=(",", ":")))
+    except Exception:
+        body_size = 0
+    print(
+        f"[llm-request] provider={(transport.get('provider') or {}).get('id', '')} "
+        f"model={transport.get('model', '')} protocol={transport.get('protocol', '')} "
+        f"bytes={body_size} tools={len(body.get('tools') or [])} stream={use_responses_stream}",
+        flush=True,
+    )
+    response = None
+    # 部分兼容 Responses 的代理在大尺寸视觉请求上会偶发返回 Cloudflare 524、
+    # 网络中断或 HTTP 200 空流。它们都没有可交付结果，短暂退避后重试；
+    # 鉴权、参数等其他 HTTP 状态仍直接返回，避免无意义重复请求。
+    retry_limit = max(0, min(2, int(retry_524 or 0)))
+    for attempt in range(retry_limit + 1):
         try:
-            body_size = len(json.dumps(body, ensure_ascii=False, separators=(",", ":")))
-        except Exception:
-            body_size = 0
-        print(
-            f"[llm-request] provider={(transport.get('provider') or {}).get('id', '')} "
-            f"model={transport.get('model', '')} protocol={transport.get('protocol', '')} "
-            f"bytes={body_size} tools={len(body.get('tools') or [])} stream={use_responses_stream}",
-            flush=True,
-        )
-        response = None
-        # 部分兼容 Responses 的代理在大尺寸视觉请求上会偶发返回 Cloudflare 524、
-        # 网络中断或 HTTP 200 空流。它们都没有可交付结果，短暂退避后重试；
-        # 鉴权、参数等其他 HTTP 状态仍直接返回，避免无意义重复请求。
-        retry_limit = max(0, min(2, int(retry_524 or 0)))
-        for attempt in range(retry_limit + 1):
-            try:
+            # TLS 失败后丢弃连接池，每次重试创建独立连接。
+            async with httpx.AsyncClient(timeout=AI_REQUEST_TIMEOUT) as client:
                 if use_responses_stream:
                     return await request_responses_stream_json(
                         client, transport, body, on_text_delta=on_text_delta
@@ -6660,60 +6662,79 @@ async def request_llm_json(transport, messages, retry_524=2, on_text_delta=None)
                     headers=transport["headers"],
                     json=body,
                 )
-            except ResponsesTransientOutputError as exc:
-                if attempt >= retry_limit:
-                    raise HTTPException(
-                        status_code=502,
-                        detail=(
-                            f"Responses 上游连续 {attempt + 1} 次未返回完整有效文本，"
-                            f"已自动重试 {retry_limit} 次，请稍后重试。"
-                        ),
-                    ) from exc
-                print(
-                    f"[llm-retry] transient Responses output, retry={attempt + 1}/{retry_limit} "
-                    f"model={transport.get('model', '')} error={exc}",
-                    flush=True,
-                )
-                await asyncio.sleep(1.5 * (attempt + 1))
-                continue
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code != 524 or attempt >= retry_limit:
-                    raise
-                print(
-                    f"[llm-retry] upstream 524, retry={attempt + 1}/{retry_limit} model={transport.get('model', '')} "
-                    f"provider={(transport.get('provider') or {}).get('id', '')} stream={use_responses_stream}",
-                    flush=True,
-                )
-                await asyncio.sleep(1.5 * (attempt + 1))
-                continue
-            except httpx.HTTPError as exc:
-                if attempt >= retry_limit:
-                    raise HTTPException(
-                        status_code=504,
-                        detail=(
-                            "连接 AI助手视觉上游失败，未收到有效响应。"
-                            f"已自动重试 {retry_limit} 次（{type(exc).__name__}），请检查网络或稍后重试。"
-                        ),
-                    ) from exc
-                print(
-                    f"[llm-retry] upstream network error, retry={attempt + 1}/{retry_limit} "
-                    f"model={transport.get('model', '')} error={type(exc).__name__} stream={use_responses_stream}",
-                    flush=True,
-                )
-                await asyncio.sleep(1.5 * (attempt + 1))
-                continue
-            if response.status_code != 524 or attempt >= retry_limit:
-                break
+        except ResponsesTransientOutputError as exc:
+            if attempt >= retry_limit:
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        f"Responses 上游连续 {attempt + 1} 次未返回完整有效文本，"
+                        f"已自动重试 {retry_limit} 次，请稍后重试。"
+                    ),
+                ) from exc
             print(
-                f"[llm-retry] upstream 524, retry={attempt + 1}/{retry_limit} model={transport.get('model', '')} "
-                f"provider={(transport.get('provider') or {}).get('id', '')}",
+                f"[llm-retry] transient Responses output, retry={attempt + 1}/{retry_limit} "
+                f"model={transport.get('model', '')} error={exc}",
                 flush=True,
             )
             await asyncio.sleep(1.5 * (attempt + 1))
-        response.raise_for_status()
-        if not response.content:
-            raise HTTPException(status_code=502, detail="上游接口返回了空响应")
-        return response.json()
+            continue
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 524 or attempt >= retry_limit:
+                raise
+            print(
+                f"[llm-retry] upstream 524, retry={attempt + 1}/{retry_limit} model={transport.get('model', '')} "
+                f"provider={(transport.get('provider') or {}).get('id', '')} stream={use_responses_stream}",
+                flush=True,
+            )
+            await asyncio.sleep(1.5 * (attempt + 1))
+            continue
+        except (httpx.HTTPError, ssl.SSLError) as exc:
+            log_net_error(
+                f"分析上游 网络/TLS错误 provider={(transport.get('provider') or {}).get('id', '')} "
+                f"model={transport.get('model', '')} attempt={attempt + 1}/{retry_limit + 1}",
+                exc, url=transport["url"],
+            )
+            if isinstance(exc, ssl.SSLCertVerificationError):
+                raise HTTPException(
+                    status_code=502,
+                    detail="分析上游 TLS 证书校验失败，请检查接口地址、系统证书或代理的 HTTPS 设置。",
+                ) from exc
+            if isinstance(exc, ssl.SSLError) and attempt >= retry_limit:
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "连接分析上游时发生 TLS/SSL 通信错误，未收到完整有效响应。"
+                        f"已自动重试 {retry_limit} 次（{type(exc).__name__}），"
+                        "请检查代理线路或稍后重试。"
+                    ),
+                ) from exc
+            if attempt >= retry_limit:
+                raise HTTPException(
+                    status_code=504,
+                    detail=(
+                        "连接 AI助手视觉上游失败，未收到有效响应。"
+                        f"已自动重试 {retry_limit} 次（{type(exc).__name__}），请检查网络或稍后重试。"
+                    ),
+                ) from exc
+            print(
+                f"[llm-retry] upstream network error, retry={attempt + 1}/{retry_limit} "
+                f"model={transport.get('model', '')} error={type(exc).__name__} stream={use_responses_stream}",
+                flush=True,
+            )
+            await asyncio.sleep(1.5 * (attempt + 1))
+            continue
+        if response.status_code != 524 or attempt >= retry_limit:
+            break
+        print(
+            f"[llm-retry] upstream 524, retry={attempt + 1}/{retry_limit} model={transport.get('model', '')} "
+            f"provider={(transport.get('provider') or {}).get('id', '')}",
+            flush=True,
+        )
+        await asyncio.sleep(1.5 * (attempt + 1))
+    response.raise_for_status()
+    if not response.content:
+        raise HTTPException(status_code=502, detail="上游接口返回了空响应")
+    return response.json()
 
 def log_net_error(context, exc, url=""):
     """把网络请求异常的完整链路（含底层 SSL/socket 原因）打到控制台，方便排查 VPN/代理问题。

@@ -1,6 +1,37 @@
 # Lookbook 两阶段故事方案与真实案例报告
 
-## 2026-09-15 默认节点集成（当前）
+## 2026-10-13 摄影意图自主创作优化（当前）
+
+状态：本轮源码优化与验证完成，已纳入专业与艺术摄影方法；户外样片通过，棚拍样片的版式与保真仍未达标，明确保留限制。
+下一步：需要部署时按任务175发布后端及前端热更新；若继续处理棚拍宫格，需解决图片模型对等分排版与参考结构的执行稳定性，不重新引入固定摄影配方。
+TODO：本轮实现无剩余项；棚拍样片不作为验收通过案例。
+最近验证：最终代码208项相关测试通过；Edge真实页面v2/v3故事回填、刷新持久化、编辑保护、恢复原文、过期任务与输入法保护通过，页面错误0；Python/JS语法与diff检查通过。
+branch：`fix/lookbook-adaptive-photography`；本节与实现同次提交`fix(lookbook): enable adaptive artistic photography planning`。当天 GitHub 同步标记已存在，仅本地提交；未发布热更新。
+阻塞：无实现阻塞；图片生成及视觉模型误判见下方限制。保护任务235及发布工具等其他工作。
+
+验收：开启大胆时尚不自动要求广角或鱼眼；不同输入可采用不同摄影方法与环境光；用户明确光学要求继续校验；本次摄影意图传至最终生图；旧派生方案失效且新故事可回填；不增加固定镜头顺序或额外模型调用。
+
+### 本轮实现与专业方法依据
+
+- 根因是默认创作指令、分镜光学校验、编译和质检重复规定近距离广角；不是一段字面中文模板。取消默认wide与0.7m配额，仅对用户明确光学要求执行校验，商品优先与镜头去重保留。
+- 故事阶段从输入比较不同摄影方向，再选择本次观点；camera_intent贯通最终生图。不强制全身/脸部/摸衣料组合，也不强制主推丹宁靠近镜头，画面类型与观察距离按观点选型。故事v3/导演revision使旧派生缓存失效，前端兼容v1/v2/v3回填，不改用户主动关闭选项。
+- 新增`canvas_core/lookbook_photography.py`：雕塑形体与留白、远距压缩与层叠、建筑尺度对话、反射与双重观看、色块与图形碰撞、身体书法与瞬间悬停、时间痕迹与选择性清晰、材质地形与触感、环境亲密视点、俯视空间秩序、观察式片段、形式呼应与系列节奏。每种均注明适用依据、执行方法和误用边界；允许库外创作，不随机抽签或固定轮换，不将整个知识库塞进生图。
+- 两类导演镜头字段支持`photographic_role`、`camera_reason`、`capture_method`及`camera.focus_strategy`，最终编译保留具体摄影决定；终审允许合理留白、压缩、柔光和有意动态痕迹，同时检查商品可读性与反射合理性。
+- 方法为结合资料与项目需求的执行建议，不是来源逐字引用或摄影师作品复刻。研究依据：[V&A时尚摄影历史](https://www.vam.ac.uk/articles/100-years-of-fashion-photography)、[The Met / Irving Penn](https://www.metmuseum.org/exhibitions/listings/2017/irving-penn-centennial)、[Irving Penn Foundation图像档案](https://irvingpenn.org/galleries)、[Nikon时尚人像与观察距离](https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/nikkor-z-85mm-f-1-2-s-lens)、[Nikon快门与时间](https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/understanding-shutter-speed)、[Nikon反射与实景光](https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/portraiture-with-nikon-noct-mirrorless-lens)。
+
+### 验证记录
+
+- `python -m pytest tests -k '(lookbook or fashion_director) and not lookbook_count_option_is_authoritative_for_generation_snapshot' -q`：208通过。完整选择另有数量断言失败，在HEAD版`main.py`与`lookbook_brief.py`组合下执行同一测试也失败（count=2时快照仍为1），证实为原有故障，本轮未修改数量逻辑。
+- JS语法与diff检查通过。浏览器使用独立`.codex-tmp/lookbook-adaptive-ui/data`账号及数据库，收费任务接口模拟，其余页面与保存真实执行；验证记录`.codex-tmp/lookbook-adaptive-ui/check/verification.json`。
+- 两组真实API规划均成功：当前安装版视觉路由`ecommerce-vision / deepseek-flash`；户外主张服装与白墙/百叶的色块关系，分镜选择35/50mm；棚拍主张哑光黑上衣与丹宁的体积/材质对比，侧向光研究结构。均为2次独立会话，无光学配额纠偏请求。
+- 保存输入、请求响应、编译提示词及结果至`输出/Lookbook自主摄影-20261013/`；安装版只读取配置和既有参考，凭据不落盘，测试媒体/数据库隔离。真实规划证明允许不同摄影方向，不能据此宣称任意输入的视觉质量都达标。
+- 户外实际成图2752×1536，2x2版式正确，自动终审86；目视有站立、倚靠、坐姿与面料近景变化，但前两格姿态仍相近，属于有效技术样本，不能作为最高艺术吸引力保证。
+- 棚拍首图2752×1536，材质与侧光方向成立，但左侧存在跨格主图与覆盖近景，未满足等分2x2。第一次终审78、失败；同图再次终审85、通过，证明模型评分有误判，第二轮没有触发修复，不能称为修复成功。随后复用已保存终审并追加人工目视版式纠正，通过正式`improve_lookbook_batch`尝试一次修复，不改像素、不重写分镜；候选终审73，仍有版式/保真问题，正式回退保护保留原图78。目视候选仍为跨格排版，不标达标，不继续无上限生图。候选另存`studio-reviewed-repair/repair-candidate.jpg`，完整证据在`repair.json`与`human-review.json`。
+- 缓存上限检查：`.build`13.43GiB、`.codex-tmp`6.18GiB，均低于20GiB。
+
+[CODEX_LONG_TASK_CONTINUE_V3]
+
+## 2026-09-15 默认节点集成（历史阶段）
 
 状态：默认节点集成、真实任务验证与局域网热更新发布完成。用户认可牛仔裤广角四格，已将有效方法设为后续默认。
 下一步：用户在软件内完成热更新并重启后使用；如继续改进复杂九格，应单独解决版式稳定性。

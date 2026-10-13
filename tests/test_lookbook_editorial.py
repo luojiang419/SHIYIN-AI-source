@@ -84,6 +84,17 @@ def test_old_generated_story_cache_is_invalidated():
     assert "lookbook_story" not in reset["options"]
 
 
+def test_previous_editorial_recipe_cannot_reuse_its_cached_plan():
+    source = fixture(**options())
+    source["options"]["lookbook_story"]["version"] = "lookbook-editorial-story-v2"
+    source["options"]["lookbook_context_signature"] = "previous-directing-revision"
+    source["options"]["lookbook_shot_cards"] = grid_plan()["shot_cards"]
+    reset, invalid = main.invalidate_stale_lookbook_context(source)
+    assert invalid
+    assert "lookbook_story" not in reset["options"]
+    assert "lookbook_shot_cards" not in reset["options"]
+
+
 def test_nine_panel_story_does_not_hit_legacy_eight_beat_limit():
     story = story_response(count=1)
     story["beats"] = story["beats"] * 9
@@ -102,3 +113,16 @@ def test_compiler_uses_panel_decisions_not_redundant_render_prompt_or_process_st
     assert "OLD DUPLICATE" not in result
     assert "PROCESS STATE" not in result
     assert "LEGACY FOUR" not in result
+
+
+def test_artistic_capture_and_focus_decisions_reach_image_model_without_method_menu():
+    from canvas_core.lookbook_brief import editorial_generation_prompt
+    card = grid_plan()["shot_cards"][0]
+    panel = card["panel_cards"][0]
+    panel.update(photographic_role="线条呼应", camera_reason="柱列与裤缝叠合",
+                 capture_method="跟拍使墙面横向拖影，丹宁主体清楚")
+    panel["camera"]["focus_strategy"] = "对焦丹宁前侧，背景层次可辨"
+    result = editorial_generation_prompt("丹宁与建筑", {}, card, [], options()["lookbook_layout_intent"])
+    for decision in (panel["photographic_role"], panel["camera_reason"], panel["capture_method"], panel["camera"]["focus_strategy"]):
+        assert decision in result
+    assert "专业摄影方法知识" not in result

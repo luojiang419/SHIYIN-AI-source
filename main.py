@@ -21176,8 +21176,8 @@ async def analyze_lookbook_outputs(snapshot: Dict[str, Any], images: List[str]) 
         request.system_prompt = (
             LOOKBOOK_EDITORIAL_QA + "\n用户原始要求：" + brief
             + ("\n节点的默认大胆摄影验收要求：" + LOOKBOOK_DEFAULT_BOLD_DIRECTION if lookbook_bold_direction_active(options) else "")
-            + "\n节点要求的镜头类型（默认大胆摄影也必须落实，不需要用户重复输入关键词）：" + json.dumps(sorted(lookbook_effective_optics(options)), ensure_ascii=False)
-            + "\n按真实前景尺度、透视和投影检查以上类型，不能仅凭文字标签通过；不要求每格都用相同的鱼眼效果。"
+            + "\n用户明确要求的镜头类型（空列表表示自主选型）：" + json.dumps(sorted(lookbook_effective_optics(options)), ensure_ascii=False)
+            + "\n仅对明确要求的类型检查实际尺度、透视和投影；自主选型时按构图观点与视觉变化评价，不因没有广角、鱼眼或硬光判弱，不套光学配额。"
             + "\n明确交付版式：" + json.dumps(layout_intent, ensure_ascii=False)
             + "\n实际像素尺寸（画幅依据这些数值，不可凭缩略图猜测；1%以内像素对齐偏差允许）：" + json.dumps(geometry, ensure_ascii=False)
             + "\n参考图事实（仅辅助，仍以图片为准）：" + json.dumps((options.get("lookbook_story") or {}).get("reference_facts") or [], ensure_ascii=False)

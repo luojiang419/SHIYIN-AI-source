@@ -5,14 +5,14 @@ const fs=require('node:fs');
 const path=require('node:path');
 
 (async()=>{
-  const base='http://127.0.0.1:3048';
-  const output=path.resolve('.codex-artifacts/lookbook-wardrobe-ui/check');
+  const base=process.env.LOOKBOOK_UI_BASE_URL||'http://127.0.0.1:3048';
+  const output=path.resolve(process.env.LOOKBOOK_UI_OUTPUT||'.codex-artifacts/lookbook-wardrobe-ui/check');
   fs.mkdirSync(output,{recursive:true});
   const browser=await chromium.launch({headless:true,channel:'msedge'});
   const page=await browser.newPage({viewport:{width:1440,height:1100}});
   const tasks=new Map();let latest;let count=0;
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  const story={version:process.env.LOOKBOOK_STORY_TEST_VERSION||'lookbook-editorial-story-v2',source_signature:'ui-signature',title:'并肩赴约',ad_brief:'《并肩赴约》\n故事：门口等待同伴，沿台阶走下，在街角并肩同行。\n立意：自然穿着与从等待到同行的松弛情绪。\n服装展示：侧背剪裁、露腰系带结构、走动的面料垂坠。\n摄影意图：门内侧拍、台阶低位、街角侧后观察，机位为服装服务。'};
+  const story={version:process.env.LOOKBOOK_STORY_TEST_VERSION||'lookbook-editorial-story-v3',source_signature:'ui-signature',title:'并肩赴约',ad_brief:'《并肩赴约》\n故事：门口等待同伴，沿台阶走下，在街角并肩同行。\n立意：自然穿着与从等待到同行的松弛情绪。\n服装展示：侧背剪裁、露腰系带结构、走动的面料垂坠。\n摄影意图：门内侧拍、台阶低位、街角侧后观察，机位为服装服务。'};
   await page.route('**/api/ecommerce/tasks',async route=>{
     if(route.request().method()!=='POST')return route.continue();
     const payload=route.request().postDataJSON();
@@ -27,7 +27,12 @@ const path=require('node:path');
     await route.fulfill({json:{id,status:item.status,error:item.status==='failed'?'测试：第二阶段失败，故事保留':'',progress_status:item.ready?'故事已完成，正在编写服装展示与多机位提示词…':'正在综合参考图，构思以服装为主的故事与立意…',options,request:{...item.payload,options}}});
   });
   try{
-    await page.goto(base+'/api/auth/bootstrap?token=lookbook-wardrobe-ui-local');
+    if(process.env.LOOKBOOK_UI_ISOLATED==='1'){
+      // 仅限调用方启动的可丢弃测试数据目录，不使用安装版账号。
+      const setup=await (await page.request.get(base+'/api/account/setup')).json();
+      const auth=await page.request.post(base+(setup.needs_setup?'/api/account/register':'/api/account/login'),{data:{account:'lookbookui',password:'lookbook-ui-test-20261013'}});
+      assert.equal(auth.ok(),true,await auth.text());
+    }else await page.goto(base+'/api/auth/bootstrap?token=lookbook-wardrobe-ui-local');
     const response=await page.request.post(base+'/api/canvases',{data:{title:'Lookbook服装故事回填验证',kind:'classic'}});
     assert.equal(response.ok(),true);
     const canvas=(await response.json()).canvas;
@@ -103,7 +108,8 @@ const path=require('node:path');
     fs.writeFileSync(path.join(output,'verification.json'),JSON.stringify(result,null,2));
     console.log(JSON.stringify(result));
   }catch(error){
-    fs.writeFileSync(path.join(output,'failure.json'),JSON.stringify({error:String(error),pageErrors:errors,state:await page.evaluate(()=>({node:nodes.find(n=>n.id==='wardrobe-lookbook'),versionSupported:String(CanvasLookbookNode.applyStoryResult).includes('lookbook-editorial-story-v2')}))},null,2));
+    const state=await page.evaluate(()=>({url:location.href,node:typeof nodes==='undefined'?null:nodes.find(n=>n.id==='wardrobe-lookbook'),versionSupported:String(window.CanvasLookbookNode?.applyStoryResult||'').includes('lookbook-editorial-story-v3')})).catch(()=>null);
+    fs.writeFileSync(path.join(output,'failure.json'),JSON.stringify({error:String(error),pageErrors:errors,state},null,2));
     throw error;
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -105,6 +105,11 @@ async def run(app, snapshot, out, report):
         raise RuntimeError("preparation_failed: " + json.dumps(meta, ensure_ascii=False))
     prompts = [] if report.get("review_image") else app.lookbook_generation_prompts(value)
     save(out / "prompts.json", prompts)
+    if report.get("plan_only"):
+        report.update(status="planned", stage="done", prompt_chars=[len(p) for p in prompts],
+                      camera_intent=value["options"]["lookbook_story"]["camera_intent"])
+        save(out / "results.json", report)
+        return
     report.update(stage="image", prompt_chars=[len(p) for p in prompts])
     save(out / "results.json", report)
     started = time.monotonic()
@@ -146,7 +151,10 @@ def main():
     parser.add_argument("--layout", default="grid-3x3", choices=["grid-2x2", "grid-3x3"], help="节点的拼格设置")
     parser.add_argument("--repair", action="store_true", help="对review-image运行正式质量门，最多一次定向修复")
     parser.add_argument("--node-defaults", action="store_true", help="从正式创建任务入口验证默认导演、质检和修复，不手动开启这些选项")
+    parser.add_argument("--plan-only", action="store_true", help="只执行真实故事、分镜与提示词编译，不生图或质检")
     args = parser.parse_args()
+    if args.plan_only and (args.node_defaults or args.review_image or args.repair):
+        parser.error("--plan-only不能与生图任务或图像复核选项组合")
     out = Path(args.output) if args.output else ROOT / "输出/Lookbook摄影多样性-20260915" / args.case
     out.mkdir(parents=True, exist_ok=True)
     if (out / "results.json").exists():
@@ -166,6 +174,8 @@ def main():
         task = json.loads(db.execute("SELECT payload_json FROM tasks WHERE id=?", (CASES[args.case],)).fetchone()[0])
     report = {"status": "running", "case": args.case, "source_task": CASES[args.case],
               "method": "正式prepare_lookbook_creation、lookbook_generation_prompts、execute_lookbook_story_batch与analyze_lookbook_outputs；不手改返回提示词、不修图"}
+    if args.plan_only:
+        report.update(plan_only=True, method="正式prepare_lookbook_creation两阶段创作与lookbook_generation_prompts编译；不生图或质检")
     if args.node_defaults:
         report["node_defaults"] = True
         report["method"] = "正式create_ecommerce_task任务入口→默认导演→生图→默认质检/一次修复→任务保存；只填写主推商品，不提供广角提示词"

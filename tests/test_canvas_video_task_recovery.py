@@ -92,6 +92,24 @@ class CanvasVideoTaskRecoveryTests(unittest.TestCase):
         self.assertNotIn("canvas_video_failed", self.main.CANVAS_VIDEO_TASKS)
         self.assertNotIn("canvas_video_failed", database.tasks)
 
+    def test_deferred_recovery_preserves_live_upload_without_upstream_id(self):
+        task = {"id": "canvas_video_uploading", "status": "submitting",
+                "provider_id": "kling-cli", "upstream_task_id": "", "_account_id": "admin"}
+        database = MemoryTaskDatabase([task])
+        self.main.CANVAS_VIDEO_TASKS[task["id"]] = dict(task)
+        self.main.CANVAS_VIDEO_TASKS_LOADED_ACCOUNTS.add("admin")
+        with patch.object(self.main, "DATABASE", database), \
+                patch.object(self.main, "current_account_id", return_value="admin"), \
+                patch.object(self.main, "STARTUP_RECOVERY_DELAY_SECONDS", 0), \
+                patch.object(self.main, "ACTIVE_CANVAS_ID", ""), \
+                patch.object(self.main, "load_online_image_tasks_from_disk"), \
+                patch.object(self.main, "ensure_ecommerce_tasks_loaded"), \
+                patch.object(self.main, "resume_canvas_video_tasks") as resume:
+            asyncio.run(self.main.run_deferred_task_recovery())
+        self.assertEqual(self.main.CANVAS_VIDEO_TASKS[task["id"]], task)
+        self.assertEqual(database.tasks[task["id"]], task)
+        resume.assert_called_once()
+
     def test_recovered_task_downloads_once_and_becomes_succeeded(self):
         now = time.time()
         task = {

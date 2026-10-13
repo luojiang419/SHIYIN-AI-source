@@ -733,7 +733,7 @@ async def run_deferred_task_recovery():
     operations = (
         ("在线生图任务", load_online_image_tasks_from_disk),
         ("电商专用任务", ensure_ecommerce_tasks_loaded),
-        ("画布视频任务", load_canvas_video_tasks_from_disk),
+        ("画布视频任务", ensure_canvas_video_tasks_loaded),
     )
     try:
         for label, operation in operations:
@@ -741,7 +741,7 @@ async def run_deferred_task_recovery():
                 while ACTIVE_CANVAS_ID and time.time() - ACTIVE_CANVAS_LAST_SEEN < STARTUP_CANVAS_GRACE_SECONDS:
                     await asyncio.sleep(0.5)
                 await asyncio.to_thread(operation)
-                if operation is load_canvas_video_tasks_from_disk:
+                if operation is ensure_canvas_video_tasks_loaded:
                     resume_canvas_video_tasks()
                 await asyncio.sleep(0)
             except Exception as exc:  # noqa: BLE001 - recovery must not block service readiness

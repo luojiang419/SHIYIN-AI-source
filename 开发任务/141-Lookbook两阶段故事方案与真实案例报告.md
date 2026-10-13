@@ -2,11 +2,11 @@
 
 ## 2026-10-13 摄影意图自主创作优化（当前）
 
-状态：本轮源码优化与验证完成，已纳入专业与艺术摄影方法；户外样片通过，棚拍样片的版式与保真仍未达标，明确保留限制。
-下一步：需要部署时按任务175发布后端及前端热更新；若继续处理棚拍宫格，需解决图片模型对等分排版与参考结构的执行稳定性，不重新引入固定摄影配方。
-TODO：本轮实现无剩余项；棚拍样片不作为验收通过案例。
+状态：Lookbook含后端热更新`20261013141700`已在局域网与魔搭发布激活，两端公开签名与整包回读验证通过；保留上一活动版的可灵限流与启动恢复修复。棚拍样片不作为通过案例。
+下一步：客户端应用更新并重启使用；若继续处理棚拍宫格，需解决图片模型对等分排版与参考结构的执行稳定性，不重新引入固定摄影配方。
+TODO：本轮开发与双端发布完成，无剩余必做项。
 最近验证：最终代码208项相关测试通过；Edge真实页面v2/v3故事回填、刷新持久化、编辑保护、恢复原文、过期任务与输入法保护通过，页面错误0；Python/JS语法与diff检查通过。
-branch：`fix/lookbook-adaptive-photography`；本节与实现同次提交`fix(lookbook): enable adaptive artistic photography planning`。当天 GitHub 同步标记已存在，仅本地提交；未发布热更新。
+branch：`release/lookbook-adaptive-photography`；源码实现`0c36c904`，发布起点`6383aa69`；本节与发布记录本地提交。当天GitHub同步标记已存在，未额外推送GitHub。
 阻塞：无实现阻塞；图片生成及视觉模型误判见下方限制。保护任务235及发布工具等其他工作。
 
 验收：开启大胆时尚不自动要求广角或鱼眼；不同输入可采用不同摄影方法与环境光；用户明确光学要求继续校验；本次摄影意图传至最终生图；旧派生方案失效且新故事可回填；不增加固定镜头顺序或额外模型调用。
@@ -28,6 +28,16 @@ branch：`fix/lookbook-adaptive-photography`；本节与实现同次提交`fix(l
 - 户外实际成图2752×1536，2x2版式正确，自动终审86；目视有站立、倚靠、坐姿与面料近景变化，但前两格姿态仍相近，属于有效技术样本，不能作为最高艺术吸引力保证。
 - 棚拍首图2752×1536，材质与侧光方向成立，但左侧存在跨格主图与覆盖近景，未满足等分2x2。第一次终审78、失败；同图再次终审85、通过，证明模型评分有误判，第二轮没有触发修复，不能称为修复成功。随后复用已保存终审并追加人工目视版式纠正，通过正式`improve_lookbook_batch`尝试一次修复，不改像素、不重写分镜；候选终审73，仍有版式/保真问题，正式回退保护保留原图78。目视候选仍为跨格排版，不标达标，不继续无上限生图。候选另存`studio-reviewed-repair/repair-candidate.jpg`，完整证据在`repair.json`与`human-review.json`。
 - 缓存上限检查：`.build`13.43GiB、`.codex-tmp`6.18GiB，均低于20GiB。
+
+### 2026-10-13 双端发布完成
+
+- 用户明确授权发布魔搭和局域网。使用已发布`20261013115900`完整底包，仅重编冻结`canvas_core.lookbook_brief`、`canvas_core.fashion_director`，新增`canvas_core.lookbook_photography`；原冻结main及其历史热修保持，只定向替换`analyze_lookbook_outputs`函数。其他冻结模块、后端附属文件、2.0.7桌面宿主及活动底包两份可灵规则字节保持一致。
+- 前端业务仅覆盖`js/canvas-lookbook-node.js`，另更新永久版本历史及HTML缓存号。候选`E:/APP/SHIYIN-AI/dist/hot-update/20261013141700`，1187文件，更新包241301807字节，SHA-256`bc96f2e5b9ca904b4a5e2c12feed03cdbe3c3ae65c5558ab0bb67f2308702585`；最低宿主2.0.7，活动全量安装基准仍2.0.7。未构建全量安装器，不变更固定模型。
+- 发布构建检查发现旧热修main使用嵌套压缩包装，直接检查顶层co_names会误报缺少Atlas路由。构建检查已递归读取原main层并在各层核对路由；5项发布守卫通过，未跳过路由或深度辅助函数校验。
+- 冻结候选208项Lookbook/完整导演契约测试通过；只把4个目标模块从候选PYZ加载，其余依赖使用本地环境。另实际启动候选EXE，健康和风格API通过，1156ms启动；Edge加载候选完整页面，v3回填、保存/刷新、编辑/输入法/过期任务保护通过，0页面脚本错误。ZIP/逐文件摘要、文件集合、差异白名单均通过；未新增收费生成。报告`validation/report.json`、`validation/browser/verification.json`。
+- 局域网`http://192.168.0.24:3011`活动目标`20261013141700`，管理作业“校验与发布完成”；2.0.7客户端公开目录/计划验签和整包下载摘要通过，报告`publication-verification.json`。
+- 魔搭`jiangjiang419/shiyingai-updates/releases/20261013141700/SHIYIN-Hot-Update-20261013141700.shiyin-update`上传并匿名整包回读大小/摘要后激活`public/catalog.json`。公开catalog与plan Ed25519签名通过，manifest逐字段匹配本地候选，Range下载通过；报告`modelscope-publication-verification.json`。
+- fixed-models.json摘要保持`b6af134be3a3e5f18f07d05dfc00bb9fcfbc05301858c9cbf80ee79affdb68a8`。标准构建缓存检查执行；最终`.build`13.76GiB、`.codex-tmp`6.18GiB，均低于20GiB。未替用户客户端应用更新。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
 

@@ -89,8 +89,8 @@ def backend_supports_atlas_routes(executable):
         bridge = archive.extract('canvas_core.atlas.shiyin_bridge')
         jobs = archive.extract('canvas_core.atlas.edit_jobs')
         return (
-            'create_atlas_router' in main_module.co_names
-            and 'atlas_router' in main_module.co_names
+            any('create_atlas_router' in layer.co_names and 'atlas_router' in layer.co_names
+                for layer in frozen_main_layers(main_module))
             and 'create_router' in bridge.co_names
             and 'upload_document' in jobs.co_names
         )
@@ -108,7 +108,7 @@ def frozen_main_layers(main_module):
             except (ValueError, TypeError, zlib.error):
                 continue
             if hasattr(original, 'co_consts') and original.co_filename == 'main.py':
-                layers.insert(0, original)
+                layers[0:0] = frozen_main_layers(original)
         elif isinstance(value, str) and 'def prepare_universal_pose_depth(' in value:
             layers.append(compile(value, 'main.py', 'exec'))
     return layers

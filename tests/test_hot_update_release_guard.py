@@ -43,3 +43,14 @@ def test_try_on_depth_guard_accepts_overlay_with_helpers():
         "main.py", "exec",
     )
     assert BUILD_HOT_UPDATE.try_on_depth_helpers_available(module)
+
+
+def test_guard_reads_original_routes_through_nested_hotfix_wrappers():
+    base = compile("create_atlas_router = None\natlas_router = None\n", "main.py", "exec")
+    code = base
+    for _ in range(2):
+        code = compile(
+            f"import marshal,zlib\nexec(marshal.loads(zlib.decompress({zlib.compress(marshal.dumps(code))!r})))\n",
+            "main.py", "exec")
+    layers = BUILD_HOT_UPDATE.frozen_main_layers(code)
+    assert any('create_atlas_router' in layer.co_names and 'atlas_router' in layer.co_names for layer in layers)

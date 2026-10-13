@@ -68,6 +68,23 @@ const capabilities = process.argv[2] ? JSON.parse(fs.readFileSync(process.argv[2
     assert(await page.getByText(/全能参考：最多 10 张图片、5 段视频/).count());
     assert.equal(await page.locator('[data-kling-parameter="duration"]').inputValue(),'15');
     assert.equal(await page.locator('[data-kling-parameter="enable_audio"]').inputValue(),'false');
+    await page.addScriptTag({content:section('async function loadKlingCapabilities(','async function loadMiniMaxH3Status(')});
+    await page.addScriptTag({content:section('function refreshNodes(','function refreshRunNodes(')});
+    await page.evaluate(capabilities=>{
+      node.id='omni-fixture';window.nodes=[node];window.nodesEl=document.getElementById('settings');
+      window.invalidations=[];window.CanvasEngine={invalidate:ids=>invalidations.push(...ids)};
+      window.updateKlingProviderModels=()=>{};window.sanitizeVideoNodeProviderModel=()=>{};
+      window.render=()=>{nodesEl.innerHTML=klingCliVideoSettingsHtml(node);bindKlingParameterFields(nodesEl,node)};
+      window.klingAccountSequence=0;window.renderKlingAccountDialog=()=>{};
+      window.fetch=async()=>({ok:true,json:async()=>({authenticated:true,installed:true,generation_enabled:true,version:'0.2.1',can_manage:false,capabilities})});
+      klingCliState={loading:false,authenticated:false,capabilities:{}};
+      render();
+    },capabilities);
+    assert.equal(await page.locator('.kling-mode-note').count(),0);
+    await page.evaluate(()=>loadKlingCapabilities());
+    assert(await page.getByText(/全能参考：最多 10 张图片、5 段视频/).count());
+    assert((await page.evaluate(()=>invalidations)).includes('omni-fixture'));
+    assert.equal(await page.locator('[data-kling-parameter="enable_audio"]').inputValue(),'false');
     await page.locator('[data-kling-parameter="duration"]').selectOption('20');
     assert.equal(await page.evaluate(()=>node.duration),20);
     await page.locator('[data-kling-parameter="enable_audio"]').selectOption('false');

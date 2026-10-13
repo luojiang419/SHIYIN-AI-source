@@ -1620,7 +1620,7 @@ function updateKlingProviderModels(){
 async function loadKlingCapabilities({renderAfter=true}={}){
     if(klingCliState.loading) return klingCliState;
     klingCliState.loading = true;
-    if(renderAfter) render();
+    if(renderAfter) refreshNodes(nodes.filter(isKlingVideoNode).map(node => node.id));
     try {
         const response = await fetch('/api/kling-cli/capabilities');
         const data = await response.json().catch(() => ({}));
@@ -1650,7 +1650,7 @@ async function loadKlingCapabilities({renderAfter=true}={}){
             error:err.message || '读取可灵能力失败'
         };
     }
-    if(renderAfter) render();
+    if(renderAfter) refreshNodes(nodes.filter(isKlingVideoNode).map(node => node.id));
     if(klingCliState.canManage && klingCliState.authenticated && !klingLoginState.busy){
         void loadKlingAccount();
     } else {

@@ -149,6 +149,7 @@ def main():
     parser.add_argument('--web-dir', type=Path, help='使用已发布的完整前端目录作为底稿')
     parser.add_argument('--web-base-version', help='使用已构建版本作为静态文件底包')
     parser.add_argument('--web-overlay', action='append', default=[], help='从 static/ 覆盖到底包的相对路径，可重复')
+    parser.add_argument('--skill-overlay', action='append', default=[], help='从 skills/ 添加指定内置规则文件，不清理其他规则，可重复')
     parser.add_argument('--bootstrap', action='store_true', help='只发布兼容旧客户端的桌面更新器')
     parser.add_argument('--updater-only', action='store_true', help='发布新版客户端可用的更新器修复小包')
     parser.add_argument('--allow-incompatible-clients', action='store_true', help='允许高于已联网客户端宿主版本的不兼容升级')
@@ -161,6 +162,12 @@ def main():
     args=parser.parse_args()
     if len(args.version)!=14 or not args.version.isdigit(): raise ValueError('热更新版本需14位时间戳')
     version_tuple(args.min_desktop_version)
+    if args.skill_overlay and (args.web_only or args.bootstrap or args.updater_only):
+        raise ValueError('内置规则更新需随含后端的正常热更新发布')
+    for value in args.skill_overlay:
+        relative = Path(value)
+        if relative.is_absolute() or '..' in relative.parts or not (ROOT/'skills'/relative).is_file():
+            raise ValueError(f'内置规则覆盖文件无效：{value}')
     if args.web_base_version or args.web_overlay:
         if not args.web_base_version or not args.web_overlay:
             raise ValueError('--web-base-version 和 --web-overlay 必须同时提供')
@@ -256,6 +263,11 @@ def main():
             shutil.copy2(desktop,files/'SHIYIN AI.exe')
             roots.append('app/backend/canvas-backend')
     history_kind = 'hot-bootstrap' if args.bootstrap else 'hot-updater' if args.updater_only else 'web' if args.web_only else 'hot'
+    for value in args.skill_overlay:
+        relative = Path(value)
+        target = files/'app/skills'/relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT/'skills'/relative, target)
     history_record = make_record(history_kind, args.version, args.notes, min_version=args.min_desktop_version)
     stage_record(ROOT, files/'app/web/update-history.json', history_record)
     manifest={'protocol_version':2 if args.bootstrap else 3,'version':args.version,'min_desktop_version':args.min_desktop_version,'notes':args.notes,'prune_roots':roots,'files':[]}

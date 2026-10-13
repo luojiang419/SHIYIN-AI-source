@@ -617,7 +617,9 @@ class Center:
                 if desktop and desktop < minimum:
                     continue
                 return release
-        return target
+        manifest = json.loads(json.loads(target['manifest'])['payload'])
+        minimum = tuple(map(int, manifest['min_desktop_version'].split('.')))
+        return target if not desktop or desktop >= minimum else None
 
     def handler(self, admin):
         owner = self
@@ -744,17 +746,17 @@ class Center:
                                     + full['version'] + '.exe">下载 SHIYIN AI ' + full['version'] + ' 基准安装包</a></p>') if full else '<p>基准安装包正在准备，请稍后再试。</p>'
                         raw = ('<!doctype html><meta charset="utf-8"><title>SHIYIN 局域网下载</title>'
                                '<body style="background:#12191f;color:#e5eef5;font:16px sans-serif;padding:60px">'
-                               '<h1>SHIYIN 局域网下载</h1><p>首次安装或从1.0.x升级：保存并退出软件，下载基准安装包，选择原安装目录覆盖安装。</p>'
-                               + download + '<p>2.0.0及后续版本使用软件内的局域网热更新。原工程和媒体保留在数据目录中。</p>').encode('utf-8')
+                               '<h1>SHIYIN 局域网下载</h1><p>所有旧版本均可升级：保存并退出软件，下载基准安装包，选择原安装目录覆盖安装，保留 data 中的工程、媒体和配置。</p>'
+                               + download + '<p>安装后检查更新即可补齐最新版。具备单包热更新能力的2.0.x可直接在软件内更新；更早版本或检查更新失败时使用上述覆盖安装路径。</p>').encode('utf-8')
                         self.send_response(200)
                         self.send_header('Content-Type','text/html; charset=utf-8')
                         self.send_header('Content-Length',str(len(raw)))
                         self.end_headers()
                         return self.wfile.write(raw)
                     if path == '/SHIYIN-Hot-Update.exe':
-                        return self.json({'error': '旧迁移工具已停用，请从首页下载2.0.0基准安装包'}, 410)
+                        return self.json({'error': '旧迁移工具已停用，请从首页下载当前基准安装包覆盖升级'}, 410)
                     if path == '/hot-update/manifest.json':
-                        return self.json({'error': '请从首页下载2.0.0基准安装包覆盖升级'}, 409)
+                        return self.json({'error': '请从首页下载当前基准安装包，在原安装目录覆盖升级并保留data'}, 409)
                     if path == '/v1/catalog' and 'product=depth-batch' in urlsplit(self.path).query:
                         owner.touch_client(self.client_address[0], self.headers.get('X-Shiyin-Version', ''))
                         release = owner.active(DEPTH_BATCH_KIND)

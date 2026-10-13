@@ -171,6 +171,29 @@ def test_package_import_rejects_corruption(server,tmp_path):
         c.import_release(source,'hot')
 
 
+def test_legacy_clients_receive_complete_bridge_before_new_baseline_web_update(server, tmp_path):
+    center, url = server
+    checkpoint = '20261013230000'
+    target = '20261014090000'
+    center.import_release(package_snapshot(tmp_path/'bridge', version=checkpoint, full=True,
+        min_desktop_version='2.0.0'), 'hot')
+    center.import_release(package_snapshot(tmp_path/'latest', version=target,
+        min_desktop_version='2.0.7'), 'hot')
+    for version in ('2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4', '2.0.5', '2.0.6', '2.0.7'):
+        headers = {'X-Shiyin-Version': version + ' / 20260929171601',
+                   'X-Shiyin-Capabilities': 'package-v3,fast-extract-v1'}
+        with get(url+'/v1/catalog', headers) as response:
+            catalog = json.load(response)
+        assert json.loads(catalog['payload'])['version'] == checkpoint
+        assert json.loads(catalog['plan_payload'])['target_version'] == target
+    headers['X-Shiyin-Version'] = '2.0.7 / ' + checkpoint
+    with get(url+'/v1/catalog', headers) as response:
+        assert json.loads(json.load(response)['payload'])['version'] == target
+    headers['X-Shiyin-Version'] = '1.0.447'
+    with get(url+'/v1/catalog', headers) as response:
+        assert json.load(response) == {'release': None}
+
+
 def test_public_api_cannot_mutate(server):
     c,url=server
     req=urllib.request.Request(url+'/api/stop',data=b'{}',headers={'Authorization':'Bearer '+c.token})

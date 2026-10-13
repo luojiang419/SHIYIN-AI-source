@@ -17,6 +17,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from distribution.service import atomic_json, digest, DEFAULT_DATA
+from distribution.update_compatibility import assert_legacy_bridge, LEGACY_HOT_UPDATE_MIN_DESKTOP_VERSION
 from tools.update_history import make_record, stage_record, commit_record
 
 DEFAULT_HOT_UPDATE_MIN_DESKTOP_VERSION = '2.0.7'
@@ -144,6 +145,7 @@ def main():
     parser.add_argument('--notes', default='局域网热更新：功能优化与问题修复')
     parser.add_argument('--publish', action='store_true')
     parser.add_argument('--web-only', action='store_true')
+    parser.add_argument('--legacy-bridge', action='store_true', help='发布2.0.x可直接应用的完整兼容检查点，不构建安装器')
     parser.add_argument('--backend-dir', type=Path, help='使用已验证的后端目录打包，不重新构建后端')
     parser.add_argument('--desktop-exe', type=Path, help='使用已发布的桌面宿主，不重新编译')
     parser.add_argument('--web-dir', type=Path, help='使用已发布的完整前端目录作为底稿')
@@ -160,6 +162,10 @@ def main():
         help='可应用此热更新的最低桌面宿主版本',
     )
     args=parser.parse_args()
+    if args.legacy_bridge:
+        if args.web_only or args.bootstrap or args.updater_only:
+            raise ValueError('旧版兼容检查点不能使用纯前端或旧引导发布模式')
+        args.min_desktop_version = LEGACY_HOT_UPDATE_MIN_DESKTOP_VERSION
     if len(args.version)!=14 or not args.version.isdigit(): raise ValueError('热更新版本需14位时间戳')
     version_tuple(args.min_desktop_version)
     if args.skill_overlay and (args.web_only or args.bootstrap or args.updater_only):
@@ -273,6 +279,8 @@ def main():
     manifest={'protocol_version':2 if args.bootstrap else 3,'version':args.version,'min_desktop_version':args.min_desktop_version,'notes':args.notes,'prune_roots':roots,'files':[]}
     for path in sorted(files.rglob('*')):
         if path.is_file():manifest['files'].append({'path':path.relative_to(files).as_posix(),'size':path.stat().st_size,'sha256':digest(path)})
+    if args.legacy_bridge:
+        assert_legacy_bridge(manifest)
     if not args.bootstrap:
         package_name=f'SHIYIN-Hot-Update-{args.version}.shiyin-update'
         package=snapshot/package_name

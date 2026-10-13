@@ -176,7 +176,10 @@ pub(super) fn check(data: &Path, settings: &UpdateSettings) -> Result<Option<(Ma
             }
         }
     }
-    let raw = match read_small(&agent(), &modelscope_file("public/catalog.json"), &current) {
+    // 新更新器读取最新目录；旧客户端固定读取 catalog，保留完整兼容检查点。
+    let public_agent = agent();
+    let raw = match read_small(&public_agent, &modelscope_file("public/latest.json"), &current)
+        .or_else(|_| read_small(&public_agent, &modelscope_file("public/catalog.json"), &current)) {
         Ok(raw) => raw,
         Err(_) => return Ok(None),
     };

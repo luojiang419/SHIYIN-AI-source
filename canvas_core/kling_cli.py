@@ -53,6 +53,45 @@ class KlingCliError(RuntimeError):
         self.raw_output = raw_output
 
 
+def kling_reference_slots(model: Mapping[str, Any], kind: str = "image") -> list[dict[str, Any]]:
+    return [spec for spec in _maps(model.get("inputs"))
+            if re.fullmatch(rf"{kind}_\d+", _text(spec.get("name")))
+            or (kind == "image" and _text(spec.get("name")) in {"first_image", "tail_image"})]
+
+
+def validate_kling_references(
+    model: Mapping[str, Any], *, image_count: int, video_count: int = 0,
+    audio_count: int = 0, parameters: Mapping[str, Any] | None = None,
+) -> None:
+    # 未声明 inputs 的旧能力响应保持兼容；声明存在时严格遵循实际槽位。
+    if "inputs" not in model:
+        return
+    for kind, label, count in (("image", "图片", image_count), ("video", "视频", video_count), ("audio", "音频", audio_count)):
+        slots = kling_reference_slots(model, kind)
+        if count > len(slots):
+            raise KlingCliError(f"当前可灵入口 {model.get('model')} 最多支持 {len(slots)} 个{label}输入，当前为 {count} 个；请调整参考素材或选择支持全能参考的模型。")
+        if any(spec.get("required") for spec in slots[count:]):
+            raise KlingCliError(f"当前可灵入口 {model.get('model')} 缺少必填{label}输入。")
+    cap = _map(model.get("combined_item_cap"))
+    if cap.get("max_items"):
+        elements = (parameters or {}).get("elements") or []
+        if isinstance(elements, str):
+            try:
+                elements = json.loads(elements)
+            except ValueError as exc:
+                raise KlingCliError("可灵主体 elements 必须为 JSON 数组。") from exc
+        if not isinstance(elements, list):
+            raise KlingCliError("可灵主体 elements 必须为 JSON 数组。")
+        total = image_count + video_count + audio_count + len(elements)
+        if total > int(cap["max_items"]):
+            raise KlingCliError(f"可灵全能参考素材总数最多为 {cap['max_items']}，当前为 {total}。")
+
+
+def _cli_version_tuple(version: str) -> tuple[int, ...]:
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", version)
+    return tuple(map(int, match.groups())) if match else ()
+
+
 def default_kling_process_runner(
     executable: str,
     arguments: Sequence[str],
@@ -118,6 +157,8 @@ class KlingCliService:
         prompt: str,
         images: Sequence[str],
         parameters: Mapping[str, Any],
+        videos: Sequence[str] = (),
+        audios: Sequence[str] = (),
         timeout_seconds: float = 900,
     ) -> dict[str, Any]:
         submitted = self.submit(
@@ -126,6 +167,8 @@ class KlingCliService:
             prompt=prompt,
             images=images,
             parameters=parameters,
+            videos=videos,
+            audios=audios,
         )
         generation_id = submitted["generation_id"]
         credits_consumed = submitted.get("credits_consumed")
@@ -171,20 +214,36 @@ class KlingCliService:
         prompt: str,
         images: Sequence[str],
         parameters: Mapping[str, Any],
+        videos: Sequence[str] = (),
+        audios: Sequence[str] = (),
     ) -> dict[str, Any]:
-        if command not in {"text_to_video", "image_to_video"}:
+        if command not in {"text_to_video", "image_to_video", "omni_ref_video"}:
             raise KlingCliError(f"不支持的可灵视频命令：{command}")
         model_name = _text(model.get("model"))
         if not model_name:
             raise KlingCliError("提交可灵视频前必须选择动态返回的模型。")
         if command == "image_to_video" and not any(_text(value) for value in images):
             raise KlingCliError("可灵图生视频至少需要一张参考图。")
+        images = [_text(value) for value in images if _text(value)]
+        videos = [_text(value) for value in videos if _text(value)]
+        audios = [_text(value) for value in audios if _text(value)]
+        validate_kling_references(model, image_count=len(images), video_count=len(videos), audio_count=len(audios), parameters=parameters)
+        version = _cli_version_tuple(self.environment.version)
+        if command == "omni_ref_video" and version and version < (0, 2, 1):
+            raise KlingCliError("可灵全能参考需要 CLI 0.2.1 或更新版本，请重新连接可灵以升级内置组件。")
         arguments = [command, "--quiet", "--model", model_name]
         if command == "image_to_video":
-            for image in images:
-                value = _text(image)
-                if value:
-                    arguments.extend(["--image", value])
+            slots = kling_reference_slots(model)
+            for index, image in enumerate(images):
+                name = _text(slots[index].get("name")) if slots else ""
+                if slots and version >= (0, 2, 1):
+                    arguments.extend(["--input", f"{name}={image}"])
+                else:
+                    arguments.extend(["--tailImage" if name == "tail_image" else "--image", image])
+        elif command == "omni_ref_video":
+            for kind, values in (("image", images), ("video", videos), ("audio", audios)):
+                for value in values:
+                    arguments.extend([f"--{kind}", value])
         specs = {
             _text(spec.get("name")): spec
             for spec in _maps(model.get("arguments"))
@@ -294,6 +353,11 @@ def resolve_kling_cli() -> KlingCliEnvironment:
     region = kling_runtime.selected_region()
     if region:
         node, entry = kling_runtime.find_runtime(region)
+        if not entry:
+            try:
+                node, entry = kling_runtime.ensure_runtime(region)
+            except (OSError, RuntimeError, ValueError) as exc:
+                return KlingCliEnvironment(error_message=f"升级可灵连接组件失败，请重新连接：{exc}")
         node = node or shutil.which("node") or _windows_program_file("node.exe")
         return _managed_environment(node, entry)
     node_path = shutil.which("node") or _windows_program_file("node.exe")
@@ -338,6 +402,19 @@ def resolve_kling_cli() -> KlingCliEnvironment:
             entrypoint_path=entrypoint,
             error_message="可灵 CLI 无法执行，请尝试重新安装。",
         )
+    if _cli_version_tuple(version) and _cli_version_tuple(version) < _cli_version_tuple(kling_runtime.CLI_VERSION):
+        region = next((region for region, (package, _) in kling_runtime.CLI_INTEGRITY.items() if package in Path(entrypoint).parts), "")
+        if region:
+            try:
+                # 旧全局 CLI 迁移到应用组件；复用现有 Node，不改全局 npm/PATH 或授权文件。
+                kling_runtime.prepare_runtime(kling_runtime.runtime_root(), (region,), include_node=False)
+                upgraded = _managed_environment(node_path, str(kling_runtime.cli_entry(kling_runtime.runtime_root(), region)))
+                if not upgraded.is_ready:
+                    return upgraded
+                kling_runtime.select_region(region)
+                return upgraded
+            except (OSError, RuntimeError, ValueError) as exc:
+                return KlingCliEnvironment(error_message=f"升级可灵连接组件失败，请重新连接：{exc}")
     return KlingCliEnvironment(
         node_path=node_path,
         npm_path=npm_path,
@@ -409,7 +486,7 @@ def parse_kling_capabilities(payload: Mapping[str, Any]) -> dict[str, Any]:
     body = _body(payload)
     available = _map(body.get("availableModels") or body.get("available_models"))
     result: dict[str, list[dict[str, Any]]] = {}
-    for command in ("text_to_video", "image_to_video"):
+    for command in ("text_to_video", "image_to_video", "omni_ref_video"):
         group = _map(available.get(command))
         models = []
         for raw_model in _maps(group.get("models")):
@@ -452,14 +529,17 @@ def parse_kling_capabilities(payload: Mapping[str, Any]) -> dict[str, Any]:
                     "description": _text(raw_model.get("description")),
                     "arguments": arguments,
                     "inputs": inputs,
+                    "combined_item_cap": {
+                        "max_items": _map(raw_model.get("combinedItemCap")).get("maxItems", 0),
+                    },
                 }
             )
         result[command] = models
     return {
         **result,
         "video_elements": [],
-        "video_reference_supported": False,
-        "video_reference_message": "可灵视频参考已移除；视频截取片段仍可用于其他支持视频输入的平台。",
+        "video_reference_supported": any(kling_reference_slots(model, "video") for model in result["omni_ref_video"]),
+        "video_reference_message": "可灵全能参考支持视频输入；输入视频时长计入按秒计费的总时长。" if result["omni_ref_video"] else "可灵视频参考已移除；视频截取片段仍可用于其他支持视频输入的平台。",
     }
 
 

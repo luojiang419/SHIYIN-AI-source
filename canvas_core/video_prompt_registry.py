@@ -5,7 +5,7 @@ from pathlib import Path
 PROFILES = {
     'minimax-h3': {'title': 'MiniMax H3', 'limit': 7000,
         'source': 'https://github.com/MiniMax-AI/MiniMax-H3', 'kind': 'official-skill'},
-    'kling-cli': {'title': 'Kling VIDEO 3.0 / 3.0 Omni', 'limit': 2500,
+    'kling-cli': {'title': 'Kling VIDEO 3.0 / 3.0 Omni / 4.0 Flash', 'limit': 2500,
         'source': 'https://kling.ai/quickstart', 'kind': 'official-guide-derived-adapter'},
     'kling-linkfox': {'title': 'LinkFox 可灵 Omni / 2.6', 'limit': 2000,
         'source': 'https://kling.ai/quickstart/klingai-video-3-model-user-guide', 'kind': 'official-document-adapter'},

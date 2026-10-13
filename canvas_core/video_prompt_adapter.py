@@ -45,6 +45,8 @@ def target_profile(provider: str, model: str, protocol: str = '') -> str:
     if profile not in {'generic', 'kling-cli'}:
         return profile
     if 'kling' in name or '可灵' in name:
+        if model.lower() == 'kling-video-v4_0_flash':
+            return 'kling-omni-ref'
         # 普通 Kling 不接收凭空创建的 Omni element/voice 标签。
         return 'kling-omni' if ('omni' in name or 'o1' in model.lower()) else 'kling'
     return 'generic'
@@ -76,6 +78,7 @@ def source_reference_error(prompt: str, counts: dict[str, int]) -> str:
 def build_adaptation_system(profile: str, limit: int, skill: str = '') -> str:
     rules = {
         'minimax-h3': '严格按H3官方技能选择三字段或六字段模式。叙述正文英文，对白/歌词/画面文字保持原语言；引用只使用素材清单提供的H3标签。',
+        'kling-omni-ref': '可灵4.0 Flash全能参考：使用图片1、图片2、视频1等自然语言编号，逐一对应实际输入顺序；保留全部参考关系。主体只能引用实际提供的Element id，不虚构element_N或voice_N绑定。',
         'kling-linkfox': ('LinkFox可灵：参考素材使用图片1、视频1、音频1等自然语言编号。按镜头顺序描述动作、构图、'
                           '一个主运镜、光影和声音；网关不注册Omni element/voice，不得伪造三角括号主体绑定。'),
         'kling-omni': '可灵 Omni：先交代参考图中的人物/物体身份及来源，再按镜头描述动作、景别、主运镜和声音。图片/视频使用清单中提供的 <<<image_N>>> / <<<video_N>>>；没有注册的 element/voice ID，不得创建这些标签，用有来源的主体名称表达。',

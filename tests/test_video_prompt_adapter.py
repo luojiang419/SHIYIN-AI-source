@@ -388,6 +388,19 @@ def test_kling_cli_preserves_validated_prompt_verbatim(service, monkeypatch, mod
     assert '<<<element_1>>>' not in captured['prompt']
 
 
+def test_flash_omni_adaptation_preserves_video_reference_and_native_numbering(service, monkeypatch):
+    service.return_value = {'text': '图片1中的人物按照视频1转身，无配乐。'}
+    frames = AsyncMock()
+    monkeypatch.setattr(main, 'video_reference_to_frame_data_urls', frames)
+    payload = main.CanvasVideoRequest(prompt='让<Picture 1>中的人物按照<Video 1>转身', provider_id='kling-cli', model='kling-video-v4_0_flash', auto_adapt_prompt=True, images=[main.AIReference(url='https://example.test/actor.png')], videos=['https://example.test/motion.mp4'])
+    prepared, info = asyncio.run(main.prepare_video_generation_prompt(payload, {'protocol': 'kling-cli'}))
+    assert prepared.videos == payload.videos
+    assert prepared.images == payload.images
+    assert prepared.prompt == '图片1中的人物按照视频1转身，无配乐。'
+    assert info['prompt_adaptation']['profile'] == 'kling-omni-ref'
+    frames.assert_not_awaited()
+
+
 def test_persistent_adaptation_validation_failure_still_submits_video(service, task_store, monkeypatch):
     service.return_value = {'text': ''}
     upstream = AsyncMock(return_value={'upstream_task_id': 'upstream-best-effort', 'status': 'queued'})

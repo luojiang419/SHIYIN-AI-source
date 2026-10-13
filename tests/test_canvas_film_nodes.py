@@ -288,10 +288,10 @@ def test_film_video_h3_settings_reuse_a_self_contained_parameter_grid():
 
 
 def test_generic_and_h3_film_video_panels_share_the_same_control_language():
-    assert FILM.count('class="gen-settings-row film-video-provider-grid"') == 4
+    assert FILM.count('class="gen-settings-row film-video-provider-grid"') == 5
     assert FILM.count('class="gen-settings-row film-video-primary-grid"') == 3
-    assert FILM.count('class="select-lite" data-film-field="apiProvider"') == 4
-    assert FILM.count('class="select-lite" data-film-field="model"') == 4
+    assert FILM.count('class="select-lite" data-film-field="apiProvider"') == 5
+    assert FILM.count('class="select-lite" data-film-field="model"') == 5
     assert ".film-video-settings .select-lite" in FILM_CSS
     assert ".film-video-settings .setting-input" in FILM_CSS
     assert "2026.09.04.film-video-layout.1" in CLASSIC_HTML

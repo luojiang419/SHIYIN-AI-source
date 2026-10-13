@@ -4,7 +4,17 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 
-from canvas_core.kling_cli import KlingCliEnvironment
+from canvas_core.kling_cli import KlingCliEnvironment, KlingCliService
+
+
+def flash_capabilities():
+    arguments = [{"name": "duration", "allowed_values": [str(i) for i in range(3, 21)]}, {"name": "enable_audio", "allowed_values": ["true", "false"]}]
+    return {
+        "image_to_video": [{"model": "kling-video-v4_0_flash", "arguments": arguments, "inputs": [{"name": "first_image", "required": True}]}],
+        "omni_ref_video": [{"model": "kling-video-v4_0_flash", "arguments": arguments,
+            "inputs": [{"name": f"image_{i}"} for i in range(1, 11)] + [{"name": f"video_{i}"} for i in range(1, 6)],
+            "combined_item_cap": {"max_items": 15}}],
+    }
 
 
 class KlingCanvasVideoTests(unittest.TestCase):
@@ -257,19 +267,66 @@ class KlingCanvasVideoTests(unittest.TestCase):
         self.assertEqual(captured["model"]["model"], "kling-video-v3_0-omni")
         self.assertEqual(result["request"]["model"], "kling-video-v3_0-omni")
 
-    def test_kling_video_reference_is_rejected_before_cli_or_upload(self):
+    def test_legacy_kling_video_reference_is_rejected_before_submit_or_upload(self):
         payload = self.main.CanvasVideoRequest(
             prompt="参考视频的节奏生成新镜头",
             provider_id="kling-cli",
             model="kling-video-v3_0",
             videos=["/assets/output/canvases/canvas-1/video-clips/clip-1.mp4"],
         )
-        with patch.object(self.main, "resolve_kling_cli") as resolve:
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="0.2.1"))
+        with patch.object(self.main, "resolve_kling_cli", return_value=service.environment), patch.object(self.main, "KlingCliService", return_value=service), patch.object(service, "capabilities", return_value={"text_to_video": [], "image_to_video": []}), patch.object(service, "submit") as submit, patch.object(self.main, "kling_cli_reference_value") as materialize:
             with self.assertRaises(HTTPException) as raised:
                 asyncio.run(self.main.generate_kling_cli_video(payload))
         self.assertEqual(raised.exception.status_code, 400)
-        self.assertIn("已移除", str(raised.exception.detail))
-        resolve.assert_not_called()
+        self.assertIn("不支持视频或音频参考", str(raised.exception.detail))
+        submit.assert_not_called()
+        materialize.assert_not_called()
+
+    def test_flash_nine_images_route_through_omni_entry_and_preserve_mapping(self):
+        calls = []
+        def runner(executable, arguments, **kwargs):
+            import subprocess, json
+            calls.append(arguments)
+            return subprocess.CompletedProcess([], 0, json.dumps({"generationId": "flash-nine"}).encode(), b"")
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="0.2.1"), runner=runner)
+        payload = self.main.CanvasVideoRequest(provider_id="kling-cli", model="kling-video-v4_0_flash", prompt="演员A（图片9）按照图片1至8的分镜运动", duration=15, generate_audio=False, images=[{"url": f"https://example.test/{i}.png", "asset_index": i, "role_label": f"图{i}"} for i in range(1, 10)])
+        with patch.object(self.main, "resolve_kling_cli", return_value=service.environment), patch.object(self.main, "KlingCliService", return_value=service), patch.object(service, "capabilities", return_value=flash_capabilities()):
+            result = asyncio.run(self.main.submit_kling_cli_video(payload))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "omni_ref_video")
+        self.assertEqual(calls[0].count("--image"), 9)
+        self.assertEqual(result["request"]["command"], "omni_ref_video")
+        self.assertEqual(result["request"]["image_count"], 9)
+        self.assertEqual([item["asset_index"] for item in result["request"]["image_mapping"]], list(range(1, 10)))
+        self.assertEqual(result["request"]["parameters"]["enable_audio"], "false")
+
+    def test_flash_mixed_references_use_cli_instead_of_extracting_a_frame(self):
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="0.2.1"))
+        payload = self.main.CanvasVideoRequest(provider_id="kling-cli", model="kling-video-v4_0_flash", prompt="图片1中的人物按照视频1运动", images=[{"url": "https://example.test/actor.png"}], videos=["https://example.test/motion.mp4"])
+        with patch.object(self.main, "resolve_kling_cli", return_value=service.environment), patch.object(self.main, "KlingCliService", return_value=service), patch.object(service, "capabilities", return_value=flash_capabilities()), patch.object(service, "submit", return_value={"generation_id": "mixed"}) as submit:
+            result = asyncio.run(self.main.submit_kling_cli_video(payload))
+        self.assertEqual(submit.call_args.kwargs["command"], "omni_ref_video")
+        self.assertEqual(submit.call_args.kwargs["videos"], payload.videos)
+        self.assertEqual(result["request"]["video_count"], 1)
+
+    def test_flash_over_limit_is_rejected_before_materializing_inputs(self):
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="0.2.1"))
+        payload = self.main.CanvasVideoRequest(provider_id="kling-cli", model="kling-video-v4_0_flash", images=[{"url": "data:image/png;base64,eA=="}] * 11)
+        with patch.object(self.main, "resolve_kling_cli", return_value=service.environment), patch.object(self.main, "KlingCliService", return_value=service), patch.object(service, "capabilities", return_value=flash_capabilities()), patch.object(service, "submit") as submit, patch.object(self.main, "kling_cli_reference_value") as materialize:
+            with self.assertRaises(HTTPException) as caught:
+                asyncio.run(self.main.submit_kling_cli_video(payload))
+        self.assertEqual(caught.exception.status_code, 400)
+        self.assertIn("当前为 11", caught.exception.detail)
+        materialize.assert_not_called()
+        submit.assert_not_called()
+
+    def test_flash_explicit_frame_mode_keeps_single_first_frame_entry(self):
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="0.2.1"))
+        payload = self.main.CanvasVideoRequest(provider_id="kling-cli", model="kling-video-v4_0_flash", prompt="从首帧开始运动", use_frame_roles=True, images=[{"url": "https://example.test/first.png"}])
+        with patch.object(self.main, "resolve_kling_cli", return_value=service.environment), patch.object(self.main, "KlingCliService", return_value=service), patch.object(service, "capabilities", return_value=flash_capabilities()), patch.object(service, "submit", return_value={"generation_id": "frame"}) as submit:
+            asyncio.run(self.main.submit_kling_cli_video(payload))
+        self.assertEqual(submit.call_args.kwargs["command"], "image_to_video")
 
 
 if __name__ == "__main__":

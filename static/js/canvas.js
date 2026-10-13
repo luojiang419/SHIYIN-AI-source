@@ -1559,27 +1559,61 @@ function klingWebBridgeRefs(node){
     return orderedSources(node, generatorSources(node)).flatMap(source => source.refs || []);
 }
 function shouldUseKlingWebBridge(node){
-    return isKlingVideoNode(node) && videoRefsOnly(klingWebBridgeRefs(node)).length > 0;
+    // 4.0 Flash 的混合参考走官方 CLI 全能参考入口，不能降为网页 3.0 Omni。
+    const supportsOmni = node?.model === 'kling-video-v4_0_flash';
+    return isKlingVideoNode(node) && !supportsOmni && videoRefsOnly(klingWebBridgeRefs(node)).length > 0;
 }
 function klingCapabilityModeForNode(node){
-    const sources = orderedSources(node, generatorSources(node));
-    const hasImage = sources.some(source => (source.refs || []).some(ref => ['image','video'].includes(mediaKindForRef(ref))));
+    const refs = klingWebBridgeRefs(node);
+    const hasImage = refs.some(ref => ['image','video'].includes(mediaKindForRef(ref)));
+    const hasMedia = refs.some(ref => ['image','video','audio'].includes(mediaKindForRef(ref)));
+    const frameMode = node.useFrameRoles || refs.some(ref => ['first_frame','last_frame'].includes(ref.role));
+    if(hasMedia && !frameMode && node.model === 'kling-video-v4_0_flash' && (klingCliState.capabilities?.omni_ref_video || []).some(model => model.model === node.model)) return 'omni_ref_video';
     return hasImage ? 'image_to_video' : 'text_to_video';
 }
 function klingModelsForNode(node){
     const mode = klingCapabilityModeForNode(node);
-    const models = klingCliState.capabilities?.[mode];
-    return Array.isArray(models) ? models : [];
+    const baseMode = mode === 'omni_ref_video' ? 'image_to_video' : mode;
+    const groups = mode === 'omni_ref_video' ? [mode,baseMode] : [baseMode,'omni_ref_video'];
+    const models = groups.flatMap(group => klingCliState.capabilities?.[group] || []);
+    return models.filter((model,index) => models.findIndex(item => item.model === model.model) === index);
 }
 function klingModelSpec(node){
     return klingModelsForNode(node).find(item => item.model === node.model) || null;
+}
+function klingReferenceSlots(model,kind='image'){
+    return (model?.inputs || []).filter(input => new RegExp(`^${kind}_\\d+$`).test(input.name) || (kind === 'image' && ['first_image','tail_image'].includes(input.name)));
+}
+function klingReferenceHint(node){
+    const model = klingModelSpec(node);
+    if(!model) return '';
+    if(klingCapabilityModeForNode(node) === 'omni_ref_video'){
+        return `全能参考：最多 ${klingReferenceSlots(model).length} 张图片、${klingReferenceSlots(model,'video').length} 段视频。按秒计费，输入视频时长计入总时长。`;
+    }
+    const slots = klingReferenceSlots(model);
+    return slots.some(input => input.name === 'tail_image') ? '支持首尾帧：第 1 张为首帧，第 2 张为尾帧。' : slots.length ? `当前入口最多支持 ${slots.length} 张图片。` : '';
+}
+function ensureKlingReferencesAvailable(node,refs,opts={}){
+    const model = klingModelSpec(node);
+    if(!model || !Array.isArray(model.inputs)) return true;
+    let message = '';
+    for(const [kind,label] of [['image','图片'],['video','视频'],['audio','音频']]){
+        const count = (refs || []).filter(ref => ref.url && mediaKindForRef(ref) === kind).length;
+        const max = klingReferenceSlots(model,kind).length;
+        if(count > max){message = `当前可灵入口 ${model.model} 最多支持 ${max} 个${label}输入，当前为 ${count} 个。${klingReferenceHint(node)}`;break;}
+    }
+    if(!message) return true;
+    if(opts.cascade) throw new Error(message);
+    showErrorModal(message,tr('canvas.apiFailed'));
+    return false;
 }
 function updateKlingProviderModels(){
     const provider = apiProviders.find(item => item.id === 'kling-cli');
     if(!provider) return;
     provider.video_models = uniqueModels([
         ...(klingCliState.capabilities?.text_to_video || []).map(item => item.model),
-        ...(klingCliState.capabilities?.image_to_video || []).map(item => item.model)
+        ...(klingCliState.capabilities?.image_to_video || []).map(item => item.model),
+        ...(klingCliState.capabilities?.omni_ref_video || []).map(item => item.model)
     ]);
     if(!provider.video_models.length) provider.video_models = ['可灵（连接后选择模型）'];
 }
@@ -11550,7 +11584,10 @@ function bindClassicFilmNode(el,node){
     const api=window.CanvasFilmNodes;
     if(!api) return;
     let preferenceProvider=node.apiProvider;
-    if(isKlingVideoNode(node)) bindKlingConnectionControls(el);
+    if(isKlingVideoNode(node)){
+        bindKlingConnectionControls(el);
+        bindKlingParameterFields(el,node);
+    }
     api.bind(el,node,{
         assets:classicFilmAssets,
         connected:(target, role) => connections.some(connection => connection.to === target.id && connection.inputRole === role),
@@ -11854,6 +11891,7 @@ async function runFilmNode(nodeId, opts={}){
     const built=api.buildPrompt(node,classicFilmAssets(node),{provider:node.apiProvider,model:node.model,promptText:target => connectedCanvasPromptTextForSubmission(target)});
     if(!built.prompt && !built.refs.length){ showErrorModal('请先输入生成需求或连接影视参考资产','影视制作'); return; }
     const refs=imageRefsOnly(built.refs).map((ref,index)=>({...ref,name:ref.name || `图${index+1}`}));
+    if(isKlingVideoNode(node) && !ensureKlingReferencesAvailable(node,built.refs,opts)) return;
     const out=outputForNode(node,560,true);
     const run=runSnapshot(node,built.prompt,refs);
     const pendingIds = [uid('p')];
@@ -11871,6 +11909,7 @@ async function runFilmNode(nodeId, opts={}){
                 ? (Number.isFinite(rawSteps) ? rawSteps : 12)
                 : Math.max(4, Math.min(30, Number(node.steps || 12)));
             const payload={prompt:built.prompt,provider_id:providerId,model:node.model || (providerId === 'kling-cli' ? KLING_VIDEO_3_0_OMNI_MODEL : 'veo3-fast'),duration:Number(node.duration || 5),aspect_ratio:providerId === 'linkfox' ? (node.aspectRatio || '') : (node.aspectRatio || '16:9'),resolution:node.resolution || '1080p',images:refs,videos:videoRefsOnly(built.refs).map(ref=>ref.url),audios:audioRefsOnly(built.refs).map(ref=>ref.url),enhance_prompt:Boolean(node.enhancePrompt),enable_upsample:false,watermark:providerId === 'youyun-h3' && Boolean(node.watermark),mute_audio:providerId === 'youyun-h3' && Boolean(node.muteAudio),camerafixed:false,generate_audio:Boolean(node.generateAudio),multimodal:Boolean(node.multimodal),use_frame_roles:Boolean(node.useFrameRoles),steps};
+            if(providerId === 'kling-cli') payload.model_parameters = {...(node.modelParameters || {})};
             const submittedPayload={...api.videoPromptSubmission(node,payload),canvas_id:canvas?.id||'',node_id:node.id};
             const data=providerId==='linkfox'
                 ? await window.CanvasLinkfoxVideo.generate(node,submittedPayload,{onChange:scheduleSave})
@@ -12230,15 +12269,16 @@ function renderNode(node){
         modelOptions:filmNodeModelOptions,
         imageProviderOptions:filmNodeImageProviderOptions,
         imageModelOptions:filmNodeImageModelOptions,
+        klingSettingsHtml:klingCliVideoSettingsHtml,
         assets:classicFilmAssets
     });
     if(node.type === 'film-video' && isYouyunH3VideoNode(node))
         body.querySelector('.film-video-h3-note')?.insertAdjacentHTML('afterend', `<div class="muted-note film-video-balance-note" role="status">${escapeHtml(youyunH3ConnectionNote())}</div>`);
-    if(node.type === 'film-video' && isKlingVideoNode(node)){
+    if(node.type === 'film-video' && isKlingVideoNode(node) && node.model !== 'kling-video-v4_0_flash'){
         ensureKlingCapabilities();
         body.querySelector('.film-video-settings')?.insertAdjacentHTML('beforeend', shouldUseKlingWebBridge(node)
             ? `<div class="muted-note">已连接视频参考；点击节点底部“生成视频”后自动使用 Chrome 插件桥接和视频 3.0 Omni。</div>`
-            : `${klingConnectionPanelHtml()}<div class="muted-note">当前使用可灵 CLI 生成；连接视频参考后自动切换浏览器插件桥接。</div>`);
+            : `${klingConnectionPanelHtml()}<div class="muted-note">当前使用可灵 CLI 生成。${escapeHtml(klingReferenceHint(node))}</div>`);
     }
     if(window.CanvasFilmWorkflow?.handles(node)) body.innerHTML = window.CanvasFilmWorkflow.bodyHtml(node);
     if(node.type === 'blenderDirector') body.appendChild(renderBlenderDirectorBody(node));
@@ -15281,7 +15321,7 @@ function videoParameterLabel(name){
     return ({
         duration:'时长（秒）', aspect_ratio:'画幅比例', resolution:'分辨率', imageCount:'生成数量',
         prefer_multi_shots:'优先多镜头', enable_audio:'生成音频', enable_asmr:'ASMR 音效',
-        audio_prompt:'音效提示词', music_prompt:'音乐提示词'
+        audio_prompt:'音效提示词', music_prompt:'音乐提示词', keepOriginalSound:'保留视频原声'
     })[name] || name;
 }
 function videoModelOptionsForNode(node){
@@ -15357,19 +15397,21 @@ function klingCliVideoSettingsHtml(node){
     ensureKlingCapabilities();
     const mode = klingCapabilityModeForNode(node);
     const model = klingModelSpec(node);
-    const modeLabel = mode === 'image_to_video' ? '图生视频（已检测到图片输入）' : '文生视频（未检测到图片输入）';
+    const modeLabel = mode === 'omni_ref_video' ? '全能参考（图片 / 视频混排）' : mode === 'image_to_video' ? '图生视频（已检测到图片输入）' : '文生视频（未检测到图片输入）';
     if(!klingCliState.authenticated || !model){
         return `${klingConnectionPanelHtml()}<div class="muted-note">${escapeHtml(klingLoginState.busy ? '完成浏览器授权后会自动刷新可用模型。' : klingCliState.error || '连接账号后，模型参数会从可灵实时加载；无需安装 npm。')}</div>`;
     }
     node.modelParameters = node.modelParameters && typeof node.modelParameters === 'object' ? node.modelParameters : {};
-    const fields = (model.arguments || []).filter(argument => argument.name && argument.name !== 'prompt').map(argument => {
+    const isFlash = node.model === 'kling-video-v4_0_flash';
+    const fields = (model.arguments || []).filter(argument => argument.name && argument.name !== 'prompt' && !(isFlash && argument.name === 'elements')).map(argument => {
         const allowed_values = Array.isArray(argument.allowed_values) ? argument.allowed_values : [];
         const stored = node.modelParameters[argument.name];
-        let value = stored == null || stored === '' ? String(argument.default || '') : String(stored);
+        const nativeValue = ({duration:node.duration,aspect_ratio:node.aspectRatio,resolution:node.resolution,enable_audio:node.generateAudio})[argument.name];
+        let value = stored == null || stored === '' ? String(nativeValue ?? argument.default ?? '') : String(stored);
         const normalizedAllowedValues = allowed_values.map(option => String(option));
         // 新建可灵节点优先使用当前模型实际支持的 1080p，保留用户已经保存的选择。
         const default1080p = normalizedAllowedValues.find(option => option.toLowerCase() === '1080p');
-        if(argument.name === 'resolution' && (stored == null || stored === '') && default1080p) value = default1080p;
+        if(argument.name === 'resolution' && (stored == null || stored === '') && !node.resolution && default1080p) value = default1080p;
         if(normalizedAllowedValues.length && !normalizedAllowedValues.includes(value)){
             const declaredDefault = String(argument.default || '');
             value = normalizedAllowedValues.includes(declaredDefault) ? declaredDefault : normalizedAllowedValues[0];
@@ -15380,11 +15422,12 @@ function klingCliVideoSettingsHtml(node){
         if(argument.name === 'resolution' && value !== '') node.resolution = value;
         if(argument.name === 'enable_audio' && value !== '') node.generateAudio = value === 'true';
         const control = allowed_values.length
-            ? `<select class="select-lite" data-kling-parameter="${escapeAttr(argument.name)}">${allowed_values.map(option => `<option value="${escapeHtml(option)}" ${String(option) === value ? 'selected' : ''}>${escapeHtml(option)}</option>`).join('')}</select>`
+            ? `<select class="select-lite" data-kling-parameter="${escapeAttr(argument.name)}">${allowed_values.map(option => `<option value="${escapeHtml(option)}" ${String(option) === value ? 'selected' : ''}>${escapeHtml(isFlash ? ({true:'开启',false:'关闭',auto:'智能'})[String(option)] || option : option)}</option>`).join('')}</select>`
             : `<input class="setting-input" data-kling-parameter="${escapeAttr(argument.name)}" value="${escapeAttr(value)}" ${argument.required ? 'required' : ''}>`;
-        return `<label class="field kling-parameter-field"><div class="setting-title">${escapeHtml(videoParameterLabel(argument.name))}${argument.required ? ' *' : ''}</div>${control}${argument.description ? `<div class="kling-parameter-help">${escapeHtml(argument.description)}</div>` : ''}</label>`;
+        const description = isFlash ? ({duration:'支持 3–20 秒。',aspect_ratio:'智能画幅依据参考图片或视频决定。',resolution:'当前接口支持 720p。',imageCount:'每次生成 1–4 条视频。',prefer_multi_shots:'4.0 Flash 使用智能多镜头。',enable_audio:'生成新的同步声音；与保留视频原声只能开启一项。',keepOriginalSound:'保留参考视频的原声；与生成音频只能开启一项。'})[argument.name] || argument.description : argument.description;
+        return `<label class="field kling-parameter-field"><div class="setting-title">${escapeHtml(videoParameterLabel(argument.name))}${argument.required ? ' *' : ''}</div>${control}${description ? `<div class="kling-parameter-help">${escapeHtml(description)}</div>` : ''}</label>`;
     }).join('');
-    return `${klingConnectionPanelHtml()}<div class="kling-mode-note">${modeLabel} · 可灵 CLI 生成；连接视频参考后自动切换浏览器插件桥接。</div><div class="kling-parameter-grid">${fields || '<div class="muted-note">当前模型没有额外参数</div>'}</div>`;
+    return `${klingConnectionPanelHtml()}<div class="kling-mode-note">${modeLabel} · ${escapeHtml(klingReferenceHint(node))}</div><div class="kling-parameter-grid">${fields || '<div class="muted-note">当前模型没有额外参数</div>'}</div>`;
 }
 function klingVideoSettingsHtml(node){
     if(!shouldUseKlingWebBridge(node)) return klingCliVideoSettingsHtml(node);
@@ -15398,6 +15441,25 @@ function klingVideoSettingsHtml(node){
         ['enable_audio','音画同步',['true','false'],String(Boolean(node.generateAudio))]
     ];
     return `<div class="muted-note">已连接视频参考；点击节点底部“生成视频”后自动使用 Chrome 插件桥接和视频 3.0 Omni，无需 CLI 授权。</div><div class="kling-parameter-grid">${fields.map(([key,label,values,current])=>`<label class="field"><div class="setting-title">${label}</div><select class="select-lite" data-kling-parameter="${key}">${values.map(value=>`<option value="${value}" ${value===current?'selected':''}>${value==='true'?'开启':value==='false'?'关闭':value==='auto'?'智能':value}</option>`).join('')}</select></label>`).join('')}</div>`;
+}
+function bindKlingParameterFields(wrap,node){
+    wrap.querySelectorAll('[data-kling-parameter]').forEach(input => {
+        input.onmousedown = e => e.stopPropagation();
+        input.onclick = e => e.stopPropagation();
+        const syncValue = e => {
+            e.stopPropagation();
+            const name = input.dataset.klingParameter;
+            node.modelParameters = node.modelParameters && typeof node.modelParameters === 'object' ? node.modelParameters : {};
+            node.modelParameters[name] = input.value;
+            if(name === 'duration') node.duration = Number(input.value || 5);
+            if(name === 'aspect_ratio') node.aspectRatio = input.value;
+            if(name === 'resolution') node.resolution = input.value;
+            if(name === 'enable_audio') node.generateAudio = input.value === 'true';
+            scheduleSave();
+        };
+        input.onchange = syncValue;
+        if(input.tagName === 'INPUT') input.oninput = syncValue;
+    });
 }
 function legacyVideoSettingsHtml(node){
     return `<div class="gen-settings-row">
@@ -15526,23 +15588,7 @@ function renderVideoBody(node){
         stepsInput.oninput = e => { e.stopPropagation(); const value = Number(e.target.value); node.steps = Number.isFinite(value) ? value : 12; scheduleSave(); };
         stepsInput.onblur = e => { const value = Number(node.steps); e.target.value = String(Number.isFinite(value) ? value : 12); };
     }
-    wrap.querySelectorAll('[data-kling-parameter]').forEach(input => {
-        input.onmousedown = e => e.stopPropagation();
-        input.onclick = e => e.stopPropagation();
-        const syncValue = e => {
-            e.stopPropagation();
-            const name = input.dataset.klingParameter;
-            node.modelParameters = node.modelParameters && typeof node.modelParameters === 'object' ? node.modelParameters : {};
-            node.modelParameters[name] = input.value;
-            if(name === 'duration') node.duration = Number(input.value || 5);
-            if(name === 'aspect_ratio') node.aspectRatio = input.value;
-            if(name === 'resolution') node.resolution = input.value;
-            if(name === 'enable_audio') node.generateAudio = input.value === 'true';
-            scheduleSave();
-        };
-        input.onchange = syncValue;
-        if(input.tagName === 'INPUT') input.oninput = syncValue;
-    });
+    bindKlingParameterFields(wrap,node);
     bindKlingConnectionControls(wrap);
     wrap.querySelectorAll('[data-video-toggle]').forEach(btn => {
         btn.onmousedown = e => e.stopPropagation();
@@ -17434,9 +17480,10 @@ async function runVideoNode(nodeId, opts={}){
     const refs = imageRefsOnly(mediaRefs);
     const videoRefs = videoRefsOnly(mediaRefs);
     const audioRefs = audioRefsOnly(mediaRefs);
+    if(isKling && !ensureKlingReferencesAvailable(node,mediaRefs,opts)) return;
     const persistentVideoTask = isH3 || isKling;
     let out = outputForNode(node, 460);
-    // 可灵 CLI 的源视频由后端解析并提取起始画面，不直接提交视频引用。
+    // 显式首尾帧模式保持独立；全能参考模式按素材原顺序提交。
     if(node.useFrameRoles && refs[0]) refs[0] = {...refs[0], role:'first_frame'};
     if(node.useFrameRoles && refs[1]) refs[1] = {...refs[1], role:'last_frame'};
     if(!prompt && !refs.length && !videoRefs.length){ alert(tr('canvas.videoNeedsPrompt')); return; }

@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 
 from canvas_core.paths import APP_PATHS
 
-CLI_VERSION = "0.1.3"
+CLI_VERSION = "0.2.1"
 NODE_VERSION = "22.23.2"
 NODE_SHA256 = {
     "win-x64": "1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97",
@@ -26,8 +26,8 @@ NODE_SHA256 = {
 }
 NODE_EXECUTABLE_MAX_BYTES = 160 * 1024 * 1024
 CLI_INTEGRITY = {
-    "china": ("cli-cn", "schksAOdI/Vafbe6rTxHERJ76nqqIByE2gLg7mYnV9lqtd6jzooEhUKnh29UfimWNouM26PEtc34c/f2+VJtyQ=="),
-    "global": ("cli-global", "RAfuf0aNsiXjw+67i568fYzt44qtwoTvAl8Ulh40eCE2CEQHxWWqpM3t7fvSAklsqXGnUVigzd0ahmWzpjpI3g=="),
+    "china": ("cli-cn", "uqYkiPWd1orZbGIy7qZ7Dn3r5z7pmETyCxHbBNZWJloD7/UJ/qAMIrtmDjWaRp0yy5nbt+QvKTo4MbZ3fzULhA=="),
+    "global": ("cli-global", "NpcbPrUuOuBBbAPsrkgk/7T09gavi7ZY7mIy1NImhY4+aBon5ysPkuxBMEMWbzn1HSmUIPO0dfQaKyxHSMhAYQ=="),
 }
 _PREPARE_LOCK = threading.Lock()
 

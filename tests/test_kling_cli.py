@@ -11,6 +11,7 @@ from canvas_core.kling_cli import (
     KlingCliError,
     KlingCliService,
     parse_kling_capabilities,
+    validate_kling_references,
 )
 
 
@@ -24,6 +25,56 @@ def completed(payload, *, exit_code=0, stderr=""):
 
 
 class KlingCliTests(unittest.TestCase):
+    def test_omni_capabilities_keep_image_video_slots_and_combined_cap(self):
+        capabilities = parse_kling_capabilities({"availableModels": {"omni_ref_video": {"models": [{
+            "model": "kling-video-v4_0_flash", "inputs": [
+                {"name": "image_1"}, {"name": "video_1"}],
+            "combinedItemCap": {"maxItems": 15},
+        }]}}})
+        model = capabilities["omni_ref_video"][0]
+        self.assertEqual(model["combined_item_cap"]["max_items"], 15)
+        self.assertTrue(capabilities["video_reference_supported"])
+        self.assertEqual([spec["name"] for spec in model["inputs"]], ["image_1", "video_1"])
+
+    def test_flash_omni_submits_nine_images_once_without_losing_duplicates(self):
+        calls = []
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="0.2.1"), runner=lambda exe, args, **kw: calls.append(args) or completed({"generationId": "omni-9"}))
+        images = [f"https://example.test/{index}.png" for index in range(8)] + ["https://example.test/7.png"]
+        result = service.submit(command="omni_ref_video", model={
+            "model": "kling-video-v4_0_flash",
+            "inputs": [{"name": f"image_{index}"} for index in range(1, 11)],
+            "arguments": [{"name": "duration", "allowed_values": ["15"]}],
+        }, prompt="演员A（图片9）按照分镜图1至8运动", images=images, parameters={"duration": "15"})
+        self.assertEqual(result["generation_id"], "omni-9")
+        self.assertEqual(len(calls), 1)
+        args = calls[0]
+        self.assertEqual(args[0], "omni_ref_video")
+        self.assertEqual([args[index + 1] for index, value in enumerate(args) if value == "--image"], images)
+
+    def test_single_frame_rejects_extra_images_before_any_cli_upload(self):
+        calls = []
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="0.2.1"), runner=lambda *args, **kwargs: calls.append(args))
+        with self.assertRaisesRegex(KlingCliError, "最多支持 1 个图片输入，当前为 9"):
+            service.submit(command="image_to_video", model={"model": "kling-video-v4_0_flash", "inputs": [{"name": "first_image", "required": True}]}, prompt="镜头", images=["local.png"] * 9, parameters={})
+        self.assertEqual(calls, [])
+
+    def test_legacy_first_tail_images_use_distinct_cli_flags(self):
+        calls = []
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="0.1.3"), runner=lambda exe, args, **kw: calls.append(args) or completed({"generationId": "tail"}))
+        service.submit(command="image_to_video", model={"model": "kling-video-v3_0", "inputs": [{"name": "first_image", "required": True}, {"name": "tail_image"}]}, prompt="过渡", images=["first.png", "last.png"], parameters={})
+        self.assertEqual(calls[0][4:8], ["--image", "first.png", "--tailImage", "last.png"])
+
+    def test_named_frame_inputs_on_new_cli_preserve_the_declared_slots(self):
+        calls = []
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="kling-cli 0.2.1"), runner=lambda exe, args, **kw: calls.append(args) or completed({"generationId": "tail"}))
+        service.submit(command="image_to_video", model={"model": "kling-video-v3_0", "inputs": [{"name": "first_image", "required": True}, {"name": "tail_image"}]}, prompt="过渡", images=["D:/my assets/first.png", "last.png"], parameters={})
+        self.assertEqual(calls[0][4:8], ["--input", "first_image=D:/my assets/first.png", "--input", "tail_image=last.png"])
+
+    def test_omni_combined_cap_counts_elements_without_dropping_assets(self):
+        model = {"model": "flash", "inputs": [{"name": f"image_{i}"} for i in range(1, 11)] + [{"name": f"video_{i}"} for i in range(1, 6)], "combined_item_cap": {"max_items": 15}}
+        with self.assertRaisesRegex(KlingCliError, "当前为 16"):
+            validate_kling_references(model, image_count=10, video_count=5, parameters={"elements": '[{"id":"actor"}]'})
+
     def test_default_process_runner_builds_one_safe_command_array(self):
         service = KlingCliService(
             environment=KlingCliEnvironment(

@@ -1,10 +1,10 @@
 ---
 name: kling-cli-prompt-writing
-description: Rewrite prompts for Kling VIDEO 3.0 and VIDEO 3.0 Omni using the latest official Kling prompt syntax and reference-tag guidance.
+description: Rewrite prompts for Kling VIDEO 3.0, VIDEO 3.0 Omni and VIDEO 4.0 Flash using the selected CLI entry's official reference syntax.
 source_status: official-guide-derived-adapter
 ---
 
-# Kling VIDEO 3.0 / 3.0 Omni Prompt Writing
+# Kling VIDEO 3.0 / 3.0 Omni / 4.0 Flash Prompt Writing
 
 This is the project's local adapter for the latest publicly available Kling official prompt guides. It is not a claim that Kling publishes a standalone downloadable `SKILL.md` package.
 
@@ -26,7 +26,9 @@ Describe what the audience can see and hear. Use concrete motion verbs and real 
 
 ## Latest official Omni reference syntax
 
-Use the exact triple-angle tags when the selected Kling workflow supports Omni references:
+For **4.0 Flash `omni_ref_video` (CLI 0.2.1+)**, reference images as `图片1` ... `图片10` and videos as `视频1` ... `视频5`, in their actual input order. Preserve every supplied reference and its role. Reusable subjects use their real `<<<id>>>` together with the `elements` binding; never fabricate subject ids. The 4.0 Flash `image_to_video` entry is separate and accepts only a single `first_image`. Reference limits and permitted audio inputs come from the selected entry's live `who_am_i` declaration. The model is billed per second, including input video duration in the billed total.
+
+Use the following triple-angle syntax only for the **3.0 Omni / O1** workflows that declare it:
 
 - `<<<element_1>>>` — character, product, prop, or recurring subject identity.
 - `<<<image_1>>>` — reference image, style, composition, or starting frame.

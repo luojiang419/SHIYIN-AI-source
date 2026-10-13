@@ -104,6 +104,34 @@ def test_global_cli_no_longer_requires_npm(isolated_paths, tmp_path):
         assert cli.resolve_kling_cli().is_ready
 
 
+def test_selected_legacy_component_is_upgraded_to_current_package(isolated_paths):
+    legacy = runtime.runtime_root() / "china-0.1.3/package/dist/cli.js"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("// old component", encoding="utf-8")
+    runtime.select_region("china")
+    current = str(runtime.cli_entry(runtime.runtime_root(), "china"))
+    with patch.object(runtime, "ensure_runtime", return_value=("node.exe", current)) as ensure, patch.object(cli, "_managed_environment", return_value=cli.KlingCliEnvironment(node_path="node.exe", entrypoint_path=current, version=runtime.CLI_VERSION)):
+        environment = cli.resolve_kling_cli()
+    ensure.assert_called_once_with("china")
+    assert environment.entrypoint_path == current
+    assert legacy.is_file()
+
+
+def test_global_legacy_cli_migrates_without_modifying_global_package(isolated_paths, tmp_path):
+    wrapper = tmp_path / "kling.cmd"
+    wrapper.write_text("", encoding="utf-8")
+    legacy = tmp_path / "node_modules/@klingai/cli-cn/dist/cli.js"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("// old global", encoding="utf-8")
+    current = str(runtime.cli_entry(runtime.runtime_root(), "china"))
+    with patch.object(cli.shutil, "which", side_effect=lambda name: {"node": "node.exe", "kling.cmd": str(wrapper)}.get(name)), patch.object(cli, "_windows_program_file", return_value=""), patch.object(cli, "_find_kling_entrypoint", return_value=str(legacy)), patch.object(cli, "_run_version", return_value="v22.23.2"), patch.object(cli, "_run_command_version", return_value="0.1.3"), patch.object(runtime, "prepare_runtime") as prepare, patch.object(cli, "_managed_environment", return_value=cli.KlingCliEnvironment(node_path="node.exe", entrypoint_path=current, version=runtime.CLI_VERSION)):
+        environment = cli.resolve_kling_cli()
+    prepare.assert_called_once_with(runtime.runtime_root(), ("china",), include_node=False)
+    assert runtime.selected_region() == "china"
+    assert environment.entrypoint_path == current
+    assert legacy.read_text(encoding="utf-8") == "// old global"
+
+
 def test_download_rejects_tampered_archive(tmp_path):
     with patch.object(runtime.urllib.request, "urlopen", return_value=io.BytesIO(b"tampered")), pytest.raises(RuntimeError, match="校验失败"):
         runtime._download("https://example.test/component", tmp_path / "test.tgz", "sha256", hashlib.sha256(b"expected").digest())

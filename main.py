@@ -176,6 +176,7 @@ from canvas_core.kling_cli import (
     install_kling_cli,
     resolve_kling_cli,
     start_kling_login,
+    validate_kling_references,
 )
 from canvas_core.linkfox_video import (
     MODEL_SPECS as LINKFOX_MODEL_SPECS, unified_request as linkfox_unified_request,
@@ -23904,11 +23905,6 @@ def kling_cli_reference_value(value: str, temporary_dir: str, index: int) -> str
 
 
 async def invoke_kling_cli_video(payload: CanvasVideoRequest, *, submit_only: bool = False):
-    if any(str(value or "").strip() for value in (payload.videos or [])):
-        raise HTTPException(
-            status_code=400,
-            detail="可灵视频参考已移除；视频截取功能仍可正常使用，片段可连接其他支持视频输入的平台。",
-        )
     environment = await asyncio.to_thread(resolve_kling_cli)
     if not environment.is_ready:
         raise HTTPException(status_code=400, detail=environment.error_message or "可灵 CLI 尚未就绪")
@@ -23916,14 +23912,19 @@ async def invoke_kling_cli_video(payload: CanvasVideoRequest, *, submit_only: bo
     try:
         capabilities = await asyncio.to_thread(service.capabilities)
         with tempfile.TemporaryDirectory(prefix="shiyin_kling_") as temporary_dir:
-            images = [
-                kling_cli_reference_value(ref.url, temporary_dir, index)
-                for index, ref in enumerate(payload.images or [])
-                if str(ref.url or "").strip()
-            ]
-            command = "image_to_video" if images else "text_to_video"
-            models = capabilities.get(command) or []
+            image_refs = [ref for ref in (payload.images or []) if str(ref.url or "").strip()]
+            video_refs = [str(value).strip() for value in (payload.videos or []) if str(value or "").strip()]
+            audio_refs = [str(value).strip() for value in (payload.audios or []) if str(value or "").strip()]
             requested_model = str(payload.model or "").strip()
+            frame_mode = payload.use_frame_roles or any(str(ref.role or "").lower() in {"first_frame", "last_frame"} for ref in image_refs)
+            omni_models = capabilities.get("omni_ref_video") or []
+            omni_model = next((item for item in omni_models if item.get("model") == requested_model), None)
+            # 4.0 Flash 使用新全能入口；已有 3.0/O1 的图生视频和网页桥接继续沿用。
+            use_omni = bool(requested_model == "kling-video-v4_0_flash" and omni_model and not frame_mode and (image_refs or video_refs or audio_refs))
+            command = "omni_ref_video" if use_omni else "image_to_video" if image_refs else "text_to_video"
+            if (video_refs or audio_refs) and not use_omni:
+                raise HTTPException(status_code=400, detail="当前可灵模型入口不支持视频或音频参考，请选择支持全能参考的模型；旧模型的视频参考可使用 Chrome 插件桥接。")
+            models = capabilities.get(command) or []
             model = next((item for item in models if str(item.get("model") or "") == requested_model), None)
             if not model and requested_model == KLING_VIDEO_3_0_OMNI_MODEL:
                 # 前端使用稳定的 3.0 Omni 标识作为默认值；CLI 能力列表中的 model
@@ -23940,6 +23941,14 @@ async def invoke_kling_cli_video(payload: CanvasVideoRequest, *, submit_only: bo
                     status_code=400,
                     detail=f"当前可灵账号的 {command} 能力中不存在模型：{requested_model or '(empty)'}，请刷新模型列表后重选",
                 )
+            try:
+                validate_kling_references(model, image_count=len(image_refs), video_count=len(video_refs), audio_count=len(audio_refs), parameters=payload.model_parameters)
+            except KlingCliError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            images = [kling_cli_reference_value(ref.url, temporary_dir, index) for index, ref in enumerate(image_refs)]
+            # HTTP(S) 与画布本地媒体沿用同一地址解析；不下载外部引用。
+            videos = [kling_cli_reference_value(value, temporary_dir, index) for index, value in enumerate(video_refs)]
+            audios = [kling_cli_reference_value(value, temporary_dir, index) for index, value in enumerate(audio_refs)]
             actual_model_name = str(model.get("model") or "").strip()
             parameter_names = {
                 str(item.get("name") or "")
@@ -23968,11 +23977,16 @@ async def invoke_kling_cli_video(payload: CanvasVideoRequest, *, submit_only: bo
                     str(payload.prompt or "").strip(),
                     target_profile("kling-cli", requested_model or actual_model_name),
                     image_count=len(images),
-                    video_count=0,
+                    video_count=len(videos),
+                    audio_count=len(audios),
                 ) if not payload._prompt_adapted else payload.prompt.strip(),
                 "images": images,
                 "parameters": parameters,
             }
+            if videos:
+                invoke_kwargs["videos"] = videos
+            if audios:
+                invoke_kwargs["audios"] = audios
             if not submit_only:
                 invoke_kwargs["timeout_seconds"] = VIDEO_POLL_TIMEOUT
             result = await asyncio.to_thread(invoke, **invoke_kwargs)
@@ -24007,6 +24021,8 @@ async def submit_kling_cli_video(payload: CanvasVideoRequest):
             "parameters": parameters,
             "image_count": len(payload.images or []),
             "image_mapping": image_mapping,
+            "video_count": len(payload.videos or []),
+            "audio_count": len(payload.audios or []),
         },
     }
 
@@ -24050,6 +24066,8 @@ async def generate_kling_cli_video(payload: CanvasVideoRequest):
             "parameters": parameters,
             "image_count": len(payload.images or []),
             "image_mapping": image_mapping,
+            "video_count": len(payload.videos or []),
+            "audio_count": len(payload.audios or []),
         },
     }
 
@@ -25052,7 +25070,7 @@ async def kling_cli_capabilities(request: Request):
             "capabilities": {"text_to_video": [], "image_to_video": [], "video_elements": [], "video_reference_supported": False},
             "error": str(exc),
         }
-    generation_enabled = bool(capabilities.get("text_to_video") or capabilities.get("image_to_video"))
+    generation_enabled = bool(capabilities.get("text_to_video") or capabilities.get("image_to_video") or capabilities.get("omni_ref_video"))
     return {
         "installed": True,
         "authenticated": True,
@@ -25286,11 +25304,12 @@ async def prepare_video_generation_prompt(payload: CanvasVideoRequest, provider:
     protocol = str(provider.get("protocol") or "")
     original_prompt = payload.prompt
     source_videos = []
+    kling_omni_refs = is_kling_cli_provider(provider) and payload.model == "kling-video-v4_0_flash" and not payload.use_frame_roles and not any(ref.role in {"first_frame", "last_frame"} for ref in payload.images)
     opaque_reference_videos = bool(payload.videos) and (
         is_minimax_h3_provider(provider) or is_youyun_h3_provider(provider)
     )
     parse_images = payload.auto_parse_media or not payload.prompt.strip()
-    if payload.provider_id == 'linkfox' or (is_kling_cli_provider(provider) and (payload.auto_adapt_prompt or payload.prompt_origin_key)):
+    if payload.provider_id == 'linkfox' or (is_kling_cli_provider(provider) and not kling_omni_refs and (payload.auto_adapt_prompt or payload.prompt_origin_key)):
         if payload.audios:
             raise HTTPException(status_code=422, detail='当前图转视频接口没有独立音频输入；请移除独立音频或改用支持音频参考的平台。')
         source_videos = list(payload.videos)
@@ -25324,7 +25343,7 @@ async def prepare_video_generation_prompt(payload: CanvasVideoRequest, provider:
             payload._prompt_adapted = True
         return payload, {}
     counts = {"image": len(payload.images), "video": len(payload.videos), "audio": len(payload.audios)}
-    if is_kling_cli_provider(provider) and (payload.videos or payload.audios):
+    if is_kling_cli_provider(provider) and not kling_omni_refs and (payload.videos or payload.audios):
         raise HTTPException(status_code=422, detail="当前可灵 CLI 未接入视频/音频参考，无法保留 H3 参考关系；请改用支持这些素材的模型。尚未提交视频生成。")
     source_error = source_reference_error(payload.prompt, {**counts, 'video': len(source_videos) or counts['video']})
     if source_error:

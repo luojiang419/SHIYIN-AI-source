@@ -193,6 +193,7 @@
                 : ({storyboard:'分镜图',prompt:'提示词','reference-video':'视频参考','reference-audio':'参考音频'}[role] || role));
     }
     function modelRule(provider='', model=''){
+        if(provider === 'kling-cli' && model === 'kling-video-v4_0_flash') return {...MODEL_RULES.default,name:'可灵4.0 Flash',maxImages:10};
         if(provider === 'youyun-h3' || provider === 'minimax-h3') return MODEL_RULES.minimax;
         if(provider === 'linkfox') return {...MODEL_RULES.default,name:'LinkFox'};
         const text = `${provider} ${model}`.toLowerCase();
@@ -446,7 +447,9 @@
         const videoSettings = node.type === 'film-video'
             ? (node.apiProvider === 'linkfox'
                 ? `<div class="film-video-settings film-video-settings-linkfox"><div class="gen-settings-row film-video-provider-grid"><select class="select-lite" data-film-field="apiProvider">${providerOptions}</select><select class="select-lite" data-film-field="model">${modelOptions}</select></div>${window.CanvasLinkfoxVideo.unifiedSettingsHtml(node)}</div>`
-                : videoIsH3 ? h3VideoSettingsHtml(node, providerOptions, modelOptions) : genericVideoSettingsHtml(node, providerOptions, modelOptions))
+                : node.apiProvider === 'kling-cli' && node.model === 'kling-video-v4_0_flash' && options.klingSettingsHtml
+                    ? `<div class="film-video-settings"><div class="gen-settings-row film-video-provider-grid"><select class="select-lite" data-film-field="apiProvider">${providerOptions}</select><select class="select-lite" data-film-field="model">${modelOptions}</select></div>${options.klingSettingsHtml(node)}</div>`
+                    : videoIsH3 ? h3VideoSettingsHtml(node, providerOptions, modelOptions) : genericVideoSettingsHtml(node, providerOptions, modelOptions))
             : '';
         const lineArtAssets = isLineArt ? (options.assets?.(node) || []).filter(item => (item?.ref || item)?.url) : [];
         const lineArtStatus = node.batchStatus === 'running'

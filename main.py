@@ -3138,6 +3138,7 @@ class AppSettingsUpdateRequest(BaseModel):
     batch_outfit_output_dir: Optional[str] = None
     quick_save_mode: Optional[str] = None
     quick_save_dir: Optional[str] = None
+    image_node_prompt_optimization: Optional[bool] = None
     topaz_video_install_dir: Optional[str] = None
     depth_map_mode: Optional[str] = None
     depth_model_preference: Optional[str] = None
@@ -3507,6 +3508,7 @@ def app_settings_response(config: Dict[str, Any]) -> Dict[str, Any]:
         "batch_outfit_output_uses_default": not bool(batch_outfit_directory),
         "quick_save_mode": str(config.get("quick_save_mode") or "manual"),
         "quick_save_dir": str(config.get("quick_save_dir") or "").strip(),
+        "image_node_prompt_optimization": config.get("image_node_prompt_optimization") is True,
         "topaz_video_install_dir": str(config.get("topaz_video_install_dir") or "").strip(),
         "depth_map_mode": str(config.get("depth_map_mode") or "person"),
         "depth_model_preference": str(config.get("depth_model_preference") or "auto"),
@@ -3614,6 +3616,7 @@ def save_app_settings(payload: AppSettingsUpdateRequest):
             batch_outfit_output_dir=payload.batch_outfit_output_dir,
             quick_save_mode=payload.quick_save_mode,
             quick_save_dir=payload.quick_save_dir,
+            image_node_prompt_optimization=payload.image_node_prompt_optimization,
             topaz_video_install_dir=payload.topaz_video_install_dir,
             depth_map_mode=payload.depth_map_mode,
             depth_model_preference=payload.depth_model_preference,
@@ -4700,6 +4703,7 @@ class AIReference(BaseModel):
     mime: str = ""
 
 class OnlineImageRequest(BaseModel):
+    _effective_prompt_optimization: Optional[bool] = PrivateAttr(default=None)
     prompt: str = Field(min_length=1, max_length=ONLINE_IMAGE_PROMPT_MAX_LENGTH)
     # 画布特殊编辑节点用于选择性增强风格连续性；普通图片生成保持空值兼容。
     operation: str = ""
@@ -4710,7 +4714,7 @@ class OnlineImageRequest(BaseModel):
     quality: str = "auto"
     n: int = 1
     reference_images: List[AIReference] = []
-    # 图片节点默认必须先经过 AI 助手优化；仅保留显式 false 作为内部兼容开关。
+    # 专用图片流程保持原优化默认；普通 generator 节点由软件设置单独控制。
     auto_optimize_prompt: bool = True
     optimizer_provider_id: str = ""
     optimizer_model: str = ""
@@ -18309,7 +18313,7 @@ def online_image_request_snapshot(payload: OnlineImageRequest) -> Dict[str, Any]
         "quality": payload.quality,
         "n": max(1, min(8, int(payload.n or 1))),
         "reference_images": refs,
-        "auto_optimize_prompt": bool(payload.auto_optimize_prompt),
+        "auto_optimize_prompt": image_prompt_optimization_enabled(payload),
         "optimizer_provider_id": str(payload.optimizer_provider_id or ""),
         "optimizer_model": str(payload.optimizer_model or ""),
         "optimizer_web_search": payload.optimizer_web_search,
@@ -19050,10 +19054,20 @@ async def image_prompt_optimize(payload: ImagePromptOptimizeRequest):
     }
 
 
+def image_prompt_optimization_enabled(payload: OnlineImageRequest) -> bool:
+    """只覆盖普通图片生成节点；首次提交时冻结状态，避免排队期间开关改变任务。"""
+    if payload._effective_prompt_optimization is None:
+        enabled = payload.auto_optimize_prompt
+        if payload.prompt_context.get("node_type") == "generator":
+            enabled = enabled and read_app_config(APP_PATHS.data_root).get("image_node_prompt_optimization") is True
+        payload._effective_prompt_optimization = bool(enabled)
+    return payload._effective_prompt_optimization
+
+
 async def prepare_image_generation_prompt(payload: OnlineImageRequest, selection: Dict[str, Any]) -> Dict[str, Any]:
     prompt = str(payload.prompt or "").strip()
     references = [ref.model_dump() for ref in payload.reference_images if ref.url]
-    if not payload.auto_optimize_prompt:
+    if not image_prompt_optimization_enabled(payload):
         context = dict(payload.prompt_context or {})
         compiled = context.get("node_type") == "pose-replicate"
         return {

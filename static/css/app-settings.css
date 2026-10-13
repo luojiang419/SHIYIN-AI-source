@@ -12,6 +12,8 @@ button, input, select { font:inherit; }
 .app-settings-card-heading h2 { margin:5px 0 0; font-size:17px; }
 #saveStatus { min-height:20px; color:var(--as-success); font-size:11px; }
 #saveStatus.error { color:var(--as-danger); }
+#imagePromptOptimizationStatus { color:var(--as-muted); font-size:11px; font-weight:500; }
+#imagePromptOptimizationStatus.error { color:var(--as-danger); }
 #closeBehaviorOptions { display:grid; gap:10px; margin:18px 0 0; padding:0; border:0; }
 .app-settings-option { position:relative; min-height:86px; display:grid; grid-template-columns:22px minmax(0,1fr) 18px; align-items:center; gap:14px; padding:16px 18px; border:1px solid var(--as-line); border-radius:16px; background:var(--as-control); cursor:pointer; transition:.18s ease; }
 .app-settings-option:hover { border-color:#aeb5aa; transform:translateY(-1px); }

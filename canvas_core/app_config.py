@@ -14,6 +14,7 @@ DEFAULT_BATCH_OUTFIT_OUTPUT_DIR = ""
 DEFAULT_QUICK_SAVE_MODE = "manual"
 QUICK_SAVE_MODES = frozenset({DEFAULT_QUICK_SAVE_MODE, "silent"})
 DEFAULT_QUICK_SAVE_DIR = ""
+DEFAULT_IMAGE_NODE_PROMPT_OPTIMIZATION = False
 DEFAULT_TOPAZ_VIDEO_INSTALL_DIR = ""
 DEFAULT_DEPTH_MAP_MODE = "person"
 DEPTH_MAP_MODES = frozenset({DEFAULT_DEPTH_MAP_MODE, "professional"})
@@ -125,6 +126,7 @@ def read_app_config(data_root: str | Path) -> dict[str, Any]:
                 "batch_outfit_output_dir": DEFAULT_BATCH_OUTFIT_OUTPUT_DIR,
                 "quick_save_mode": DEFAULT_QUICK_SAVE_MODE,
                 "quick_save_dir": DEFAULT_QUICK_SAVE_DIR,
+                "image_node_prompt_optimization": DEFAULT_IMAGE_NODE_PROMPT_OPTIMIZATION,
                 "topaz_video_install_dir": DEFAULT_TOPAZ_VIDEO_INSTALL_DIR,
                 "depth_map_mode": DEFAULT_DEPTH_MAP_MODE,
                 "depth_model_preference": DEFAULT_DEPTH_MODEL_PREFERENCE,
@@ -146,6 +148,7 @@ def read_app_config(data_root: str | Path) -> dict[str, Any]:
         behavior = str(value.get("close_behavior") or DEFAULT_CLOSE_BEHAVIOR)
         value["close_behavior"] = behavior if behavior in CLOSE_BEHAVIORS else DEFAULT_CLOSE_BEHAVIOR
         value["generated_output_dir"] = str(value.get("generated_output_dir") or "").strip()
+        value["image_node_prompt_optimization"] = value.get("image_node_prompt_optimization") is True
         value["batch_outfit_output_dir"] = str(value.get("batch_outfit_output_dir") or "").strip()
         quick_save_mode = str(value.get("quick_save_mode") or DEFAULT_QUICK_SAVE_MODE).strip()
         value["quick_save_mode"] = quick_save_mode if quick_save_mode in QUICK_SAVE_MODES else DEFAULT_QUICK_SAVE_MODE
@@ -185,6 +188,7 @@ def update_app_settings(
     batch_outfit_output_dir: str | None = None,
     quick_save_mode: str | None = None,
     quick_save_dir: str | None = None,
+    image_node_prompt_optimization: bool | None = None,
     topaz_video_install_dir: str | None = None,
     depth_map_mode: str | None = None,
     depth_model_preference: str | None = None,
@@ -197,7 +201,7 @@ def update_app_settings(
     person_depth_lan_port: int | None = None,
     person_depth_lan_source: str | None = None,
 ) -> dict[str, Any]:
-    if close_behavior is None and generated_output_dir is None and batch_outfit_output_dir is None and quick_save_mode is None and quick_save_dir is None and topaz_video_install_dir is None and depth_map_mode is None and depth_model_preference is None and depth_map_controls is None and shortcut_bindings is None and canvas_arrange_spacing is None and canvas_group_arrange_spacing is None and person_depth_lan_server_enabled is None and person_depth_lan_host is None and person_depth_lan_port is None and person_depth_lan_source is None:
+    if close_behavior is None and generated_output_dir is None and batch_outfit_output_dir is None and quick_save_mode is None and quick_save_dir is None and image_node_prompt_optimization is None and topaz_video_install_dir is None and depth_map_mode is None and depth_model_preference is None and depth_map_controls is None and shortcut_bindings is None and canvas_arrange_spacing is None and canvas_group_arrange_spacing is None and person_depth_lan_server_enabled is None and person_depth_lan_host is None and person_depth_lan_port is None and person_depth_lan_source is None:
         raise ValueError("没有可保存的软件设置")
     path = _config_path(data_root)
     with _CONFIG_LOCK:
@@ -207,6 +211,10 @@ def update_app_settings(
             if path.exists() else DEFAULT_PERSON_DEPTH_LAN_SOURCE
         )
         value["person_depth_lan_source"] = stored_source
+        if image_node_prompt_optimization is not None:
+            if not isinstance(image_node_prompt_optimization, bool):
+                raise ValueError("图片生成节点提示词优化开关必须是布尔值")
+            value["image_node_prompt_optimization"] = image_node_prompt_optimization
         if canvas_group_arrange_spacing is not None:
             value["canvas_group_arrange_spacing"] = _normalize_canvas_arrange_spacing(canvas_group_arrange_spacing)
         if canvas_arrange_spacing is not None:

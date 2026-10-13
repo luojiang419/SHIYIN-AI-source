@@ -22,6 +22,9 @@
     const chooseQuickSaveDirectory = document.getElementById('chooseQuickSaveDirectory');
     const quickSaveHint = document.getElementById('quickSaveHint');
     const depthMapMode = document.getElementById('depthMapMode');
+    const imagePromptOptimization = document.getElementById('imagePromptOptimization');
+    const imagePromptOptimizationStatus = document.getElementById('imagePromptOptimizationStatus');
+    let currentImagePromptOptimization = false;
     const depthModelPreference = document.getElementById('depthModelPreference');
     const depthMapStatus = document.getElementById('depthMapStatus');
     const openDepthMapTuner = document.getElementById('openDepthMapTuner');
@@ -611,6 +614,8 @@
     }
 
     function applyPageSettings(data){
+            currentImagePromptOptimization = data.image_node_prompt_optimization === true;
+            if(imagePromptOptimization) imagePromptOptimization.checked = currentImagePromptOptimization;
             currentBehavior = closeBehaviorFromServer(data.close_behavior);
             selectBehavior(currentBehavior);
             updateCloseBehaviorNote();
@@ -688,6 +693,7 @@
             setBatchOutfitOutputBusy(false);
             setQuickSaveBusy(false);
             if(depthMapMode) depthMapMode.disabled = false;
+            if(imagePromptOptimization) imagePromptOptimization.disabled = false;
             if(depthModelPreference) depthModelPreference.disabled = false;
         }
     }
@@ -703,6 +709,28 @@
         if(valid()){pageSettings=data;pageSettingsPending=false;}
         pageSession?.checkpoint();
         return valid()?data:pageSettings;
+    }
+
+    async function saveImagePromptOptimization(enabled){
+        const previous = currentImagePromptOptimization;
+        imagePromptOptimization.disabled = true;
+        imagePromptOptimizationStatus.textContent = '保存中…';
+        imagePromptOptimizationStatus.classList.remove('error');
+        try {
+            const data = await saveSettings({image_node_prompt_optimization:enabled});
+            currentImagePromptOptimization = data.image_node_prompt_optimization === true;
+            imagePromptOptimization.checked = currentImagePromptOptimization;
+            imagePromptOptimizationStatus.textContent = currentImagePromptOptimization ? '已开启' : '已关闭';
+        } catch(error) {
+            imagePromptOptimization.checked = previous;
+            pageSettings = {...(pageSettings || {}),image_node_prompt_optimization:previous};
+            pageSettingsPending = false;
+            pageSession?.checkpoint();
+            imagePromptOptimizationStatus.textContent = `保存失败：${error.message}`;
+            imagePromptOptimizationStatus.classList.add('error');
+        } finally {
+            imagePromptOptimization.disabled = false;
+        }
     }
 
     async function saveBehavior(value){
@@ -913,6 +941,7 @@
         else selectQuickSaveMode(currentQuickSaveMode);
     });
     depthMapMode?.addEventListener('change', () => saveDepthMapMode(depthMapMode.value));
+    imagePromptOptimization?.addEventListener('change', () => saveImagePromptOptimization(imagePromptOptimization.checked));
     depthModelPreference?.addEventListener('change', () => saveDepthModelPreference(depthModelPreference.value));
     openDepthMapTuner?.addEventListener('click', openIntegratedDepthMapTuner);
     savePersonDepthLan?.addEventListener('click', savePersonDepthLanSettings);

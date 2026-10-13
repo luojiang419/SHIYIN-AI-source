@@ -64,6 +64,18 @@
             <p id="closeBehaviorNote" class="app-settings-note" data-i18n="appSettings.appliesImmediately">修改后立即生效，并会在下次启动时保留。</p>
         </section>
 
+        <section class="app-settings-card" aria-labelledby="imagePromptOptimizationTitle">
+            <div class="app-settings-card-heading">
+                <div><span>IMAGE GENERATOR</span><h2 id="imagePromptOptimizationTitle">图片生成节点提示词优化</h2></div>
+                <strong id="imagePromptOptimizationStatus" role="status" aria-live="polite"></strong>
+            </div>
+            <label class="app-settings-update-toggle">
+                <input id="imagePromptOptimization" type="checkbox" disabled aria-describedby="imagePromptOptimizationHint">
+                <span>生成前自动优化提示词</span>
+            </label>
+            <p id="imagePromptOptimizationHint" class="app-settings-note">默认关闭，直接使用原始提示词。开启后，普通图片生成节点会先调用 AI 助手优化提示词。修改后自动保存，对后续提交生效；Lookbook、分镜合成、批量处理等专用节点保持原有行为。</p>
+        </section>
+
         <section class="app-settings-card" aria-labelledby="arrangeSpacingTitle">
             <div class="app-settings-card-heading">
                 <div>

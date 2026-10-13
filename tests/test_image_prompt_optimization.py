@@ -172,7 +172,12 @@ def test_image_request_snapshot_keeps_optimization_settings_without_secrets():
 def test_canvas_generators_enable_automatic_optimization():
     classic = (ROOT / "static" / "js" / "canvas.js").read_text(encoding="utf-8")
     smart = (ROOT / "static" / "js" / "smart-canvas.js").read_text(encoding="utf-8")
-    assert classic.count("auto_optimize_prompt:true") >= 10
+    # 普通图片生成交由软件设置控制，专用节点仍显式保留原优化行为。
+    assert classic.count("auto_optimize_prompt:true") >= 8
+    for name in ("runGenerator", "runGeneratorLegacy"):
+        start = classic.index(f"async function {name}(")
+        body = classic[start:classic.index("\nasync function ", start + 1)]
+        assert "auto_optimize_prompt:true" not in body
     for node_type in (
         "panorama",
         "special-image-edit",

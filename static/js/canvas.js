@@ -17227,7 +17227,6 @@ async function runGenerator(genId, opts={}){
         model:resolveImageModel(gen.model),
         size:await generatorSizeForRun(gen, refs),
         reference_images:refs.slice(0, CANVAS_REFERENCE_IMAGE_MAX),
-        auto_optimize_prompt:true,
         prompt_context:{node_type:gen.type || 'generator', connected_prompt:Boolean(prompt), reference_count:refs.length}
     };
     const quality = normalizedImageQuality(gen.quality);
@@ -17428,7 +17427,6 @@ async function runGeneratorLegacy(genId, opts={}){
             model:resolveImageModel(gen.model),
             size:requestSize,
             reference_images:refs.slice(0, CANVAS_REFERENCE_IMAGE_MAX),
-            auto_optimize_prompt:true,
             prompt_context:{node_type:gen.type || 'generator', connected_prompt:true}
         };
         const quality = normalizedImageQuality(gen.quality);

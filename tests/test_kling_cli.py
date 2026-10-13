@@ -60,15 +60,16 @@ class KlingCliTests(unittest.TestCase):
 
     def test_legacy_first_tail_images_use_distinct_cli_flags(self):
         calls = []
-        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="0.1.3"), runner=lambda exe, args, **kw: calls.append(args) or completed({"generationId": "tail"}))
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="0.1.3"), runner=lambda exe, args, **kw: calls.append(args) or completed({"url": f"https://cdn.example/{args[-1]}"} if args[0] == "file_upload" else {"generationId": "tail"}), sleeper=lambda _: None)
         service.submit(command="image_to_video", model={"model": "kling-video-v3_0", "inputs": [{"name": "first_image", "required": True}, {"name": "tail_image"}]}, prompt="过渡", images=["first.png", "last.png"], parameters={})
-        self.assertEqual(calls[0][4:8], ["--image", "first.png", "--tailImage", "last.png"])
+        self.assertEqual(calls[-1][4:8], ["--image", "https://cdn.example/first.png", "--tailImage", "https://cdn.example/last.png"])
 
     def test_named_frame_inputs_on_new_cli_preserve_the_declared_slots(self):
         calls = []
-        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="kling-cli 0.2.1"), runner=lambda exe, args, **kw: calls.append(args) or completed({"generationId": "tail"}))
+        service = KlingCliService(KlingCliEnvironment(kling_path="kling", version="kling-cli 0.2.1"), runner=lambda exe, args, **kw: calls.append(args) or completed({"url": f"https://cdn.example/{Path(args[-1]).name}"} if args[0] == "file_upload" else {"generationId": "tail"}), sleeper=lambda _: None)
         service.submit(command="image_to_video", model={"model": "kling-video-v3_0", "inputs": [{"name": "first_image", "required": True}, {"name": "tail_image"}]}, prompt="过渡", images=["D:/my assets/first.png", "last.png"], parameters={})
-        self.assertEqual(calls[0][4:8], ["--input", "first_image=D:/my assets/first.png", "--input", "tail_image=last.png"])
+        self.assertEqual(calls[:2], [["file_upload", "--quiet", "D:/my assets/first.png"], ["file_upload", "--quiet", "last.png"]])
+        self.assertEqual(calls[-1][4:8], ["--input", "first_image=https://cdn.example/first.png", "--input", "tail_image=https://cdn.example/last.png"])
 
     def test_omni_combined_cap_counts_elements_without_dropping_assets(self):
         model = {"model": "flash", "inputs": [{"name": f"image_{i}"} for i in range(1, 11)] + [{"name": f"video_{i}"} for i in range(1, 6)], "combined_item_cap": {"max_items": 15}}
@@ -271,6 +272,7 @@ class KlingCliTests(unittest.TestCase):
     def test_generation_uses_dynamic_parameter_whitelist_and_submits_once(self):
         calls = []
         responses = [
+            completed({"ok": True, "body": {"url": "https://cdn.example/first.png"}}),
             completed(
                 {
                     "ok": True,
@@ -336,7 +338,8 @@ class KlingCliTests(unittest.TestCase):
             timeout_seconds=30,
         )
 
-        submit_arguments = calls[0][1]
+        self.assertEqual(calls[0][1], ["cli.js", "file_upload", "--quiet", "G:/assets/first.png"])
+        submit_arguments = calls[1][1]
         self.assertEqual(sum("image_to_video" in call[1] for call in calls), 1)
         self.assertIn("--duration", submit_arguments)
         self.assertIn("10", submit_arguments)

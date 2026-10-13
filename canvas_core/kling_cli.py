@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +33,9 @@ _SUCCESS_STATUSES = {
 _FAILURE_STATUSES = {"failed", "cancelled", "canceled", "error"}
 _KLING_VIDEO_3_MODEL = re.compile(r"^kling-video-v3(?:[._-]?0)(?:$|[._-])", re.IGNORECASE)
 _KLING_VIDEO_3_DURATIONS = tuple(str(value) for value in range(3, 16))
+_KLING_UPLOAD_LOCK = threading.Lock()
+_KLING_UPLOAD_RETRY_DELAYS = (2.0, 4.0, 8.0, 16.0)
+_LOGGER = logging.getLogger(__name__)
 
 
 def _kling_argument_allowed_values(
@@ -231,19 +236,20 @@ class KlingCliService:
         version = _cli_version_tuple(self.environment.version)
         if command == "omni_ref_video" and version and version < (0, 2, 1):
             raise KlingCliError("可灵全能参考需要 CLI 0.2.1 或更新版本，请重新连接可灵以升级内置组件。")
-        arguments = [command, "--quiet", "--model", model_name]
+        reference_arguments: list[str] = []
         if command == "image_to_video":
             slots = kling_reference_slots(model)
             for index, image in enumerate(images):
                 name = _text(slots[index].get("name")) if slots else ""
                 if slots and version >= (0, 2, 1):
-                    arguments.extend(["--input", f"{name}={image}"])
+                    reference_arguments.extend(["--input", f"{name}={image}"])
                 else:
-                    arguments.extend(["--tailImage" if name == "tail_image" else "--image", image])
+                    reference_arguments.extend(["--tailImage" if name == "tail_image" else "--image", image])
         elif command == "omni_ref_video":
             for kind, values in (("image", images), ("video", videos), ("audio", audios)):
                 for value in values:
-                    arguments.extend([f"--{kind}", value])
+                    reference_arguments.extend([f"--{kind}", value])
+        arguments: list[str] = []
         specs = {
             _text(spec.get("name")): spec
             for spec in _maps(model.get("arguments"))
@@ -265,7 +271,12 @@ class KlingCliService:
                     f"可灵参数 {name} 的值 {value} 不在当前模型允许范围：{', '.join(allowed_values)}"
                 )
             arguments.extend([f"--{name}", value])
-        arguments.append(prompt.strip())
+        # 所有参数先校验，再上传；只给生成命令传 URL，避开官方 CLI 内部的并发上传。
+        arguments = [
+            command, "--quiet", "--model", model_name,
+            *self._resolve_reference_arguments(reference_arguments),
+            *arguments, prompt.strip(),
+        ]
 
         submitted = _body(self._invoke_json(arguments, timeout=120))
         generation_id = _text(
@@ -283,6 +294,47 @@ class KlingCliService:
             "status": "submitted",
             "raw": submitted,
         }
+
+    def _resolve_reference_arguments(self, arguments: Sequence[str]) -> list[str]:
+        resolved: list[str] = []
+        uploaded: dict[str, str] = {}
+        for index in range(0, len(arguments), 2):
+            flag, value = arguments[index:index + 2]
+            name, path = value.split("=", 1) if flag == "--input" else ("", value)
+            if not re.match(r"^https?://", path):
+                if path not in uploaded:
+                    uploaded[path] = self._upload_local_reference(path)
+                path = uploaded[path]
+            resolved.extend([flag, f"{name}={path}" if name else path])
+        return resolved
+
+    def _upload_local_reference(self, path: str) -> str:
+        # 服务实例由每个任务单独创建，共用锁才能限制不同画布任务的上传并发。
+        # 锁覆盖退避和成功后的间隔，其他任务不会在冷却期间继续挤占上传请求。
+        with _KLING_UPLOAD_LOCK:
+            for attempt in range(len(_KLING_UPLOAD_RETRY_DELAYS) + 1):
+                try:
+                    payload = self._invoke_json(["file_upload", "--quiet", path], timeout=120)
+                except KlingCliError as exc:
+                    if not _is_upload_rate_limit(exc):
+                        raise
+                    if attempt == len(_KLING_UPLOAD_RETRY_DELAYS):
+                        raise KlingCliError(
+                            "可灵参考素材上传持续限流，自动重试已耗尽；请稍后重试。生成任务尚未提交。",
+                            exit_code=exc.exit_code, raw_output=exc.raw_output,
+                        ) from exc
+                    delay = _KLING_UPLOAD_RETRY_DELAYS[attempt]
+                    _LOGGER.warning("可灵参考素材上传限流，%.0f秒后重试（%d/%d）：%s",
+                                    delay, attempt + 1, len(_KLING_UPLOAD_RETRY_DELAYS), path)
+                    self.sleeper(delay)
+                    continue
+                url = _uploaded_reference_url(_body(payload))
+                if not url:
+                    raise KlingCliError("可灵参考素材上传响应缺少有效URL，生成任务尚未提交。",
+                                        raw_output=json.dumps(payload, ensure_ascii=False))
+                self.sleeper(1.0)
+                return url
+        raise AssertionError("可灵上传重试循环未返回结果")
 
     def query(
         self,
@@ -336,17 +388,53 @@ class KlingCliService:
         stdout = _decode_output(result.stdout).strip()
         stderr = _decode_output(result.stderr).strip()
         if result.returncode != 0:
+            try:
+                message = _failure_message(_decode_json(stdout))
+            except KlingCliError:
+                message = ""
             raise KlingCliError(
-                stderr or "可灵 CLI 执行失败。",
+                stderr or message or "可灵 CLI 执行失败。",
                 exit_code=result.returncode,
                 raw_output=stdout,
             )
         payload = _decode_json(stdout)
         if payload.get("ok") is False:
-            body = _body(payload)
-            message = _text(_find_value(body, ("message", "error", "errorMessage")))
+            message = _failure_message(payload)
             raise KlingCliError(message or "可灵 CLI 返回失败状态。", raw_output=stdout)
         return payload
+
+
+def _failure_message(payload: Mapping[str, Any]) -> str:
+    body = payload.get("body")
+    if isinstance(body, str):
+        return body.strip()
+    return _text(_find_value(_body(payload), ("message", "error", "errorMessage")))
+
+
+def _is_upload_rate_limit(error: KlingCliError) -> bool:
+    try:
+        payload = _decode_json(error.raw_output)
+    except KlingCliError:
+        payload = {}
+    if str(payload.get("status")) == "429":
+        return True
+    # 可灵 MCP 也会以 HTTP 400 + 纯文本正文返回限流，不能只判断 HTTP 429。
+    return bool(re.search(r"too many requests|rate[ _-]?limit|请求过于频繁|请求频率|限流",
+                          f"{error}\n{error.raw_output}", re.IGNORECASE))
+
+
+def _uploaded_reference_url(value: Any) -> str:
+    if isinstance(value, Mapping):
+        for key in ("url", "file_url", "fileUrl", "resource_url", "resourceUrl"):
+            url = value.get(key)
+            if isinstance(url, str) and re.match(r"^https?://", url):
+                return url
+        children = value.values()
+    elif isinstance(value, list):
+        children = value
+    else:
+        return ""
+    return next((url for child in children if (url := _uploaded_reference_url(child))), "")
 
 
 def resolve_kling_cli() -> KlingCliEnvironment:

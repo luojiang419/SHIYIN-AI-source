@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261013112022",
+      "version": "20261013112022",
+      "kind": "hot",
+      "updated_at": "2026-10-13T11:20:22+08:00",
+      "record_status": "published",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "修复可灵4.0 Flash全能参考生成：升级CLI至0.2.1，保留全部参考图并正确提交；宫格切分按钮移至右下角，依次为重置、返回画布、保存并返回。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261011093448",
       "version": "20261011093448",
       "kind": "web",

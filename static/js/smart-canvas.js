@@ -245,6 +245,14 @@ let portDragState = null;
 let saveTimer = null;
 let saveIdleHandle = 0;
 let apiProviders = [];
+let apiDefaultProviderIds = {};
+
+function categoryDefaultFirst(items, kind){
+    const preferred = kind === 'image' ? window.PersonalPreferences?.values.defaultImageProvider
+        : kind === 'video' ? window.PersonalPreferences?.values.defaultVideoProvider : '';
+    const id = preferred || apiDefaultProviderIds[kind];
+    return items.slice().sort((a,b)=>Number(b.id===id)-Number(a.id===id));
+}
 let smartKlingCliState = {
     loaded:false,
     loading:false,
@@ -4070,7 +4078,7 @@ function toggleZoomPreview(){
     else enterZoomPreview();
 }
 function imageProviders(){
-    return (apiProviders || []).filter(p => p.enabled !== false && p.image_generation_ready !== false && (p.image_models || []).length);
+    return categoryDefaultFirst((apiProviders || []).filter(p => p.id === window.PersonalPreferences?.values.defaultImageProvider || p.id === apiDefaultProviderIds.image || (p.enabled !== false && p.image_generation_ready !== false && (p.image_models || []).length)), 'image');
 }
 function volcengineProvider(){
     return (apiProviders || []).find(p => p.id === 'volcengine' && p.enabled !== false) || {
@@ -4174,7 +4182,7 @@ function sortRunningHubFields(fields){
     });
 }
 function chatApiProviders(){
-    return (apiProviders || []).filter(p => p.enabled !== false && (p.chat_models || []).length);
+    return categoryDefaultFirst((apiProviders || []).filter(p => p.id === apiDefaultProviderIds.chat || (p.enabled !== false && (p.chat_models || []).length)), 'chat');
 }
 function resolveChatProviderId(providerId=''){
     const providers = chatApiProviders();
@@ -4187,6 +4195,8 @@ function resolveVideoVisionProviderId(providerId=''){
     const providers = chatApiProviders();
     const explicit = String(providerId || '').trim();
     if(explicit && providers.some(p => p.id === explicit)) return explicit;
+    const configuredDefault = providers.find(p => p.id === apiDefaultProviderIds.chat);
+    if(configuredDefault) return configuredDefault.id;
     const ecommerce = providers.find(p => p.id === 'ecommerce-vision' && p.chat_ready !== false);
     if(ecommerce) return ecommerce.id;
     const vision = providers.find(p => p.id === 'local-vision' || /vision|视觉|vlm/i.test(`${p.id} ${p.name || ''}`));
@@ -4359,7 +4369,7 @@ function modelscopeImageModels(){
 }
 const DEFAULT_VIDEO_MODELS = ['veo3-fast','veo3','sora','runway','kling','pika','minimax-video','wan-v2','seedance-1.0-pro','jimeng-vide-3.0','jimeng-video-3.0-pro'];
 function videoApiProviders(){
-    const fromConfig = (apiProviders || []).filter(p => p.enabled !== false && (p.video_models || []).length);
+    const fromConfig = categoryDefaultFirst((apiProviders || []).filter(p => p.id === window.PersonalPreferences?.values.defaultVideoProvider || p.id === apiDefaultProviderIds.video || (p.enabled !== false && (p.video_models || []).length)), 'video');
     if(fromConfig.length) return fromConfig;
     return [{id:'comfly', name:'Comfly', video_models:DEFAULT_VIDEO_MODELS, enabled:true}];
 }
@@ -6233,6 +6243,7 @@ async function loadConfig({deferSecondary=false}={}){
     try {
         const cfg = await fetch('/api/runtime/config').then(r => r.json());
         apiProviders = Array.isArray(cfg.api_providers) ? cfg.api_providers : [];
+        apiDefaultProviderIds = cfg.default_provider_ids || {};
         sanitizeSmartApiSelection(settings);
         updateProviderModels();
         runningHubWorkflowCache = {};

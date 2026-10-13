@@ -28,7 +28,7 @@ def services(monkeypatch):
     monkeypatch.setattr(main, 'linkfox_video', video)
     monkeypatch.setattr(main, 'linkfox_configured_key', lambda: 'fixture-only')
     monkeypatch.setattr(main, 'VIDEO_PROMPT_ADAPT_CACHE', {})
-    monkeypatch.setattr(main, 'get_api_provider', lambda value: {'id': value, 'protocol': value})
+    monkeypatch.setattr(main, 'get_api_provider', lambda value, **_kwargs: {'id': value, 'protocol': value})
     monkeypatch.setattr(main, 'configured_image_prompt_optimizer_route', lambda *args: {'provider_id': 'assistant', 'model': 'vision'})
     return llm, video
 
@@ -193,9 +193,12 @@ def test_switching_with_previous_parsed_prompt_only_calls_text_model(services):
 
 def test_video_auto_parse_endpoint_never_generates_a_paid_video(services, monkeypatch):
     monkeypatch.setattr(main, 'video_reference_to_frame_data_urls', AsyncMock(return_value=['data:image/png;base64,eA==']))
+    # 视频解析响应必须保留视频标签；原共享图片响应会触发素材覆盖校验。
+    expected = TEXT.replace('图片1', '视频1')
+    services[0].return_value = {'text': expected}
     result = asyncio.run(main.canvas_video_auto_parse(main.CanvasVideoAutoParseRequest(
         video_provider='linkfox', video_model='seedance2.0', videos=['/clip.mp4'], duration=5)))
-    assert result['text'] == TEXT
+    assert result['text'] == expected
     services[1].assert_not_awaited()
 
 

@@ -2439,14 +2439,46 @@ def chat_generation_readiness(provider: Dict[str, Any]) -> Dict[str, Any]:
     return {"ready": True, "reason": ""}
 
 
+def api_default_provider_ids():
+    record = ADMIN_DATABASE.get_setting("api_default_providers", {})
+    value = record.get("value") if isinstance(record, dict) else {}
+    return {kind: str(value[kind]) for kind in ("image", "video", "chat")
+            if isinstance(value, dict) and isinstance(value.get(kind), str) and value[kind]}
+
+
+def default_api_provider_id(kind, providers=None):
+    explicit = api_default_provider_ids().get(kind, "")
+    if explicit:
+        return explicit
+    items = providers if providers is not None else load_api_providers()
+    return next((p["id"] for p in items if p.get("enabled", True) and p.get(f"{kind}_models")), "")
+
+
+def preferred_api_provider_id(kind, providers=None):
+    key = {"image": "defaultImageProvider", "video": "defaultVideoProvider"}.get(kind)
+    preferred = get_personal_preferences().get(key) if key else ""
+    return str(preferred or default_api_provider_id(kind, providers))
+
+
 def resolve_image_generation_selection(
     provider_id: str = "",
     model: str = "",
     providers: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """按已保存顺序选择图片平台；指定项无效时从其后开始顺延并最终环回。"""
+    """明确指定、个人偏好、分类默认依次选择；旧配置继续兼容顺延。"""
     ordered = list(providers if providers is not None else load_api_providers())
     requested_id = str(provider_id or "").strip().lower()
+    defaults = api_default_provider_ids()
+    preferences = get_personal_preferences()
+    default_id = str(preferences.get("defaultImageProvider") or defaults.get("image") or "")
+    implicit = not requested_id or not any(p["id"] == requested_id for p in ordered)
+    if default_id and (implicit or requested_id == default_id or requested_id == defaults.get("image")):
+        default_id = requested_id if not implicit else default_id
+        target = next((p for p in ordered if p["id"] == default_id), None)
+        readiness = image_generation_readiness(target)
+        if not readiness["ready"]:
+            raise HTTPException(status_code=400, detail=f"默认图片 API {default_id} 不可用：{readiness['reason']}，请修改偏好设置或 API 默认配置")
+        ordered = [target]
     requested_index = next(
         (index for index, item in enumerate(ordered) if str(item.get("id") or "").strip().lower() == requested_id),
         -1,
@@ -2565,31 +2597,51 @@ def runtime_api_provider(provider: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def runtime_api_providers() -> List[Dict[str, Any]]:
-    return [
+    defaults = api_default_provider_ids()
+    preferences = get_personal_preferences()
+    selected_ids = set(defaults.values()) | {str(preferences.get(key) or "") for key in ("defaultImageProvider", "defaultVideoProvider")}
+    items = [
         runtime_api_provider(provider)
         for provider in load_api_providers()
-        if provider.get("enabled", True)
+        if provider.get("enabled", True) or provider["id"] in selected_ids
     ]
+    if defaults.get("video") == "linkfox" and not any(p["id"] == "linkfox" for p in items):
+        items.append(linkfox_default_api_provider())
+    return items
+
+
+def linkfox_default_api_provider():
+    return {"id": "linkfox", "name": "LinkFox", "protocol": "linkfox", "enabled": True,
+            "video_models": list(dict.fromkeys(model["id"] for mode in ("reference", "first_last_frame") for model in linkfox_video_models(mode)))}
 
 def get_primary_provider_id(providers=None):
-    """返回列表中第一个启用的平台；API 设置页的持久化顺序就是优先级。"""
+    """兼容旧接口；文本调用首先采用 AI 助手分类默认配置。"""
     providers = providers if providers is not None else load_api_providers()
+    explicit = api_default_provider_ids().get("chat")
+    if explicit:
+        return explicit
     first_enabled = next((p for p in providers if p.get("enabled", True)), None)
     if first_enabled:
         return first_enabled["id"]
     return providers[0]["id"] if providers else "modelscope"
 
-def get_api_provider(provider_id="comfly"):
+def get_api_provider(provider_id="comfly", kind=""):
     providers = load_api_providers()
     target = (provider_id or "").strip().lower()
+    if target == "linkfox" and kind == "video" and not any(p["id"] == target for p in providers):
+        return linkfox_default_api_provider()
     # 兼容旧的 "comfly" 硬编码：若 comfly 不存在或未指定，回退到首选 provider
     if not target or not any(p["id"] == target for p in providers):
-        target = get_primary_provider_id(providers)
+        target = preferred_api_provider_id(kind, providers) if kind else get_primary_provider_id(providers)
+    if target == "linkfox" and kind == "video" and not any(p["id"] == target for p in providers):
+        return linkfox_default_api_provider()
     provider = next((p for p in providers if p["id"] == target), None)
     if not provider:
         raise HTTPException(status_code=400, detail=f"未找到 API 平台：{target}")
     if not provider.get("enabled", True):
         raise HTTPException(status_code=400, detail=f"API 平台已禁用：{provider.get('name') or target}")
+    if kind and not provider.get(f"{kind}_models"):
+        raise HTTPException(status_code=400, detail=f"API 平台 {provider.get('name') or target} 未配置{ {'image': '图片', 'video': '视频', 'chat': 'AI 助手'}[kind]}模型，请修改默认配置或偏好设置")
     return provider
 
 def get_api_provider_exact(provider_id: str):
@@ -4952,8 +5004,8 @@ class CanvasVideoRequest(BaseModel):
     prompt_source_model: str = Field(default="", max_length=200)
     prompt_optimizer_provider: str = Field(default="", max_length=160)
     prompt_optimizer_model: str = Field(default="", max_length=200)
-    provider_id: str = "comfly"
-    model: str = "veo3-fast"
+    provider_id: str = ""
+    model: str = ""
     duration: int = 5
     aspect_ratio: str = "16:9"
     resolution: str = ""
@@ -5158,7 +5210,7 @@ class ChatRequest(BaseModel):
     size: str = "1024x1024"
     quality: str = "auto"
     reference_images: List[AIReference] = []
-    provider: str = "comfly"
+    provider: str = ""
     ms_model: str = ""
 
 
@@ -6285,7 +6337,7 @@ def resolve_chat_provider(provider: str, model: str, ms_model: str):
         hdrs = {"Authorization": bearer_auth_value(clean_token), "Content-Type": "application/json"}
         mdl = selected_model(ms_model or model, MODELSCOPE_CHAT_MODELS[0] if MODELSCOPE_CHAT_MODELS else "MiniMax/MiniMax-M2.7")
         return base, hdrs, mdl
-    api_provider = get_api_provider(provider or "")
+    api_provider = get_api_provider(provider or "", kind="chat")
     base_root = (api_provider.get("base_url") or AI_BASE_URL).rstrip("/")
     if not base_root:
         raise HTTPException(status_code=400, detail=f"{api_provider.get('name') or api_provider['id']} 未配置 Base URL")
@@ -6328,7 +6380,7 @@ def resolve_chat_transport(provider: str, model: str, ms_model: str):
             "headers": headers,
             "model": resolved_model,
         }
-    provider_config = get_api_provider(provider or "")
+    provider_config = get_api_provider(provider or "", kind="chat")
     base, headers, resolved_model = resolve_chat_provider(provider, model, ms_model)
     request_protocol = effective_request_protocol(provider_config, resolved_model)
     if request_protocol == "responses":
@@ -13377,7 +13429,7 @@ async def generate_ai_image(
     allow_edit_endpoint_fallback=True,
     semantic_mask=False,
 ):
-    provider = get_api_provider(provider_id)
+    provider = get_api_provider(provider_id, kind="image")
     if provider["id"] == "modelscope":
         return await generate_modelscope_provider_image(prompt, size, model, reference_images, provider)
     if is_codex_provider(provider):
@@ -13975,9 +14027,9 @@ def pick_chat_image_provider(provider_id="", fallback_id=""):
             if matched:
                 return matched
     if providers:
-        primary = next((p for p in providers if p.get("primary")), None)
-        return primary or providers[0]
-    return get_api_provider(provider_id or fallback_id or "comfly")
+        default_id = preferred_api_provider_id("image", providers)
+        return get_api_provider(default_id, kind="image")
+    return get_api_provider(provider_id or fallback_id or "", kind="image")
 
 def heuristic_agent_decision(message, refs, has_previous_image):
     text = str(message or "").strip().lower()
@@ -14056,7 +14108,7 @@ async def decide_chat_agent_action(payload, conversation, refs):
         return fallback
 
 async def build_chat_text_reply(payload, conversation):
-    provider_cfg = get_api_provider(payload.provider) if payload.provider not in ("modelscope",) else {}
+    provider_cfg = get_api_provider(payload.provider, kind="chat") if payload.provider not in ("modelscope",) else {}
     if is_codex_provider(provider_cfg):
         model = selected_model(payload.model, (provider_cfg.get("chat_models") or CODEX_DEFAULT_CHAT_MODELS)[0])
         payload.model = model
@@ -16472,6 +16524,7 @@ async def ai_config():
         "video_models": VIDEO_MODELS,
         "api_providers": providers,
         "primary_provider_id": get_primary_provider_id(providers),
+        "default_provider_ids": api_default_provider_ids(),
         "has_api_key": bool(AI_API_KEY),
         "ms_chat_models": MODELSCOPE_CHAT_MODELS,
         "has_ms_key": bool(modelscope_api_key()),
@@ -16491,6 +16544,7 @@ async def runtime_ai_config():
         "video_models": VIDEO_MODELS,
         "api_providers": providers,
         "primary_provider_id": get_primary_provider_id(providers),
+        "default_provider_ids": api_default_provider_ids(),
         "ms_chat_models": MODELSCOPE_CHAT_MODELS,
     }
 
@@ -16500,7 +16554,7 @@ async def ai_models():
 
 @app.get("/api/providers")
 async def api_providers():
-    return {"providers": public_api_providers()}
+    return {"providers": public_api_providers(), "default_provider_ids": api_default_provider_ids()}
 
 
 class ApiBackupRequest(BaseModel):
@@ -16540,6 +16594,7 @@ def api_backup_extras(*, restore_mode="merge"):
         "runninghub_workflows": load_runninghub_workflow_store(),
         "linkfox_gateway": linkfox_tool_gateway(),
         "removed_provider_ids": api_card_removal_ids(),
+        "default_provider_ids": api_default_provider_ids(),
     }
 
 
@@ -16579,6 +16634,13 @@ def validate_api_backup_content(incoming):
                 raise ValueError("无效或重复的平台 ID")
             ids.add(checked["id"])
         extra = incoming.get("extras", {})
+        defaults = extra.get("default_provider_ids", {})
+        if not isinstance(defaults, dict) or any(
+            kind not in {"image", "video", "chat"} or not isinstance(provider_id, str)
+            or (provider_id not in ids and not (kind == "video" and provider_id == "linkfox"))
+            for kind, provider_id in defaults.items()
+        ):
+            raise ValueError("默认 API 配置无效")
         if extra.get("restore_mode", "merge") not in {"merge", "replace"}:
             raise ValueError("恢复模式无效")
         if not isinstance(extra.get("runninghub_workflows", {}), dict):
@@ -16679,6 +16741,10 @@ def apply_api_backup_locked(incoming, password):
     previous_removed_ids = api_card_removal_ids()
     try:
         save_api_providers(merged)
+        if "default_provider_ids" in extras or restore_mode == "replace":
+            defaults = {} if restore_mode == "replace" else dict(previous_extras["default_provider_ids"])
+            defaults.update(extras.get("default_provider_ids", {}))
+            ADMIN_DATABASE.save_setting("api_default_providers", defaults)
         if updates:
             update_env_values(updates)
             reload_env_globals()
@@ -16693,6 +16759,7 @@ def apply_api_backup_locked(incoming, password):
             clear_api_card_removal([item["id"] for item in normalized])
     except Exception:
         save_api_providers(current)
+        ADMIN_DATABASE.save_setting("api_default_providers", previous_extras["default_provider_ids"])
         save_runninghub_workflow_store(previous_extras["runninghub_workflows"])
         ADMIN_DATABASE.save_setting("api_cards_removed", {"ids": previous_removed_ids})
         if previous_secrets:
@@ -16703,6 +16770,7 @@ def apply_api_backup_locked(incoming, password):
     return {**summary, "restore_mode": restore_mode,
             "removed": summary["retained"] if restore_mode == "replace" else 0,
             "rollback_backup": rollback_path.name,
+            "default_provider_ids": api_default_provider_ids(),
             "providers": public_api_providers()}
 
 
@@ -16760,11 +16828,13 @@ def delete_api_card(provider_id: str, request: Request):
         if not remaining:
             raise HTTPException(status_code=400, detail="至少保留一个配置")
         save_api_providers(remaining)
+        defaults = {kind: target for kind, target in api_default_provider_ids().items() if target != provider_id}
+        ADMIN_DATABASE.save_setting("api_default_providers", defaults)
         setting = ADMIN_DATABASE.get_setting("api_cards_removed", {})
         removed = set((setting.get("value") or {}).get("ids", [])) if isinstance(setting, dict) else set()
         removed.add(provider_id)
         ADMIN_DATABASE.save_setting("api_cards_removed", {"ids": sorted(removed)})
-    return {"deleted": provider_id}
+    return {"deleted": provider_id, "default_provider_ids": defaults}
 
 
 @app.put("/api/providers/cards-order")
@@ -16774,11 +16844,34 @@ def reorder_api_cards(order: List[str], request: Request):
         items = api_backup_providers()
         rank = {key: index for index, key in enumerate(order)}
         items.sort(key=lambda item: rank.get(item["id"], len(rank)))
-        first = next((item["id"] for item in items if item.get("enabled",True)), "")
-        for item in items:
-            item["primary"] = item["id"] == first
         save_api_providers(items)
     return {"saved": True}
+
+
+class ApiDefaultProviderRequest(BaseModel):
+    provider_id: str
+    categories: List[str]
+
+
+@app.put("/api/providers/defaults")
+def set_api_default_provider(payload: ApiDefaultProviderRequest, request: Request):
+    require_admin(request)
+    categories = set(payload.categories)
+    if not categories or not categories.issubset({"image", "video", "chat"}):
+        raise HTTPException(status_code=400, detail="请选择图片、视频或 AI 助手分类")
+    with GLOBAL_CONFIG_LOCK:
+        item = next((p for p in load_api_providers() if p["id"] == payload.provider_id), None)
+        if payload.provider_id == "linkfox":
+            item = linkfox_default_api_provider()
+        if not item or not item.get("enabled", True):
+            raise HTTPException(status_code=400, detail="配置不存在或已停用，请先编辑配置")
+        if any(not item.get(f"{kind}_models") for kind in categories):
+            raise HTTPException(status_code=400, detail="此配置缺少对应分类的模型，请先编辑配置")
+        defaults = api_default_provider_ids()
+        defaults.update({kind: payload.provider_id for kind in categories})
+        ADMIN_DATABASE.save_setting("api_default_providers", defaults)
+    publish_entity_changed("platform", "global")
+    return {"default_provider_ids": defaults}
 
 
 @app.get("/api/onboarding/ai-assistant")
@@ -18597,7 +18690,7 @@ def update_ecommerce_task(task_id: str, changes: Dict[str, Any]):
 
 def configured_ecommerce_vision_route(providers: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, str]]:
     candidates = []
-    preferred_provider_id = str(os.getenv("ECOMMERCE_VISION_PROVIDER_ID", "ecommerce-vision") or "").strip().lower()
+    preferred_provider_id = str(os.getenv("ECOMMERCE_VISION_PROVIDER_ID") or api_default_provider_ids().get("chat") or "ecommerce-vision").strip().lower()
     for provider_index, provider in enumerate(providers if providers is not None else load_api_providers()):
         if not isinstance(provider, dict) or not provider.get("enabled", True):
             continue
@@ -18609,7 +18702,7 @@ def configured_ecommerce_vision_route(providers: Optional[List[Dict[str, Any]]] 
             model_name = str(model or "").strip()
             # “AI助手”平台的聊天模型就是给商品/模特/场景解析使用的，
             # 即使模型名称没有包含 vision/vlm，也应允许它参与电商视觉路由。
-            if provider_id != "ecommerce-vision" and not looks_like_vision_chat_model(model_name):
+            if provider_id not in {"ecommerce-vision", preferred_provider_id} and not looks_like_vision_chat_model(model_name):
                 continue
             name_hint = f"{provider_id} {provider_name}".lower()
             candidates.append((
@@ -18666,7 +18759,7 @@ def configured_image_prompt_optimizer_route(
 ) -> Optional[Dict[str, str]]:
     """选择用于图片提示词优化的 AI助手聊天/视觉模型。"""
     available = providers if providers is not None else load_api_providers()
-    requested_provider = str(provider_id or os.getenv("IMAGE_PROMPT_OPTIMIZER_PROVIDER_ID", "ecommerce-vision")).strip().lower()
+    requested_provider = str(provider_id or os.getenv("IMAGE_PROMPT_OPTIMIZER_PROVIDER_ID") or api_default_provider_ids().get("chat") or "ecommerce-vision").strip().lower()
     requested_model = str(model or os.getenv("IMAGE_PROMPT_OPTIMIZER_MODEL", "")).strip()
     candidates = []
     for provider_index, provider in enumerate(available or []):
@@ -25491,7 +25584,10 @@ def validate_video_prompt_for_model(payload: CanvasVideoRequest) -> int:
 
 @app.post("/api/canvas-video")
 async def canvas_video(payload: CanvasVideoRequest):
-    provider = get_api_provider(payload.provider_id)
+    provider = get_api_provider(payload.provider_id, kind="video")
+    if not payload.provider_id or payload.provider_id != provider["id"]:
+        payload.provider_id = provider["id"]
+        payload.model = (provider.get("video_models") or [payload.model])[0]
     if payload.provider_id == 'linkfox' and not linkfox_configured_key():
         raise HTTPException(status_code=400, detail='请先在 API 设置中配置 LinkFox API Key；尚未调用提示词或视频生成服务。')
     prepared, adaptation = await prepare_video_generation_prompt(payload, provider)
@@ -25505,7 +25601,10 @@ async def canvas_video(payload: CanvasVideoRequest):
 
 async def generate_canvas_video(payload: CanvasVideoRequest):
     validate_video_prompt_for_model(payload)
-    provider = get_api_provider(payload.provider_id)
+    provider = get_api_provider(payload.provider_id, kind="video")
+    if not payload.provider_id or payload.provider_id != provider["id"]:
+        payload.provider_id = provider["id"]
+        payload.model = (provider.get("video_models") or [payload.model])[0]
     if payload.provider_id == 'linkfox':
         try:
             request_data = linkfox_unified_request(payload.model_dump())
@@ -28669,7 +28768,7 @@ async def chat(payload: ChatRequest, request: Request, x_user_id: str = Header(d
 
     if payload.mode == "image":
         image_provider_id = payload.provider if payload.provider not in {"modelscope"} else "comfly"
-        provider = get_api_provider(image_provider_id)
+        provider = get_api_provider(image_provider_id, kind="image")
         default_model = (provider.get("image_models") or [IMAGE_MODEL])[0]
         model = selected_model(payload.image_model or payload.model, default_model)
         image_size = chat_prompt_size_override(payload.message, payload.size) or payload.size
@@ -28702,7 +28801,7 @@ async def chat(payload: ChatRequest, request: Request, x_user_id: str = Header(d
             "raw_usage": raw.get("usage") if isinstance(raw, dict) else None,
         }
     else:
-        _codex_provider = get_api_provider(payload.provider)
+        _codex_provider = get_api_provider(payload.provider, kind="chat")
         if is_codex_provider(_codex_provider):
             model = selected_model(payload.model, (_codex_provider.get("chat_models") or CODEX_DEFAULT_CHAT_MODELS)[0])
             payload.model = model
@@ -28904,7 +29003,7 @@ async def chat_stream(payload: ChatRequest, request: Request, x_user_id: str = H
     conversation["updated_at"] = now_ms()
     save_conversation(user_id, conversation)
 
-    _codex_provider = get_api_provider(payload.provider)
+    _codex_provider = get_api_provider(payload.provider, kind="chat")
     if is_codex_provider(_codex_provider):
         model = selected_model(payload.model, (_codex_provider.get("chat_models") or CODEX_DEFAULT_CHAT_MODELS)[0])
         payload.model = model

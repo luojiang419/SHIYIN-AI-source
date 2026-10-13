@@ -48,9 +48,15 @@ class ApiBackupIntegrationTests(unittest.TestCase):
         self.secrets={'API_PROVIDER_CUSTOM_OLD_KEY':'saved-secret'}
         self.workflows={'w1':{'fields':[{'nodeId':'3','value':'old'}]}}
         self.removed_ids=['jimeng']
+        self.default_ids={}
+        def get_setting(key, _default):
+            return {'value': dict(self.default_ids) if key == 'api_default_providers' else {'ids': list(self.removed_ids)}}
+        def save_setting(key, value):
+            if key == 'api_default_providers':self.default_ids=dict(value)
+            else:self.removed_ids=list(value['ids'])
         database=SimpleNamespace(
-            get_setting=lambda _key,_default:{'value':{'ids':list(self.removed_ids)}},
-            save_setting=lambda _key,value:setattr(self,'removed_ids',list(value['ids'])),
+            get_setting=get_setting,
+            save_setting=save_setting,
         )
         def save(items):self.providers=copy.deepcopy(items)
         def secrets_update(values):self.secrets.update(values)
@@ -79,6 +85,39 @@ class ApiBackupIntegrationTests(unittest.TestCase):
         self.assertEqual(self.providers[0]['video_models'],['old-video'])
         self.assertTrue(self.providers[0]['unknown_field']['retained'])
         self.assertEqual(self.secrets['API_PROVIDER_CUSTOM_OLD_KEY'],'saved-secret')
+
+    def test_defaults_are_independent_persisted_and_do_not_reorder_cards(self):
+        original=copy.deepcopy(self.providers)
+        result=self.main.set_api_default_provider(self.main.ApiDefaultProviderRequest(provider_id='custom-old',categories=['image']),None)
+        self.assertEqual(result['default_provider_ids'],{'image':'custom-old'})
+        self.main.set_api_default_provider(self.main.ApiDefaultProviderRequest(provider_id='custom-old',categories=['video','chat']),None)
+        self.assertEqual(self.default_ids,{'image':'custom-old','video':'custom-old','chat':'custom-old'})
+        self.assertEqual(self.providers,original)
+        self.main.reorder_api_cards(['another','custom-old'],None)
+        self.assertEqual(self.main.api_default_provider_ids()['image'],'custom-old')
+
+    def test_default_rejects_disabled_missing_models_or_invalid_categories(self):
+        for provider_id,categories in [('another',['image']),('absent',['image']),('custom-old',['invalid']),('custom-old',[])]:
+            with self.assertRaises(self.main.HTTPException):
+                self.main.set_api_default_provider(self.main.ApiDefaultProviderRequest(provider_id=provider_id,categories=categories),None)
+        self.assertEqual(self.default_ids,{})
+
+    def test_default_backup_import_and_exact_rollback(self):
+        self.default_ids={'image':'custom-old','chat':'custom-old'}
+        response=asyncio.run(self.main.create_api_backup(self.main.ApiBackupRequest(password='test-password'),None))
+        payload=open_api_backup(response.body,'test-password')
+        self.assertEqual(payload['extras']['default_provider_ids'],self.default_ids)
+        self.default_ids={'video':'linkfox'}
+        result=self.main.apply_api_backup(payload,'test-password')
+        self.assertEqual(self.default_ids,{'image':'custom-old','chat':'custom-old','video':'linkfox'})
+        rollback=Path(self.tmp.name)/'api-config-backups'/result['rollback_backup']
+        self.main.apply_api_backup(open_api_backup(rollback.read_bytes(),'test-password'),'test-password')
+        self.assertEqual(self.default_ids,{'video':'linkfox'})
+
+    def test_legacy_backup_keeps_existing_defaults(self):
+        self.default_ids={'image':'custom-old'}
+        self.main.apply_api_backup({'providers':copy.deepcopy(self.providers),'secrets':{},'extras':{}},'test-password')
+        self.assertEqual(self.default_ids,{'image':'custom-old'})
 
     def test_backup_import_restores_secrets_workflows_and_keeps_others(self):
         response=asyncio.run(self.main.create_api_backup(self.main.ApiBackupRequest(password='test-password',save_local=True),None))

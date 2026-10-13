@@ -34,7 +34,12 @@ def main():
         def do_POST(self):
             payload=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             calls.append({'path':self.path,'model':payload.get('model'),'authorization':self.headers.get('Authorization')})
-            value={'data':[{'b64_json':base64.b64encode(image_buffer.getvalue()).decode()}]} if 'images' in self.path else {'choices':[{'message':{'content':'runtime-call-ok','role':'assistant'}}]}
+            if 'video' in self.path:
+                value={'video_url':'/assets/output/default-api-test.mp4'}
+            elif 'images' in self.path:
+                value={'data':[{'b64_json':base64.b64encode(image_buffer.getvalue()).decode()}]}
+            else:
+                value={'choices':[{'message':{'content':'runtime-call-ok','role':'assistant'}}]}
             self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(value).encode())
         def log_message(self,*_args):pass
     upstream=ThreadingHTTPServer(('127.0.0.1',0),Upstream)
@@ -70,6 +75,28 @@ def main():
         item={'id':'legacy-customer','name':'旧版客户配置','base_url':f'http://127.0.0.1:{upstream.server_port}/v1','protocol':'openai','image_models':['image-old'],'video_models':['video-old'],'chat_models':['chat-old'],'api_key':'runtime-test-key-230'}
         call('PUT','/api/providers/cards/legacy-customer',json=item)
         before=call('GET','/api/providers').json()['providers']
+        if not args.stage:
+            defaults={kind:item['id'] for kind in ('image','video','chat')}
+            selected=call('PUT','/api/providers/defaults',json={'provider_id':item['id'],'categories':list(defaults)}).json()
+            assert selected['default_provider_ids']==defaults
+            assert call('GET','/api/runtime/config').json()['default_provider_ids']==defaults
+            call('POST','/api/chat',json={'message':'default chat test'})
+            assert calls[-1]['model']=='chat-old' and calls[-1]['authorization']=='Bearer runtime-test-key-230'
+            call('POST','/api/online-image',json={'prompt':'default image test','provider_id':'','auto_optimize_prompt':False})
+            assert calls[-1]['model']=='image-old' and calls[-1]['authorization']=='Bearer runtime-test-key-230'
+            call('POST','/api/canvas-video',json={'prompt':'default video test'})
+            assert calls[-1]['model']=='video-old' and calls[-1]['authorization']=='Bearer runtime-test-key-230'
+            preferred={**item,'id':'preferred-customer','name':'个人偏好平台','api_key':'runtime-preferred-key',
+                       'image_models':['preferred-image'],'video_models':['preferred-video'],'chat_models':[]}
+            call('PUT','/api/providers/cards/preferred-customer',json=preferred)
+            call('PUT','/api/personal-preferences',json={'defaultImageProvider':preferred['id'],'defaultVideoProvider':preferred['id']})
+            call('POST','/api/online-image',json={'prompt':'preference image test','provider_id':'','auto_optimize_prompt':False})
+            assert calls[-1]['model']=='preferred-image' and calls[-1]['authorization']=='Bearer runtime-preferred-key'
+            call('POST','/api/canvas-video',json={'prompt':'preference video test'})
+            assert calls[-1]['model']=='preferred-video' and calls[-1]['authorization']=='Bearer runtime-preferred-key'
+            call('POST','/api/canvas-video',json={'prompt':'explicit video test','provider_id':item['id'],'model':'video-old'})
+            assert calls[-1]['model']=='video-old' and calls[-1]['authorization']=='Bearer runtime-test-key-230'
+            call('PUT','/api/personal-preferences',json={'defaultImageProvider':'','defaultVideoProvider':''})
         chat_result=call('POST','/api/chat',json={'message':'test','provider':item['id'],'model':'chat-old'}).json()
         assert chat_result['message']['content']=='runtime-call-ok'
         call('PUT','/api/providers/cards/legacy-customer',json={'id':item['id'],'name':'已编辑旧配置'})
@@ -94,12 +121,14 @@ def main():
         after=call('GET','/api/providers').json()['providers']
         restored=next(p for p in after if p['id']==item['id'])
         assert restored['name']=='已编辑旧配置' and restored['has_key']
+        if not args.stage:
+            assert call('GET','/api/providers').json()['default_provider_ids']==defaults
         for key in ('image_models','video_models','chat_models'):assert restored[key]==item[key]
         chat_result=call('POST','/api/chat',json={'message':'test restored','provider':item['id'],'model':'chat-old'}).json()
         assert chat_result['message']['content']=='runtime-call-ok'
         image_result=call('POST','/api/chat',json={'message':'image test','provider':item['id'],'model':'image-old','mode':'image'}).json()
         assert image_result['message']['image_url']
-        assert len(calls)>=3 and all(c['authorization']=='Bearer runtime-test-key-230' for c in calls)
+        assert len(calls)>=3 and all(c['authorization'] in {'Bearer runtime-test-key-230','Bearer runtime-preferred-key'} for c in calls)
         for previous in before:
             if previous['id']!=item['id']:
                 current=next(p for p in after if p['id']==previous['id'])
@@ -113,7 +142,7 @@ def main():
         assert 'legacy-customer' not in rolled_back_ids and 'minimax-h3' not in rolled_back_ids
         recreated=call('PUT','/api/providers/cards/legacy-customer',json={**item,'api_key':''}).json()['provider']
         assert not recreated['has_key']
-        result={'passed':True,'packaged':bool(executable),'old_provider_preserved':True,'restart_restored_key':True,'exact_rollback_restored':True,'backup_count':len(listing),'upstream_chat_image_calls':len(calls)}
+        result={'passed':True,'packaged':bool(executable),'old_provider_preserved':True,'restart_restored_key':True,'exact_rollback_restored':True,'explicit_defaults_and_preference_priority':not bool(executable),'backup_count':len(listing),'upstream_calls':len(calls)}
         (output/'result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
         print(json.dumps(result,ensure_ascii=False))
     finally:

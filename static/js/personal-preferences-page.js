@@ -2,7 +2,7 @@
     'use strict';
     const $ = id => document.getElementById(id);
     const api = window.PersonalPreferences;
-    let draft = {}, providers = [], selected = {};
+    let draft = {}, providers = [], selected = {}, apiDefaultProviderIds = {};
     const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const status = (message,error=false) => { $('preferenceStatus').textContent=message; $('preferenceStatus').classList.toggle('error',error); };
     const list = kind => providers.filter(p => p.enabled !== false && (kind !== 'image' || p.image_generation_ready !== false) && p[`${kind}_models`]?.length);
@@ -12,7 +12,7 @@
         const choices=list(kind), root=$(`${kind}Settings`);
         if(!choices.length){ root.innerHTML='<p class="app-settings-note">暂无可用平台，请先配置对应的 API 平台。</p>'; return; }
         const defaultKey=kind==='image'?'defaultImageProvider':'defaultVideoProvider';
-        const provider=choices.find(p=>p.id===selected[kind]) || choices.find(p=>p.id===draft[defaultKey]) || choices[0];
+        const provider=choices.find(p=>p.id===selected[kind]) || choices.find(p=>p.id===draft[defaultKey]) || choices.find(p=>p.id===apiDefaultProviderIds[kind]) || choices[0];
         selected[kind]=provider.id;
         draft[kind] ||= {};
         const h3=provider.id==='minimax-h3', youyun=provider.id==='youyun-h3', kling=provider.id.includes('kling');
@@ -33,7 +33,7 @@
             const toggles=h3||youyun?[['multimodal','全能参考'],['useFrameRoles','首尾帧模式'],...(youyun?[['muteAudio','移除音轨'],['watermark','添加水印']]:[])]:[['generateAudio','生成音频'],...(!kling?[['enhancePrompt','增强提示词'],['enableUpsample','高清增强'],['cameraFixed','固定镜头'],['watermark','添加水印'],['useFrameRoles','首尾帧模式']]:[])];
             for(const [key,label] of toggles) fields+=`<label class="preferences-check"><input type="checkbox" data-field="${key}" ${value[key]?'checked':''}>${label}</label>`;
         }
-        root.innerHTML=`<div class="preferences-grid"><label>编辑平台<select data-provider>${options(choices.map(p=>[p.id,p.name||p.id]),provider.id)}</select></label><label>新建节点默认平台<select data-default>${options(choices.map(p=>[p.id,p.name||p.id]),draft[defaultKey]||choices[0].id)}</select></label></div><div class="preferences-grid">${fields}</div><p class="app-settings-note">切换平台可分别设置；保存后，新建节点自动使用对应平台参数。</p>`;
+        root.innerHTML=`<div class="preferences-grid"><label>编辑平台<select data-provider>${options(choices.map(p=>[p.id,p.name||p.id]),provider.id)}</select></label><label>新建节点默认平台<select data-default>${options([['','跟随 API 默认配置'],...choices.map(p=>[p.id,p.name||p.id])],draft[defaultKey]||'')}</select></label></div><div class="preferences-grid">${fields}</div><p class="app-settings-note">选择平台时优先使用此偏好；选择“跟随 API 默认配置”时使用 API 页面设置的默认平台。各平台的生成参数分别保存。</p>`;
         const collect=()=>{
             const next={};
             root.querySelectorAll('[data-field]').forEach(input=>next[input.dataset.field]=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value);
@@ -56,7 +56,9 @@
     try{
         const response=await fetch('/api/runtime/config');
         if(!response.ok)throw new Error('无法加载平台目录，请刷新重试');
-        providers=(await response.json()).api_providers||[];
+        const config=await response.json();
+        providers=config.api_providers||[];
+        apiDefaultProviderIds=config.default_provider_ids||{};
         draft=structuredClone(await api.read());
         render('image');render('video');
         const quickResponse=await api.requestSaveSettings();

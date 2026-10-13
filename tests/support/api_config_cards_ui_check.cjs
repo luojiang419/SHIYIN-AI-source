@@ -12,21 +12,28 @@ let providers=[
  {id:'modelscope',name:'ModelScope',protocol:'openai',image_models:['test-image'],video_models:[],chat_models:[],ms_loras:[]}
 ];
 let writes=0;
+let defaultIds={},defaultWrites=0,failDefault=false;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://localhost');
  if(url.pathname.startsWith('/api/')){
  let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{
  res.setHeader('Content-Type','application/json');
  let value={};
- if(url.pathname==='/api/providers')value={providers};
+ if(url.pathname==='/api/providers')value={providers,default_provider_ids:defaultIds};
+ else if(url.pathname==='/api/providers/defaults'){
+ const entry=JSON.parse(body);defaultWrites++;
+ if(failDefault){failDefault=false;res.statusCode=500;return res.end(JSON.stringify({detail:'模拟保存失败'}));}
+ for(const kind of entry.categories)defaultIds[kind]=entry.provider_id;
+ value={default_provider_ids:defaultIds};
+ }
  else if(url.pathname==='/api/linkfox-config')value={configured:false,installed:false,tool_gateway:'https://tool-gateway.linkfox.com'};
  else if(url.pathname==='/api/account/me')value={account:{is_admin:true,role:'admin'}};
  else if(url.pathname.startsWith('/api/providers/cards/')){
  const id=decodeURIComponent(url.pathname.split('/').pop());writes++;
- if(req.method==='DELETE')providers=providers.filter(p=>p.id!==id);
+ if(req.method==='DELETE'){providers=providers.filter(p=>p.id!==id);defaultIds=Object.fromEntries(Object.entries(defaultIds).filter(([,target])=>target!==id));value={default_provider_ids:defaultIds};}
  else{const entry=JSON.parse(body),index=providers.findIndex(p=>p.id===id);if(index<0)providers.push(entry);else providers[index]={...providers[index],...entry};value={provider:providers.find(p=>p.id===id)};}
  }else if(url.pathname==='/api/providers/backup/preview')value={total:4,added:1,updated:3,retained:1,has_secrets:true,model_counts:{image:2,video:1,chat:1}};
- else if(url.pathname==='/api/providers/backup/import')value={total:4,rollback_backup:'before-import-test.backup',providers};
+ else if(url.pathname==='/api/providers/backup/import')value={total:4,rollback_backup:'before-import-test.backup',providers,default_provider_ids:defaultIds};
  else if(url.pathname==='/api/providers/backup'){res.setHeader('Content-Disposition','attachment; filename="test.backup"');return res.end('encrypted-test');}
  res.end(JSON.stringify(value));});return;
  }
@@ -44,6 +51,7 @@ const server=http.createServer((req,res)=>{
  await page.addInitScript(()=>localStorage.setItem('studio_theme','dark'));
  await page.goto(`http://127.0.0.1:${server.address().port}/static/api-settings.html`);
  await page.locator('[data-config-id="legacy-custom"]').waitFor();
+ await page.locator('[data-api-category="all"]').click();
  assert.equal(await page.locator('[data-config-id]').count(),5);
  assert.equal(writes,0,'首次加载不能重写旧配置');
  assert.equal(await page.locator('#settingsContent').isVisible(),false);
@@ -51,8 +59,42 @@ const server=http.createServer((req,res)=>{
  await page.locator('[data-api-category="video"]').click();
  assert(await page.locator('[data-config-id="legacy-custom"]').isVisible());
  assert.equal(await page.locator('[data-config-id="empty-old"]').count(),0);
+ await page.locator('[data-config-id="legacy-custom"]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-config-id="legacy-custom"]')?.getAttribute('aria-pressed')==='true');
+ assert.deepEqual(defaultIds,{video:'legacy-custom'});
+ assert.equal(await page.locator('#settingsContent').isVisible(),false,'单击只设置默认');
+ await page.locator('[data-api-category="image"]').click();
+ await page.locator('[data-config-id="modelscope"]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-config-id="modelscope"]')?.getAttribute('aria-pressed')==='true');
+ assert.deepEqual(defaultIds,{video:'legacy-custom',image:'modelscope'});
+ await page.locator('[data-config-id="legacy-custom"]').focus();
+ await page.keyboard.press('Space');
+ await page.waitForFunction(()=>document.querySelector('[data-config-id="legacy-custom"]')?.getAttribute('aria-pressed')==='true');
+ // 同一轮快速切换，最后一次点击必须胜出。
+ await page.evaluate(()=>{
+ document.querySelector('[data-config-id="modelscope"]').click();
+ document.querySelector('[data-config-id="legacy-custom"]').click();
+ });
+ await page.waitForFunction(()=>apiDefaultSaveChain.then(()=>true));
+ assert.equal(defaultIds.image,'legacy-custom');
+ failDefault=true;
+ await page.locator('[data-config-id="modelscope"]').click();
+ await page.getByText('设置默认失败：模拟保存失败',{exact:true}).waitFor();
+ assert.equal(defaultIds.image,'legacy-custom');
+ assert.equal(await page.locator('[data-config-id="legacy-custom"]').getAttribute('aria-pressed'),'true');
+ await page.locator('[data-api-category="chat"]').click();
+ await page.locator('[data-config-id="legacy-custom"]').click();
+ await page.waitForFunction(()=>apiDefaultSaveChain.then(()=>true));
+ assert.equal(defaultIds.chat,'legacy-custom');
+ await page.reload();
+ await page.locator('[data-config-id="legacy-custom"].is-default').waitFor();
+ assert.equal(await page.locator('[data-config-id="legacy-custom"]').getAttribute('draggable'),null);
+ await page.screenshot({path:path.join(output,'default-image-dark.png'),fullPage:true});
  await page.locator('[data-api-category="all"]').click();
- await page.locator('[data-config-id="legacy-custom"]').dblclick();
+ const beforeEdit=defaultWrites;
+ await page.locator('[data-config-id="legacy-custom"]').hover();
+ await page.locator('[data-config-id="legacy-custom"] [data-card-action="edit"]').click();
+ assert.equal(defaultWrites,beforeEdit,'编辑按钮不能切换默认');
  await page.locator('#nameInput').fill('已修改的旧配置');
  await page.getByRole('button',{name:'保存并关闭',exact:true}).click();
  await page.waitForFunction(()=>!document.body.classList.contains('api-editor-open'));
@@ -65,7 +107,8 @@ const server=http.createServer((req,res)=>{
  await page.getByRole('button',{name:'保存并关闭',exact:true}).click();
  await page.waitForFunction(()=>!document.body.classList.contains('api-editor-open'));
  assert(providers.some(p=>p.name==='新增图片配置'&&p.image_models.includes('new-image')));
- await page.locator('[data-config-id="legacy-custom"]').dblclick();
+ await page.locator('[data-config-id="legacy-custom"]').hover();
+ await page.locator('[data-config-id="legacy-custom"] [data-card-action="edit"]').click();
  await page.screenshot({path:path.join(output,'editor-dark.png')});
  await page.getByRole('button',{name:'关闭配置详情'}).click();
  await page.locator('[data-config-id="empty-old"]').hover();
@@ -90,7 +133,7 @@ const server=http.createServer((req,res)=>{
  await page.setViewportSize({width:800,height:800});
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  assert.deepEqual(errors,[]);
- fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({passed:true,writes,errors},null,2));
+ fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({passed:true,writes,defaultWrites,defaultIds,errors},null,2));
  console.log(JSON.stringify({passed:true,writes,output}));
  }finally{await browser.close();server.close();}
 })().catch(error=>{console.error(error);server.close();process.exitCode=1;});

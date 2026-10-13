@@ -876,6 +876,14 @@ let chatModels = ['gpt-4o-mini'];
 let videoModels = [];
 let msChatModels = [];
 let apiProviders = [];
+let apiDefaultProviderIds = {};
+
+function categoryDefaultFirst(items, kind){
+    const preferred = kind === 'image' ? window.PersonalPreferences?.values.defaultImageProvider
+        : kind === 'video' ? window.PersonalPreferences?.values.defaultVideoProvider : '';
+    const id = preferred || apiDefaultProviderIds[kind];
+    return items.slice().sort((a,b)=>Number(b.id===id)-Number(a.id===id));
+}
 let classicRenderedLanguage = '';
 let canvasConfigRevision = 0;
 let canvasConfigRequestSequence = 0;
@@ -1430,8 +1438,8 @@ function normalizeProviderId(value){
     return String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').slice(0, 40);
 }
 function imageApiProviders(){
-    const providers = (apiProviders.length ? apiProviders : defaultApiProviders())
-        .filter(p => p.enabled !== false && p.image_generation_ready !== false && (p.image_models || []).length);
+    const providers = categoryDefaultFirst((apiProviders.length ? apiProviders : defaultApiProviders())
+        .filter(p => p.id === window.PersonalPreferences?.values.defaultImageProvider || p.id === apiDefaultProviderIds.image || (p.enabled !== false && p.image_generation_ready !== false && (p.image_models || []).length)), 'image');
     return providers;
 }
 function providerById(id){
@@ -1441,8 +1449,8 @@ function resolveProviderId(id){
     return providerById(id)?.id || 'comfly';
 }
 function chatApiProviders(){
-    const providers = (apiProviders.length ? apiProviders : defaultApiProviders())
-        .filter(p => p.enabled !== false && (p.chat_models || []).length);
+    const providers = categoryDefaultFirst((apiProviders.length ? apiProviders : defaultApiProviders())
+        .filter(p => p.id === apiDefaultProviderIds.chat || (p.enabled !== false && (p.chat_models || []).length)), 'chat');
     return providers.length ? providers : defaultApiProviders();
 }
 function resolveChatProviderId(id){
@@ -1455,6 +1463,8 @@ function resolveVideoVisionProviderId(id){
     const providers = chatApiProviders();
     const explicit = String(id || '').trim();
     if(explicit && providers.some(p => p.id === explicit)) return explicit;
+    const configuredDefault = providers.find(p => p.id === apiDefaultProviderIds.chat);
+    if(configuredDefault) return configuredDefault.id;
     // 旧版后端没有 chat_ready 字段时仍兼容已保存的电商配置；新版后端会
     // 将未配置 Key 的预置平台明确标记为 false 并跳过。
     const ecommerce = providers.find(p => p.id === 'ecommerce-vision' && p.chat_ready !== false);
@@ -1504,8 +1514,8 @@ function sanitizeImageNodeProviderModel(node){
     else if(!models.includes(resolveImageModel(node.model))) node.model = models[0] || '';
 }
 function videoApiProviders(){
-    const providers = (apiProviders.length ? apiProviders : defaultApiProviders())
-        .filter(p => p.enabled !== false && (p.video_models || []).length);
+    const providers = categoryDefaultFirst((apiProviders.length ? apiProviders : defaultApiProviders())
+        .filter(p => p.id === window.PersonalPreferences?.values.defaultVideoProvider || p.id === apiDefaultProviderIds.video || (p.enabled !== false && (p.video_models || []).length)), 'video');
     return providers.length ? providers : defaultApiProviders();
 }
 function resolveVideoProviderId(id){
@@ -3289,6 +3299,7 @@ function applyCanvasRuntimeConfig(cfg){
     videoModels = cfg.video_models?.length ? cfg.video_models : DEFAULT_VIDEO_MODELS;
     msChatModels = cfg.ms_chat_models?.length ? cfg.ms_chat_models : msChatModels;
     apiProviders = cfg.api_providers.length ? cfg.api_providers : defaultApiProviders();
+    apiDefaultProviderIds = cfg.default_provider_ids || {};
     managedProviderId = cfg.primary_provider_id
         || apiProviders.find(provider => provider.primary === true)?.id
         || managedProviderId;

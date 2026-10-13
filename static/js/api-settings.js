@@ -8,6 +8,7 @@ const ECOMMERCE_VISION_PROVIDER_ID = 'ecommerce-vision';
 // 需要完整展示地址、Key、协议以及图片/聊天/视频模型配置。
 const isVisionProviderId = id => String(id || '').toLowerCase() === 'local-vision';
 const LINKFOX_PROVIDER = {id:LINKFOX_PROVIDER_ID, name:'LinkFox', protocol:'linkfox', base_url:'https://tool-gateway.linkfox.com', enabled:true, primary:false, is_virtual:true, configured:false, installed:false};
+let apiDefaultProviderIds = {};
 let selectedId = '';
 const providerList = document.getElementById('providerList');
 const editorTitle = document.getElementById('editorTitle');
@@ -3635,6 +3636,7 @@ async function loadProviders(){
         const data = await fetch('/api/providers').then(r => r.json());
         if(!valid() || apiPageDirty) return;
         providers = (data.providers || []).filter(item => item.id !== LINKFOX_PROVIDER_ID);
+        apiDefaultProviderIds = data.default_provider_ids || {};
         providers.push(LINKFOX_PROVIDER);
         restoreProviderOrder();
         if(!providers.some(item=>item.id===selectedId)) selectedId = sortedProviders()[0]?.id || '';

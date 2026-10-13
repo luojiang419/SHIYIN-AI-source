@@ -18,6 +18,8 @@ body.api-cards-page #providerList {display:grid!important;grid-template-columns:
 .api-catalog-actions input {margin-right:auto;min-width:220px;max-width:400px;flex:1;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);}
 .api-config-card {position:relative;display:flex;flex-direction:column;gap:16px;min-height:205px;padding:22px;border:1px solid var(--line);border-radius:15px;background:var(--panel);color:var(--text);min-width:0;cursor:pointer;text-align:left;}
 .api-config-card:hover,.api-config-card:focus-within,.api-config-card:focus-visible {border-color:var(--text);outline:none;}
+.api-config-card.is-default {border-color:var(--text);box-shadow:inset 0 0 0 1px var(--text);}
+.api-config-card.is-default .api-card-default {color:var(--text);font-weight:600;}
 .api-card-head {display:flex;align-items:center;gap:10px;min-height:28px;}
 .api-card-head strong {font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .api-card-protocol {margin-left:auto;max-width:140px;overflow:hidden;text-overflow:ellipsis;font-size:10px;text-transform:uppercase;padding:5px 8px;background:var(--soft);border-radius:8px;color:var(--muted);}

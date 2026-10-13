@@ -25,7 +25,7 @@ def service(monkeypatch):
     monkeypatch.setattr(main, 'configured_image_prompt_optimizer_route', lambda *args: {
         'provider_id': 'assistant', 'model': 'test-chat',
     })
-    monkeypatch.setattr(main, 'get_api_provider', lambda provider_id: {
+    monkeypatch.setattr(main, 'get_api_provider', lambda provider_id, **_kwargs: {
         'id': provider_id, 'protocol': provider_id,
     })
     return llm

@@ -62,6 +62,10 @@ const other={apiProvider:'kling-cli',type:'video'};context.applyPersonalGenerati
       await page.reload();await page.waitForFunction(()=>!document.getElementById('preferencesFields').disabled);
       assert.equal(await page.locator('#videoSettings [data-field="duration"]').inputValue(),'14');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      await page.locator('#imageSettings [data-default]').selectOption('');
+      await page.locator('#savePreferences').click();
+      await page.getByText('已保存，新建节点将使用你的偏好').waitFor();
+      assert.equal(saved.defaultImageProvider,'','跟随 API 默认时不能写入列表首项');
       await page.screenshot({path:path.join(output,`${theme}.png`),fullPage:true});
       assert.deepEqual(errors,[]);await page.close();
     }

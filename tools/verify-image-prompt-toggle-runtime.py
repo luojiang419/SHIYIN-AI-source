@@ -1,5 +1,6 @@
 """独立数据目录与本地模拟上游验证图片生成节点提示词优化开关。"""
 import base64
+import argparse
 import io
 import json
 import os
@@ -17,8 +18,12 @@ from PIL import Image
 
 
 def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--stage',type=Path,help='验证热更新 files 根目录中的编译后端')
+    parser.add_argument('--output',default='.codex-tmp/image-prompt-toggle-runtime')
+    args=parser.parse_args()
     root=Path(__file__).resolve().parents[1]
-    output=root/'.codex-tmp/image-prompt-toggle-runtime'
+    output=root/args.output
     output.mkdir(parents=True,exist_ok=True)
     data=output/f'data-{uuid.uuid4().hex[:8]}'
     image_buffer=io.BytesIO()
@@ -40,14 +45,16 @@ def main():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     base=f'http://127.0.0.1:{port}'
-    command=[sys.executable,str(root/'main.py'),'--host','127.0.0.1','--port',str(port),'--data-dir',str(data),
-             '--app-root',str(root),'--portable-root',str(output)]
+    app_root=args.stage.resolve()/'app' if args.stage else root
+    executable=app_root/'backend/canvas-backend/canvas-backend.exe' if args.stage else None
+    command=([str(executable)] if executable else [sys.executable,str(root/'main.py')])+[
+             '--host','127.0.0.1','--port',str(port),'--data-dir',str(data),'--app-root',str(app_root),'--portable-root',str(output)]
     session=requests.Session()
     process=None
     log=(output/'server.log').open('w',encoding='utf-8')
     def start():
         nonlocal process
-        env={**os.environ,'CANVAS_DATA_DIR':str(data),'CANVAS_APP_ROOT':str(root),'CANVAS_PORTABLE_ROOT':str(output)}
+        env={**os.environ,'CANVAS_DATA_DIR':str(data),'CANVAS_APP_ROOT':str(app_root),'CANVAS_PORTABLE_ROOT':str(output)}
         process=subprocess.Popen(command,cwd=root,env=env,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         deadline=time.time()+100
         while time.time()<deadline:
@@ -107,7 +114,7 @@ def main():
         assert status['status']=='succeeded',status
         assert status['request']['auto_optimize_prompt'] is False
         assert [entry['kind'] for entry in calls[before:]]==['image']
-        result={'passed':True,'restart_persisted':True,'scope_isolated':True,'async_task_disabled':True,
+        result={'passed':True,'packaged':bool(executable),'restart_persisted':True,'scope_isolated':True,'async_task_disabled':True,
                 'image_calls':sum(item['kind']=='image' for item in calls),'optimizer_calls':sum(item['kind']=='optimizer' for item in calls)}
         (output/'result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
         print(json.dumps(result,ensure_ascii=False))

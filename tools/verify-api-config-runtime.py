@@ -20,8 +20,10 @@ import requests
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--stage',default='')
+    parser.add_argument('--verify-defaults',action='store_true',help='同时验证编译后端的分类默认与个人偏好优先')
     parser.add_argument('--output',default='.codex-tmp/api-config-runtime')
     args=parser.parse_args()
+    verify_defaults=not args.stage or args.verify_defaults
     root=Path(__file__).resolve().parents[1]
     output=(root/args.output).resolve();output.mkdir(parents=True,exist_ok=True)
     data=output/('data-'+uuid.uuid4().hex[:8])
@@ -75,7 +77,7 @@ def main():
         item={'id':'legacy-customer','name':'旧版客户配置','base_url':f'http://127.0.0.1:{upstream.server_port}/v1','protocol':'openai','image_models':['image-old'],'video_models':['video-old'],'chat_models':['chat-old'],'api_key':'runtime-test-key-230'}
         call('PUT','/api/providers/cards/legacy-customer',json=item)
         before=call('GET','/api/providers').json()['providers']
-        if not args.stage:
+        if verify_defaults:
             defaults={kind:item['id'] for kind in ('image','video','chat')}
             selected=call('PUT','/api/providers/defaults',json={'provider_id':item['id'],'categories':list(defaults)}).json()
             assert selected['default_provider_ids']==defaults
@@ -121,7 +123,7 @@ def main():
         after=call('GET','/api/providers').json()['providers']
         restored=next(p for p in after if p['id']==item['id'])
         assert restored['name']=='已编辑旧配置' and restored['has_key']
-        if not args.stage:
+        if verify_defaults:
             assert call('GET','/api/providers').json()['default_provider_ids']==defaults
         for key in ('image_models','video_models','chat_models'):assert restored[key]==item[key]
         chat_result=call('POST','/api/chat',json={'message':'test restored','provider':item['id'],'model':'chat-old'}).json()
@@ -142,7 +144,7 @@ def main():
         assert 'legacy-customer' not in rolled_back_ids and 'minimax-h3' not in rolled_back_ids
         recreated=call('PUT','/api/providers/cards/legacy-customer',json={**item,'api_key':''}).json()['provider']
         assert not recreated['has_key']
-        result={'passed':True,'packaged':bool(executable),'old_provider_preserved':True,'restart_restored_key':True,'exact_rollback_restored':True,'explicit_defaults_and_preference_priority':not bool(executable),'backup_count':len(listing),'upstream_calls':len(calls)}
+        result={'passed':True,'packaged':bool(executable),'old_provider_preserved':True,'restart_restored_key':True,'exact_rollback_restored':True,'explicit_defaults_and_preference_priority':verify_defaults,'backup_count':len(listing),'upstream_calls':len(calls)}
         (output/'result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
         print(json.dumps(result,ensure_ascii=False))
     finally:

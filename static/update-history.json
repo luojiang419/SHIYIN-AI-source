@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261013202937",
+      "version": "20261013202937",
+      "kind": "hot",
+      "updated_at": "2026-10-13T20:29:37+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "API 配置支持点击卡片分别设置图片、视频和 AI 助手默认平台，个人偏好优先；软件设置新增普通图片生成节点提示词优化开关，默认关闭，Lookbook 和分镜等专用节点保持原行为；保留此前 Lookbook 摄影策划、TLS 重试与可灵参考上传修复。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261013141700",
       "version": "20261013141700",
       "kind": "hot",

@@ -7,6 +7,7 @@ const {spawn} = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
 const base = 'http://127.0.0.1:3019';
 const artifacts = path.join(root, '.codex-tmp/output-group-conversion');
+const webRoot = process.argv[2] ? path.resolve(process.argv[2]) : null;
 
 function equalRects(before, after, dx=0, dy=0){
     assert.equal(after.length, before.length);
@@ -33,6 +34,14 @@ function equalRects(before, after, dx=0, dy=0){
         browser = await chromium.launch({headless:true, channel:'msedge'});
         for(const engine of ['legacy','upstream']){
             const page = await browser.newPage({viewport:{width:1440,height:1000}});
+            if(webRoot) await page.route('**/static/**', route=>{
+                const relative=decodeURIComponent(new URL(route.request().url()).pathname).slice('/static/'.length);
+                const file=path.resolve(webRoot,relative);
+                if(!file.startsWith(webRoot+path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()){
+                    return route.fulfill({status:404,body:''});
+                }
+                return route.fulfill({path:file});
+            });
             const errors=[];
             page.on('pageerror', error=>errors.push(error.message));
             for(const [count, scale, grid] of [[6,0.5,false],[9,1.25,true],[1,1,false]]){

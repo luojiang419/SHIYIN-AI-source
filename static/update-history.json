@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261014091543",
+      "version": "20261014091543",
+      "kind": "web",
+      "updated_at": "2026-10-14T09:15:43+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "修复输出组转为输入组后图片突然放大：原地转换并保留图片尺寸、位置与排列"
+        }
+      ]
+    },
+    {
       "id": "hot:20261013234000",
       "version": "20261013234000",
       "kind": "hot",

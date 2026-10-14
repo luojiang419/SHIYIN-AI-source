@@ -11975,7 +11975,7 @@ const CLASSIC_NODE_MIN_HEIGHTS = Object.freeze({
     storyboardMerge:260,
 });
 const CLASSIC_COMPACT_NODE_TYPES = new Set(['image','prompt','loop','group','promptGroup']);
-const CLASSIC_FLEX_GENERATOR_NODE_TYPES = new Set(['generator','ecom-video','msgen']);
+const CLASSIC_FLEX_GENERATOR_NODE_TYPES = new Set(['ecom-video','msgen']);
 function classicMediaNodeIsPortrait(node){
     if(node?.preserveOutputThumbnailSize) return false;
     if(!node || node.type !== 'image' || !node.url || !['image','video'].includes(mediaKindForNode(node))) return false;

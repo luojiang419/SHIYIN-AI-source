@@ -517,6 +517,14 @@ body.canvas-selecting .node .llm-bubble { pointer-events:none !important; }
 .node.sized.image-node .node-body { display:flex; flex-direction:column; gap:8px; }
 .node.sized.image-node img { flex:1; min-height:0; height:100%; max-height:none; }
 .node.sized.image-node video { width:100%; height:100%; object-fit:contain; }
+/* 输出缩略图转为输入后沿用原来的内容矩形，不增加标题、内边距或媒体最小尺寸。 */
+.node.image-node.output-thumbnail-node { border-radius:16px; }
+.node.image-node.output-thumbnail-node .node-head,
+.node.image-node.output-thumbnail-node .image-caption { display:none; }
+.node.image-node.output-thumbnail-node .node-visual-shell { border:0; box-shadow:none; }
+.node.sized.image-node.output-thumbnail-node .node-body { padding:0; gap:0; overflow:hidden; border-radius:inherit; }
+.node.image-node.output-thumbnail-node .image-preview-wrap { width:100%; height:100%; }
+.node.image-node.output-thumbnail-node img { border:1px solid var(--line); background:var(--soft); }
 .image-caption { flex:0 0 auto; }
 .blank-image { height:190px; border:1px dashed var(--line-2); border-radius:16px; background:var(--soft); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; color:var(--muted); cursor:pointer; transition:all .2s var(--ease); }
 .node.sized .blank-image { height:100%; min-height:72px; }

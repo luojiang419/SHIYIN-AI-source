@@ -6309,40 +6309,47 @@ function downloadNameForGroupImage(item, index=0){
 function createInputGroupFromOutput(node, point){
     const urls = outputImageUrls(node);
     if(!node || !urls.length) return null;
-    const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(urls.length))));
-    const cardW = 260;
-    const cardH = 336;
-    const gap = 24;
+    const outputEl = canvasNodeDomIndex.get(node.id);
+    if(!outputEl?.isConnected) return null;
+    const outputRect = outputEl.getBoundingClientRect();
+    const width = parseFloat(getComputedStyle(outputEl).width);
+    const scale = outputRect.width / width;
+    if(!(scale > 0)) return null;
     const base = point || {x:Number(node.x || 0), y:Number(node.y || 0)};
-    const imageNodes = urls.map((url, i) => {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
+    const imageUrls = new Set(urls);
+    // 读取实际缩略图布局，保留网格顺序、跨列、间距与画布缩放前的尺寸。
+    const thumbnails = [...outputEl.querySelectorAll('.output-grid > .output-img-wrap[data-output-url]')]
+        .filter(element => imageUrls.has(element.dataset.outputUrl))
+        .map(element => ({url:element.dataset.outputUrl, rect:element.getBoundingClientRect()}));
+    if(thumbnails.length !== urls.length || thumbnails.some(({rect}) => !(rect.width > 0 && rect.height > 0))) return null;
+    const imageNodes = thumbnails.map(({url, rect}) => {
+        const source = (node.images || []).find(item => outputUrlValue(item) === url);
         const img = {
             id:uid('img'),
             type:'image',
-            x:base.x + 24 + col * (cardW + gap),
-            y:base.y + 58 + row * (cardH + gap),
-            w:cardW,
-            h:cardH,
+            x:base.x + (rect.left - outputRect.left) / scale,
+            y:base.y + (rect.top - outputRect.top) / scale,
+            w:rect.width / scale,
+            h:rect.height / scale,
+            preserveOutputThumbnailSize:true,
             url,
-            name:outputImageName(url)
+            name:source?.name || outputImageName(url),
+            natural_w:Number(source?.natural_w || source?.width || 0),
+            natural_h:Number(source?.natural_h || source?.height || 0)
         };
         nodes.push(img);
         return img;
     });
-    const rows = Math.ceil(urls.length / cols);
     const group = {
         id:uid('grp'),
         type:'group',
         x:base.x,
         y:base.y,
-        w:cols * cardW + (cols - 1) * gap + 48,
-        h:rows * cardH + (rows - 1) * gap + 90,
-        autoArrangeInputGroup:true,
+        w:outputRect.width / scale,
+        h:outputRect.height / scale,
         items:imageNodes.map(img => img.id)
     };
     nodes.push(group);
-    scheduleCanvasGroupAutoFit(group.id);
     return group;
 }
 function convertOutputNodeToInputGroup(nodeId){
@@ -11967,6 +11974,7 @@ const CLASSIC_NODE_MIN_HEIGHTS = Object.freeze({
 const CLASSIC_COMPACT_NODE_TYPES = new Set(['image','prompt','loop','group','promptGroup']);
 const CLASSIC_FLEX_GENERATOR_NODE_TYPES = new Set(['generator','ecom-video','msgen']);
 function classicMediaNodeIsPortrait(node){
+    if(node?.preserveOutputThumbnailSize) return false;
     if(!node || node.type !== 'image' || !node.url || !['image','video'].includes(mediaKindForNode(node))) return false;
     const width = Number(node.natural_w || node.width || 0);
     const height = Number(node.natural_h || node.height || 0);
@@ -11975,6 +11983,9 @@ function classicMediaNodeIsPortrait(node){
 }
 function classicNodeLayoutLimits(nodeOrType){
     const type = typeof nodeOrType === 'string' ? nodeOrType : String(nodeOrType?.type || '');
+    if(type === 'image' && nodeOrType?.preserveOutputThumbnailSize){
+        return {minWidth:1, minHeight:1, maxWidth:Number.POSITIVE_INFINITY, autoHeight:false};
+    }
     const size = defaultNodeSize(type);
     if(type === 'multiView' && typeof nodeOrType === 'object' && classicMultiViewMode(nodeOrType) === 'building') size.h = 780;
     const portraitMedia = classicMediaNodeIsPortrait(nodeOrType);
@@ -12003,6 +12014,7 @@ function normalizeClassicNodeLayout(node){
     else if(Object.prototype.hasOwnProperty.call(node,'h')) delete node.h;
 }
 function syncClassicMediaNodeOrientation(el, node, mediaEl=null){
+    if(node?.preserveOutputThumbnailSize) return false;
     if(!el || !node || node.type !== 'image' || !node.url || !['image','video'].includes(mediaKindForNode(node))) return false;
     const width = Number(node.natural_w || node.width || mediaEl?.naturalWidth || mediaEl?.videoWidth || 0);
     const height = Number(node.natural_h || node.height || mediaEl?.naturalHeight || mediaEl?.videoHeight || 0);
@@ -12054,6 +12066,7 @@ function renderNode(node){
             : `${node.type}-node`;
     el.className = `node ${nodeTypeClass} ${layoutLimits.autoHeight ? 'auto-height-node' : ''} ${portraitMedia ? 'portrait-media-node' : ''} ${node.url ? 'has-image' : ''} ${hasFixedSize ? 'sized' : ''} ${selected.has(node.id) ? 'selected' : ''}`;
     el.classList.toggle('workflow-function-group', Boolean(node.workflowFunctionGroup));
+    el.classList.toggle('output-thumbnail-node', node.type === 'image' && Boolean(node.preserveOutputThumbnailSize));
     el.style.left = `${node.x}px`;
     el.style.top = `${node.y}px`;
     el.style.setProperty('--node-min-width', `${layoutLimits.minWidth}px`);

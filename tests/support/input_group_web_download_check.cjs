@@ -11,7 +11,7 @@ const slice = (a, b) => canvas.slice(canvas.indexOf(a), canvas.indexOf(b, canvas
 (async () => {
     const browser = await chromium.launch({headless:true, channel:'msedge'});
     try {
-        for(const desktop of [false, true]){
+        for(const desktop of process.argv.includes('--layout-only') ? [] : [false, true]){
             const page = await browser.newPage({acceptDownloads:true});
             const posts = [];
             await page.route('http://download.test/**', async route => {
@@ -69,7 +69,7 @@ const slice = (a, b) => canvas.slice(canvas.indexOf(a), canvas.indexOf(b, canvas
             const mediaKindForNode=()=> 'image';
             const scheduleSave=()=>{};
             const nodesEl=document.body;
-            const canvasNodeDomIndex=new Map(), canvasNodeIndex=new Map(), canvasNodeRectIndex=new Map();
+            const canvasNodeDomIndex=new Map(), canvasNodeIndex=new Map(), canvasNodeRectIndex=new Map(), classicEngineNodeSizeIndex=new Map();
             const classicIdleNodeRectMeasureIds=new Set(), classicConnectionDirtyIds=new Set(), selected=new Set();
             let classicIdleNodeRectMeasureHandle=0;
             const invalidateCanvasGeometry=()=>{}, markClassicConnectionsDirtyForNodes=()=>{};
@@ -78,7 +78,6 @@ const slice = (a, b) => canvas.slice(canvas.indexOf(a), canvas.indexOf(b, canvas
             const moveCanvasNodeAtom=(n,x,y)=>{n.x=x;n.y=y;};
             const defaultNodeSize=type=>type==='image'?{w:260,h:336}:{w:260,h:180};
             ${slice('function scheduleClassicNodeRectMeasure(', 'function rebuildCanvasDomIndexes(')}
-            ${slice('function createInputGroupFromOutput(', 'function convertOutputNodeToInputGroup(')}
             ${slice('const CLASSIC_VIDEO_NODE_MIN_WIDTH', 'function renderNode(node)')}
             ${slice('function nodeRect(n){', 'const CANVAS_NODE_LAYOUT_GAP')}
             ${slice('const CANVAS_GROUP_ARRANGE_PADDING', 'function arrangeSelectedCanvasGroup(')}
@@ -102,7 +101,12 @@ const slice = (a, b) => canvas.slice(canvas.indexOf(a), canvas.indexOf(b, canvas
             }
             const settle=()=>new Promise(resolve=>setTimeout(resolve,450));
             window.checkLayout=async()=>{
-                const group=createInputGroupFromOutput({images:['a','b','c','d','e','f','g','h','i']},{x:0,y:0});
+                // 自动整理仍适用于原有导入组；输出转换的保留尺寸行为另有完整页面回归。
+                const members=Array.from({length:9},(_,i)=>({id:uid('img'),type:'image',x:0,y:0,w:260,h:336,url:String(i)}));
+                nodes.push(...members);
+                const group={id:uid('grp'),type:'group',x:0,y:0,w:900,h:1200,autoArrangeInputGroup:true,items:members.map(n=>n.id)};
+                nodes.push(group);
+                scheduleCanvasGroupAutoFit(group.id);
                 render();
                 await settle();
                 function verify(){
@@ -158,6 +162,6 @@ const slice = (a, b) => canvas.slice(canvas.indexOf(a), canvas.indexOf(b, canvas
             };
         `});
         assert.equal(await page.evaluate(() => checkLayout()), 10);
-        console.log('PASS: Web/desktop downloads; nine-cell output and ordered input groups without overlap after late media sizing.');
+        console.log(`PASS: ${process.argv.includes('--layout-only') ? '' : 'Web/desktop downloads; '}nine-cell output and ordered input groups without overlap after late media sizing.`);
     } finally { await browser.close(); }
 })().catch(error => {console.error(error); process.exitCode=1;});

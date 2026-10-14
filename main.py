@@ -915,7 +915,7 @@ RUNNINGHUB_MODEL_REGISTRY_URL = "https://raw.githubusercontent.com/HM-RunningHub
 RUNNINGHUB_LLM_BASE_URL = "https://llm.runninghub.cn/v1"
 SHIYING_DEFAULT_BASE_URL = "https://www.shiying-api.com"
 SHIYING_DEFAULT_IMAGE_MODELS = ["gemini-3-pro-image-preview"]
-LOCAL_QWEN_IMAGE_BASE_URL = "http://127.0.0.1:8190"
+LOCAL_QWEN_IMAGE_BASE_URL = "http://127.0.0.1:8192"
 LOCAL_QWEN_IMAGE_MODEL = "qwen-image-2.1-UC-Q6_K.gguf"
 GRSAI_DEFAULT_BASE_URL = "https://grsaiapi.com"
 GRSAI_DEFAULT_IMAGE_MODELS = ["nano-banana-2", "gpt-image-2"]
@@ -2390,6 +2390,12 @@ def executable_is_available(value: str) -> bool:
     if not candidate:
         return False
     return bool(os.path.isfile(candidate) or shutil.which(candidate))
+
+
+def is_local_qwen_image_provider(provider: Dict[str, Any]) -> bool:
+    return provider.get("id") == "local-qwen-image" and is_loopback_address(
+        urllib.parse.urlsplit(str(provider.get("base_url") or "")).hostname or ""
+    )
 
 
 def image_generation_readiness(provider: Dict[str, Any]) -> Dict[str, Any]:
@@ -6828,9 +6834,7 @@ def api_headers(json_body=True, provider=None, model=""):
         key_env = provider_key_env(provider["id"])
         api_key = os.getenv(key_env, "")
         provider_name = provider.get("name") or provider["id"]
-        local_qwen = provider.get("id") == "local-qwen-image" and is_loopback_address(
-            urllib.parse.urlsplit(str(provider.get("base_url") or "")).hostname or ""
-        )
+        local_qwen = is_local_qwen_image_provider(provider)
         if not api_key and not local_qwen:
             raise HTTPException(status_code=400, detail=f"未配置 {provider_name} 的 API Key，请在 API 平台管理中填写。")
     else:
@@ -13465,9 +13469,7 @@ async def generate_ai_image(
     image_refs = refs if semantic_mask else [ref for ref in refs if ref not in mask_refs]
     image_request_mode = effective_image_request_mode(provider, model)
     request_timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0) if (is_gpt2 or is_apimart or image_request_mode == "openai-json") else AI_REQUEST_TIMEOUT
-    local_qwen = provider.get("id") == "local-qwen-image" and is_loopback_address(
-        urllib.parse.urlsplit(base_url).hostname or ""
-    )
+    local_qwen = is_local_qwen_image_provider(provider)
     async with httpx.AsyncClient(timeout=request_timeout, trust_env=not local_qwen) as client:
         response = None
         async def post_openai_edits(edit_files=None):
@@ -22275,8 +22277,34 @@ async def execute_ecommerce_task(task_id: str, snapshot: Dict[str, Any]):
 def configured_ecommerce_providers() -> List[Dict[str, Any]]:
     return [
         provider for provider in load_api_providers()
-        if provider.get("enabled", True) and bool(provider_env_key_value(provider.get("id") or ""))
+        if provider.get("enabled", True) and (
+            bool(provider_env_key_value(provider.get("id") or ""))
+            or is_local_qwen_image_provider(provider)
+        )
     ]
+
+
+async def preflight_local_qwen_ecommerce(snapshot: Dict[str, Any]) -> None:
+    """先确认本地生图服务在线，避免故事/分镜完成后才发现服务未启动。"""
+    routes = snapshot.get("route_candidates") or []
+    if not routes or routes[0].get("provider_id") != "local-qwen-image":
+        return
+    provider = get_api_provider("local-qwen-image")
+    if not is_local_qwen_image_provider(provider):
+        return
+    endpoint = provider_endpoint_url(provider, "", "/v1/models")
+    try:
+        async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            response = await client.get(endpoint, headers=api_headers(provider=provider))
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"本地 Qwen Image 2.1 服务无法连接：{endpoint}。请先启动 qwen2.1 服务，并确认 API 平台地址与实际监听端口一致；当前未提交故事解析或图片生成。",
+        ) from exc
+    if response.status_code in {401, 403}:
+        raise HTTPException(status_code=400, detail="本地 Qwen 服务已连接，但 API Key 验证失败，请检查该服务的 Key；当前未提交故事解析或图片生成。")
+    if response.status_code >= 400:
+        raise HTTPException(status_code=503, detail=f"本地 Qwen 服务检查失败：{endpoint} 返回 HTTP {response.status_code}；当前未提交故事解析或图片生成。")
 
 async def prepare_ecommerce_analysis(payload: EcommerceAnalyzeRequest) -> Dict[str, Any]:
     """按用户选定类型生成分析预览，视觉模型只补充证据，不改变路由决策。"""
@@ -22493,6 +22521,7 @@ async def prepare_ecommerce_pose_depth(request: Request, payload: Dict[str, str]
 async def create_ecommerce_task(payload: EcommerceTaskRequest):
     ensure_ecommerce_tasks_loaded()
     snapshot = prepare_ecommerce_request(payload)
+    await preflight_local_qwen_ecommerce(snapshot)
     task_id = f"ecommerce_{uuid.uuid4().hex}"
     now = time.time()
     task = {

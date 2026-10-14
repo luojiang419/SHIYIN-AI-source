@@ -34,6 +34,86 @@ class LocalQwenImageProviderTests(unittest.TestCase):
             with self.assertRaises(self.main.HTTPException):
                 self.main.api_headers(provider=provider, model="qwen-image-2.1-UC-Q6_K.gguf")
 
+    def test_ecommerce_route_keeps_local_qwen_with_or_without_key(self):
+        provider = next(item for item in self.main.load_api_providers() if item["id"] == "local-qwen-image")
+        provider = {**provider, "base_url": "http://127.0.0.1:8192"}
+        for key in ("", "configured-key"):
+            with self.subTest(has_key=bool(key)), \
+                 patch.object(self.main, "load_api_providers", return_value=[provider]), \
+                 patch.object(self.main, "provider_env_key_value", return_value=key):
+                self.assertEqual(self.main.configured_ecommerce_providers(), [provider])
+                snapshot = self.main.prepare_ecommerce_request(self.main.EcommerceTaskRequest(
+                    operation="universal", inputs=[], provider_id=provider["id"],
+                    model=self.main.LOCAL_QWEN_IMAGE_MODEL, count=1,
+                    options={"prompt_policy": "lookbook", "instruction": "Create one fashion image"},
+                ))
+                self.assertEqual(snapshot["route_candidates"][0]["provider_id"], provider["id"])
+        with patch.object(self.main, "load_api_providers", return_value=[{**provider, "base_url": "https://example.com"}]), \
+             patch.object(self.main, "provider_env_key_value", return_value=""):
+            self.assertEqual(self.main.configured_ecommerce_providers(), [])
+        with patch.object(self.main, "load_api_providers", return_value=[{**provider, "enabled": False}]), \
+             patch.object(self.main, "provider_env_key_value", return_value="configured-key"):
+            self.assertEqual(self.main.configured_ecommerce_providers(), [])
+
+    def test_qwen_preflight_uses_saved_port_key_and_bypasses_proxy(self):
+        provider = {"id": "local-qwen-image", "base_url": "http://127.0.0.1:8192/v1"}
+        observed = {}
+        original_client = httpx.AsyncClient
+
+        def handle(request):
+            observed["url"] = str(request.url)
+            observed["authorization"] = request.headers.get("authorization")
+            return httpx.Response(200, json={"data": []})
+
+        def client_factory(**kwargs):
+            observed["trust_env"] = kwargs.get("trust_env")
+            return original_client(transport=httpx.MockTransport(handle), **kwargs)
+
+        with patch.object(self.main, "get_api_provider", return_value=provider), \
+             patch.object(self.main.httpx, "AsyncClient", side_effect=client_factory), \
+             patch.dict(os.environ, {"API_PROVIDER_LOCAL_QWEN_IMAGE_KEY": "configured-key"}):
+            asyncio.run(self.main.preflight_local_qwen_ecommerce({"route_candidates": [{"provider_id": "local-qwen-image"}]}))
+        self.assertEqual(observed["url"], "http://127.0.0.1:8192/v1/models")
+        self.assertEqual(observed["authorization"], "Bearer configured-key")
+        self.assertFalse(observed["trust_env"])
+
+    def test_qwen_preflight_reports_connection_and_auth_failures(self):
+        provider = {"id": "local-qwen-image", "base_url": "http://127.0.0.1:8192"}
+        original_client = httpx.AsyncClient
+        for failure, expected_status, message in (("offline", 503, "8192/v1/models"), (401, 400, "API Key"), (500, 503, "HTTP 500")):
+            with self.subTest(failure=failure):
+                def handle(request):
+                    if failure == "offline":
+                        raise httpx.ConnectError("connection refused", request=request)
+                    return httpx.Response(failure)
+
+                def client_factory(**kwargs):
+                    return original_client(transport=httpx.MockTransport(handle), **kwargs)
+
+                with patch.object(self.main, "get_api_provider", return_value=provider), \
+                     patch.object(self.main.httpx, "AsyncClient", side_effect=client_factory), \
+                     patch.dict(os.environ, {"API_PROVIDER_LOCAL_QWEN_IMAGE_KEY": ""}):
+                    with self.assertRaises(self.main.HTTPException) as raised:
+                        asyncio.run(self.main.preflight_local_qwen_ecommerce({"route_candidates": [{"provider_id": "local-qwen-image"}]}))
+                self.assertEqual(raised.exception.status_code, expected_status)
+                self.assertIn(message, raised.exception.detail)
+
+    def test_offline_qwen_rejects_task_before_queueing_or_story_work(self):
+        async def offline(_snapshot):
+            raise self.main.HTTPException(status_code=503, detail="Qwen service offline")
+        with patch.object(self.main, "ensure_ecommerce_tasks_loaded"), \
+             patch.object(self.main, "prepare_ecommerce_request", return_value={}), \
+             patch.object(self.main, "preflight_local_qwen_ecommerce", side_effect=offline), \
+             patch.object(self.main, "run_ecommerce_task") as run:
+            with self.assertRaises(self.main.HTTPException):
+                asyncio.run(self.main.create_ecommerce_task(self.main.EcommerceTaskRequest(operation="universal", inputs=[])))
+            run.assert_not_called()
+
+    def test_other_providers_are_not_probed(self):
+        with patch.object(self.main.httpx, "AsyncClient") as client:
+            asyncio.run(self.main.preflight_local_qwen_ecommerce({"route_candidates": [{"provider_id": "shiying"}]}))
+            client.assert_not_called()
+
     def test_existing_generation_call_sends_local_b64_request(self):
         provider = next(item for item in self.main.load_api_providers() if item["id"] == "local-qwen-image")
         observed = {}
@@ -71,9 +151,11 @@ class LocalQwenImageProviderTests(unittest.TestCase):
         def handle(request):
             observed["path"] = request.url.path
             observed["body"] = request.content
+            observed["authorization"] = request.headers.get("authorization")
             return httpx.Response(200, json={"data": [{"b64_json": "AQID"}]})
 
         def client_factory(**kwargs):
+            observed["trust_env"] = kwargs.get("trust_env")
             return original_client(transport=httpx.MockTransport(handle), **kwargs)
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -82,7 +164,7 @@ class LocalQwenImageProviderTests(unittest.TestCase):
             with patch.object(self.main, "get_api_provider", return_value=provider), \
                  patch.object(self.main, "output_file_from_url", return_value=str(image_path)), \
                  patch.object(self.main.httpx, "AsyncClient", side_effect=client_factory), \
-                 patch.dict(os.environ, {"API_PROVIDER_LOCAL_QWEN_IMAGE_KEY": ""}):
+                 patch.dict(os.environ, {"API_PROVIDER_LOCAL_QWEN_IMAGE_KEY": "configured-key"}):
                 image, _ = asyncio.run(self.main.generate_ai_image(
                     "Edit this image", "512x512", "low", "qwen-image-2.1-UC-Q6_K.gguf",
                     reference_images=[{"url": "/reference.png", "kind": "image"}],
@@ -92,6 +174,8 @@ class LocalQwenImageProviderTests(unittest.TestCase):
         self.assertIn(b'name="response_format"', observed["body"])
         self.assertIn(b"b64_json", observed["body"])
         self.assertIn(b'name="image"', observed["body"])
+        self.assertEqual(observed["authorization"], "Bearer configured-key")
+        self.assertFalse(observed["trust_env"])
         self.assertEqual(image, {"type": "b64", "value": "AQID", "mime_type": "image/png"})
 
     def test_local_generation_falls_back_when_prompt_optimizer_fails(self):

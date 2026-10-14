@@ -5688,6 +5688,7 @@ function linkCreateOptions(state){
     if(!node) return [];
     if(state.originKind === 'out'){
         if(node.type === 'video' || (node.type === 'image' && node.url && mediaKindForNode(node) === 'video')) return [
+            {type:'video', label:'视频生成', icon:'clapperboard', inputRole:'reference-video'},
             {type:'video-clip', label:'视频截取', icon:'scissors'},
             {type:'video-frames', label:'视频抽帧', icon:'images'},
             {type:'depthVideo', label:'深度视频', icon:'scan'},
@@ -11128,7 +11129,9 @@ function syncEcommerceLookbookPartial(taskId, task){
             const url = outputUrlValue(source);
             if(!url) return null;
             const shotIndex = Number(source.shot_index ?? source.shotIndex ?? index + 1);
-            return {...source, url, kind:'image', viewed:false, lookbookTaskId:String(taskId), lookbookShotIndex:Number.isFinite(shotIndex) ? shotIndex : index + 1};
+            const existing = (out.images || []).find(item => item?.lookbookTaskId === String(taskId) && outputUrlValue(item) === url);
+            const runMs = outputGenerationRunMs(source) || outputGenerationRunMs(existing) || Math.max(1, nowMs() - Number(pending.startedAt || nowMs()));
+            return {...source, url, kind:'image', viewed:existing?.viewed || false, runMs, run:existing?.run || pending.run || null, lookbookTaskId:String(taskId), lookbookShotIndex:Number.isFinite(shotIndex) ? shotIndex : index + 1};
         }).filter(Boolean);
     if(!entries.length) return false;
     const groupId = pending.lookbookGroupId || pending.id;
@@ -11436,7 +11439,7 @@ async function runLookbookNode(nodeId, opts={}){
     if(!opts.cascade) setTimeout(() => { if(nodes.includes(node)) { node.running = false; refreshRunNodes(node,out); } }, 2000);
     const request = {
         operation:'universal', mode:'standard', inputs,
-        options:{instruction:String(node.lookbookPrompt || '').trim(), prompt_policy:'lookbook', lookbook_mode:String(node.lookbookMode || 'story-campaign'), lookbook_manual_overrides:node.lookbookManualOverrides || {}, lookbook_style:style, lookbook_search:node.lookbookSearch === true, lookbook_quality_gate:node.lookbookQualityGate === true, lookbook_auto_repair:node.lookbookQualityGate === true && node.lookbookAutoRepair === true, lookbook_context_signature:String(node.lookbookContextSignature || ''), lookbook_reference_analysis:String(node.lookbookReferenceAnalysis || ''), lookbook_visual_system:node.lookbookVisualSystem || {}, lookbook_research_sources:node.lookbookResearchSources || [], lookbook_research_images:node.lookbookResearchImages || [], lookbook_research_queries:node.lookbookResearchQueries || [], lookbook_research_direction:node.lookbookResearchDirection || {}, lookbook_research_shots:node.lookbookResearchShots || [], lookbook_story_case_patterns:node.lookbookStoryCasePatterns || [], lookbook_narrative_methods:node.lookbookNarrativeMethods || [], lookbook_layout_selection:node.lookbookLayoutSelection || {}, lookbook_layout_intent:node.lookbookLayoutIntent || {}, lookbook_cell_aspect_ratio:String(node.aspectRatio || '16:9'), lookbook_research_evidence_status:String(node.lookbookResearchEvidenceStatus || ''), lookbook_auto_decision:isAutoStyle ? {} : (node.lookbookAutoDecision || {}), search_context:String(node.lookbookResearch || ''), lookbook_plan:isAutoStyle ? '' : String(node.lookbookPlan || ''), lookbook_bible:node.lookbookBible || {}, lookbook_shot_cards:node.lookbookShotCards || [], lookbook_story_summary:String(node.lookbookStorySummary || ''), lookbook_count:count, lookbook_grain_strength:Number(node.lookbookGrainStrength ?? 0.095)},
+        options:{instruction:String(node.lookbookPrompt || '').trim(), prompt_policy:'lookbook', lookbook_mode:String(node.lookbookMode || 'story-campaign'), lookbook_manual_overrides:node.lookbookManualOverrides || {}, lookbook_style:style, lookbook_search:node.lookbookSearch === true, lookbook_quality_gate:node.lookbookQualityGate === true, lookbook_auto_repair:false, lookbook_context_signature:String(node.lookbookContextSignature || ''), lookbook_reference_analysis:String(node.lookbookReferenceAnalysis || ''), lookbook_visual_system:node.lookbookVisualSystem || {}, lookbook_research_sources:node.lookbookResearchSources || [], lookbook_research_images:node.lookbookResearchImages || [], lookbook_research_queries:node.lookbookResearchQueries || [], lookbook_research_direction:node.lookbookResearchDirection || {}, lookbook_research_shots:node.lookbookResearchShots || [], lookbook_story_case_patterns:node.lookbookStoryCasePatterns || [], lookbook_narrative_methods:node.lookbookNarrativeMethods || [], lookbook_layout_selection:node.lookbookLayoutSelection || {}, lookbook_layout_intent:node.lookbookLayoutIntent || {}, lookbook_cell_aspect_ratio:String(node.aspectRatio || '16:9'), lookbook_research_evidence_status:String(node.lookbookResearchEvidenceStatus || ''), lookbook_auto_decision:isAutoStyle ? {} : (node.lookbookAutoDecision || {}), search_context:String(node.lookbookResearch || ''), lookbook_plan:isAutoStyle ? '' : String(node.lookbookPlan || ''), lookbook_bible:node.lookbookBible || {}, lookbook_shot_cards:node.lookbookShotCards || [], lookbook_story_summary:String(node.lookbookStorySummary || ''), lookbook_count:count, lookbook_grain_strength:Number(node.lookbookGrainStrength ?? 0.095)},
         provider_id:String(node.apiProvider || ''), model:String(node.model || ''), aspect_ratio:window.CanvasLookbookNode?.outputAspectRatio?.(node) || node.aspectRatio || '16:9', resolution:node.resolution || '2k', quality:node.quality || 'high', count, parent_task_id:'',
     };
     request.options.instruction=window.CanvasLookbookNode?.sourceInstruction?.(node) ?? String(node.lookbookPrompt||'');
@@ -12701,6 +12704,18 @@ function refreshOutputNodeContent(node){
                 child = fresh;
                 bindOutputWrap(child, node);
             }
+        }
+        // 已存在的媒体保持播放/预览状态，只刷新补齐的耗时徽标。
+        if(item.key.startsWith('url:') && child.dataset.outputHtml !== item.html){
+            const template = document.createElement('template');
+            template.innerHTML = item.html;
+            const freshPill = template.content.querySelector('.output-time-pill');
+            const pill = child.querySelector('.output-time-pill');
+            if(freshPill){
+                if(pill) pill.replaceWith(freshPill);
+                else child.appendChild(freshPill);
+            }
+            child.dataset.outputHtml = item.html;
         }
         bindOutputWrap(child, node);
         grid.appendChild(child);
@@ -19903,6 +19918,13 @@ function resumeCanvasVideoTasks(){
         (node._videoPending || []).forEach(pending => resume(pending));
     });
 }
+function outputGenerationRunMs(item){
+    if(!item || typeof item !== 'object') return 0;
+    const runMs = Number(item.runMs);
+    if(Number.isFinite(runMs) && runMs > 0) return runMs;
+    const seconds = Number(item.generation_elapsed_seconds);
+    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+}
 function renderOutputMedia(item, useGridLayout=false){
     const url = outputUrlValue(item);
     const safe = escapeAttr(url);
@@ -19910,7 +19932,8 @@ function renderOutputMedia(item, useGridLayout=false){
     const kind = mediaKindForOutputItem(item);
     const grid = useGridLayout ? (meta.grid || null) : null;
     const gridStyle = gridOutputItemStyle(grid);
-    const timePill = meta.runMs && !meta.viewed ? `<span class="output-time-pill">${formatRunDuration(meta.runMs)}</span>` : '';
+    const runMs = outputGenerationRunMs(meta);
+    const timePill = runMs ? `<span class="output-time-pill" title="生成耗时">${formatRunDuration(runMs)}</span>` : '';
     if(isMissingAssetUrl(url)){
         return `<div class="output-img-wrap" data-output-url="${safe}" data-missing-url="${safe}"${gridStyle}>${missingAssetHtml(url, true)}${timePill}<button class="output-del" title="${tr('common.delete')}">×</button></div>`;
     }
@@ -20009,7 +20032,7 @@ function appendOutputImages(out, images, compareRef, metas=[], layout=null){
     out.images = [...(out.images || []), ...list.map((url, i) => {
         const meta = metas[i] || metas[0] || {};
         const source = url && typeof url === 'object' ? url : {};
-        const item = {url:outputUrlValue(url), viewed:false, runMs:meta.runMs || 0, run:meta.run || null};
+        const item = {url:outputUrlValue(url), viewed:false, runMs:outputGenerationRunMs(source) || outputGenerationRunMs(meta), run:meta.run || null};
         if(source.name) item.name = source.name;
         if(source.kind || source.mediaKind) item.kind = source.kind || source.mediaKind;
         if(source.multiViewIndex != null) item.multiViewIndex = source.multiViewIndex;

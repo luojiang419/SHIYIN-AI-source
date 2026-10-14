@@ -365,12 +365,12 @@
         // 将已验证的完整流程一次性迁移到旧节点；之后尊重用户主动关闭。
         if(node.lookbookWorkflowVersion!==WORKFLOW_VERSION){
             node.lookbookQualityGate=true;
-            node.lookbookAutoRepair=true;
             node.lookbookWorkflowVersion=WORKFLOW_VERSION;
         }
         node.lookbookBoldEditorial=node.lookbookBoldEditorial!==false;
         node.lookbookQualityGate=node.lookbookQualityGate===true;
-        node.lookbookAutoRepair=node.lookbookAutoRepair===true;
+        // 兼容旧画布字段；弱图修复已移除，始终关闭。
+        node.lookbookAutoRepair=false;
         node.lookbookResearchStatus=String(node.lookbookResearchStatus||'idle');
         node.lookbookAgentStage=String(node.lookbookAgentStage||'');
         node.lookbookResearch=String(node.lookbookResearch||'');
@@ -401,7 +401,7 @@
         node.runError=String(node.runError||'');
         return node;
     }
-    function createNode(point={}){ const defaultStyle=STYLES.find(item=>item.id===DEFAULT_STYLE_ID)||STYLES[0]; return normalize({id:'',type:TYPE,x:Number(point.x||0),y:Number(point.y||0),w:430,lookbookPrompt:'',lookbookMode:'story-campaign',lookbookManualOverrides:{},lookbookStyleId:DEFAULT_STYLE_ID,lookbookStyleName:defaultStyle.name,lookbookStylePrompt:defaultStyle.prompt,lookbookStyleCover:'',lookbookStyleSource:'builtin',lookbookFwStyleRevision:'original-v1',lookbookSearch:false,lookbookBoldEditorial:true,lookbookQualityGate:true,lookbookAutoRepair:true,lookbookResearchStatus:'idle',lookbookAgentStage:'',lookbookAutoDecision:{},lookbookContextSignature:'',lookbookResearchSources:[],lookbookResearchImages:[],lookbookResearchQueries:[],lookbookResearchDirection:{},lookbookResearchShots:[],lookbookStoryCasePatterns:[],lookbookNarrativeMethods:[],lookbookLayoutIntent:{},lookbookLayoutSelection:{preset_id:'auto',rows:1,columns:1,gap:1},lookbookGenerationExpanded:false,lookbookResearchEvidenceStatus:'',lookbookGrainStrength:DEFAULT_GRAIN_STRENGTH,aspectRatio:'16:9',resolution:'2k',quality:'high',count:4,generatedOutputs:[],inputs:[],running:false,runError:''}); }
+    function createNode(point={}){ const defaultStyle=STYLES.find(item=>item.id===DEFAULT_STYLE_ID)||STYLES[0]; return normalize({id:'',type:TYPE,x:Number(point.x||0),y:Number(point.y||0),w:430,lookbookPrompt:'',lookbookMode:'story-campaign',lookbookManualOverrides:{},lookbookStyleId:DEFAULT_STYLE_ID,lookbookStyleName:defaultStyle.name,lookbookStylePrompt:defaultStyle.prompt,lookbookStyleCover:'',lookbookStyleSource:'builtin',lookbookFwStyleRevision:'original-v1',lookbookSearch:false,lookbookBoldEditorial:true,lookbookQualityGate:true,lookbookAutoRepair:false,lookbookResearchStatus:'idle',lookbookAgentStage:'',lookbookAutoDecision:{},lookbookContextSignature:'',lookbookResearchSources:[],lookbookResearchImages:[],lookbookResearchQueries:[],lookbookResearchDirection:{},lookbookResearchShots:[],lookbookStoryCasePatterns:[],lookbookNarrativeMethods:[],lookbookLayoutIntent:{},lookbookLayoutSelection:{preset_id:'auto',rows:1,columns:1,gap:1},lookbookGenerationExpanded:false,lookbookResearchEvidenceStatus:'',lookbookGrainStrength:DEFAULT_GRAIN_STRENGTH,aspectRatio:'16:9',resolution:'2k',quality:'high',count:4,generatedOutputs:[],inputs:[],running:false,runError:''}); }
     function bodyHtml(node){
         normalize(node);
         const researchStatus=node.lookbookAgentStage || (node.lookbookResearchStatus==='running'?'正在执行当前 Skill':'等待生成');
@@ -417,7 +417,7 @@
             <button type="button" class="lookbook-layout-button" data-lookbook-layout><i data-lucide="layout-grid"></i><span><small>拼图版式</small><strong>${esc(layoutSummary(node))}</strong></span><em>子图 ${esc(node.aspectRatio)} · 输出 ${esc(layoutOutputAspectRatio(node))}</em><i data-lucide="chevron-right"></i></button>
             <section class="lookbook-settings ${node.lookbookGenerationExpanded?'expanded':''}" data-lookbook-settings>
                 <button type="button" class="lookbook-settings-toggle" data-lookbook-settings-toggle aria-expanded="${node.lookbookGenerationExpanded?'true':'false'}"><i data-lucide="settings-2"></i><span><strong>生成参数</strong><small>${esc(generationSummary(node))}</small></span><i data-lucide="chevron-down"></i></button>
-                <div class="lookbook-settings-content" data-lookbook-settings-content ${node.lookbookGenerationExpanded?'':'hidden'}>${generationChoicesHtml(node)}<div class="ecom-node-params"><select data-lookbook-field="aspectRatio">${ratios.map(value=>`<option value="${value}" ${node.aspectRatio===value?'selected':''}>${value}</option>`).join('')}</select><select data-lookbook-field="resolution">${['1k','2k','4k'].map(value=>`<option value="${value}" ${node.resolution===value?'selected':''}>${value.toUpperCase()}</option>`).join('')}</select><select data-lookbook-field="quality">${['auto','medium','high'].map(value=>`<option value="${value}" ${node.quality===value?'selected':''}>${value.toUpperCase()}</option>`).join('')}</select><label class="ecom-count">成品数量<input type="number" min="1" max="20" value="${node.count}" data-lookbook-field="count"></label></div><label class="lookbook-grain-control"><span>颗粒强度 <output data-lookbook-grain-value>${node.lookbookGrainStrength.toFixed(3)}</output></span><input type="range" min="0" max="0.2" step="0.005" value="${node.lookbookGrainStrength}" data-lookbook-field="lookbookGrainStrength" aria-label="颗粒强度"></label><label class="lookbook-search-toggle"><input type="checkbox" data-lookbook-field="lookbookBoldEditorial" ${node.lookbookBoldEditorial?'checked':''}><span>大胆时尚创作（依参考自主设计摄影，用户明确要求优先）</span></label><label class="lookbook-search-toggle"><input type="checkbox" data-lookbook-field="lookbookQualityGate" ${node.lookbookQualityGate?'checked':''}><span>时尚张力与商品保真质检（增加等待）</span></label><label class="lookbook-search-toggle"><input type="checkbox" data-lookbook-field="lookbookAutoRepair" ${node.lookbookAutoRepair?'checked':''} ${node.lookbookQualityGate?'':'disabled'}><span>每张弱图最多修复1次（额外生图费用）</span></label></div>
+                <div class="lookbook-settings-content" data-lookbook-settings-content ${node.lookbookGenerationExpanded?'':'hidden'}>${generationChoicesHtml(node)}<div class="ecom-node-params"><select data-lookbook-field="aspectRatio">${ratios.map(value=>`<option value="${value}" ${node.aspectRatio===value?'selected':''}>${value}</option>`).join('')}</select><select data-lookbook-field="resolution">${['1k','2k','4k'].map(value=>`<option value="${value}" ${node.resolution===value?'selected':''}>${value.toUpperCase()}</option>`).join('')}</select><select data-lookbook-field="quality">${['auto','medium','high'].map(value=>`<option value="${value}" ${node.quality===value?'selected':''}>${value.toUpperCase()}</option>`).join('')}</select><label class="ecom-count">成品数量<input type="number" min="1" max="20" value="${node.count}" data-lookbook-field="count"></label></div><label class="lookbook-grain-control"><span>颗粒强度 <output data-lookbook-grain-value>${node.lookbookGrainStrength.toFixed(3)}</output></span><input type="range" min="0" max="0.2" step="0.005" value="${node.lookbookGrainStrength}" data-lookbook-field="lookbookGrainStrength" aria-label="颗粒强度"></label><label class="lookbook-search-toggle"><input type="checkbox" data-lookbook-field="lookbookBoldEditorial" ${node.lookbookBoldEditorial?'checked':''}><span>大胆时尚创作（依参考自主设计摄影，用户明确要求优先）</span></label><label class="lookbook-search-toggle"><input type="checkbox" data-lookbook-field="lookbookQualityGate" ${node.lookbookQualityGate?'checked':''}><span>时尚张力与商品保真质检（增加等待）</span></label></div>
             </section>
             <button class="ecom-node-run lookbook-run" type="button" data-lookbook-run aria-busy="${node.running?'true':'false'}"><i data-lucide="wand-sparkles"></i>${node.running?'生成中…':'生成 Lookbook'}</button>${node.runError?`<div class="ecom-node-status failed"><span></span>${esc(node.runError)}</div>`:''}<div class="lookbook-research-status"><i data-lucide="sparkles"></i>${esc(researchStatus)}</div>${qualityDetails}
         </div>`;
@@ -476,10 +476,7 @@
                     ? clamp(control.value,1,20)
                     : key==='lookbookGrainStrength' ? normalizeGrainStrength(control.value)
                     : control.type==='checkbox' ? Boolean(control.checked) : control.value;
-                if(key==='lookbookQualityGate'){
-                    const repair=root.querySelector('[data-lookbook-field="lookbookAutoRepair"]');
-                    if(repair) repair.disabled=!node.lookbookQualityGate;
-                }
+
                 if(key==='lookbookGrainStrength'){
                     const output=root.querySelector('[data-lookbook-grain-value]');
                     if(output) output.value = node.lookbookGrainStrength.toFixed(3);

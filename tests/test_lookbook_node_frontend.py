@@ -151,9 +151,9 @@ if(window.CanvasLookbookNode.outputAspectRatio(node)!=='9:16' || node.lookbookLa
         self.assertLess(body.index("data-lookbook-run"), body.index("lookbook-research-status"))
         self.assertNotIn("lookbookQualityScore", body)
         self.assertIn("lookbookQualityGate", body)
-        self.assertIn("lookbookAutoRepair", body)
+        self.assertNotIn("lookbookAutoRepair", body)
         self.assertIn("lookbookQualityGate:true", self.lookbook)
-        self.assertIn("lookbookAutoRepair:true", self.lookbook)
+        self.assertIn("lookbookAutoRepair:false", self.lookbook)
 
     def test_lookbook_uses_image_generation_secondary_choice_menus(self):
         self.assertIn("data-lookbook-generation-settings", self.lookbook)

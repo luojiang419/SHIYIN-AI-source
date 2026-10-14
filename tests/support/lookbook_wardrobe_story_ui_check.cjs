@@ -50,7 +50,7 @@ const path=require('node:path');
       CanvasLookbookNode.normalize(old);
       return {fresh:{style:fresh.lookbookStyleId,bold:fresh.lookbookBoldEditorial,quality:fresh.lookbookQualityGate,repair:fresh.lookbookAutoRepair},migrated,offPreserved:!old.lookbookQualityGate&&!old.lookbookAutoRepair&&!old.lookbookBoldEditorial};
     });
-    assert.deepEqual(defaults,{fresh:{style:'fashion-advertising',bold:true,quality:true,repair:true},migrated:{quality:true,repair:true,style:'fw-cream-cyan-film'},offPreserved:true});
+    assert.deepEqual(defaults,{fresh:{style:'fashion-advertising',bold:true,quality:true,repair:false},migrated:{quality:true,repair:false,style:'fw-cream-cyan-film'},offPreserved:true});
     await page.evaluate(()=>{
       nodes.splice(0,nodes.length);connections.splice(0,connections.length);
       nodes.push({...CanvasLookbookNode.createNode({x:0,y:0}),id:'wardrobe-lookbook'});
@@ -62,7 +62,7 @@ const path=require('node:path');
     assert.equal(latest.payload.options.instruction,'');
     assert.equal(latest.payload.options.lookbook_bold_editorial,true);
     assert.equal(latest.payload.options.lookbook_quality_gate,true);
-    assert.equal(latest.payload.options.lookbook_auto_repair,true);
+    assert.equal(latest.payload.options.lookbook_auto_repair,false);
     // 未编辑但保持焦点时也应该看到回填，不能被焦点恢复逻辑还原成空值。
     await input().focus();latest.ready=true;
     await page.waitForFunction(()=>document.querySelector('[data-lookbook-field="lookbookPrompt"]')?.value.includes('并肩赴约'));

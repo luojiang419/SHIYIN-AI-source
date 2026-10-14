@@ -8,12 +8,13 @@ from tests.test_lookbook_two_stage import fixture, story_response
 from tests.test_lookbook_optics_product import campaign
 
 
-def test_default_workflow_enables_direction_review_and_one_repair_but_honors_off():
+def test_default_workflow_enables_review_and_disables_legacy_repair():
     result = workflow_defaults({})
     assert result["lookbook_bold_editorial"] is True
     assert result["lookbook_quality_gate"] is True
-    assert result["lookbook_auto_repair"] is True
-    assert result["lookbook_max_retries"] == 1
+    assert result["lookbook_auto_repair"] is False
+    assert result["lookbook_max_retries"] == 0
+    assert workflow_defaults({"lookbook_auto_repair": True, "lookbook_max_retries": 1})["lookbook_auto_repair"] is False
     disabled = {k: False for k in ("lookbook_bold_editorial", "lookbook_quality_gate", "lookbook_auto_repair")}
     assert all(workflow_defaults(disabled)[k] is False for k in disabled)
 
@@ -63,7 +64,7 @@ async def test_short_product_request_accepts_compressed_perspective_without_lens
     assert llm.await_count == 2
     assert result["options"]["lookbook_bold_editorial"]
     assert result["options"]["lookbook_quality_gate"]
-    assert result["options"]["lookbook_auto_repair"]
+    assert result["options"]["lookbook_auto_repair"] is False
     assert "节点默认创作要求" in llm.call_args_list[0].args[0].message
     assert story["camera_intent"] in llm.call_args.args[0].system_prompt
     prompt, = main.lookbook_generation_prompts(result)

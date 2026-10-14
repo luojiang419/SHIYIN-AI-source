@@ -182,7 +182,7 @@ def test_missing_packaged_skill_fails_explicitly(tmp_path):
         full_skill.cache_clear()
 
 
-def test_grid_repair_retains_all_panels_and_daring_camera():
+def test_grid_quality_preserves_original_without_legacy_repair():
     value = snapshot()
     value["options"].update(lookbook_quality_gate=True, lookbook_auto_repair=True)
     inspect = AsyncMock(side_effect=[
@@ -193,15 +193,11 @@ def test_grid_repair_retains_all_panels_and_daring_camera():
     with patch.object(main, "analyze_lookbook_outputs", inspect), patch.object(main, "execute_ai_image_batch", generate):
         batch, quality = asyncio.run(main.improve_lookbook_batch(
             {"images": ["/assets/output/original.png"]}, value, {"provider_id": "images", "model": "image-model"}))
-    prompt = generate.call_args.kwargs["prompt"]
-    assert "exactly 9 distinct photographs" in prompt
-    assert "24mm ground-level full-body denim hero" in prompt
-    assert "do not reduce it to a single panel" in prompt
-    assert "LAST reference image is the repair target" in prompt
-    assert generate.call_args.kwargs["references"][-1]["url"] == "/assets/output/original.png"
-    assert "shot-scale lock; output one full-bleed image only" not in prompt
-    assert batch["images"] == ["/assets/output/repaired.png"]
-    assert quality["passed"]
+    generate.assert_not_awaited()
+    inspect.assert_awaited_once()
+    assert batch["images"] == ["/assets/output/original.png"]
+    assert not quality["passed"]
+    assert quality["retries"] == []
 
 
 def test_invalid_reference_role_is_not_silently_dropped():
@@ -277,7 +273,7 @@ def test_bold_execution_is_visual_and_restrained_campaign_is_unchanged():
     assert "BOLD CAMERA EXECUTION" not in main.lookbook_generation_prompts(value)[0]
 
 
-def test_regressing_repair_preserves_original_image():
+def test_legacy_repair_does_not_generate_candidate():
     value = snapshot()
     value["options"].update(lookbook_quality_gate=True, lookbook_auto_repair=True)
     initial = {"status": "succeeded", "passed": False, "score": 78, "weak_indices": [0], "corrections": {"0": "修复膝部车线"}}
@@ -286,8 +282,8 @@ def test_regressing_repair_preserves_original_image():
         batch, meta = asyncio.run(main.improve_lookbook_batch({"images": ["/assets/output/original.png"]}, value, {"provider_id": "images", "model": "image-model"}))
     assert batch["images"] == ["/assets/output/original.png"]
     assert meta["score"] == 78
-    assert meta["repair_candidate_quality"]["score"] == 76
-    assert meta["retries"][0]["reverted"]
+    assert meta["repair_candidate_quality"] is None
+    assert meta["retries"] == []
 
 
 def test_product_detail_crop_preserves_source_and_reference_ownership(tmp_path):

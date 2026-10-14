@@ -454,6 +454,7 @@ class LookbookStoryContractTests(unittest.TestCase):
 
     def test_story_generation_uses_one_request_per_shot_and_restores_order(self):
         calls = []
+        progress = []
 
         async def fake_batch(**kwargs):
             calls.append(kwargs)
@@ -465,6 +466,7 @@ class LookbookStoryContractTests(unittest.TestCase):
                 "images": [f"/assets/frame-{frame}.png"],
                 "image_items": [{"url": f"/assets/frame-{frame}.png"}],
                 "raw": {},
+                "generation_elapsed_seconds": frame * 2.5,
             }
 
         cards = [
@@ -485,12 +487,14 @@ class LookbookStoryContractTests(unittest.TestCase):
             },
         }
         with patch.object(main, "lookbook_generation_prompts", side_effect=lambda value: [f"story frame {index};" for index in range(1, 4)]), patch.object(main, "execute_ai_image_batch", new=fake_batch):
-            batch = asyncio.run(main.execute_lookbook_story_batch(snapshot, {"provider_id": "vision", "model": "vision-model"}))
+            batch = asyncio.run(main.execute_lookbook_story_batch(snapshot, {"provider_id": "vision", "model": "vision-model"}, progress_callback=progress.append))
         self.assertEqual(len(calls), 3)
         self.assertTrue(all(call["count"] == 1 for call in calls))
         self.assertEqual(batch["images"], ["/assets/frame-1.png", "/assets/frame-2.png", "/assets/frame-3.png"])
         self.assertEqual([item["shot_index"] for item in batch["image_items"]], [1, 2, 3])
         self.assertEqual(batch["provider"]["id"], "vision")
+        self.assertEqual([item["generation_elapsed_seconds"] for item in batch["image_items"]], [2.5, 5.0, 7.5])
+        self.assertEqual(sorted(item["image_items"][0]["generation_elapsed_seconds"] for item in progress), [2.5, 5.0, 7.5])
 
     def test_story_generation_reuses_first_frame_as_continuity_anchor(self):
         calls = []

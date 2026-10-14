@@ -19996,6 +19996,8 @@ async def execute_lookbook_story_batch(
                         image_items.append({**item, "shot_index": index, "shot_role": card.get("beat", ""), "beat": card.get("beat", "")})
                 if not image_items:
                     image_items = [{"url": images[0], "shot_index": index, "shot_role": card.get("beat", ""), "beat": card.get("beat", "")}]
+                # 每张故事图保留自身生成耗时，分批回填和最终结果使用相同元数据。
+                image_items = [{**item, "generation_elapsed_seconds": batch.get("generation_elapsed_seconds", 0)} for item in image_items]
                 return {
                     "index": index,
                     "images": images,
@@ -21374,96 +21376,13 @@ async def improve_lookbook_batch(batch: Dict[str, Any], snapshot: Dict[str, Any]
     options = snapshot.get("options") if isinstance(snapshot.get("options"), dict) else {}
     if str(options.get("prompt_policy") or "").strip().lower() != "lookbook" or not bool(options.get("lookbook_quality_gate", False)):
         return batch, None
-    images = list(batch.get("images") or [])
-    image_items = list(batch.get("image_items") or [])
-    original_images, original_image_items = list(images), list(image_items)
-    editorial_mode = is_fashion_director(options) or bool(lookbook_story_handoff(options))
-    initial = await analyze_lookbook_outputs(snapshot, images)
-    try:
-        max_retries = max(0, min(1, int(options.get("lookbook_max_retries", 1)))) if options.get("lookbook_auto_repair") is True else 0
-    except (TypeError, ValueError):
-        max_retries = 0
-    # 九宫格是一次联合构图，独立系列则需要逐张守住同一制作标准。默认
-    # 修复最多 6 个弱镜头，避免某一张异常把整组质量拉低，同时控制重试成本。
-    repair_limit = max(2, min(len(images), int(options.get("lookbook_quality_repair_limit") or 6)))
-    weak_indices = list(initial.get("weak_indices") or [])[:repair_limit] if initial.get("status") == "succeeded" else []
-    retry_details = []
-    repair_prompts = lookbook_generation_prompts(snapshot) if isinstance(snapshot.get("options"), dict) and snapshot["options"].get("lookbook_shot_cards") else []
-    repair_cards = []
-    if repair_prompts:
-        repair_cards = normalize_lookbook_shot_cards(options.get("lookbook_shot_cards"), len(repair_prompts))
-        repair_cards = enforce_lookbook_shot_scale_contract(repair_cards, len(repair_prompts))
-        repair_cards = enforce_lookbook_story_rhythm_contract(repair_cards, len(repair_prompts))
-    try:
-        repair_reference_limit = max(len(snapshot.get("inputs") or []), int(route.get("max_reference_images") or ONLINE_IMAGE_REFERENCE_MAX))
-    except (TypeError, ValueError):
-        repair_reference_limit = max(len(snapshot.get("inputs") or []), ONLINE_IMAGE_REFERENCE_MAX)
-    if not initial.get("passed") and weak_indices and max_retries:
-        for index in weak_indices:
-            correction = str((initial.get("corrections") or {}).get(str(index)) or "修复该画面的全部明显质量问题")
-            repair_references = [dict(item) for item in (snapshot.get("inputs") or []) if isinstance(item, dict) and item.get("url")]
-            repair_references = fashion_product_detail_references(snapshot, repair_references, repair_reference_limit - 1)
-            if index < len(repair_cards):
-                repair_references = lookbook_references_for_card(repair_references, repair_cards[index], max_references=repair_reference_limit)
-            scene_package_prompt = lookbook_scene_reference_package_prompt(repair_references)
-            repair_target_added = editorial_mode and len(repair_references) < repair_reference_limit
-            if repair_target_added:
-                repair_references.append({
-                    "url": images[index], "role": "style", "reference_type": "style",
-                    "label": "待修复的当前完整输出，保留正确部分；原始参考仍拥有身份和商品事实",
-                    "instruction": "只修改质检指出的分格与失败层，不能继承原图错误，不能改变正确的分格和摄影风格",
-                })
-            if progress_callback:
-                progress_callback(f"正在修复第 {index + 1}/{len(images)} 张图片（额外生图）…")
-            repair_instruction = (
-                f"\nWEAK OUTPUT REPAIR {index}: {correction} Preserve correct identity, product, material, lighting, photographic surface and art direction. Return exactly one output in its originally authorized layout, including every ordered panel for a contact sheet; do not reduce it to a single panel."
-                if editorial_mode else
-                f"\nWEAK FRAME REPAIR {index}: regenerate only this campaign frame. {correction} Preserve all correct identity, product, Logo, material, style, scene-master geography and series-continuity attributes. Apply the same publication-grade series quality anchor and shot-scale lock; output one full-bleed image only."
-            )
-            if repair_target_added:
-                repair_instruction += " The LAST reference image is the repair target. Preserve its successful panels, grid, photographic surface and correct content. Edit the named weak panels/layers while returning the COMPLETE original layout. The earlier original references remain authoritative for identity, exact product geometry and scene facts; never preserve an error merely because it exists in the repair target."
-            try:
-                refined = await execute_ai_image_batch(
-                    prompt=((repair_prompts[index] if index < len(repair_prompts) else snapshot["prompt"]) + scene_package_prompt + repair_instruction),
-                    provider_id=route["provider_id"], model=route["model"], size=snapshot["size"], quality=snapshot["quality"], references=repair_references, count=1, prefix="lookbook_repair_", allow_edit_endpoint_fallback=False, semantic_mask=True,
-                )
-            except Exception as exc:
-                retry_details.append({"index": index, "replaced": False, "reason": str(getattr(exc, "detail", None) or exc)[:300]})
-                continue
-            replacement = (refined.get("images") or [""])[0]
-            if replacement:
-                images[index] = replacement
-                replacement_item = (refined.get("image_items") or [{"url": replacement}])[0]
-                if index < len(image_items) and isinstance(image_items[index], dict):
-                    replacement_item = {**image_items[index], **replacement_item}
-                if index < len(image_items):
-                    image_items[index] = replacement_item
-                else:
-                    image_items.append(replacement_item)
-                retry_details.append({"index": index, "correction": correction, "replaced": True, "candidate_url": replacement})
-    if any(item.get("replaced") for item in retry_details):
-        if progress_callback:
-            progress_callback("正在复检修复后的图片…")
-        final = await analyze_lookbook_outputs(snapshot, images)
-    else:
-        final = initial
-    repair_candidate_quality = None
-    if editorial_mode and any(item.get("replaced") for item in retry_details):
-        if final.get("status") != "succeeded" or int(final.get("score") or 0) < int(initial.get("score") or 0):
-            repair_candidate_quality = final
-            images, image_items, final = original_images, original_image_items, initial
-            for item in retry_details:
-                if item.get("replaced"):
-                    item.update(replaced=False, reverted=True, reason="修复未通过复检或评分下降，保留原图")
-    return {
-        **batch,
-        "images": images,
-        "image_items": image_items,
-    }, {
+    # 仅质检；兼容旧客户端的 lookbook_auto_repair 字段，但不再额外生图。
+    final = await analyze_lookbook_outputs(snapshot, list(batch.get("images") or []))
+    return batch, {
         "status": final.get("status", "failed"),
-        "initial": initial,
-        "repair_candidate_quality": repair_candidate_quality,
-        "retries": retry_details,
+        "initial": final,
+        "repair_candidate_quality": None,
+        "retries": [],
         "final": final,
         "passed": bool(final.get("passed")),
         "score": int(final.get("score") or 0),

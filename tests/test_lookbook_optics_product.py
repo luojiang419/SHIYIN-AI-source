@@ -92,7 +92,7 @@ async def test_quality_receives_real_dimensions_instead_of_guessing_thumbnail_ra
 
 
 @pytest.mark.asyncio
-async def test_normal_editorial_repair_preserves_grid_and_uses_existing_image():
+async def test_normal_editorial_quality_preserves_grid_without_repair():
     source = fixture(count=1, **options())
     source["options"].update(lookbook_shot_cards=grid_plan()["shot_cards"], lookbook_bible={"identity": "same person"},
                              lookbook_quality_gate=True, lookbook_auto_repair=True)
@@ -100,7 +100,7 @@ async def test_normal_editorial_repair_preserves_grid_and_uses_existing_image():
     final = {"status": "succeeded", "passed": True, "score": 90, "weak_indices": []}
     with patch.object(main, "analyze_lookbook_outputs", new=AsyncMock(side_effect=[initial, final])), patch.object(main, "execute_ai_image_batch", new=AsyncMock(return_value={"images": ["/assets/output/repaired.png"]})) as generate:
         result, quality = await main.improve_lookbook_batch({"images": ["/assets/output/weak.png"]}, source, {"provider_id": "test", "model": "test"})
-    request = generate.call_args.kwargs
-    assert "COMPLETE original layout" in request["prompt"]
-    assert request["references"][-1]["url"] == "/assets/output/weak.png"
-    assert quality["passed"]
+    generate.assert_not_awaited()
+    assert result["images"] == ["/assets/output/weak.png"]
+    assert quality["final"] == initial
+    assert not quality["passed"]

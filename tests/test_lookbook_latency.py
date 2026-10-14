@@ -166,7 +166,7 @@ class LookbookLatencyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_check_only_and_zero_retries_never_generate(self):
         failed = {"status": "succeeded", "passed": False, "weak_indices": [0]}
-        for opts in ({}, {"lookbook_auto_repair": True, "lookbook_max_retries": 0}):
+        for opts in ({}, {"lookbook_auto_repair": True}, {"lookbook_auto_repair": True, "lookbook_max_retries": 1}):
             with self.subTest(opts=opts), patch.object(main, "analyze_lookbook_outputs", new=AsyncMock(return_value=failed)), patch.object(main, "execute_ai_image_batch", new_callable=AsyncMock) as generate:
                 batch, quality = await main.improve_lookbook_batch({"images": ["original"]}, snapshot(lookbook_quality_gate=True, **opts), {})
                 generate.assert_not_awaited()
@@ -189,22 +189,16 @@ class LookbookLatencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(batch["images"], ["original"])
         self.assertIn("质检未完成", main.lookbook_completion_message(quality))
 
-    async def test_repair_failure_retains_original_and_does_not_escape(self):
-        failed = {"status": "succeeded", "passed": False, "weak_indices": [0]}
-        with patch.object(main, "analyze_lookbook_outputs", new=AsyncMock(return_value=failed)) as check, patch.object(main, "execute_ai_image_batch", new=AsyncMock(side_effect=main.HTTPException(502, "upstream failed"))):
-            batch, quality = await main.improve_lookbook_batch({"images": ["original"]}, snapshot(lookbook_quality_gate=True, lookbook_auto_repair=True), {"provider_id": "test", "model": "test"})
-        self.assertEqual(batch["images"], ["original"])
-        self.assertFalse(quality["retries"][0]["replaced"])
-        self.assertEqual(check.await_count, 1)
-        self.assertIn("质检未达标", main.lookbook_completion_message(quality))
-
-    async def test_explicit_repair_rechecks_and_keeps_new_image_when_recheck_fails(self):
-        initial = {"status": "succeeded", "passed": False, "weak_indices": [0]}
-        with patch.object(main, "analyze_lookbook_outputs", new=AsyncMock(side_effect=[initial, {"status": "failed"}])), patch.object(main, "execute_ai_image_batch", new=AsyncMock(return_value={"images": ["repaired"]})):
-            batch, quality = await main.improve_lookbook_batch({"images": ["original"]}, snapshot(lookbook_quality_gate=True, lookbook_auto_repair=True), {"provider_id": "test", "model": "test"})
-        self.assertEqual(batch["images"], ["repaired"])
-        self.assertFalse(quality["passed"])
-        self.assertIn("质检未完成", main.lookbook_completion_message(quality))
+    async def test_legacy_repair_flags_keep_quality_result_without_regeneration(self):
+        initial = {"status": "succeeded", "passed": False, "score": 47, "weak_indices": [0]}
+        original = {"images": ["original"], "image_items": [{"url": "original", "generation_elapsed_seconds": 8.5}]}
+        with patch.object(main, "analyze_lookbook_outputs", new=AsyncMock(return_value=initial)) as check, patch.object(main, "execute_ai_image_batch", new_callable=AsyncMock) as generate:
+            batch, quality = await main.improve_lookbook_batch(original, snapshot(lookbook_quality_gate=True, lookbook_auto_repair=True, lookbook_max_retries=1), {})
+        generate.assert_not_awaited()
+        check.assert_awaited_once()
+        self.assertEqual(batch, original)
+        self.assertEqual(quality["final"], initial)
+        self.assertEqual(quality["retries"], [])
 
     def test_completion_message_does_not_claim_unperformed_or_failed_checks_passed(self):
         self.assertIn("未启用质检", main.lookbook_completion_message(None))

@@ -80,9 +80,11 @@ def requested_optics(options: dict) -> set[str]:
 
 def workflow_defaults(options: dict) -> dict:
     result = dict(options)
-    for key in ("lookbook_bold_editorial", "lookbook_quality_gate", "lookbook_auto_repair"):
+    for key in ("lookbook_bold_editorial", "lookbook_quality_gate"):
         result.setdefault(key, True)
-    result.setdefault("lookbook_max_retries", 1)
+    # 旧请求不能重新开启已移除的弱图修复。
+    result["lookbook_auto_repair"] = False
+    result["lookbook_max_retries"] = 0
     return result
 
 

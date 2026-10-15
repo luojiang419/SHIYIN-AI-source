@@ -11466,6 +11466,8 @@ async function runLookbookNode(nodeId, opts={}){
     };
     request.options.instruction=window.CanvasLookbookNode?.sourceInstruction?.(node) ?? String(node.lookbookPrompt||'');
     request.options.lookbook_bold_editorial=node.lookbookBoldEditorial!==false;
+    request.options.lookbook_previous_concept=String(node.lookbookPreviousConcept || '');
+    request.options.lookbook_creative_revision=Number(node.lookbookCreativeRevision || 0);
     request.options.lookbook_workflow_version=node.lookbookWorkflowVersion;
     request.options.lookbook_story=node.lookbookStory || null;
     request.options.lookbook_auto_decision=node.lookbookAutoDecision || {};

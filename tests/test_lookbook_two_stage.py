@@ -18,6 +18,7 @@ def fixture(count=3, reference_count=1, instruction="", **options):
 
 def story_response(refs=1, count=3):
     return {"title": "并肩赴约", "story": "她在门口等同伴，随后沿台阶走下。对方在街角停步等她跟上，两人由前后错落转为并肩同行。",
+            "creative_concept": {"premise": "同行的距离", "visual_hook": "白色衣料在两人错落的身体间形成一条流动的曲线", "progression": "疏离的空间逐步变为亲密交叠", "avoid": "同一扇门前的正侧背检查照"},
             "intent": "从等待到同行的松弛情绪，让穿着和人物的生活自然连接。",
             "wardrobe": {"target": "原有完整造型", "visible_features": ["露腰系带上衣与独立半裙", "黑上衣与牛仔裤"], "coverage": ["步行中的垂坠", "转身的侧背剪裁"]},
             "reference_facts": [{"reference_index": i, "facts": "白色露腰系带衣物", "preserve": "身份与可见服装结构", "not_locked": "原图姿态、机位和背景"} for i in range(1, refs+1)],
@@ -32,7 +33,8 @@ def shots_response(count=3):
     return {"logline": "原故事的自然穿着", "campaign_bible": {"wardrobe": "两件式，腰部开口", "palette": "cyan"},
             "shot_cards": [{"index": i, "beat": f"同行{i}", "story_purpose": "展示自然穿着", "continuity_in": "等待", "continuity_out": "同行",
                             "wardrobe_focus": "衣料垂坠与侧背廓形", "wardrobe_visibility": "前景不遮挡衣服", "camera": {"shot_size": "侧背中景", "angle": "低位",
-                            "position": f"台阶第{i}处侧后观察", "visible_geometry": f"背景第{i}面墙；可见侧背"}} for i in range(1, count+1)]}
+                            "distance_m": 2.5, "position": f"台阶第{i}处侧后观察", "visible_geometry": f"背景第{i}面墙；可见侧背"},
+                            "image_design": {"visible_idea": f"身体与{'甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉'[i-1]}处墙的阴影边界相互错开形成衣料曲线", "body_state": ["moving", "seated", "standing"][(i-1)%3], "frame_pattern": "offset"}} for i in range(1, count+1)]}
 
 
 class TwoStageLookbookTests(unittest.IsolatedAsyncioTestCase):
@@ -83,7 +85,7 @@ class TwoStageLookbookTests(unittest.IsolatedAsyncioTestCase):
                 return {"text": json.dumps(story_response())}
             stored = [item for item in updates if item.get("options", {}).get("lookbook_story")]
             self.assertTrue(stored, "故事必须在第二次请求之前写入任务")
-            self.assertIn(stored[-1]["options"]["lookbook_story"]["ad_brief"], request.system_prompt)
+            self.assertIn(stored[-1]["options"]["lookbook_story"]["creative_concept"]["visual_hook"], request.system_prompt)
             raise RuntimeError("second-stage failure")
 
         with self.route(), patch.object(main, "canvas_llm", side_effect=llm), patch.object(main, "update_ecommerce_task", side_effect=lambda _id, item: updates.append(copy.deepcopy(item))):
@@ -156,15 +158,14 @@ class TwoStageLookbookTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(cancelled.is_set())
         second.assert_not_awaited()
 
-    async def test_same_physical_position_is_not_accepted_as_multiple_viewpoints(self):
+    async def test_same_position_allows_different_body_and_picture_designs(self):
         shots = shots_response()
         for shot in shots["shot_cards"]:
             shot["camera"]["position"] = "同一扇门正面"
         with self.route(), patch.object(main, "canvas_llm", new=AsyncMock(side_effect=[{"text": json.dumps(story_response())}, {"text": json.dumps(shots)}, {"text": json.dumps(shots)}])):
             result, meta = await main.prepare_lookbook_creation(fixture())
-        self.assertEqual(meta["failed_stage"], "storyboard")
-        self.assertIn("重复同一机位", meta["lookbook_storyboard"]["reason"])
-        self.assertNotIn("lookbook_shot_cards", result["options"])
+        self.assertNotIn("failed_stage", meta)
+        self.assertEqual(len(result["options"]["lookbook_shot_cards"]), 3)
 
     async def test_full_director_grid_also_inherits_story_and_wardrobe_fields(self):
         from tests.test_fashion_director import plan as director_plan
@@ -173,6 +174,8 @@ class TwoStageLookbookTests(unittest.IsolatedAsyncioTestCase):
             shot.update(wardrobe_focus="裤腿量感", wardrobe_visibility="从腰线到裤脚完整可见")
             shot["action_chain"] = ["低头触碰衣料", "侧身倚墙抬眼", "坐下舒展手臂", "近景回眸微笑"][index-1]
             shot["camera"].update(position=f"实际摄影师位置{index}", visible_geometry="可见侧背和不同背景面")
+            shot["camera"]["distance_m"] = 1 + index
+            shot["image_design"] = {"visible_idea": f"衣料与{'甲乙丙丁'[index-1]}处石阶的边界交叠，身体形成不同曲线", "body_state": ["fragment", "standing", "seated", "face"][index-1], "frame_pattern": "offset"}
         source = fixture(count=1, lookbook_style={"id": "fashion-advertising"}, lookbook_layout_selection={"preset_id": "grid-2x2"})
         with self.route(), patch.object(main, "canvas_llm", new=AsyncMock(side_effect=[{"text": json.dumps(story_response(count=1))}, {"text": json.dumps(data)}])) as llm:
             result, meta = await main.prepare_lookbook_creation(source)

@@ -12,9 +12,10 @@ import re
 import sys
 from typing import Any
 from .lookbook_brief import effective_brief, STORY_VERSION
+from .lookbook_creativity import IMAGE_DESIGN_RULES
 
 STYLE_ID = "fashion-advertising"
-DIRECTOR_VERSION = "fashion-director-1.2-full-2"
+DIRECTOR_VERSION = "fashion-director-1.2-original-3"
 SKILL_RELATIVE_PATH = Path("skills/fashion-editorial-sequence-director/SKILL.md")
 
 
@@ -72,6 +73,7 @@ def planning_message(snapshot: dict, layout: dict) -> str:
             "axis_map": "", "continuity_ledger": [], "hero_indices": [],
         },
         "shot_cards": [{"index": 1, "render_prompt": "Production-ready English image prompt compiled from the complete direction and all assigned panels.", "panel_cards": [{
+            "image_design": {"visible_idea": "具体可见的画面命题", "body_state": "", "frame_pattern": ""},
             "index": 1, "beat": "", "story_purpose": "", "continuity_in": "", "continuity_out": "",
             "scene_region": "", "scene_extension": "", "objective": "", "action_chain": "",
             "micro_expression": "", "weight_and_contact": "", "wardrobe_state": "", "prop_state": "",
@@ -83,19 +85,23 @@ def planning_message(snapshot: dict, layout: dict) -> str:
         }]}],
         "logline": "",
     }
+    compiled = (options.get("lookbook_story") or {}).get("version") == STORY_VERSION
+    if compiled:
+        schema["shot_cards"][0].pop("render_prompt")
+    render_rules = (
+        "本次图片请求由panel_cards直接编译。不要输出render_prompt或另写一套英文生图长文；每字段仅一句具体的拍摄决定，公共事实只写一次。"
+        if compiled else
+        "每个输出另写render_prompt：自包含英文字符串，包含PANEL 1至最后一格，以2–4句描述每格；不复制技能、JSON字段或过程，全部输出合计不超过24000字符。"
+    )
     return (
         "完整应用以下导演技能。只返回严格 JSON，先做联合镜头设计和分层自检，再输出可执行方案。\n"
         + DIRECTOR_EXECUTION
+        + "\n" + IMAGE_DESIGN_RULES
+        + "\n原创摄影执行优先于技能中的常规覆盖示例。每格先给出image_design，再选择摄影参数。不要把九格拍成门洞前的正侧背展示。不要把商品覆盖率误读为每格完整展示；允许大胆裁切、遮挡、坐卧、运动或静止的形体设计，按概念选择。"
         + f"\n交付数量：{outputs} 个输出，每个输出恰好 {panels} 个 panel_cards。"
         + "shot_cards 的 index 按输出编号；每个 panel_cards 内部 index 从 1 连续编号。"
         + "每格必须有自己的动作、机位、景别、构图、产品展示和前后状态；不套固定景别模板。"
-        + "每个输出另写 render_prompt：面向图片模型的英文拍摄指令，完整落实该输出的全部 panel_cards。"
-        + ("新版图片请求由panel_cards和共享视觉字段直接编译，每格字段必须自包含实际拍摄决定；render_prompt只为旧接口兼容保留，简短概括同一组镜头，不另写一套不同设计。"
-           if (options.get("lookbook_story") or {}).get("version") == STORY_VERSION else
-           "图片模型只收到render_prompt，必须自包含，不能用see shot cards代替具体描述。")
-        + "render_prompt必须是单个字符串，包含字面标记PANEL 1至最后一格；与panel_cards保持一致。"
-        + "开头明确参考图编号与准确服饰/场景事实，之后用 PANEL 1、PANEL 2 等连续标记逐格写出具体表情、动作、实际机位与画面构图；结尾简写物理光。只在用户指定时加入胶片处理。"
-        + "render_prompt 不复制技能方法论、JSON字段或分析过程，不能仅写抽象风格词；每格以2–4句说明表情、动作接触、摄影位置和构图，公共身份/衣着/光源只写一次。没有最低字数要求，不用长篇重复保真规则淹没摄影决策；全部输出合计不超过24000字符。"
+        + render_rules
         + "尤其避免把参考中宽松阔腿版型改成普通修身直筒，准确描述腿围量感和结构线；人物必须有可见重心/肩髋变化，明确失稳构图是照片内部的相机倾斜而非倾斜拼图边框。"
         + "商品有容易丢失的小结构时，在 product_direction.detail_regions 给出最多2个局部放大区域：reference_index 为原始参考图从1开始的编号，box 为[left,top,right,bottom]的0–1归一化坐标，purpose 说明可见结构。只框选确实可见的商品区域，不猜测遮挡细节；无必要时为空列表。这些区域会作为原图派生细节参考补充给生图模型。"
         + "不要输出空字段或示例占位值；未指定产品时 product_direction.target 明确写整体造型。"
@@ -108,7 +114,7 @@ def planning_message(snapshot: dict, layout: dict) -> str:
     )
 
 
-def normalize_plan(data: dict, output_count: int, layout: dict) -> tuple[dict, list[dict]]:
+def normalize_plan(data: dict, output_count: int, layout: dict, *, compiled: bool = False) -> tuple[dict, list[dict]]:
     """校验双层数量及拍摄决定，保留模型真实设计而非重写镜头。"""
     bible = data.get("campaign_bible")
     if not isinstance(bible, dict):
@@ -135,13 +141,13 @@ def normalize_plan(data: dict, output_count: int, layout: dict) -> tuple[dict, l
         panels = output.get("panel_cards")
         if not isinstance(panels, list) or len(panels) != expected:
             raise ValueError(f"第 {index} 个输出必须包含 {expected} 个独立镜头")
-        render_prompt = output.get("render_prompt")
+        render_prompt = "" if compiled else output.get("render_prompt")
         if not isinstance(render_prompt, str):
             raise ValueError(f"第 {index} 个输出的 render_prompt 必须是自包含英文字符串，不能是对象或列表")
         render_prompt = render_prompt.strip()
-        if not 80 <= len(render_prompt) <= 24000:
+        if not compiled and not 80 <= len(render_prompt) <= 24000:
             raise ValueError(f"第 {index} 个输出缺少可执行的 render_prompt，或超过长度预算")
-        for number in range(1, expected + 1):
+        for number in range(1, 1 if compiled else expected + 1):
             if not re.search(rf"\bPANEL\s+0*{number}\b", render_prompt, re.IGNORECASE):
                 raise ValueError(f"第 {index} 个输出的 render_prompt 缺少 PANEL {number}")
         total_render_chars += len(render_prompt)

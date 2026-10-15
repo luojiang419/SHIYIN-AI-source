@@ -129,7 +129,7 @@
         // 生成动作只接受 click。pointerdown/mousedown/pointerup 同时绑定会在
         // 节点重绘或长按时重复提交同一个 Lookbook 任务。
         if(event.type !== 'click') return;
-        const button = event.target?.closest?.('[data-lookbook-choose],[data-lookbook-layout],[data-lookbook-run]');
+        const button = event.target?.closest?.('[data-lookbook-choose],[data-lookbook-layout],[data-lookbook-reimagine],[data-lookbook-run]');
         const binding = button ? actionBindings.get(button) : null;
         if(!button || !binding) return;
         const now = Date.now();
@@ -139,6 +139,7 @@
         event.stopPropagation();
         if(button.hasAttribute('data-lookbook-choose')) openPicker(binding.node,{onChange:binding.options.onChange});
         else if(button.hasAttribute('data-lookbook-layout')) openLayoutPicker(binding.node,{onChange:binding.options.onChange});
+        else if(button.hasAttribute('data-lookbook-reimagine')) { reimagine(binding.node); binding.options.onChange?.(binding.node,{render:true}); }
         else binding.options.run?.(binding.node);
     }
     function installActionDelegation(){
@@ -162,6 +163,19 @@
     function sourceInstruction(node){
         return node.lookbookStory?.ad_brief === node.lookbookPrompt ? String(node.lookbookStoryInput || '') : String(node.lookbookPrompt || '');
     }
+    function reimagine(node){
+        if(node.running)return;
+        const instruction=sourceInstruction(node);
+        const previous=node.lookbookStory?.creative_concept?.premise || node.lookbookStory?.camera_intent || '';
+        resetDerivedResearch(node);
+        node.lookbookPreviousConcept=String(previous).slice(0,1600);
+        node.lookbookCreativeRevision=Number(node.lookbookCreativeRevision||0)+1;
+        node.lookbookStory=null;
+        node.lookbookPrompt=instruction;
+        node.lookbookStoryInput=instruction;
+        node.lookbookAgentStage='已保留原始需求，下次生成将探索新的创意方向';
+        node.runError='';
+    }
     function applyPlanningCheckpoint(node,options){
         let changed=false;
         const fields={lookbookReferenceAnalysis:'lookbook_reference_analysis',lookbookPlan:'lookbook_plan',lookbookBible:'lookbook_bible',lookbookShotCards:'lookbook_shot_cards',lookbookLayoutIntent:'lookbook_layout_intent'};
@@ -176,7 +190,7 @@
     function applyStoryResult(node,taskId,task,pending){
         const options=task?.options?.lookbook_story ? task.options : (task?.request?.options || {});
         const story=options.lookbook_story;
-        if(!story?.ad_brief || !story.source_signature || !['lookbook-wardrobe-story-v1','lookbook-editorial-story-v2','lookbook-editorial-story-v3'].includes(story.version))return false;
+        if(!story?.ad_brief || !story.source_signature || !['lookbook-wardrobe-story-v1','lookbook-editorial-story-v2','lookbook-editorial-story-v3','lookbook-editorial-story-v4'].includes(story.version))return false;
         if(node.lookbookActiveRunId!==pending?.lookbookGroupId || node.ecomTaskId!==taskId)return false;
         if(composingNodes.has(node))return false;
         const alreadyApplied=node.lookbookStoryAppliedTaskId===taskId;
@@ -419,7 +433,7 @@
                 <button type="button" class="lookbook-settings-toggle" data-lookbook-settings-toggle aria-expanded="${node.lookbookGenerationExpanded?'true':'false'}"><i data-lucide="settings-2"></i><span><strong>生成参数</strong><small>${esc(generationSummary(node))}</small></span><i data-lucide="chevron-down"></i></button>
                 <div class="lookbook-settings-content" data-lookbook-settings-content ${node.lookbookGenerationExpanded?'':'hidden'}>${generationChoicesHtml(node)}<div class="ecom-node-params"><select data-lookbook-field="aspectRatio">${ratios.map(value=>`<option value="${value}" ${node.aspectRatio===value?'selected':''}>${value}</option>`).join('')}</select><select data-lookbook-field="resolution">${['1k','2k','4k'].map(value=>`<option value="${value}" ${node.resolution===value?'selected':''}>${value.toUpperCase()}</option>`).join('')}</select><select data-lookbook-field="quality">${['auto','medium','high'].map(value=>`<option value="${value}" ${node.quality===value?'selected':''}>${value.toUpperCase()}</option>`).join('')}</select><label class="ecom-count">成品数量<input type="number" min="1" max="20" value="${node.count}" data-lookbook-field="count"></label></div><label class="lookbook-grain-control"><span>颗粒强度 <output data-lookbook-grain-value>${node.lookbookGrainStrength.toFixed(3)}</output></span><input type="range" min="0" max="0.2" step="0.005" value="${node.lookbookGrainStrength}" data-lookbook-field="lookbookGrainStrength" aria-label="颗粒强度"></label><label class="lookbook-search-toggle"><input type="checkbox" data-lookbook-field="lookbookBoldEditorial" ${node.lookbookBoldEditorial?'checked':''}><span>大胆时尚创作（依参考自主设计摄影，用户明确要求优先）</span></label><label class="lookbook-search-toggle"><input type="checkbox" data-lookbook-field="lookbookQualityGate" ${node.lookbookQualityGate?'checked':''}><span>时尚张力与商品保真质检（增加等待）</span></label></div>
             </section>
-            <button class="ecom-node-run lookbook-run" type="button" data-lookbook-run aria-busy="${node.running?'true':'false'}"><i data-lucide="wand-sparkles"></i>${node.running?'生成中…':'生成 Lookbook'}</button>${node.runError?`<div class="ecom-node-status failed"><span></span>${esc(node.runError)}</div>`:''}<div class="lookbook-research-status"><i data-lucide="sparkles"></i>${esc(researchStatus)}</div>${qualityDetails}
+            <button class="ecom-node-run lookbook-reimagine" type="button" data-lookbook-reimagine ${node.running?'disabled':''} title="保留参考和生成参数，下次生成探索新方向">换个创意</button><button class="ecom-node-run lookbook-run" type="button" data-lookbook-run aria-busy="${node.running?'true':'false'}"><i data-lucide="wand-sparkles"></i>${node.running?'生成中…':'生成 Lookbook'}</button>${node.runError?`<div class="ecom-node-status failed"><span></span>${esc(node.runError)}</div>`:''}<div class="lookbook-research-status"><i data-lucide="sparkles"></i>${esc(researchStatus)}</div>${qualityDetails}
         </div>`;
     }
     function bindGenerationChoices(root,node,options={}){
@@ -520,11 +534,12 @@
         });
         const settingsToggle=root.querySelector('[data-lookbook-settings-toggle]');
         settingsToggle?.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();node.lookbookGenerationExpanded=!node.lookbookGenerationExpanded;const section=root.querySelector('[data-lookbook-settings]');const content=root.querySelector('[data-lookbook-settings-content]');section?.classList.toggle('expanded',node.lookbookGenerationExpanded);if(content)content.hidden=!node.lookbookGenerationExpanded;settingsToggle.setAttribute('aria-expanded',String(node.lookbookGenerationExpanded));options.onChange?.(node,{render:false});});
-        const handleAction=event=>{if(event.type !== 'click') return; const button=event.target.closest?.('[data-lookbook-choose],[data-lookbook-layout],[data-lookbook-run]'); if(!button||!root.contains(button)) return; const now=Date.now(); if(now-Number(button.dataset.lookbookLastActionAt||0)<250) return; button.dataset.lookbookLastActionAt=String(now); event.preventDefault(); event.stopPropagation(); if(button.hasAttribute('data-lookbook-choose')) openPicker(node,{onChange:options.onChange}); else if(button.hasAttribute('data-lookbook-layout')) openLayoutPicker(node,{onChange:options.onChange}); else options.run?.(node);};
+        const handleAction=event=>{if(event.type !== 'click') return; const button=event.target.closest?.('[data-lookbook-choose],[data-lookbook-layout],[data-lookbook-reimagine],[data-lookbook-run]'); if(!button||!root.contains(button)) return; const now=Date.now(); if(now-Number(button.dataset.lookbookLastActionAt||0)<250) return; button.dataset.lookbookLastActionAt=String(now); event.preventDefault(); event.stopPropagation(); if(button.hasAttribute('data-lookbook-choose')) openPicker(node,{onChange:options.onChange}); else if(button.hasAttribute('data-lookbook-layout')) openLayoutPicker(node,{onChange:options.onChange}); else if(button.hasAttribute('data-lookbook-reimagine')){reimagine(node);options.onChange?.(node,{render:true});} else options.run?.(node);};
         const chooseButton=root.querySelector('[data-lookbook-choose]');
         const layoutButton=root.querySelector('[data-lookbook-layout]');
         const runButton=root.querySelector('[data-lookbook-run]');
-        [chooseButton,layoutButton,runButton].filter(Boolean).forEach(button=>{ actionBindings.set(button,{node,options}); button.onclick=handleAction; });
+        const reimagineButton=root.querySelector('[data-lookbook-reimagine]');
+        [chooseButton,layoutButton,reimagineButton,runButton].filter(Boolean).forEach(button=>{ actionBindings.set(button,{node,options}); button.onclick=handleAction; });
         root.addEventListener('click',handleAction,true);
     }
     function mediaRefs(node){ return (node.generatedOutputs||[]).map((item,index)=>({url:outputUrl(item),name:`lookbook-${index+1}.png`,kind:'image'})).filter(item=>item.url); }
@@ -539,5 +554,5 @@
     ];
     // 端口查询会在统一画布渲染所有节点时调用；非 Lookbook 节点必须返回空数组，
     // 否则会抢先进入通用多端口分支，覆盖三视图等节点自己的角色端口。
-    window.CanvasLookbookNode={TYPE,isType:type=>type===TYPE,isGenerator:type=>type===TYPE,isMediaOutput:type=>type===TYPE,canOutput:type=>type===TYPE,inputPorts:type=>type===TYPE ? INPUT_PORTS.map(item=>({...item})) : [],title:type=>type===TYPE ? 'Lookbook 平面广告' : '',size:type=>type===TYPE ? ({w:430,h:0}) : null,normalize,createNode,bodyHtml,bind,mediaRefs,openPicker,sourceInstruction,applyStoryResult,outputAspectRatio:layoutOutputAspectRatio};
+    window.CanvasLookbookNode={TYPE,isType:type=>type===TYPE,isGenerator:type=>type===TYPE,isMediaOutput:type=>type===TYPE,canOutput:type=>type===TYPE,inputPorts:type=>type===TYPE ? INPUT_PORTS.map(item=>({...item})) : [],title:type=>type===TYPE ? 'Lookbook 平面广告' : '',size:type=>type===TYPE ? ({w:430,h:0}) : null,normalize,createNode,bodyHtml,bind,mediaRefs,openPicker,sourceInstruction,reimagine,applyStoryResult,outputAspectRatio:layoutOutputAspectRatio};
 })();

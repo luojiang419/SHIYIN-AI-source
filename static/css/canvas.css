@@ -1808,6 +1808,7 @@ body.theme-dark .model-modal { background:rgba(0,0,0,.72); }
 .ecom-node-run:hover:not(:disabled) { filter:brightness(1.08); transform:translateY(-1px); }
 .ecom-node-run:disabled { opacity:.58; cursor:wait; }
 .ecom-node-run svg { width:15px; height:15px; }
+.ecom-node-run.lookbook-reimagine { min-height:28px; background:transparent; color:var(--muted); border:1px solid var(--line); box-shadow:none; font-size:10px; font-weight:700; }
 .ecom-compose-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
 .ecom-compose-summary span { padding:6px 3px; border-radius:8px; background:var(--soft); color:var(--muted); font-size:9px; font-weight:800; text-align:center; }
 .ecom-node-status { display:flex; align-items:flex-start; gap:6px; padding:7px 8px; border-radius:8px; font-size:9px; line-height:1.45; background:var(--soft); color:var(--muted); }

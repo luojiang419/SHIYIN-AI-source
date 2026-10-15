@@ -130,6 +130,8 @@ def lookbook_prompt(snapshot: dict, card: dict, references: list, *, single_pane
             lines.append(label + "：" + _text(value))
     for index, panel in enumerate(panels, 1):
         details = [f"第{index}格：" if grid else "画面构图：", framing_instruction(panel)]
+        if (panel.get("image_design") or {}).get("visible_idea"):
+            details.append(panel["image_design"]["visible_idea"])
         if panel.get("render_prompt") and not any(panel.get(k) for k in ("action_chain", "composition", "camera")):
             details.append(_text(panel["render_prompt"]))
         for key in ("capture_method", "action_chain", "micro_expression", "weight_and_contact", "scene_region", "scene_extension", "composition", "lighting", "wardrobe_focus", "wardrobe_visibility", "product_focus", "product_visibility"):

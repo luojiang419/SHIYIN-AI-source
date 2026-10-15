@@ -12330,8 +12330,11 @@ def gemini_reference_roles_anchor(reference_images) -> str:
 async def generate_gemini_provider_image(prompt, size, model, reference_images=None, provider=None):
     model_name = gemini_model_name(model)
     endpoint = gemini_endpoint_url(provider, model_name)
-    parts = [{"text": prompt.strip()}]
     references = (reference_images or [])[:ONLINE_IMAGE_REFERENCE_MAX]
+    # Lookbook有明确的新画面方案。参考说明紧邻图片，最终拍摄指令在全部
+    # 参考之后，避免末尾的通用人物标签压过换装、场景和多格创作要求。
+    lookbook_request = any(ref.get("lookbook_role") for ref in references)
+    parts = [] if lookbook_request else [{"text": prompt.strip()}]
     for index, ref in enumerate(references, 1):
         part = gemini_reference_part(ref)
         if part:
@@ -12342,6 +12345,8 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
     roles_anchor = gemini_reference_roles_anchor(references)
     if roles_anchor:
         parts.append({"text": roles_anchor})
+    if lookbook_request:
+        parts.append({"text": prompt.strip()})
     body = {
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {
@@ -19939,6 +19944,45 @@ def lookbook_references_for_card(
     return packaged
 
 
+def lookbook_identity_detail_references(snapshot: Dict[str, Any], references: List[Dict[str, Any]], limit: int) -> List[Dict[str, Any]]:
+    """把视觉解析定位的原图脸部提供为身份辅助；不创造、修复或替换像素。"""
+    regions = ((snapshot.get("options") or {}).get("lookbook_story") or {}).get("identity_regions") or []
+    result = list(references)
+    originals = snapshot.get("inputs") or []
+    for region in regions[:2]:
+        if len(result) >= limit:
+            break
+        try:
+            index = int(region["reference_index"])
+            source = originals[index - 1] if 1 <= index <= len(originals) else {}
+            role = str(source.get("lookbook_role") or source.get("reference_type") or source.get("role") or "").lower()
+            if role not in {"人物", "subject", "person", "model_subject", "model_identity"}:
+                continue
+            box = [float(v) for v in region["box"]]
+            if len(box) != 4 or not all(0 <= v <= 1 for v in box) or box[0] >= box[2] or box[1] >= box[3]:
+                continue
+            path = output_file_from_url(source.get("url", ""))
+            if not path:
+                continue
+            signature = hashlib.sha256((str(path) + str(os.stat(path).st_mtime_ns) + json.dumps(box)).encode()).hexdigest()[:20]
+            name = f"lookbook_identity_{signature}.png"
+            target = os.path.join(OUTPUT_OUTPUT_DIR, name)
+            if not os.path.isfile(target):
+                from PIL import ImageOps
+                with Image.open(path) as original:
+                    original = ImageOps.exif_transpose(original)
+                    bounds = tuple(round(v * (original.width if i % 2 == 0 else original.height)) for i, v in enumerate(box))
+                    if bounds[2] - bounds[0] < 32 or bounds[3] - bounds[1] < 32:
+                        continue
+                    original.convert("RGB").crop(bounds).save(target)
+            result.append({"url": "/assets/output/" + name, "role": "model_identity", "reference_type": "detail",
+                           "lookbook_role": "身份细节", "label": f"原始图{index}同一人物的身份局部",
+                           "instruction": "这是原始人物参考的原像素局部，只加强同一人的面部几何、发际和发色，不提供新人物、姿势、服装或背景；保留用户明确的外貌修改。"})
+        except (ValueError, TypeError, KeyError, OSError):
+            continue
+    return result
+
+
 def fashion_product_detail_references(snapshot: Dict[str, Any], references: List[Dict[str, Any]], limit: int) -> List[Dict[str, Any]]:
     """按导演标注补充原图商品局部；不替代原始参考，不推测遮挡部位。"""
     options = snapshot.get("options") or {}
@@ -20070,6 +20114,7 @@ async def execute_lookbook_story_batch(
     # Qwen逐格编辑直接使用用户参考；自动裁出的衣物细节可能被误读为新增人物，
     # 且在本机16GB运行时增加多图编码负载。用户显式提供的商品参考仍完整保留。
     if not is_qwen21(route["model"]):
+        refs = lookbook_identity_detail_references(snapshot, refs, max_reference_images - 1)
         refs = fashion_product_detail_references(snapshot, refs, max_reference_images - 1)
     semaphore = asyncio.Semaphore(LOOKBOOK_STORY_GENERATION_CONCURRENCY)
     started_at = time.time()
@@ -20308,6 +20353,8 @@ def lookbook_context_signature(snapshot: Dict[str, Any]) -> str:
         "directing_revision": LOOKBOOK_DIRECTING_REVISION,
         "bold_editorial": options.get("lookbook_bold_editorial", True),
         "instruction": str(options.get("instruction") or "").strip(),
+        "creative_revision": options.get("lookbook_creative_revision", 0),
+        "previous_concept": str(options.get("lookbook_previous_concept") or "")[:1600],
         "fashion_director": fashion_skill_signature() if is_fashion_director(options) else "",
         "style": {
             "id": str(style.get("id") or "").strip(),
@@ -20581,7 +20628,7 @@ def lookbook_generation_prompts(snapshot: Dict[str, Any]) -> List[str]:
             )
         )
         if is_fashion_director(options):
-            bible, cards = normalize_fashion_plan({"campaign_bible": bible, "shot_cards": cards}, count, layout_intent)
+            bible, cards = normalize_fashion_plan({"campaign_bible": bible, "shot_cards": cards}, count, layout_intent, compiled=bool(lookbook_story_handoff(options)))
             cards = validate_lookbook_story_shots(cards, options)
             labels = [
                 f"参考 {i} [{item.get('lookbook_role') or item.get('reference_type') or '参考素材'}]: {item.get('label') or item.get('name') or ''}"
@@ -20959,7 +21006,7 @@ async def enrich_lookbook_story_brief(snapshot: Dict[str, Any]) -> Tuple[Dict[st
     if not route:
         return snapshot, {"status": "failed", "reason": "Lookbook 故事创作需要配置可用的AI助手视觉模型"}
     request = CanvasLLMRequest(
-        message=("综合全部参考图，为本次Lookbook完成服装主导的简要连续故事。\n"
+        message=("综合全部参考图，为本次Lookbook提出原创视觉概念与开放拍摄情境，不按格数写商品部位覆盖或固定动作流程。\n"
                  "用户原始需求：" + str(options.get("instruction") or "（空，请从人物现有穿着或指定商品自然延展）")[:6000]
                  + "\n节点设置（明确参数优先）：" + json.dumps({
                      "count": snapshot.get("count"), "aspect_ratio": options.get("lookbook_cell_aspect_ratio") or snapshot.get("aspect_ratio"),
@@ -20971,6 +21018,7 @@ async def enrich_lookbook_story_brief(snapshot: Dict[str, Any]) -> Tuple[Dict[st
                          str(options.get("lookbook_cell_aspect_ratio") or snapshot.get("aspect_ratio") or "16:9")),
                  }, ensure_ascii=False)
                  + "\n选定风格：" + json.dumps(options.get("lookbook_style") or {}, ensure_ascii=False)
+                 + ("\n用户要求探索新方向。上一轮概念仅供避免重复，不是本轮约束：" + str(options.get("lookbook_previous_concept"))[:1600] if options.get("lookbook_previous_concept") else "")
                  + "\n自动风格可选ID（仅id=auto时使用）：" + json.dumps(sorted(LOOKBOOK_AUTO_STYLE_IDS))
                  + ("\n节点默认创作要求（不是用户原文）：" + LOOKBOOK_DEFAULT_CREATIVE_BRIEF if lookbook_bold_direction_active(options) else "")),
         system_prompt=LOOKBOOK_STORY_SYSTEM, provider=route["provider_id"], model=route["model"],
@@ -21275,7 +21323,7 @@ async def enrich_fashion_director_storyboard(snapshot: Dict[str, Any]) -> Tuple[
     bible = options.get("lookbook_bible")
     if isinstance(bible, dict) and bible.get("skill_signature") == fashion_skill_signature():
         try:
-            bible, cards = normalize_fashion_plan({"campaign_bible": bible, "shot_cards": options.get("lookbook_shot_cards")}, count, layout)
+            bible, cards = normalize_fashion_plan({"campaign_bible": bible, "shot_cards": options.get("lookbook_shot_cards")}, count, layout, compiled=bool(lookbook_story_handoff(options)))
             cards = validate_lookbook_story_shots(cards, options)
             options.update(lookbook_bible=bible, lookbook_shot_cards=cards, lookbook_layout_intent=layout)
             return {**snapshot, "options": options}, {"status": "provided", "count": count, "shot_cards": cards}
@@ -21299,7 +21347,7 @@ async def enrich_fashion_director_storyboard(snapshot: Dict[str, Any]) -> Tuple[
             raw_text = str(result.get("text") or "")
             try:
                 data = _parse_lookbook_json(raw_text)
-                bible, cards = normalize_fashion_plan(data, count, layout)
+                bible, cards = normalize_fashion_plan(data, count, layout, compiled=bool(lookbook_story_handoff(options)))
                 cards = validate_lookbook_story_shots(cards, options)
                 break
             except (ValueError, TypeError) as exc:

@@ -321,8 +321,9 @@ if(node.lookbookPlan!=='' || changes!==1) process.exit(3);
     def test_static_cache_keys_are_bumped_for_the_fix(self):
         self.assertIn("canvas-lookbook-node.js?v=2026.09.19.lookbook-story-notice.1", self.html)
         self.assertIn("feature=ime-composition.1", self.html)
-        self.assertRegex(self.html, r"canvas\.css\?v=[^\"\s]+&rev=\d+(?:\.\d+)?")
-        self.assertRegex(self.html, r"canvas\.js\?v=[^\"\s]+&rev=\d+(?:\.\d+)?")
+        self.assertRegex(self.html, r"canvas\.css\?[^\"\s]+&rev=[^&\"\s]+")
+        self.assertRegex(self.html, r"canvas\.js\?[^\"\s]+&rev=\d+(?:\.\d+)?")
+        self.assertIn("feature=lookbook-original-direction-v4.1", self.html)
         self.assertIn("feature=lookbook-layout-editor.1", self.html)
         self.assertIn("feature=lookbook-settings-collapse.1", self.html)
         self.assertIn("feature=lookbook-picker.1", self.html)

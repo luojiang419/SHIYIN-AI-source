@@ -28,6 +28,8 @@ def main():
     parser.add_argument("--prepared", help="复用本脚本保存且经正式版本签名校验的真实方案")
     parser.add_argument("--review-image", help="配合--prepared，仅使用正式视觉终审复核现有图片，不生图")
     parser.add_argument("--vision-provider", help="仅本次隔离实测使用的已配置视觉平台；不修改安装版设置")
+    parser.add_argument("--instruction", help="以新用户需求验证正式规划入口；清除旧派生方案，不手改模型返回镜头")
+    parser.add_argument("--replay-story", help="复用保存的第一阶段原始响应，仅供定位格式兼容问题；分镜仍真实调用，不修改响应内容")
     args = parser.parse_args()
     if args.review_image and (not args.prepared or args.plan_only):
         parser.error("--review-image必须配合--prepared，且不能与--plan-only组合")
@@ -62,6 +64,21 @@ def main():
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             import main as app
             app.ADMIN_DATABASE.save_providers(providers)
+            if args.replay_story:
+                recorded = json.loads(Path(args.replay_story).read_text(encoding="utf-8"))
+                real_llm = app.canvas_llm
+                replay_pending = True
+                async def replay_first(request):
+                    nonlocal replay_pending
+                    if replay_pending:
+                        if "额外返回camera_direction" not in request.system_prompt:
+                            raise ValueError("第一阶段响应只能回放到故事理解阶段")
+                        replay_pending = False
+                        return {"text": recorded["text"], "raw_usage": recorded.get("usage")}
+                    return await real_llm(request)
+                app.canvas_llm = replay_first
+                report["replayed_story"] = {"source": str(Path(args.replay_story).resolve()), "original_timing": recorded.get("timing"),
+                                            "note": "第一阶段为原始响应回放，其本轮耗时不代表真实模型耗时；后续分镜/生图/终审真实调用"}
             original_generate = app.generate_ai_image
             async def capture_image(prompt, size, quality, model, reference_images=None, provider_id="comfly", **kwargs):
                 runner.save(out / "actual-image-request.json", {"prompt": prompt, "size": size, "model": model,
@@ -80,6 +97,11 @@ def main():
                                    if k not in app.LOOKBOOK_DERIVED_OPTION_KEYS and k != "lookbook_context_signature"}
             if args.prepared:
                 snapshot = json.loads(Path(args.prepared).read_text(encoding="utf-8"))["snapshot"]
+            if args.instruction:
+                snapshot["options"] = {k: v for k, v in snapshot["options"].items()
+                                       if k not in app.LOOKBOOK_DERIVED_OPTION_KEYS and k != "lookbook_context_signature"}
+                snapshot["options"]["instruction"] = args.instruction
+                report.update(instruction=args.instruction, method="同一原始参考，使用指定的新用户需求；正式两阶段规划、生图与终审，不手改模型镜头")
             for index, ref in enumerate(snapshot["inputs"], 1):
                 prefix, filename = ref["url"].rsplit("/", 1)
                 is_output = prefix.endswith("output")

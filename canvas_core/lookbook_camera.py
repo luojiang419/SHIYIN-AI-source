@@ -4,6 +4,11 @@ from __future__ import annotations
 import math
 
 
+CAMERA_GEOMETRY_RULES = """机位必须可执行：每格camera给出数字lens_mm、distance_m（距强调的前景平面）、height_m（距地面）、pitch_deg（正仰负俯，-90至90）和roll_deg（照片内部横滚，-45至45）。
+visible_geometry与perspective_effect描述实际可见的近远尺度、上下平面、汇聚或压缩证据，不写泛泛形容词。相机高度结合人物姿态与瞄准部位解释；侧背、坐蹲或换表情不自动代表视点变化。
+本次以用户目标和摄影策略为设计依据，不套默认25度门槛或固定高低机位比例。需要强冲击时先构思能独立成立的主视觉，再由可见画面反推距离、光轴和焦距；不能写满“强烈”却只拍常规中景。需要安静时尊重克制的空间观看。保持身份、版型和场景事实，拼图分隔线端正。"""
+
+
 CAMERA_DESIGN_RULES = """摄影机位独立审核（默认大胆时尚，用户明确的摄影限制优先）：
 先设计本组最抓眼的主视觉，再安排与它形成强弱对照的照片。生活化情绪不等于生活照机位；笑、坐、蹲、回头、换背景或拍手部不能代替相机视点变化。
 每格camera给出数值lens_mm、distance_m、height_m、pitch_deg、roll_deg：height_m是相机距地面的高度；pitch_deg正值向上仰、负值向下俯，范围-90至90；roll_deg为照片内部横滚，范围-45至45。相机高度必须结合人物姿态与瞄准部位解释，蹲着的人从胸口高度平拍仍是平拍。
@@ -36,7 +41,7 @@ def _number(camera: dict, key: str, index: int, minimum: float, maximum: float) 
     return result
 
 
-def validate_camera_designs(shots: list[dict], *, enabled: bool) -> None:
+def validate_camera_designs(shots: list[dict], *, enabled: bool, check_diversity: bool = True) -> None:
     if not enabled:
         return
     expressive = pitched = 0
@@ -58,7 +63,7 @@ def validate_camera_designs(shots: list[dict], *, enabled: bool) -> None:
         views.add("up" if pitch >= 25 else "down" if pitch <= -25 else "level")
         if expanded:
             views.add("near-expanded")
-    if len(shots) >= 4:
+    if check_diversity and len(shots) >= 4:
         minimum = math.ceil(len(shots) / 2)
         if expressive < minimum or pitched < math.ceil(len(shots) / 3):
             raise ValueError(f"SAFE_CAMERA_OVERLOAD：{len(shots)}格仅{expressive}格空间视点突破、{pitched}格强俯仰；规划至少需{minimum}格突破、其中{math.ceil(len(shots) / 3)}格强俯仰以保留生图余量。请重做真实俯仰或近距透视，换姿势、侧背、横滚及风险自评分均不能替代")
@@ -85,6 +90,11 @@ def camera_execution(shot: dict) -> str:
     except (TypeError, ValueError):
         near_wide = False
     perspective = ("CLOSE WIDE PERSPECTIVE: the assigned nearest garment/body plane visibly expands against a smaller receding background; a flat reflection or tight crop is insufficient. " if near_wide else "")
+    if near_wide and float(camera.get("lens_mm")) <= 20 and float(camera.get("distance_m")) <= 1:
+        perspective = ("ULTRA-WIDE NEAR-FIELD PERSPECTIVE: put the assigned garment/body plane very close to the lens, "
+                       "visibly enlarge it against rapidly receding smaller architecture and body planes. "
+                       "Keep the face farther from the lens if needed to preserve identity; do not substitute a distant wide establishing shot. "
+                       + perspective)
     return (perspective + f"{view}, optical axis pitch {pitch} degrees (+up/-down), camera {camera.get('height_m')}m above ground, "
             f"{camera.get('distance_m')}m from emphasized foreground, {camera.get('lens_mm')}mm; "
             f"roll {roll} degrees INSIDE the photograph. Visible spatial result: {camera.get('perspective_effect', '')}")

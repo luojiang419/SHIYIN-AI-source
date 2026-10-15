@@ -105,6 +105,7 @@ def _text(value):
 def lookbook_prompt(snapshot: dict, card: dict, references: list, *, single_panel: bool = False) -> str:
     """已完成的导演规划转为Qwen编辑指令，不再灌入通用过程契约/JSON。"""
     options = snapshot.get("options") or {}
+    from .lookbook_camera_intent import camera_intent_rules
     bible = options.get("lookbook_bible") or {}
     layout = options.get("lookbook_layout_intent") or {}
     grid = not single_panel and layout.get("explicit") and int(layout.get("panel_count") or 1) > 1
@@ -120,6 +121,8 @@ def lookbook_prompt(snapshot: dict, card: dict, references: list, *, single_pane
     framing = "各格的景别与正侧背朝向以对应镜头为准；全身镜头完整保留头顶与鞋底。" if grid else framing_instruction(panels[0])
     brief = "本次只拍摄下述一个机位的一张独立照片，只出现此镜头指定的人物，不添加其他视角、分格或重复人物。" if single_panel else "用户需求：" + str(options.get("instruction") or "依据参考素材设计时装摄影。")
     lines = [opening, framing, "参考来源：" + role_map if role_map else "", brief]
+    if not single_panel:
+        lines.append(camera_intent_rules(options, stage="generation"))
     if references:
         lines.append("保留人物参考中的同一人身份与可辨识配饰；服装、商品、姿态、场景参考分别只拥有其指定属性，不能互换。")
     for key, label in (("wardrobe", "服装"), ("products", "商品"), ("product_direction", "商品保留"), ("environment", "场景"), ("location", "地点"), ("physical_light", "光线"), ("lighting", "照明"), ("palette", "色彩"), ("photographic_surface", "摄影质感")):

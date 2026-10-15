@@ -6,7 +6,8 @@ import json
 import re
 
 from .lookbook_brief import bold_direction_active, product_direction
-from .lookbook_camera import CAMERA_DESIGN_RULES
+from .lookbook_camera import CAMERA_DESIGN_RULES, CAMERA_GEOMETRY_RULES
+from .lookbook_camera_intent import camera_direction, camera_intent_rules
 from .lookbook_creativity import IMAGE_DESIGN_RULES
 
 PLANNER_VERSION = "lookbook-compact-plan-v1"
@@ -74,8 +75,9 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
         "index": 1,
         "image_design": {"visible_idea": "可见画面吸引点", "body_state": "", "frame_pattern": ""},
         "action_chain": "动作", "micro_expression": "视线与表情", "weight_and_contact": "重心接触与受力",
-        "camera": {"lens_mm": 35, "projection": "rectilinear", "distance_m": 2, "height_m": 1,
-                   "pitch_deg": 0, "roll_deg": 0, "shot_size": "景别", "position": "摄影师位置与看向",
+        "camera": {"lens_mm": "数字，按画面目标选择", "projection": "rectilinear或fisheye，按用户意图",
+                   "distance_m": "数字，距强调的前景平面", "height_m": "数字，距地面",
+                   "pitch_deg": "数字，真实光轴正仰负俯", "roll_deg": "数字，照片内部横滚", "shot_size": "景别", "position": "摄影师位置与看向",
                    "visible_geometry": "近远尺度与上下平面"},
         "composition": "画框关系与裁切", "wardrobe_visibility": "本格衣物可见范围",
     }
@@ -88,12 +90,15 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
               "campaign_bible": {"identity": "面部发型关键特征", "wardrobe": "实际衣物与关键配饰",
                                  "environment": "共享地点", "physical_light": "世界空间物理光源",
                                  "photographic_surface": "色彩/胶片或数字表面", "axis_map": "运动与视线方向",
-                                 "camera_intensity": 4},
+                                 "camera_intensity": camera_direction(options).get("expression_level", 4)},
               "shot_cards": [output]}
     system = PLANNER_SYSTEM + "\n" + IMAGE_DESIGN_RULES
-    if bold_direction_active(options):
+    if camera_direction(options):
+        system += "\n" + CAMERA_GEOMETRY_RULES
+    elif bold_direction_active(options):
         system += "\n" + CAMERA_DESIGN_RULES
     system += "\n已完成的本次情境与参考事实：" + json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+    system += "\n" + camera_intent_rules(options)
     message = (f"交付恰好{count}个shot_cards，每个输出恰好{panels}格，输出及格内index均从1连续编号。"
                "单幅不嵌套panel_cards，多格必须使用panel_cards。保持一次联合设计，不输出render_prompt、风险自评分或每格重复的公共设定。"
                "camera.perspective_effect无需另写，其可见结果统一写入visible_geometry；特殊光线或慢门如确有必要，可额外写lighting/capture_method，否则省略。"
@@ -105,7 +110,7 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
                + ("\n用户开启的研究摘要：" + str(options["search_context"]) if options.get("search_context") else "")
                + "\nJSON结构：" + json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
     series_size = panels if panels > 1 else count
-    if bold_direction_active(options) and series_size >= 4:
+    if not camera_direction(options) and bold_direction_active(options) and series_size >= 4:
         message = (f"本次机位数量请准确核对：{'每张拼图' if panels > 1 else '整组独立图片'}共{series_size}格，"
                    f"至少{(series_size+1)//2}格空间突破，其中至少{(series_size+2)//3}格真实强俯仰；不能向下取整。\n" + message)
     if len(message) > 18000:

@@ -6,10 +6,11 @@ import re
 from typing import Any
 from .lookbook_photography import CREATIVE_DIRECTION
 from .lookbook_creativity import IMAGE_DESIGN_RULES, validate_image_designs
-from .lookbook_camera import CAMERA_DESIGN_RULES, camera_execution, validate_camera_designs
+from .lookbook_camera import CAMERA_DESIGN_RULES, CAMERA_GEOMETRY_RULES, camera_execution, validate_camera_designs
+from .lookbook_camera_intent import camera_direction, camera_intent_rules, normalize_camera_direction
 
 STORY_VERSION = "lookbook-editorial-story-v5"
-DIRECTING_REVISION = "editorial-compact-camera-v6"
+DIRECTING_REVISION = "editorial-user-camera-v7"
 REFERENCE_LIMIT = 14  # 与现有图片路由及通用参考契约一致；解析不能静默截为12张。
 
 STORY_SYSTEM = """你是 Lookbook 时尚创意总监。这是第一次独立会话，只综合参考图片并确定故事与立意，下一次会话才编写生图分镜。
@@ -70,7 +71,7 @@ def product_direction(options: dict) -> dict:
 
 
 def requested_optics(options: dict) -> set[str]:
-    # 只识别明确正向要求；创意选型仍交给看过参考图的模型。
+    # 只供没有语义交接的旧方案兼容；正常两阶段由视觉模型理解完整语境。
     text = str(options.get("instruction") or "")
     choices = set()
     for clause in re.split(r"[，,。;；\n]|但是|但|而是|\bbut\b", text, flags=re.I):
@@ -94,12 +95,21 @@ def workflow_defaults(options: dict) -> dict:
 
 def effective_optics(options: dict) -> set[str]:
     # 默认大胆表达不等于用户指定广角；模型可自主选择任何合适的光学方法。
+    direction = camera_direction(options)
+    if direction:
+        # source=user表示视觉目标来自用户，不代表模型选择的焦段就是用户指定。
+        # 语义方案由完整原文/约束与看图终审负责，不再转换成旧的关键词配额。
+        return set()
     return requested_optics(options)
 
 
 def bold_direction_active(options: dict) -> bool:
     if options.get("lookbook_bold_editorial") is not True:
         return False
+    direction = camera_direction(options)
+    if direction:
+        # 语义理解中的限制必须有用户原文证据，自动提案不可关闭默认检查。
+        return not (direction["source"] == "user" and (direction["expression_level"] <= 2 or direction["spatial_freedom"] != "open"))
     text = str(options.get("instruction") or "")
     constraint = (options.get("lookbook_story") or {}).get("camera_constraints") or {}
     quote = str(constraint.get("quote") or "").strip()
@@ -199,6 +209,8 @@ def normalize_story(data: Any, reference_count: int) -> dict:
     if not isinstance(extensions, list) or len(extensions) > 12:
         raise ValueError("Lookbook 创作扩展格式无效")
     result["creative_extensions"] = [_text(v, "creative_extensions", 800) for v in extensions]
+    if direction := normalize_camera_direction(data.get("camera_direction")):
+        result["camera_direction"] = direction
     result["ad_brief"] = (f"《{result['title']}》\n\n故事：{result['story']}\n\n立意：{result['intent']}"
                           f"\n\n服装展示：{'；'.join(result['wardrobe']['coverage'])}"
                           f"\n\n摄影意图：{result['camera_intent']}")
@@ -275,7 +287,7 @@ def validate_story_shots(cards: list[dict], options: dict) -> list[dict]:
             raise ValueError("Lookbook 出现重复动作、表情与构图组合；仅改机位编号不算新镜头")
         signatures.add(signature)
     optics = effective_optics(options)
-    if optics:
+    if optics and not camera_direction(options):
         wide_count = fisheye_count = 0
         for shot in shots:
             camera = shot["camera"]
@@ -312,7 +324,8 @@ def validate_story_shots(cards: list[dict], options: dict) -> list[dict]:
     # 每张拼图单独验收，不能借另一张输出的大胆机位掩盖本张平拍。
     groups = [card["panel_cards"] for card in cards] if expected > 1 else [shots]
     for group in groups:
-        validate_camera_designs(group, enabled=bold_direction_active(options))
+        semantic = bool(camera_direction(options))
+        validate_camera_designs(group, enabled=semantic or bold_direction_active(options), check_diversity=not semantic)
     return [{**card, "lookbook_story_version": STORY_VERSION, "product_direction": product,
              "bold_editorial": bold_direction_active(options)} for card in cards]
 
@@ -354,10 +367,15 @@ def generation_brief(options: dict) -> str:
     story = options.get("lookbook_story") or {}
     if story.get("version") != STORY_VERSION:
         return effective_brief(options)
+    if camera_direction(options):
+        # 分镜阶段可重构自动概念；最终不能再用旧概念/旧摄影意图覆盖实际分镜。
+        return ("用户要求：" + str(options.get("instruction") or "依据参考发挥")
+                + "\n" + camera_intent_rules(options, stage="generation"))
     return ("用户要求：" + str(options.get("instruction") or "依据参考发挥")
             + "\n《" + story["title"] + "》意图：" + story["intent"]
             + "\n视觉命题：" + json.dumps(story.get("creative_concept") or {}, ensure_ascii=False)
-            + "\n本次摄影意图：" + story["camera_intent"])
+            + "\n本次摄影意图：" + story["camera_intent"]
+            + "\n" + camera_intent_rules(options, stage="generation"))
 
 
 def editorial_generation_prompt(brief: str, bible: Any, card: dict, labels: list, layout: dict) -> str:
@@ -438,7 +456,8 @@ def editorial_planning_message(snapshot: dict, layout: dict) -> str:
         f"\n交付恰好{int(snapshot.get('count') or 1)}个shot_cards。"
         + panel_planning_rules(layout)
         + "\n" + IMAGE_DESIGN_RULES
-        + ("\n" + CAMERA_DESIGN_RULES if bold_direction_active(options) else "")
+        + ("\n" + CAMERA_GEOMETRY_RULES if camera_direction(options) else "\n" + CAMERA_DESIGN_RULES if bold_direction_active(options) else "")
+        + "\n" + camera_intent_rules(options)
         + "\n每字段一句短而明确的视觉描述；公共规则仅在campaign_bible写一次。"
         + "\n用户原始需求：" + str(options.get("instruction") or "空，依据图片发挥")
         + "\n第一轮情境（自动动作可重新导演）：" + effective_brief(options)

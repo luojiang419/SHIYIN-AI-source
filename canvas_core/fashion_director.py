@@ -13,10 +13,11 @@ import sys
 from typing import Any
 from .lookbook_brief import effective_brief, STORY_VERSION, bold_direction_active
 from .lookbook_creativity import IMAGE_DESIGN_RULES
-from .lookbook_camera import CAMERA_DESIGN_RULES
+from .lookbook_camera import CAMERA_DESIGN_RULES, CAMERA_GEOMETRY_RULES
+from .lookbook_camera_intent import camera_direction, camera_intent_rules
 
 STYLE_ID = "fashion-advertising"
-DIRECTOR_VERSION = "fashion-director-1.2-compact-5"
+DIRECTOR_VERSION = "fashion-director-1.2-user-camera-6"
 SKILL_RELATIVE_PATH = Path("skills/fashion-editorial-sequence-director/SKILL.md")
 
 
@@ -98,7 +99,8 @@ def planning_message(snapshot: dict, layout: dict) -> str:
         "完整应用以下导演技能。只返回严格 JSON，先做联合镜头设计和分层自检，再输出可执行方案。\n"
         + DIRECTOR_EXECUTION
         + "\n" + IMAGE_DESIGN_RULES
-        + ("\n" + CAMERA_DESIGN_RULES if bold_direction_active(options) else "")
+        + ("\n" + CAMERA_GEOMETRY_RULES if camera_direction(options) else "\n" + CAMERA_DESIGN_RULES if bold_direction_active(options) else "")
+        + "\n" + camera_intent_rules(options)
         + "\n原创摄影执行优先于技能中的常规覆盖示例。每格先给出image_design，再选择摄影参数。不要把九格拍成门洞前的正侧背展示。不要把商品覆盖率误读为每格完整展示；允许大胆裁切、遮挡、坐卧、运动或静止的形体设计，按概念选择。"
         + f"\n交付数量：{outputs} 个输出，每个输出恰好 {panels} 个 panel_cards。"
         + "shot_cards 的 index 按输出编号；每个 panel_cards 内部 index 从 1 连续编号。"

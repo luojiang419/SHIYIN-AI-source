@@ -2,7 +2,7 @@
 
 这是 SHIYIN-AI 图片生成节点使用的本地兼容规范。它负责把用户的自然语言需求和参考图证据编译为目标图片模型更容易执行的提示词。
 
-SHIYIN-AI 的所有图片生成节点统一按照 Nano Banana Pro 的自然语言提示词规范编译，不根据平台名称切换为 GPT Image、Seedream、FLUX 或其他图片模型 profile。平台只负责图片 API 传输，节点的规范化目标固定为 Nano Banana Pro。
+SHIYIN-AI 的图片生成节点默认按照 Nano Banana Pro 的自然语言提示词规范编译。选择 Qwen Image 2.1 时自动使用 `qwen-image-2.1/SKILL.md` 的文生图/编辑专用规范；其他模型保持原有默认行为。平台负责图片 API 传输，适配不改变用户所选模型。
 
 ## 硬约束
 

@@ -1,8 +1,19 @@
 {
   "schema_version": 1,
-  "registry_version": "2026.09.01",
+  "registry_version": "2026.10.15",
   "default_profile": "nano-banana-gemini-image",
   "profiles": [
+    {
+      "id": "qwen-image-2.1",
+      "label": "Qwen Image 2.1 官方重写规范适配",
+      "match": ["qwen-image-2.1"],
+      "prompt_style": "task_specific_natural_language",
+      "reference_style": "ordered_image_tags",
+      "negative_support": false,
+      "max_chars": 11500,
+      "source_status": "official_guidance_adapted",
+      "source_note": "依据QwenLM官方prompt_rewrite的T2I/Edit规范编写本地适配；未加载官方PE模型权重。"
+    },
     {
       "id": "gpt-image",
       "label": "GPT Image natural-language profile",

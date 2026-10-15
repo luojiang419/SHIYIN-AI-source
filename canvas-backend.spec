@@ -29,6 +29,7 @@ a = Analysis(
         ("canvas_core/video_depth_runtime_manifest.json", "canvas_core"),
         ("canvas_core/atlas/templates", "canvas_core/atlas/templates"),
         ("skills/fashion-editorial-sequence-director", "skills/fashion-editorial-sequence-director"),
+        ("skills/image-prompt-polish", "skills/image-prompt-polish"),
         ("skills/linkfox-expert-aigc-videogen-image-to-video", "skills/linkfox-expert-aigc-videogen-image-to-video"),
     ],
     hiddenimports=hiddenimports,

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from PIL import Image
 
 
 class LocalQwenImageProviderTests(unittest.TestCase):
@@ -160,7 +161,7 @@ class LocalQwenImageProviderTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             image_path = Path(temporary) / "reference.png"
-            image_path.write_bytes(b"test image bytes")
+            Image.new("RGB", (512, 512), "white").save(image_path)
             with patch.object(self.main, "get_api_provider", return_value=provider), \
                  patch.object(self.main, "output_file_from_url", return_value=str(image_path)), \
                  patch.object(self.main.httpx, "AsyncClient", side_effect=client_factory), \

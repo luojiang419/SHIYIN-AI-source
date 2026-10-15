@@ -60,6 +60,11 @@ from canvas_core.api_config_backup import (
 )
 from canvas_core.universal_photography import MATERIAL_IN_SCENE, build_universal_photography_contract
 from canvas_core.runtime import RUNTIME_OPTIONS, request_shutdown, run_uvicorn
+from canvas_core.qwen_image_prompt import (
+    is_qwen21, align_reference_canvas as qwen_align_reference_canvas,
+    lookbook_prompt as qwen_lookbook_prompt, compile_optimizer_prompt as qwen_compile_optimizer_prompt,
+    local_edit_request_size as qwen_local_edit_size, restore_requested_size as qwen_restore_requested_size,
+)
 from canvas_core.storage_bootstrap import (
     ACCOUNT_STORE,
     ACCOUNT_STORAGE,
@@ -13470,10 +13475,12 @@ async def generate_ai_image(
     image_request_mode = effective_image_request_mode(provider, model)
     request_timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0) if (is_gpt2 or is_apimart or image_request_mode == "openai-json") else AI_REQUEST_TIMEOUT
     local_qwen = is_local_qwen_image_provider(provider)
+    qwen_canvas_aligned = False
+    qwen_request_size = qwen_local_edit_size(size) if local_qwen and is_qwen21(model) and image_refs and not mask_refs else size
     async with httpx.AsyncClient(timeout=request_timeout, trust_env=not local_qwen) as client:
         response = None
         async def post_openai_edits(edit_files=None):
-            data = {"model": model, "prompt": prompt, "size": size}
+            data = {"model": model, "prompt": prompt, "size": qwen_request_size}
             if local_qwen:
                 data["response_format"] = "b64_json"
             if quality:
@@ -13528,9 +13535,15 @@ async def generate_ai_image(
                     path = output_file_from_url(ref.get("url", ""))
                     if not path:
                         continue
-                    fh = open(path, "rb")
+                    aligned = qwen_align_reference_canvas(path, size) if local_qwen and is_qwen21(model) and not files and not mask_refs else None
+                    if aligned is not None:
+                        fh = BytesIO(aligned)
+                        qwen_canvas_aligned = True
+                        prompt = "在完整目标画布内执行以下编辑。<image1>四周的边缘延展只用于画布对齐，用本次任务要求的场景连续内容替换这些延展，从左到右、从上到下铺满成品，没有空白边或相纸边框。主体景别及修改和保留范围严格服从以下要求。\n" + prompt
+                    else:
+                        fh = open(path, "rb")
                     opened.append(fh)
-                    files.append(("image", (os.path.basename(path), fh, content_type_for_path(path))))
+                    files.append(("image", ("qwen_canvas_reference.png" if aligned is not None else os.path.basename(path), fh, "image/png" if aligned is not None else content_type_for_path(path))))
                 if mask_refs:
                     mask_path = output_file_from_url(mask_refs[0].get("url", ""))
                     if mask_path:
@@ -13587,6 +13600,12 @@ async def generate_ai_image(
                 response = await post_openai_edits()
         response.raise_for_status()
         raw = response.json()
+        if is_qwen21(model) and isinstance(raw, dict):
+            if qwen_request_size != size:
+                qwen_restore_requested_size(raw, size)
+            raw["qwen_prompt_adaptation"] = {"profile_id": "qwen-image-2.1", "submitted_prompt": prompt,
+                                             "reference_canvas_aligned": qwen_canvas_aligned, "requested_size": size,
+                                             "api_request_size": qwen_request_size}
         try:
             return extract_image(raw), raw
         except HTTPException:
@@ -17843,7 +17862,10 @@ async def execute_ai_image_batch(
             local_url = await save_ai_image_to_output(item, prefix=prefix, enterprise_filename=enterprise_filename)
             if local_url:
                 local_urls.append(local_url)
-                local_items.append(image_output_meta(local_url, item))
+                metadata = image_output_meta(local_url, item)
+                if isinstance(raw_item, dict) and raw_item.get("qwen_prompt_adaptation"):
+                    metadata["qwen_prompt_adaptation"] = raw_item["qwen_prompt_adaptation"]
+                local_items.append(metadata)
         return index, local_urls, local_items, raw_item
 
     try:
@@ -18723,7 +18745,8 @@ def configured_ecommerce_vision_route(providers: Optional[List[Dict[str, Any]]] 
 
 
 def image_prompt_profile(provider_id: str = "", model: str = "") -> Dict[str, Any]:
-    """读取图片节点固定使用的 Nano Banana Pro prompt profile。"""
+    """Qwen 2.1使用专用规范，其余模型保留已有默认规范。"""
+    profile_id = "qwen-image-2.1" if is_qwen21(model) else IMAGE_PROMPT_FIXED_PROFILE_ID
     fallback = {
         "id": IMAGE_PROMPT_FIXED_PROFILE_ID,
         "label": "Nano Banana Pro image profile",
@@ -18734,13 +18757,19 @@ def image_prompt_profile(provider_id: str = "", model: str = "") -> Dict[str, An
         "source_status": "compatibility_profile",
         "source_note": "All SHIYIN-AI image nodes use the Nano Banana Pro natural-language compatibility profile.",
     }
+    if is_qwen21(model):
+        fallback.update({"id": profile_id, "label": "Qwen Image 2.1 官方重写规范适配", "max_chars": 11500,
+                         "source_status": "official_guidance_adapted", "source_note": "文生图使用成品描述；参考编辑使用明确操作与原顺序<image1>引用；保留用户构图要求。"})
     try:
-        with open(IMAGE_PROMPT_SKILL_REGISTRY, "r", encoding="utf-8") as handle:
+        registry_path = IMAGE_PROMPT_SKILL_REGISTRY
+        if not os.path.isfile(registry_path):
+            registry_path = os.path.join(getattr(sys, "_MEIPASS", PROJECT_MODULE_DIR), "skills", "image-prompt-polish", "registry.json")
+        with open(registry_path, "r", encoding="utf-8") as handle:
             registry = json.load(handle)
         profiles = registry.get("profiles") if isinstance(registry, dict) else []
         selected = next((
             item for item in profiles or []
-            if isinstance(item, dict) and item.get("id") == IMAGE_PROMPT_FIXED_PROFILE_ID
+            if isinstance(item, dict) and item.get("id") == profile_id
         ), None)
         if isinstance(selected, dict):
             return {**fallback, **selected, "registry_version": str(registry.get("registry_version") or IMAGE_PROMPT_PROFILE_VERSION)}
@@ -18749,9 +18778,12 @@ def image_prompt_profile(provider_id: str = "", model: str = "") -> Dict[str, An
     return {**fallback, "registry_version": IMAGE_PROMPT_PROFILE_VERSION}
 
 
-def image_prompt_skill_text() -> str:
+def image_prompt_skill_text(profile=None) -> str:
     try:
-        with open(IMAGE_PROMPT_SKILL_FILE, "r", encoding="utf-8") as handle:
+        path = os.path.join(IMAGE_PROMPT_SKILL_DIR, "qwen-image-2.1", "SKILL.md") if (profile or {}).get("id") == "qwen-image-2.1" else IMAGE_PROMPT_SKILL_FILE
+        if not os.path.isfile(path) and (profile or {}).get("id") == "qwen-image-2.1":
+            path = os.path.join(getattr(sys, "_MEIPASS", PROJECT_MODULE_DIR), "skills", "image-prompt-polish", "qwen-image-2.1", "SKILL.md")
+        with open(path, "r", encoding="utf-8") as handle:
             return handle.read().strip()
     except OSError as exc:
         print(f"[image-prompt] skill load failed: {type(exc).__name__}")
@@ -18903,6 +18935,11 @@ def compile_image_prompt(
     profile: Dict[str, Any],
 ) -> str:
     """将视觉模型的结构化证据编译为目标图片模型的自然语言 prompt。"""
+    if profile.get("id") == "qwen-image-2.1":
+        result = qwen_compile_optimizer_prompt(original_prompt, analysis, references)
+        if len(result) > int(profile.get("max_chars") or 11500):
+            raise ValueError("Qwen 2.1优化提示词超过长度上限，请减少重复描述")
+        return result
     subject = _image_prompt_field(analysis.get("subject") or analysis.get("subjects"))
     action = _image_prompt_field(analysis.get("action"))
     subject_action = "；".join(value for value in (subject, action) if value)
@@ -18976,7 +19013,7 @@ async def optimize_image_prompt(
         "optimizer_model": transport["model"],
         "web_search": should_search,
     })
-    skill = image_prompt_skill_text()
+    skill = image_prompt_skill_text(profile)
     system = (
         "你是 SHIYIN-AI 的图片提示词优化器。只返回 JSON，不要 Markdown、解释或思考过程。"
         "理解用户原始需求后，在不改变硬约束的基础上做有依据的视觉维度扩展。"
@@ -18984,9 +19021,13 @@ async def optimize_image_prompt(
         "未知信息必须放入 uncertainties，不能猜测不可读文字、品牌、身份或产品细节。"
         "如果用户要求品牌、lookbook、campaign 或顶级时尚视觉，优先输出编辑/广告语境和可迁移的构图、造型、光线与镜头方法，不生成普通电商白底图。"
         "搜索结果仅用于提取高层方法，不能复制具体作品、模特、文案或独特构图。"
-        f"\n当前图片节点统一使用 Nano Banana Pro 提示词规范；上游实际模型：{model or '未知'}；当前本地 profile：{profile.get('id')}。"
+        f"\n目标图片模型：{model or '未知'}；使用对应本地 profile：{profile.get('id')}。"
         f"\n本地图片提示词规范：{skill or profile.get('source_note') or ''}"
-        "\n返回字段：intent_summary、subject、action、environment、composition、camera_lighting、style_context、text_requirements、negative_constraints、reference_map、uncertainties。"
+        + ("\n按Qwen官方编辑规范返回JSON：rewritten_prompt、wh_ratio、ratio_follow。当前有参考图，输出明确编辑指令并使用<image1>等原顺序引用；保持用户语言，比例由节点参数决定，不得自行改画幅。"
+           if profile.get("id") == "qwen-image-2.1" and references else
+           "\n按Qwen官方文生图规范返回JSON：rewritten_prompt、wh_ratio。用英文自然语言描述成品画面，画中文字保持用户原文；比例由节点参数决定，不把像素或比例写进描述。"
+           if profile.get("id") == "qwen-image-2.1" else
+           "\n返回字段：intent_summary、subject、action、environment、composition、camera_lighting、style_context、text_requirements、negative_constraints、reference_map、uncertainties。")
     )
     context = prompt_context if isinstance(prompt_context, dict) else {}
     user_text = (
@@ -19973,6 +20014,8 @@ async def execute_lookbook_story_batch(
             if len(card_refs) < max_reference_images:
                 card_refs.extend(anchor_refs[:max(0, max_reference_images - len(card_refs))])
         current_prompt = prompts[index - 1] + lookbook_scene_reference_package_prompt(card_refs)
+        if is_qwen21(route["model"]):
+            current_prompt = qwen_lookbook_prompt(snapshot, card, card_refs)
         last_error = ""
         for attempt in range(LOOKBOOK_STORY_MAX_RETRIES + 1):
             try:
@@ -20054,6 +20097,8 @@ async def execute_lookbook_story_batch(
             [f"参考 {i} [{ref.get('lookbook_role') or ref.get('reference_type') or '参考素材'}]" for i, ref in enumerate(refs, 1)],
             layout_intent=master_layout,
         )
+        if is_qwen21(route["model"]):
+            master_prompt = qwen_lookbook_prompt({**snapshot, "options": {**options, "lookbook_layout_intent": master_layout}}, master_card, refs)
         if rows * columns > count:
             master_prompt += f" Internal planning sheet only: the last {rows * columns - count} unused grid cells are plain neutral, never invent additional photographs."
         master_settings = resolve_ecommerce_generation_settings(1024, 1024, "standard", master_layout["output_aspect_ratio"], snapshot.get("resolution") or "2k", snapshot["quality"], 1)
@@ -21339,6 +21384,12 @@ async def analyze_lookbook_outputs(snapshot: Dict[str, Any], images: List[str]) 
             + "score 0–100，达到 82 且无弱图才通过。仅修复失败层，不消除用户要求的摄影风格。"
         )
         request.message = "请对照参考图逐格验收待检查的输出，只返回要求的 JSON。"
+    if is_qwen21(snapshot.get("model") or ""):
+        request.system_prompt += (
+            "\nQwen人物构图硬验收：逐格对照实际镜头计划。全身镜头必须完整包含头顶、脸部和鞋底，"
+            "任何意外裁头、裁脸或裁脚都必须列入weak_indices，passed=false，score不得达到82；"
+            "不能因为衣服、光线或质感优秀而放过裁切错误。用户明确要求的背面、遮脸、局部特写按其计划验收，不能强制改成正面全身。"
+        )
     try:
         quality_timeout = max(LOOKBOOK_QUALITY_TIMEOUT_SECONDS, 180) if is_fashion_director(options) else LOOKBOOK_QUALITY_TIMEOUT_SECONDS
         result = await asyncio.wait_for(canvas_llm(request), timeout=quality_timeout)
@@ -22178,7 +22229,7 @@ async def execute_ecommerce_task(task_id: str, snapshot: Dict[str, Any]):
                     "garment_analysis": garment_analysis,
                     "universal_analysis": universal_analysis,
                     "lookbook_quality": lookbook_quality,
-                    "lookbook_generation_prompts": generation_prompts,
+                    "lookbook_generation_prompts": [item["qwen_prompt_adaptation"]["submitted_prompt"] for item in batch["image_items"] if item.get("qwen_prompt_adaptation")] or generation_prompts,
                     "upstream_task_id": extract_task_id(raw) if isinstance(raw, dict) else None,
                     "request_id": raw.get("id") if isinstance(raw, dict) else None,
                     "generation_started_at": batch["generation_started_at"],

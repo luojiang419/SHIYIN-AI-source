@@ -11137,6 +11137,20 @@ function syncEcommerceLookbookStory(taskId,task){
     scheduleSave();
     return true;
 }
+function ecommerceLookbookTotalRunMs(task, result=task?.result){
+    const start = Number(task?.created_at);
+    const end = Number(task?.status === 'succeeded' ? task.updated_at : result?.generation_completed_at || result?.timestamp);
+    // 任务时间覆盖排队、故事、分镜、生图与质检；单图API时间不能代替此值。
+    return Number.isFinite(start) && start > 0 && Number.isFinite(end) && end > start ? (end - start) * 1000 : 0;
+}
+function ecommerceLookbookTimedItem(source, totalRunMs, fallbackRunMs=0){
+    const item = source && typeof source === 'object' ? source : {url:source};
+    const imageRunMs = Number(item.generation_elapsed_seconds || 0) * 1000 || Number(item.lookbookImageRunMs)
+        || (item.lookbookTotalRunMs ? 0 : outputGenerationRunMs(item));
+    return {...item, runMs:totalRunMs || Number(item.lookbookTotalRunMs) || imageRunMs || outputGenerationRunMs(item) || fallbackRunMs,
+        ...(totalRunMs ? {lookbookTotalRunMs:totalRunMs} : {}),
+        ...(imageRunMs > 0 ? {lookbookImageRunMs:imageRunMs} : {})};
+}
 function syncEcommerceLookbookPartial(taskId, task){
     const found = findPendingTask(taskId);
     const partial = ecommerceLookbookPartialResult(task) || task?.result;
@@ -11145,6 +11159,7 @@ function syncEcommerceLookbookPartial(taskId, task){
     const out = found.out;
     const rawItems = Array.isArray(partial.image_items) ? partial.image_items : [];
     const rawImages = Array.isArray(partial.images) ? partial.images : [];
+    const totalRunMs = ecommerceLookbookTotalRunMs(task, partial);
     const entries = (rawItems.length ? rawItems : rawImages.map((url,index) => ({url,shot_index:index + 1})))
         .map((item,index) => {
             const source = item && typeof item === 'object' ? item : {url:item};
@@ -11152,8 +11167,8 @@ function syncEcommerceLookbookPartial(taskId, task){
             if(!url) return null;
             const shotIndex = Number(source.shot_index ?? source.shotIndex ?? index + 1);
             const existing = (out.images || []).find(item => item?.lookbookTaskId === String(taskId) && outputUrlValue(item) === url);
-            const runMs = outputGenerationRunMs(source) || outputGenerationRunMs(existing) || Math.max(1, nowMs() - Number(pending.startedAt || nowMs()));
-            return {...source, url, kind:'image', viewed:existing?.viewed || false, runMs, run:existing?.run || pending.run || null, lookbookTaskId:String(taskId), lookbookShotIndex:Number.isFinite(shotIndex) ? shotIndex : index + 1};
+            const timed = ecommerceLookbookTimedItem({...existing, ...source}, totalRunMs, Math.max(1, nowMs() - Number(pending.startedAt || nowMs())));
+            return {...timed, url, kind:'image', viewed:existing?.viewed || false, run:existing?.run || pending.run || null, lookbookTaskId:String(taskId), lookbookShotIndex:Number.isFinite(shotIndex) ? shotIndex : index + 1};
         }).filter(Boolean);
     if(!entries.length) return false;
     const groupId = pending.lookbookGroupId || pending.id;
@@ -11217,7 +11232,8 @@ function completeEcommerceLookbookTask(taskId, task){
     const found = findPendingTask(taskId);
     if(!found) return;
     const {out,pending} = found;
-    const images = ecommerceTaskImages(task);
+    const totalRunMs = ecommerceLookbookTotalRunMs(task);
+    const images = ecommerceTaskImages(task).map(item => ecommerceLookbookTimedItem(item, totalRunMs));
     const node = nodes.find(item => item.id === pending.run?.node?.id && item.type === 'lookbook');
     syncEcommerceLookbookStory(taskId,task);
     if(!images.length){
@@ -11225,7 +11241,7 @@ function completeEcommerceLookbookTask(taskId, task){
         return;
     }
     syncEcommerceLookbookPartial(taskId, task);
-    const meta = {runMs:nowMs() - Number(pending.startedAt || nowMs()), run:pending.run || {}};
+    const meta = {runMs:totalRunMs || nowMs() - Number(pending.startedAt || nowMs()), run:pending.run || {}};
     meta.run.request = task?.request || task?.result?.request || {};
     const groupId = pending.lookbookGroupId || pending.id;
     out._pending = (out._pending || []).filter(item => item.lookbookGroupId !== groupId && item.id !== pending.id);
@@ -19988,7 +20004,10 @@ function renderOutputMedia(item, useGridLayout=false){
     const grid = useGridLayout ? (meta.grid || null) : null;
     const gridStyle = gridOutputItemStyle(grid);
     const runMs = outputGenerationRunMs(meta);
-    const timePill = runMs ? `<span class="output-time-pill" title="生成耗时">${formatRunDuration(runMs)}</span>` : '';
+    const durationTitle = meta.lookbookTotalRunMs
+        ? `总耗时（含排队、故事、分镜、生成和质检）${meta.lookbookImageRunMs ? `；本图生图耗时 ${formatRunDuration(meta.lookbookImageRunMs)}` : ''}`
+        : '生成耗时';
+    const timePill = runMs ? `<span class="output-time-pill" title="${escapeAttr(durationTitle)}">${formatRunDuration(runMs)}</span>` : '';
     if(isMissingAssetUrl(url)){
         return `<div class="output-img-wrap" data-output-url="${safe}" data-missing-url="${safe}"${gridStyle}>${missingAssetHtml(url, true)}${timePill}<button class="output-del" title="${tr('common.delete')}">×</button></div>`;
     }
@@ -20094,6 +20113,8 @@ function appendOutputImages(out, images, compareRef, metas=[], layout=null){
         if(source.storyboardBatchId){ item.storyboardBatchId=source.storyboardBatchId; item.storyboardIndex=Number(source.storyboardIndex)||0; }
         if(source.lookbookTaskId) item.lookbookTaskId = String(source.lookbookTaskId);
         if(source.lookbookShotIndex != null) item.lookbookShotIndex = Number(source.lookbookShotIndex);
+        if(source.lookbookTotalRunMs) item.lookbookTotalRunMs = source.lookbookTotalRunMs;
+        if(source.lookbookImageRunMs) item.lookbookImageRunMs = source.lookbookImageRunMs;
         if(source.grid) item.grid = source.grid;
         if(meta.kind) item.kind = meta.kind;
         if(meta.grid) item.grid = meta.grid;

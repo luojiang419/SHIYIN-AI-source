@@ -92,14 +92,41 @@ const path = require('node:path');
         assert.equal(timing.final,12500);
         assert.equal(timing.domDuration,'13s');
         assert.deepEqual(await pills.allTextContents(),['2m 32s','1m 05s','13s']);
+        // 复现用户10m46总等待却显示1m26：服务端时间须覆盖分镜与质检，且不受页面计时重置影响。
+        const totalTiming = await page.evaluate(() => {
+            const output=nodes.find(n=>n.id==='timing-output');
+            output._pending=[{id:'total-pending',canvasTaskId:'total-lookbook',canvasTaskType:'ecommerce-lookbook',lookbookGroupId:'total-group',lookbookSlotIndex:1,lookbookTotal:1,startedAt:nowMs()-1000,run:{node:{id:'missing'}}}];
+            const created=1792035341.0508049;
+            const result={images:['/fixture.png?total=1'],image_items:[{url:'/fixture.png?total=1',shot_index:1,generation_elapsed_seconds:85.766}],candidate_total:1,generation_completed_at:created+595.128};
+            const task={status:'running',created_at:created,partial_result:result};
+            syncEcommerceLookbookPartial('total-lookbook',task);render();
+            const first=output.images.find(i=>i.lookbookTaskId==='total-lookbook').runMs;
+            output._pending[0].startedAt-=60000;
+            syncEcommerceLookbookPartial('total-lookbook',task);
+            const repeated=output.images.find(i=>i.lookbookTaskId==='total-lookbook').runMs;
+            completeEcommerceLookbookTask('total-lookbook',{status:'succeeded',created_at:created,updated_at:created+646.1903,result});
+            const item=output.images.find(i=>i.lookbookTaskId==='total-lookbook');
+            const pill=document.querySelector('[data-output-url="/fixture.png?total=1"] .output-time-pill');
+            // 输出转接复制也必须保留两种耗时口径。
+            const copy={images:[]};appendOutputImages(copy,[item]);
+            return {first,repeated,final:item.runMs,image:item.lookbookImageRunMs,text:pill.textContent,title:pill.title,copied:copy.images[0]};
+        });
+        assert.equal(totalTiming.first,totalTiming.repeated);
+        assert.ok(Math.abs(totalTiming.final-646190.3)<1);
+        assert.equal(totalTiming.image,85766);
+        assert.equal(totalTiming.text,'10m 46s');
+        assert.match(totalTiming.title,/总耗时.*本图生图耗时 1m 26s/);
+        assert.equal(totalTiming.copied.lookbookTotalRunMs,totalTiming.final);
+        assert.equal(totalTiming.copied.lookbookImageRunMs,85766);
         await page.evaluate(()=>saveCanvas());
         await page.reload();
         await page.waitForSelector('[data-id="timing-output"] .output-time-pill');
-        assert.deepEqual(await pills.allTextContents(),['2m 32s','1m 05s','13s']);
+        assert.deepEqual(await pills.allTextContents(),['2m 32s','1m 05s','13s','10m 46s']);
+        assert.match(await pills.last().getAttribute('title'),/总耗时.*本图生图耗时 1m 26s/);
         assert.equal(await page.evaluate(id=>connections.find(c=>c.to===id)?.inputRole,createdId),'reference-video');
         await page.screenshot({path:path.join(out,'output-timing-and-reference.png')});
         assert.deepEqual(errors,[]);
-        fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({requests,timing,errors,persistence:true},null,2));
-        console.log(JSON.stringify({requests:requests.length,timing,errors,persistence:true}));
+        fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({requests,timing,totalTiming,errors,persistence:true},null,2));
+        console.log(JSON.stringify({requests:requests.length,timing,totalTiming,errors,persistence:true}));
     } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

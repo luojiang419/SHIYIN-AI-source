@@ -1,6 +1,22 @@
 # SHIYIN AI
 在线 API 图像、视频与对话创作工作台
 
+## 源码与独立开发项目
+
+本仓库同时保存主应用与配套开发项目的源码：
+
+| 项目 | 源码位置 |
+| --- | --- |
+| SHIYIN AI 主应用 | `main.py`、`canvas_core/`、`static/`、`src-tauri/` |
+| Atlas · 重构视界独立项目 | [atlas-reconstruct-vision/](atlas-reconstruct-vision/README.md) |
+| 重构视界主应用集成 | `canvas_core/atlas/`、`static/atlas/` |
+| 深度图片推理与组件管理 | `person_depth_worker/`、`canvas_core/person_depth_*.py`、`canvas_core/depth_*.py` |
+| 独立深度图片调参器 | [tools/depth-map-tuner/](tools/depth-map-tuner/README.md) |
+| 深度视频验证与批量处理工具 | [tools/video-depth-lab/](tools/video-depth-lab/README.md) |
+| 深度视频主应用集成 | `canvas_core/video_depth*.py`、`static/` |
+
+安装、构建与分发脚本位于 `tools/`，测试位于 `tests/` 和各独立项目的测试目录。模型权重、可选运行时、API 密钥、账号数据、日志及本机构建缓存不进入源码仓库；组件按项目说明单独准备。开发任务文档中的阶段状态按各自记录保留，源码同步不代表未完成任务已验收。
+
 ## Windows x64 安装版
 
 当前正式基准：`2.0.7`。[公网下载安装包](https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=installers%2F2.0.7%2FSHIYIN-AI-Setup-2.0.7.exe)；局域网用户可在软件内检查全量更新，旧版手动覆盖安装时请选择原目录。

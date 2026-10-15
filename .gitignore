@@ -20,6 +20,7 @@ generated-images/
 测试/
 packages/
 *.log
+*.log.[0-9]*
 
 # 开发过程档案不进入公开源码仓库
 backup/

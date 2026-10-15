@@ -4,7 +4,7 @@
 下一步：无本任务必需项；当前保持本机服务运行，未发布LAN更新。
 TODO：无。
 最近验证：E的7个相关pytest文件105项通过，G服务30项unittest通过；PyInstaller构建及安装版健康/能力检查通过。普通节点HIGH40步253.256秒；Lookbook HIGH40步采样约378秒，上游整体849.064秒，包含LM Studio显存竞争导致的编码等待。
-branch/commit：E共享分支`feat/canvas-text-node`，本轮代码`f66faa27`；G `fix/native-2k-sampling`，代码`12e2b46`，无remote。最终验收文档提交以Git HEAD为准。E今日同步检查已完成，本轮未push，未发布热更新。
+branch/commit：E在实现时共享分支`feat/canvas-text-node`，验收交付时其他聊天已切到`feat/lookbook-canvas-tutorial`；本轮代码`f66faa27`仍保留于当前历史；G `fix/native-2k-sampling`，代码`12e2b46`，无remote。最终验收文档提交以Git HEAD为准。E今日同步检查已完成，本轮未push，未发布热更新。
 阻塞：无。用户同意后已临时卸载LM Studio的`qwen3.5-9b-vlm`释放约1.9GB显存，未删模型文件和配置。4K仍按原生2K采样后放大；蒙版保留旧约1MP保护路径。
 
 [CODEX_LONG_TASK_CONTINUE_V3]

@@ -12,7 +12,9 @@ const path=require('node:path');
   const page=await browser.newPage({viewport:{width:1440,height:1100}});
   const tasks=new Map();let latest;let count=0;
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  const story={version:process.env.LOOKBOOK_STORY_TEST_VERSION||'lookbook-editorial-story-v3',source_signature:'ui-signature',title:'并肩赴约',ad_brief:'《并肩赴约》\n故事：门口等待同伴，沿台阶走下，在街角并肩同行。\n立意：自然穿着与从等待到同行的松弛情绪。\n服装展示：侧背剪裁、露腰系带结构、走动的面料垂坠。\n摄影意图：门内侧拍、台阶低位、街角侧后观察，机位为服装服务。'};
+  const backendStoryVersion=fs.readFileSync(path.resolve(__dirname,'../../canvas_core/lookbook_brief.py'),'utf8').match(/^STORY_VERSION\s*=\s*"([^"]+)"/m)?.[1];
+  assert.ok(backendStoryVersion,'缺少后端当前故事版本，不能用过期测试版本掩盖回填回归');
+  const story={version:process.env.LOOKBOOK_STORY_TEST_VERSION||backendStoryVersion,source_signature:'ui-signature',title:'并肩赴约',ad_brief:'《并肩赴约》\n故事：门口等待同伴，沿台阶走下，在街角并肩同行。\n立意：自然穿着与从等待到同行的松弛情绪。\n服装展示：侧背剪裁、露腰系带结构、走动的面料垂坠。\n摄影意图：门内侧拍、台阶低位、街角侧后观察，机位为服装服务。'};
   const planning={lookbook_plan:'保留已完成的分镜方案',lookbook_bible:{wardrobe:'原造型'},lookbook_shot_cards:[{index:1,beat:'街角同行'}]};
   await page.route('**/api/ecommerce/tasks',async route=>{
     if(route.request().method()!=='POST')return route.continue();
@@ -114,11 +116,11 @@ const path=require('node:path');
     },story);
     assert.deepEqual(checks,{stale:false,composing:false,applied:true});
     assert.deepEqual(errors,[]);
-    const result={status:'passed',defaultWorkflow:defaults,apiCalls:'mocked; no paid generation',realPersistence:true,backfillWhileFocused:true,failedStageRetainsStory:true,reloadRestoresStory:true,failedGenerationRetainsPlanning:true,retrySubmitsCachedPlanning:true,originalInstructionPreserved:true,editedInputPreserved:true,restoreOriginal:true,staleTaskBlocked:true,compositionBlocked:true,pageErrors:errors};
+    const result={status:'passed',storyVersion:story.version,defaultWorkflow:defaults,apiCalls:'mocked; no paid generation',realPersistence:true,backfillWhileFocused:true,failedStageRetainsStory:true,reloadRestoresStory:true,failedGenerationRetainsPlanning:true,retrySubmitsCachedPlanning:true,originalInstructionPreserved:true,editedInputPreserved:true,restoreOriginal:true,staleTaskBlocked:true,compositionBlocked:true,pageErrors:errors};
     fs.writeFileSync(path.join(output,'verification.json'),JSON.stringify(result,null,2));
     console.log(JSON.stringify(result));
   }catch(error){
-    const state=await page.evaluate(()=>({url:location.href,node:typeof nodes==='undefined'?null:nodes.find(n=>n.id==='wardrobe-lookbook'),versionSupported:String(window.CanvasLookbookNode?.applyStoryResult||'').includes('lookbook-editorial-story-v3')})).catch(()=>null);
+    const state=await page.evaluate(()=>({url:location.href,node:typeof nodes==='undefined'?null:nodes.find(n=>n.id==='wardrobe-lookbook')})).catch(()=>null);
     fs.writeFileSync(path.join(output,'failure.json'),JSON.stringify({error:String(error),pageErrors:errors,state},null,2));
     throw error;
   }finally{await browser.close();}

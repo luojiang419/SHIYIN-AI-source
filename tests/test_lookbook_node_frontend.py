@@ -17,6 +17,50 @@ class LookbookNodeFrontendTests(unittest.TestCase):
         cls.html = (ROOT / "static" / "canvas.html").read_text(encoding="utf-8")
         cls.story = (ROOT / "canvas_core" / "lookbook_story.py").read_text(encoding="utf-8")
 
+    def test_story_backfill_accepts_current_backend_and_compatible_revisions(self):
+        from canvas_core.lookbook_brief import STORY_VERSION
+
+        script = r"""
+const assert = require('node:assert/strict');
+global.window = {};
+global.document = {addEventListener:()=>{}};
+global.localStorage = {getItem:()=>null,setItem:()=>{}};
+require('./static/js/canvas-lookbook-node.js');
+const currentVersion = JSON.parse(process.argv[1]);
+function apply(story, fromRequest=false){
+    const node={lookbookActiveRunId:'run',ecomTaskId:'task',lookbookPrompt:'原始需求',lookbookInputRevision:0};
+    const pending={lookbookGroupId:'run',lookbookPromptAtStart:'原始需求',lookbookInputRevision:0};
+    const options={instruction:'原始需求',lookbook_story:story};
+    const task=fromRequest?{request:{options}}:{options};
+    return {applied:window.CanvasLookbookNode.applyStoryResult(node,'task',task,pending),node};
+}
+const valid={ad_brief:'生成的故事与摄影立意',source_signature:'source-signature'};
+for(const version of ['lookbook-wardrobe-story-v1','lookbook-editorial-story-v2','lookbook-editorial-story-v3','lookbook-editorial-story-v4',currentVersion,'lookbook-editorial-story-v123']){
+    for(const fromRequest of [false,true]){
+        const result=apply({...valid,version},fromRequest);
+        assert.equal(result.applied,true,version);
+        assert.equal(result.node.lookbookPrompt,valid.ad_brief);
+        assert.equal(result.node.lookbookStoryInput,'原始需求');
+    }
+}
+for(const story of [
+    {...valid,version:'unrelated-story-v5'},
+    {...valid,version:'lookbook-editorial-story-v0'},
+    {...valid,version:currentVersion,ad_brief:{}},
+    {...valid,version:currentVersion,ad_brief:' '},
+    {...valid,version:currentVersion,source_signature:''},
+    {...valid,version:currentVersion,source_signature:{}},
+]){
+    const result=apply(story);
+    assert.equal(result.applied,false);
+    assert.equal(result.node.lookbookPrompt,'原始需求');
+}
+"""
+        subprocess.run(
+            ["node", "-e", script, json.dumps(STORY_VERSION)],
+            cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8",
+        )
+
     def test_validated_builtin_presets_are_available(self):
         styles = self.lookbook[self.lookbook.index("const STYLES = ["):self.lookbook.index("];", self.lookbook.index("const STYLES = ["))]
         self.assertEqual(re.findall(r"\{id:'([^']+)'", styles), ["fw-cream-cyan-film", "levis-adaptive-campaign", "standard-advertising", "levis-high-key-color", "levis-black-white", "fashion-advertising"])

@@ -190,7 +190,9 @@
     function applyStoryResult(node,taskId,task,pending){
         const options=task?.options?.lookbook_story ? task.options : (task?.request?.options || {});
         const story=options.lookbook_story;
-        if(!story?.ad_brief || !story.source_signature || !['lookbook-wardrobe-story-v1','lookbook-editorial-story-v2','lookbook-editorial-story-v3','lookbook-editorial-story-v4'].includes(story.version))return false;
+        // 后端版本号也用于创作缓存失效；同一故事显示契约不应随版本递增而被前端拒绝。
+        if(typeof story?.ad_brief!=='string' || !story.ad_brief.trim() || typeof story.source_signature!=='string' || !story.source_signature.trim()
+            || !/^lookbook-(?:wardrobe|editorial)-story-v[1-9]\d*$/.test(story.version||''))return false;
         if(node.lookbookActiveRunId!==pending?.lookbookGroupId || node.ecomTaskId!==taskId)return false;
         if(composingNodes.has(node))return false;
         const alreadyApplied=node.lookbookStoryAppliedTaskId===taskId;

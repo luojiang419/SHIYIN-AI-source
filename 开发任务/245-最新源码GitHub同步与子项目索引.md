@@ -1,10 +1,10 @@
 # 最新源码 GitHub 同步与子项目索引
 
-- 当前状态：源码范围与提交检查通过，准备同步 GitHub 默认分支 `main` 及当前开发分支。
-- 下一步：提交遗漏源码及索引，以非强制方式推送 `main` 和当前开发分支，再核对远程提交 SHA。
-- TODO：GitHub 推送；远程 SHA 与模块文件核验。
-- 最近验证：远程 `main` 为 `07c56d93`，是同步前 HEAD `8d09076c` 的祖先；没有 gitlink 子模块。增量历史 5,372 个文本 blob 的常见密钥特征扫描零命中，5,502 个新增 blob 无超过 50 MiB 的文件；补交 Python/PowerShell 脚本语法和 `git diff --check` 通过。
-- branch/commit：`feat/atlas-local-edit-demo`；同步前 HEAD `8d09076c`。
+- 当前状态：2026-10-16 已将最新源码完整推送至 GitHub `main` 和 `feat/atlas-local-edit-demo`，远程源码树核验通过。
+- 下一步：后续开发继续沿用功能分支，GitHub 默认入口直接提供最新源码。
+- TODO：无开发遗留；本记录的收尾提交随即同步至上述两个分支。
+- 最近验证：两条远程分支均为源码同步提交 `a3d33fc3`；通过 GitHub API 读取该提交的完整源码树，六组项目文件数与本地一致，关键 worker、Rust 入口及局部编辑文件存在。增量历史 5,372 个文本 blob 的常见密钥特征扫描零命中，5,502 个新增 blob 无超过 50 MiB 的文件；补交 Python/PowerShell 脚本语法和 `git diff --check` 通过。
+- branch/commit：`feat/atlas-local-edit-demo`；源码同步提交 `a3d33fc3`，本文件收尾提交可由 Git 日志查询。
 - 阻塞：无。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
@@ -20,3 +20,7 @@ README 增加源码入口，补交工作区原有的 Lookbook 教程构建脚本
 ## 源码覆盖核对
 
 同步前已跟踪文件数：`atlas-reconstruct-vision/` 90，`canvas_core/atlas/` 36，`static/atlas/` 10，`person_depth_worker/` 3，`tools/depth-map-tuner/` 15，`tools/video-depth-lab/` 51。主应用的其他图片、视频、画布、组件管理和发布源码随当前分支完整历史一起推送。敏感信息检查覆盖常见私钥、GitHub、Google、AWS 和 provider key 特征，不宣称能够识别所有未知格式的凭据。
+
+## 推送结果
+
+使用 `git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/feat/atlas-local-edit-demo` 成功快进远程 `main` 并创建功能分支，无 force push。远程默认分支仍为 `main`，仓库保持原有公开属性。`git ls-remote` 验证两条分支 SHA 一致，GitHub API 源码树未截断。此次未重跑各项目的完整功能测试；只检查同步范围、脚本语法、差异格式和远程文件完整性。

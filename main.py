@@ -243,6 +243,7 @@ from canvas_core.pose_calibration import (
 )
 from canvas_core.lookbook_camera import CAMERA_QA as LOOKBOOK_CAMERA_QA
 from canvas_core.lookbook_camera_intent import camera_direction as lookbook_camera_direction, camera_intent_rules as lookbook_camera_intent_rules
+from canvas_core.lookbook_performance import PERFORMANCE_QA as LOOKBOOK_PERFORMANCE_QA
 from canvas_core.lookbook_planner import (
     compact_planning_request, expand_compact_plan, can_patch_plan, patch_message, apply_plan_patch, remove_duplicate_json_closer,
     PLANNER_VERSION as LOOKBOOK_PLANNER_VERSION,
@@ -21530,6 +21531,7 @@ async def analyze_lookbook_outputs(snapshot: Dict[str, Any], images: List[str]) 
                     pass
         request.system_prompt = (
             LOOKBOOK_EDITORIAL_QA + "\n用户原始要求：" + brief
+            + "\n" + LOOKBOOK_PERFORMANCE_QA
             + "\n" + lookbook_camera_intent_rules(options, stage="qa")
             + ("\n节点的默认大胆摄影验收要求：" + LOOKBOOK_DEFAULT_BOLD_DIRECTION + "\n" + LOOKBOOK_CAMERA_QA if lookbook_bold_direction_active(options) and not lookbook_camera_direction(options) else "")
             + "\n用户明确要求的镜头类型（空列表表示自主选型）：" + json.dumps(sorted(lookbook_effective_optics(options)), ensure_ascii=False)
@@ -21554,7 +21556,7 @@ async def analyze_lookbook_outputs(snapshot: Dict[str, Any], images: List[str]) 
                 except (OSError, ValueError):
                     pass
         request.system_prompt = (
-            FASHION_QA + "\n" + LOOKBOOK_EDITORIAL_QA + "\n完整用户需求：" + brief
+            FASHION_QA + "\n" + LOOKBOOK_EDITORIAL_QA + "\n" + LOOKBOOK_PERFORMANCE_QA + "\n完整用户需求：" + brief
             + "\n实际像素元数据（画幅以数值为准，不根据视觉缩略图猜测16:9等比例；上游像素对齐导致的1%以内比例偏差不判为版式失败）："
             + json.dumps(geometry, ensure_ascii=False)
             + "\n联合导演方案：" + json.dumps(options.get("lookbook_bible") or {}, ensure_ascii=False)

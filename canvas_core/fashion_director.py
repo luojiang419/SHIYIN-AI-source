@@ -15,9 +15,10 @@ from .lookbook_brief import effective_brief, STORY_VERSION, bold_direction_activ
 from .lookbook_creativity import IMAGE_DESIGN_RULES
 from .lookbook_camera import CAMERA_DESIGN_RULES, CAMERA_GEOMETRY_RULES
 from .lookbook_camera_intent import camera_direction, camera_intent_rules
+from .lookbook_performance import PERFORMANCE_EXECUTION_RULES, PERFORMANCE_PLANNING_RULES
 
 STYLE_ID = "fashion-advertising"
-DIRECTOR_VERSION = "fashion-director-1.2-user-camera-6"
+DIRECTOR_VERSION = "fashion-director-1.2-performance-7"
 SKILL_RELATIVE_PATH = Path("skills/fashion-editorial-sequence-director/SKILL.md")
 
 
@@ -99,6 +100,7 @@ def planning_message(snapshot: dict, layout: dict) -> str:
         "完整应用以下导演技能。只返回严格 JSON，先做联合镜头设计和分层自检，再输出可执行方案。\n"
         + DIRECTOR_EXECUTION
         + "\n" + IMAGE_DESIGN_RULES
+        + "\n" + PERFORMANCE_PLANNING_RULES
         + ("\n" + CAMERA_GEOMETRY_RULES if camera_direction(options) else "\n" + CAMERA_DESIGN_RULES if bold_direction_active(options) else "")
         + "\n" + camera_intent_rules(options)
         + "\n原创摄影执行优先于技能中的常规覆盖示例。每格先给出image_design，再选择摄影参数。不要把九格拍成门洞前的正侧背展示。不要把商品覆盖率误读为每格完整展示；允许大胆裁切、遮挡、坐卧、运动或静止的形体设计，按概念选择。"
@@ -189,7 +191,7 @@ def generation_prompt(brief: str, bible: Any, card: dict, labels: list[str], lay
             f"in at least {max(1, (len(panels) + 2) // 3)} of this output's photographs; keep the grid separators level. "
             "Use the planned low viewpoints and close perspective decisively. Long strides require clearly separated feet, "
             "shoulder/hip counter-rotation and moving cloth; a standing pose with one heel lifted is not a bold stride. "
-            "Retain elegant relaxed facial emotion and credible anatomy while executing this movement and camera intensity."
+            "Execute the assigned facial reactions and preserve credible anatomy while realizing this movement and camera intensity."
         )
     if layout.get("explicit"):
         delivery = (
@@ -208,6 +210,7 @@ def generation_prompt(brief: str, bible: Any, card: dict, labels: list[str], lay
     return (
         "Create premium photographed fashion campaign imagery following the completed director plan. "
         "Product prominence and exact reference silhouette are essential. Facial emotion and body/camera amplitude are independent. "
+        + "\n" + PERFORMANCE_EXECUTION_RULES
         + "\nUSER BRIEF (creative authority, including product, mood and style): " + brief
         + "\nREFERENCE ORDER AND ROLES: " + json.dumps(labels, ensure_ascii=False)
         + "\nCOMPILED PHOTOGRAPHIC DIRECTION:\n" + str(card["render_prompt"])

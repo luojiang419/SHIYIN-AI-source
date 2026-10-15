@@ -9,6 +9,7 @@ from .lookbook_brief import bold_direction_active, product_direction
 from .lookbook_camera import CAMERA_DESIGN_RULES, CAMERA_GEOMETRY_RULES
 from .lookbook_camera_intent import camera_direction, camera_intent_rules
 from .lookbook_creativity import IMAGE_DESIGN_RULES
+from .lookbook_performance import PERFORMANCE_PLANNING_RULES
 
 PLANNER_VERSION = "lookbook-compact-plan-v1"
 
@@ -74,7 +75,7 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
     panel = {
         "index": 1,
         "image_design": {"visible_idea": "可见画面吸引点", "body_state": "", "frame_pattern": ""},
-        "action_chain": "动作", "micro_expression": "视线与表情", "weight_and_contact": "重心接触与受力",
+        "action_chain": "动作", "micro_expression": "反应缘由与被捕捉的眼眉/嘴颊变化；脸不可见则说明", "weight_and_contact": "重心接触与受力",
         "camera": {"lens_mm": "数字，按画面目标选择", "projection": "rectilinear或fisheye，按用户意图",
                    "distance_m": "数字，距强调的前景平面", "height_m": "数字，距地面",
                    "pitch_deg": "数字，真实光轴正仰负俯", "roll_deg": "数字，照片内部横滚", "shot_size": "景别", "position": "摄影师位置与看向",
@@ -90,6 +91,7 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
               "campaign_bible": {"identity": "面部发型关键特征", "wardrobe": "实际衣物与关键配饰",
                                  "environment": "共享地点", "physical_light": "世界空间物理光源",
                                  "photographic_surface": "色彩/胶片或数字表面", "axis_map": "运动与视线方向",
+                                 "performance_direction": "本次情境的情绪主线与一眼可读的表演峰值；用户无统一中性要求时不能全组微弱反应",
                                  "camera_intensity": camera_direction(options).get("expression_level", 4)},
               "shot_cards": [output]}
     system = PLANNER_SYSTEM + "\n" + IMAGE_DESIGN_RULES
@@ -99,6 +101,7 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
         system += "\n" + CAMERA_DESIGN_RULES
     system += "\n已完成的本次情境与参考事实：" + json.dumps(context, ensure_ascii=False, separators=(",", ":"))
     system += "\n" + camera_intent_rules(options)
+    system += "\n" + PERFORMANCE_PLANNING_RULES
     message = (f"交付恰好{count}个shot_cards，每个输出恰好{panels}格，输出及格内index均从1连续编号。"
                "单幅不嵌套panel_cards，多格必须使用panel_cards。保持一次联合设计，不输出render_prompt、风险自评分或每格重复的公共设定。"
                "camera.perspective_effect无需另写，其可见结果统一写入visible_geometry；特殊光线或慢门如确有必要，可额外写lighting/capture_method，否则省略。"

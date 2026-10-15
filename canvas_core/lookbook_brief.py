@@ -8,9 +8,10 @@ from .lookbook_photography import CREATIVE_DIRECTION
 from .lookbook_creativity import IMAGE_DESIGN_RULES, validate_image_designs
 from .lookbook_camera import CAMERA_DESIGN_RULES, CAMERA_GEOMETRY_RULES, camera_execution, validate_camera_designs
 from .lookbook_camera_intent import camera_direction, camera_intent_rules, normalize_camera_direction
+from .lookbook_performance import PERFORMANCE_EXECUTION_RULES, PERFORMANCE_PLANNING_RULES
 
 STORY_VERSION = "lookbook-editorial-story-v5"
-DIRECTING_REVISION = "editorial-user-camera-v7"
+DIRECTING_REVISION = "editorial-performance-v8"
 REFERENCE_LIMIT = 14  # 与现有图片路由及通用参考契约一致；解析不能静默截为12张。
 
 STORY_SYSTEM = """你是 Lookbook 时尚创意总监。这是第一次独立会话，只综合参考图片并确定故事与立意，下一次会话才编写生图分镜。
@@ -388,12 +389,12 @@ def editorial_generation_prompt(brief: str, bible: Any, card: dict, labels: list
     else:
         delivery = "SINGLE-FRAME HARD STOP: ONE full-bleed photograph, no grid, border or text. "
     world_keys = ("identity", "appearance", "wardrobe", "products", "product_direction", "location", "environment",
-                  "camera_intensity", "performance_amplitude", "camera_policy",
+                  "camera_intensity", "performance_amplitude", "camera_policy", "performance_direction",
                   "palette", "lighting", "physical_light", "photographic_surface")
     world = {k: bible[k] for k in world_keys if bible.get(k)} if isinstance(bible, dict) else bible
     cast = {k: world.pop(k) for k in ("identity", "appearance", "wardrobe") if isinstance(world, dict) and world.get(k)}
     cast_lock = ("\nSAME CAST AND OUTFIT IN EVERY PANEL: " + json.dumps(cast, ensure_ascii=False)
-                 + "\nUse the original subject's exact facial relationships, hair identity and body proportions in ALL panels. "
+                 + "\nPreserve the original subject's stable facial anatomy, hair identity and body proportions in ALL panels; facial muscles and expression change according to the assigned reactions. "
                  "Change only the garments/appearance explicitly requested by the user; preserve the rest of the reference outfit. "
                  "A new pose or location does not authorize a different model, hair color, trouser cut, belt or shoes. "
                  "Any supplied identity crop is the same original person, never another cast member or pose reference. ")
@@ -417,6 +418,7 @@ def editorial_generation_prompt(brief: str, bible: Any, card: dict, labels: list
             "The campaign's photographic intent and the assigned panel decisions define the camera language and physical light. Do not substitute a generic editorial recipe. "
             "WARDROBE-FIRST means preserve the outfit across the series, not show every detail in every frame. "
             "Execute the expressive portraits and intentional crops. Avoid repetitive neutral standing poses. "
+            + "\n" + PERFORMANCE_EXECUTION_RULES + "\n"
             "Make each assigned picture distinct in body geometry, spatial relationship or captured moment; do not substitute frontal/side/rear coverage. "
             "CAMERA EXECUTION IS VISUAL: execute pitch_deg (+up/-down), roll_deg, lens_mm, projection, distance_m, height_m and perspective_effect. A seated/crouching subject photographed level is still a level shot. LOOK UP must reveal upward convergence/undersides; LOOK DOWN must reveal top planes and ground geometry. Keep these distinct from a change of pose, crop or body-facing direction. Wide/ultra-wide shots require strong foreground scale and near/far depth, not distant flat coverage. Fisheye is FULL-FRAME: optical curvature cropped edge-to-edge to fill its rectangular cell, no black circular mask. "
             + product_lock
@@ -456,6 +458,7 @@ def editorial_planning_message(snapshot: dict, layout: dict) -> str:
         f"\n交付恰好{int(snapshot.get('count') or 1)}个shot_cards。"
         + panel_planning_rules(layout)
         + "\n" + IMAGE_DESIGN_RULES
+        + "\n" + PERFORMANCE_PLANNING_RULES
         + ("\n" + CAMERA_GEOMETRY_RULES if camera_direction(options) else "\n" + CAMERA_DESIGN_RULES if bold_direction_active(options) else "")
         + "\n" + camera_intent_rules(options)
         + "\n每字段一句短而明确的视觉描述；公共规则仅在campaign_bible写一次。"

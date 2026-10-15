@@ -6,9 +6,10 @@ import re
 from typing import Any
 from .lookbook_photography import CREATIVE_DIRECTION
 from .lookbook_creativity import IMAGE_DESIGN_RULES, validate_image_designs
+from .lookbook_camera import CAMERA_DESIGN_RULES, camera_execution, validate_camera_designs
 
-STORY_VERSION = "lookbook-editorial-story-v4"
-DIRECTING_REVISION = "editorial-original-image-design-v4"
+STORY_VERSION = "lookbook-editorial-story-v5"
+DIRECTING_REVISION = "editorial-spatial-camera-v5"
 REFERENCE_LIMIT = 14  # 与现有图片路由及通用参考契约一致；解析不能静默截为12张。
 
 STORY_SYSTEM = """你是 Lookbook 时尚创意总监。这是第一次独立会话，只综合参考图片并确定故事与立意，下一次会话才编写生图分镜。
@@ -28,7 +29,7 @@ Lookbook是穿着的人有生活、服装自然成为视觉中心，不是道具
 camera_intent建议120–220中文字符，只写整组摄影观点，不用“先、随后、最后”排定逐格镜头。说明哪个参考特征启发了观点、用什么空间/形体/明暗关系表达它、相机距离与透视为何合适、光从哪里来且如何作用于面料、整组变化的原则。缺少环境证据时明确是创作设定，不把未知天气/时段当成事实。灯光依据真实环境与用户要求，不默认硬光、午后阳光或墙面反弹光。
 额外输出creative_concept对象：premise为选定的视觉命题；visual_hook用一句不含镜头参数的语言描述最吸引人的可见画面；progression说明整组如何改变视觉关系而不重复；avoid写本次最容易落入的具体俗套。它不是商品展示部位清单。beats仅写2–4个开放的视觉/事件发展方向，不按格数逐一安排站姿与验货部位；用户已有逐镜要求则忠实保留。
 额外输出identity_regions数组：人物参考中脸部可见且全身图的人脸较小时，最多为两个人物给出reference_index与box=[left,top,right,bottom]，坐标为原图0–1比例，紧凑包含完整脸、发际与两侧头发，少带衣服背景。它只用于提供原图的身份局部，不修改人脸；无可见脸或无必要时为空数组。不得把场景海报人物或商品图中的模特当成本次身份。
-节点开启大胆时尚时，应主动做出鲜明、有理由的摄影选择；张力可以由尺度、压缩、留白、图形、遮挡、运动或明暗等关系产生，不等于广角或夸张透视。方法由本次概念决定，不从固定菜单轮换，不自动分配广角/鱼眼比例、机位交替或主视觉数量。用户明确要求广角/鱼眼时保留该要求；仅神态安静不构成摄影限制。camera_constraints只在用户明确限制摄影时返回restrained与对应原文quote，其他情况返回bold与空quote。无论使用何种透视，保留商品真实版型和结构。
+节点开启大胆时尚时，相机要有独立于人物动作的摄影观点：本组必须存在一眼成立的主视觉和真实空间视点变化，不能只靠坐蹲、笑容、侧背、普通特写来解释“大胆”。摄影意图须为强俯仰或近距空间层次留下执行空间，避免整组退化为平视中景生活照；第二阶段负责具体机位，不在此预排固定顺序。用户明确要求克制、长焦、统一机位或无畸变时优先照办；神态安静不构成摄影限制。camera_constraints只在用户明确限制摄影时返回restrained与对应原文quote，其他情况返回bold与空quote。无论使用何种透视，保留商品真实版型和结构。
 只返回严格JSON（所有图片逐一列reference_index，不遗漏）：
 {"title":"","story":"","intent":"","wardrobe":{"focus_mode":"product或outfit","target":"整体造型或用户明确主推的商品","visible_features":[""],"coverage":[""]},"reference_facts":[{"reference_index":1,"facts":"","preserve":"","not_locked":""}],"creative_extensions":[""],"beats":[{"event":"","motivation":"","garment_value":""}],"camera_intent":"","camera_constraints":{"mode":"bold或restrained","quote":"用户明确摄影限制原文，没有则空"},"settings":{"count":4,"aspect_ratio":"16:9","resolution":"2k","quality":"high"},"auto_decision":{"selected_style_id":"仅自动风格时选择给定ID","rationale":"","art_direction":""}}
 输出前自查：是否有一眼可见的原创吸引点、是否摆脱商品覆盖图、是否保留原衣物结构、是否给第二阶段留出创作空间。""" + "\n" + CREATIVE_DIRECTION
@@ -52,7 +53,7 @@ If the user names a product, at least two thirds of frames must visually priorit
 """
 
 DEFAULT_BOLD_DIRECTION = """ADAPTIVE BOLD EDITORIAL IS ACTIVE:
-Make a distinctive photographic choice grounded in this subject, garment, setting and intent. Express the chosen campaign concept through visible spatial, graphic, tonal or temporal relationships. Boldness is the strength of the photographic point of view, not a compulsory wide lens or extreme perspective. There is no default lens quota, camera-height sequence, lighting recipe or hero-frame count. Vary the photographs within the chosen visual world; preserve reference construction and the user's explicit camera limits. Judge actual composition and subject hierarchy, not a list of technique names.
+Make a distinctive photographic choice grounded in this subject, garment, setting and intent. Build a compelling campaign hero and a visible rhythm between spatially assertive viewpoints and quiet images. Changes of pose, background, expression or crop alone do not establish camera variety. Execute real pitch and near/far depth, with visible geometric evidence. There is no compulsory lens family, fixed camera-height sequence or lighting recipe. Preserve reference construction and the user's explicit camera limits. Judge actual pictures, not technique names or risk self-scores.
 """
 
 DEFAULT_CREATIVE_BRIEF = """本节点鼓励主动的时尚摄影创作：先从本次参考与需求找出独有的视觉矛盾或吸引点，比较不同摄影思路再选定一个有依据的概念。摄影意图应说明这次为何这样拍，并由分镜具体实现；不复述通用技巧清单。大胆指观点鲜明，不绑定广角、鱼眼、低机位或硬光。镜头、光线和节奏由服装材质、场景条件、人物气质、所选风格与用户意图共同决定。若用户指定主推商品，以该商品的轮廓、结构和材质为视觉主体。未提供剧情时可以设计互补的时尚广告画面，不套默认动作流程。用户明确的摄影限制、剧情、数量与版式优先。"""
@@ -107,7 +108,8 @@ def bold_direction_active(options: dict) -> bool:
                           and not re.search(r"(?:不要|拒绝|避免|不用).{0,8}(?:常规|普通|保守|克制)", quote))
     no_wide = re.search(r"(?:不要|不用|不使用|禁止|避免|without|\bno\b)[^，,。;；\n]{0,12}(?:广角|wide[ -]?angle)", text, re.I)
     fixed_lens = re.search(r"(?:只|仅|only)[^，,。;；\n]{0,12}\d+\s*mm", text, re.I)
-    return not bool(explicit_restraint or no_wide or fixed_lens)
+    fixed_camera = re.search(r"(?:固定|统一|保持同一|只用|仅用).{0,6}(?:机位|平视|平拍)|\b(?:fixed camera|eye.level only)\b", text, re.I)
+    return not bool(explicit_restraint or no_wide or fixed_lens or fixed_camera)
 
 
 def _text(value: Any, name: str, limit: int) -> str:
@@ -307,6 +309,10 @@ def validate_story_shots(cards: list[dict], options: dict) -> list[dict]:
         if dominant < (2*len(shots)+2)//3:
             raise ValueError("主推商品未成为至少三分之二镜头的构图主体；减少无关脸部/上衣展示")
     validate_image_designs(shots, options)
+    # 每张拼图单独验收，不能借另一张输出的大胆机位掩盖本张平拍。
+    groups = [card["panel_cards"] for card in cards] if expected > 1 else [shots]
+    for group in groups:
+        validate_camera_designs(group, enabled=bold_direction_active(options))
     return [{**card, "lookbook_story_version": STORY_VERSION, "product_direction": product,
              "bold_editorial": bold_direction_active(options)} for card in cards]
 
@@ -332,10 +338,13 @@ def photographic_shot(shot: dict) -> str:
     visual = {key: shot[key] for key in fields if shot.get(key)}
     if (shot.get("image_design") or {}).get("visible_idea"):
         visual = {"picture": shot["image_design"]["visible_idea"], **visual}
+    if execution := camera_execution(shot):
+        visual = {"camera_execution": execution, **visual}
     if isinstance(visual.get("camera"), dict):
         camera = visual["camera"]
         visual["camera"] = {k: camera[k] for k in ("lens_mm", "projection", "distance_m", "height_m", "perspective_effect",
-                                                  "shot_size", "position", "visible_geometry", "tilt", "focus_strategy") if camera.get(k) is not None}
+                                                  "pitch_deg", "roll_deg", "shot_size", "angle", "height", "framing",
+                                                  "position", "visible_geometry", "tilt", "focus_strategy") if camera.get(k) is not None}
     return json.dumps(visual, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -389,7 +398,7 @@ def editorial_generation_prompt(brief: str, bible: Any, card: dict, labels: list
             "WARDROBE-FIRST means preserve the outfit across the series, not show every detail in every frame. "
             "Execute the expressive portraits and intentional crops. Avoid repetitive neutral standing poses. "
             "Make each assigned picture distinct in body geometry, spatial relationship or captured moment; do not substitute frontal/side/rear coverage. "
-            "Execute lens_mm, projection, distance_m, height_m and perspective_effect visibly. Wide/ultra-wide shots require strong foreground scale and near/far depth, not distant flat coverage. Fisheye is FULL-FRAME: optical curvature cropped edge-to-edge to fill its rectangular cell, no black circular mask. "
+            "CAMERA EXECUTION IS VISUAL: execute pitch_deg (+up/-down), roll_deg, lens_mm, projection, distance_m, height_m and perspective_effect. A seated/crouching subject photographed level is still a level shot. LOOK UP must reveal upward convergence/undersides; LOOK DOWN must reveal top planes and ground geometry. Keep these distinct from a change of pose, crop or body-facing direction. Wide/ultra-wide shots require strong foreground scale and near/far depth, not distant flat coverage. Fisheye is FULL-FRAME: optical curvature cropped edge-to-edge to fill its rectangular cell, no black circular mask. "
             + product_lock
             + "\nUSER INTENT AND SETTING: " + brief
             + "\nREFERENCE ROLES: " + json.dumps(labels, ensure_ascii=False)
@@ -409,6 +418,7 @@ def editorial_planning_message(snapshot: dict, layout: dict) -> str:
              "wardrobe_visibility": "", "composition": "", "lighting": "",
              "product_focus": "", "product_visibility": "", "product_emphasis": "dominant或supporting或none",
              "camera": {"lens_mm": "数字", "projection": "rectilinear或fisheye", "distance_m": "数字", "height_m": "数字",
+                        "pitch_deg": "数字，正仰负俯", "roll_deg": "数字，照片内部横滚",
                         "perspective_effect": "可见透视效果", "shot_size": "", "position": "", "visible_geometry": "", "focus_strategy": "清晰面与景深关系"}}
     output = {**panel, "panel_cards": [panel]} if layout.get("explicit") and int(layout.get("panel_count") or 1) > 1 else panel
     schema = {"logline": "", "campaign_bible": {"identity": "", "wardrobe": "", "location": "",
@@ -426,6 +436,7 @@ def editorial_planning_message(snapshot: dict, layout: dict) -> str:
         f"\n交付恰好{int(snapshot.get('count') or 1)}个shot_cards。"
         + panel_planning_rules(layout)
         + "\n" + IMAGE_DESIGN_RULES
+        + ("\n" + CAMERA_DESIGN_RULES if bold_direction_active(options) else "")
         + "\n每字段一句短而明确的视觉描述；公共规则仅在campaign_bible写一次。"
         + "\n用户原始需求：" + str(options.get("instruction") or "空，依据图片发挥")
         + "\n第一轮情境（自动动作可重新导演）：" + effective_brief(options)

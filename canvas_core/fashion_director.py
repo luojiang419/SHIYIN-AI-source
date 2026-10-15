@@ -11,11 +11,12 @@ from pathlib import Path
 import re
 import sys
 from typing import Any
-from .lookbook_brief import effective_brief, STORY_VERSION
+from .lookbook_brief import effective_brief, STORY_VERSION, bold_direction_active
 from .lookbook_creativity import IMAGE_DESIGN_RULES
+from .lookbook_camera import CAMERA_DESIGN_RULES
 
 STYLE_ID = "fashion-advertising"
-DIRECTOR_VERSION = "fashion-director-1.2-original-3"
+DIRECTOR_VERSION = "fashion-director-1.2-spatial-4"
 SKILL_RELATIVE_PATH = Path("skills/fashion-editorial-sequence-director/SKILL.md")
 
 
@@ -78,7 +79,7 @@ def planning_message(snapshot: dict, layout: dict) -> str:
             "scene_region": "", "scene_extension": "", "objective": "", "action_chain": "",
             "micro_expression": "", "weight_and_contact": "", "wardrobe_state": "", "prop_state": "",
             "photographic_role": "本次摄影观点中的作用", "camera_reason": "机位如何服务本次概念", "capture_method": "可见的时间呈现方式",
-            "camera": {"lens_mm": "数字，按创意选择", "projection": "rectilinear或fisheye", "distance_m": "数字", "height_m": "数字", "perspective_effect": "", "shot_size": "", "angle": "", "height": "", "tilt": "", "framing": "", "position": "", "visible_geometry": "", "focus_strategy": "清晰面与景深关系"},
+            "camera": {"lens_mm": "数字，按创意选择", "projection": "rectilinear或fisheye", "distance_m": "数字", "height_m": "数字", "pitch_deg": "数字，正仰负俯", "roll_deg": "数字，照片内部横滚", "perspective_effect": "", "shot_size": "", "angle": "", "height": "", "tilt": "", "framing": "", "position": "", "visible_geometry": "", "focus_strategy": "清晰面与景深关系"},
             "wardrobe_focus": "", "wardrobe_visibility": "",
             "composition": "", "lighting": "", "product_focus": "", "product_visibility": "", "product_emphasis": "dominant或supporting或none",
             "composition_risk": "1至5，按实际构图张力选择", "hero": False,
@@ -97,6 +98,7 @@ def planning_message(snapshot: dict, layout: dict) -> str:
         "完整应用以下导演技能。只返回严格 JSON，先做联合镜头设计和分层自检，再输出可执行方案。\n"
         + DIRECTOR_EXECUTION
         + "\n" + IMAGE_DESIGN_RULES
+        + ("\n" + CAMERA_DESIGN_RULES if bold_direction_active(options) else "")
         + "\n原创摄影执行优先于技能中的常规覆盖示例。每格先给出image_design，再选择摄影参数。不要把九格拍成门洞前的正侧背展示。不要把商品覆盖率误读为每格完整展示；允许大胆裁切、遮挡、坐卧、运动或静止的形体设计，按概念选择。"
         + f"\n交付数量：{outputs} 个输出，每个输出恰好 {panels} 个 panel_cards。"
         + "shot_cards 的 index 按输出编号；每个 panel_cards 内部 index 从 1 连续编号。"

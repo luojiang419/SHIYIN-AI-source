@@ -33,7 +33,10 @@ def shots_response(count=3):
     return {"logline": "原故事的自然穿着", "campaign_bible": {"wardrobe": "两件式，腰部开口", "palette": "cyan"},
             "shot_cards": [{"index": i, "beat": f"同行{i}", "story_purpose": "展示自然穿着", "continuity_in": "等待", "continuity_out": "同行",
                             "wardrobe_focus": "衣料垂坠与侧背廓形", "wardrobe_visibility": "前景不遮挡衣服", "camera": {"shot_size": "侧背中景", "angle": "低位",
-                            "distance_m": 2.5, "position": f"台阶第{i}处侧后观察", "visible_geometry": f"背景第{i}面墙；可见侧背"},
+                            "distance_m": 2.5, "lens_mm": 50, "height_m": [.4, 2.8, 1.3][(i-1)%3],
+                            "pitch_deg": [30, -35, 0][(i-1)%3], "roll_deg": 0,
+                            "perspective_effect": "衣料近侧与后方台阶形成清楚的空间纵深",
+                            "position": f"台阶第{i}处侧后观察", "visible_geometry": f"背景第{i}面墙与台阶上下平面；可见侧背"},
                             "image_design": {"visible_idea": f"身体与{'甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉'[i-1]}处墙的阴影边界相互错开形成衣料曲线", "body_state": ["moving", "seated", "standing"][(i-1)%3], "frame_pattern": "offset"}} for i in range(1, count+1)]}
 
 

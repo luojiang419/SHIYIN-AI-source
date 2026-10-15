@@ -26,8 +26,11 @@ def main():
     parser.add_argument("--data", default="D:/Program Files/SHIYIN AI/data")
     parser.add_argument("--plan-only", action="store_true")
     parser.add_argument("--prepared", help="复用本脚本保存且经正式版本签名校验的真实方案")
+    parser.add_argument("--review-image", help="配合--prepared，仅使用正式视觉终审复核现有图片，不生图")
     parser.add_argument("--vision-provider", help="仅本次隔离实测使用的已配置视觉平台；不修改安装版设置")
     args = parser.parse_args()
+    if args.review_image and (not args.prepared or args.plan_only):
+        parser.error("--review-image必须配合--prepared，且不能与--plan-only组合")
     out, installed = Path(args.output).resolve(), Path(args.data).resolve()
     if (out / "results.json").exists():
         raise ValueError("实测记录已存在，请另设输出目录，避免重复调用")
@@ -52,6 +55,9 @@ def main():
     report = {"status": "running", "source_task": args.task, "plan_only": args.plan_only,
               "image_route": {"provider_id": task["provider_id"], "model": task["model"]},
               "method": "正式两阶段导演→版本及构图校验→正式图片路由→视觉终审；原始需求与参考不变，不人工改模型返回方案"}
+    if args.review_image:
+        report.update(review_image=str(Path(args.review_image).resolve()),
+                      method="复用真实方案与原始参考，仅执行正式视觉终审；不规划、不生图、不修图")
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             import main as app

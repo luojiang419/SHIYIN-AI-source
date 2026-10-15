@@ -138,15 +138,19 @@ def lookbook_prompt(snapshot: dict, card: dict, references: list, *, single_pane
             if panel.get(key):
                 details.append(_text(panel[key]))
         camera = panel.get("camera") or {}
-        for key in ("shot_size", "position", "visible_geometry", "perspective_effect", "focus_strategy", "tilt"):
+        for key in ("shot_size", "angle", "height", "framing", "position", "visible_geometry", "perspective_effect", "focus_strategy", "tilt"):
             if camera.get(key):
                 details.append(_text(camera[key]))
         if camera.get("lens_mm"):
             details.append(f"焦距{camera['lens_mm']}mm，{camera.get('projection') or '直线透视'}。")
         if camera.get("distance_m"):
             details.append(f"相机距离主体{camera['distance_m']}米。")
-        if camera.get("height_m"):
+        if camera.get("height_m") is not None:
             details.append(f"机位距地面{camera['height_m']}米。")
+        if camera.get("pitch_deg") is not None:
+            details.append(f"光轴俯仰{camera['pitch_deg']}度，正值向上仰、负值向下俯，必须在上下平面与前后尺度中真实可见；坐蹲姿势不能代替相机俯仰。")
+        if camera.get("roll_deg") is not None:
+            details.append(f"照片内部横滚{camera['roll_deg']}度，拼图分隔线保持端正。")
         lines.append(" ".join(details))
     lines.append("严格保留每格指定景别与主体数量。画面不添加未要求的文字、边框或其他照片。")
     result = "\n".join(line for line in lines if line)

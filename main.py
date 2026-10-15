@@ -241,6 +241,7 @@ from canvas_core.pose_calibration import (
     normalize_pose_calibration,
     pose_calibration_prompt,
 )
+from canvas_core.lookbook_camera import CAMERA_QA as LOOKBOOK_CAMERA_QA
 from canvas_core.lookbook_brief import (
     STORY_VERSION as LOOKBOOK_STORY_VERSION, REFERENCE_LIMIT as LOOKBOOK_REFERENCE_LIMIT,
     STORY_SYSTEM as LOOKBOOK_STORY_SYSTEM, normalize_story as normalize_lookbook_story,
@@ -21477,9 +21478,9 @@ async def analyze_lookbook_outputs(snapshot: Dict[str, Any], images: List[str]) 
                     pass
         request.system_prompt = (
             LOOKBOOK_EDITORIAL_QA + "\n用户原始要求：" + brief
-            + ("\n节点的默认大胆摄影验收要求：" + LOOKBOOK_DEFAULT_BOLD_DIRECTION if lookbook_bold_direction_active(options) else "")
+            + ("\n节点的默认大胆摄影验收要求：" + LOOKBOOK_DEFAULT_BOLD_DIRECTION + "\n" + LOOKBOOK_CAMERA_QA if lookbook_bold_direction_active(options) else "")
             + "\n用户明确要求的镜头类型（空列表表示自主选型）：" + json.dumps(sorted(lookbook_effective_optics(options)), ensure_ascii=False)
-            + "\n仅对明确要求的类型检查实际尺度、透视和投影；自主选型时按构图观点与视觉变化评价，不因没有广角、鱼眼或硬光判弱，不套光学配额。"
+            + "\n仅对明确要求的镜头类型检查指定投影与焦段；自主选型时不因没有广角、鱼眼或硬光判弱。但默认大胆模式仍须通过上面的实际空间机位专项验收，不能因未指定焦段就放过整组平拍。"
             + "\n明确交付版式：" + json.dumps(layout_intent, ensure_ascii=False)
             + "\n实际像素尺寸（画幅依据这些数值，不可凭缩略图猜测；1%以内像素对齐偏差允许）：" + json.dumps(geometry, ensure_ascii=False)
             + "\n参考图事实（仅辅助，仍以图片为准）：" + json.dumps((options.get("lookbook_story") or {}).get("reference_facts") or [], ensure_ascii=False)

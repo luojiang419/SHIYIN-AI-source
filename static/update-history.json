@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261015112104",
+      "version": "20261015112104",
+      "kind": "hot",
+      "updated_at": "2026-10-15T11:21:04+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "Lookbook原创摄影升级：先定视觉概念、逐格设计与系列去重；优化人物和穿搭一致性，新增换个创意，旧方案自动重建。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261015093817",
       "version": "20261015093817",
       "kind": "web",

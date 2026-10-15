@@ -29,3 +29,7 @@ node tools/atlas-local-edit-demo/verify-pixels.cjs
 ```
 
 浏览器验收与视觉证据见本目录 `design-qa.md`；方案与后续正式接入边界见 `开发任务/243-重构视界非破坏局部编辑方案与演示.md`。
+
+## 真实模型验收
+
+按用户要求，另通过正式后端完成一次真实模型验证；演示页面的按钮仍为本地模拟。结论为像素保护通过、视觉未通过，原因与测量见 `real-validation.md`。`validate-real.py collect` 获取已有任务证据，`verify` 只做本地复算；两者都不重新生图。

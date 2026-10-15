@@ -1112,6 +1112,7 @@ const CLASSIC_QUICK_TOOLBAR_DEFS = [
     {id:'film-confirm-shots', label:'确认镜头', icon:'list-checks', action:() => createNodeByType('film-confirm-shots')},
     {id:'image', label:'上传', icon:'upload', action:() => addImageNode()},
     {id:'prompt', label:'提示词', icon:'text-cursor-input', action:() => addPromptNode()},
+    {id:'text', label:'文字', icon:'type', action:() => addTextNode(undefined, true)},
     {id:'llm', label:'AI助手', icon:'message-square-text', action:() => addLLMNode()},
     {id:'generator', label:'图片生成', icon:'wand-sparkles', action:() => addGeneratorNode()},
     {id:'video', label:'视频生成', icon:'clapperboard', action:() => addVideoNode()},
@@ -1133,7 +1134,7 @@ const CLASSIC_QUICK_TOOLBAR_DEFS = [
     {id:'group', label:'分组', icon:'group', action:() => groupSelectedImages()},
     {id:'film-bridge-import', label:'导入故事板', icon:'import', action:() => importFilmBridgePackage()}
 ];
-const CLASSIC_QUICK_TOOLBAR_DEFAULT = ['image','prompt','llm','generator','video','linkfox-video','film-storyboard','film-video'];
+const CLASSIC_QUICK_TOOLBAR_DEFAULT = ['image','prompt','text','llm','generator','video','linkfox-video','film-storyboard','film-video'];
 const CLASSIC_MEDIA_TOOLBAR_DEFS = [
     {id:'preview', label:'预览', icon:'eye'},
     {id:'edit', label:'编辑', icon:'pencil'},
@@ -4539,6 +4540,19 @@ function addPromptNode(point){
     const p = point || defaultPoint(0, 0);
     return addNode({id:uid('prompt'), type:'prompt', x:p.x, y:p.y, text:''});
 }
+function addTextNode(point, recordHistory=false){
+    if(!ensureCanvas()) return null;
+    const history = recordHistory ? beginClassicHistoryTransaction('text-create') : null;
+    const node = window.CanvasTextNode.create(uid('text'), point || defaultPoint());
+    if(!point){ node.x -= node.w / 2; node.y -= 32; }
+    selected.clear();
+    selected.add(node.id);
+    window.CanvasTextNode.requestEdit(node.id);
+    addNode(node);
+    refreshSelectionVisuals();
+    if(history) commitClassicHistoryTransaction(history);
+    return node;
+}
 function addLoopNode(point){
     const p = point || defaultPoint(40, 0);
     return addNode({
@@ -6484,6 +6498,7 @@ function createNodeByType(type, point){
     if(window.CanvasFilmNodes?.isType?.(type)) return addFilmNode(type, point);
     if(type === 'image') return addImageNode(point);
     if(type === 'prompt') return addPromptNode(point);
+    if(type === 'text') return addTextNode(point);
     if(type === 'loop') return null;
     if(type === 'group') return addGroupNode(point);
     if(type === 'llm') return addLLMNode(point);
@@ -6523,6 +6538,7 @@ function menuAdd(type){
         else if(window.CanvasFilmNodes?.isType?.(type)) created = addFilmNode(type, point);
         else if(type === 'image') created = addImageNode(point);
         else if(type === 'prompt') created = addPromptNode(point);
+        else if(type === 'text') created = addTextNode(point);
         else if(type === 'llm') created = addLLMNode(point);
         else if(type === 'generator') created = addGeneratorNode(point);
         else if(type === 'batchGenerator') created = addBatchGeneratorNode(point);
@@ -9650,6 +9666,8 @@ function engineNodeContentRevision(node){
         // Lookbook 的表单值由当前 DOM 控件即时维护。把这些纯编辑字段纳入
         // 节点版本会让输入事件重建节点，从而中断焦点和中文输入法组合状态。
         if(this === node && node.type === 'lookbook' && ['lookbookPrompt','lookbookInputRevision'].includes(key)) return undefined;
+        // 文字和样式即时同步到原节点，避免中文输入、选区和拖动滑杆被重建中断。
+        if(this === node && node.type === 'text' && ['text','textStyle','w','h'].includes(key)) return undefined;
         if(['_ltxEditor','_activeLoopCtx','_blenderState'].includes(key)) return undefined;
         if(value && typeof value === 'object'){
             if(value instanceof Element || seen.has(value)) return undefined;
@@ -9677,9 +9695,11 @@ window.CanvasEngineBridge = {
         element.style.left = `${node.x}px`;
         element.style.top = `${node.y}px`;
         element.classList.toggle('selected', selected.has(node.id));
+        if(node.type === 'text') window.CanvasTextNode.sync(node, element);
     },
     onNodeDispose(node, element){ window.CanvasSpecialNodes?.disposePanoramasIn?.(element); },
     nodeSize(node){
+        if(node.type === 'text') return window.CanvasTextNode.size(node);
         const measured = classicEngineNodeSizeIndex.get(node.id);
         if(measured?.w > 0 && measured?.h > 0) return measured;
         const size = defaultNodeSize(node.type);
@@ -9698,6 +9718,7 @@ window.CanvasEngineBridge = {
         const el = canvasNodeDomIndex.get(node.id);
         return Boolean(dragNode?.node?.id === node.id || (dragNode?.children || []).some(item => item.node?.id === node.id)
             || resizeNode?.node?.id === node.id || tempLink?.from === node.id || linkCreateState?.originId === node.id
+            || window.CanvasTextNode?.isResizing(node.id)
             || el?.contains(document.activeElement) || [...(el?.querySelectorAll('video,audio') || [])].some(media=>!media.paused));
     },
     onViewportChange(next){
@@ -9720,6 +9741,7 @@ window.CanvasEngineBridge = {
         });
         measureCanvasOriginalImageNodes(element);
         scheduleClassicNodeRectMeasure([node.id]);
+        if(node.type === 'text') window.CanvasTextNode.mounted(node, element, canvasTextNodeContext());
         markClassicEngineVisibilityChanged(node.id);
     },
     onNodeUnmount(node){
@@ -11986,6 +12008,7 @@ function classicMediaNodeIsPortrait(node){
 }
 function classicNodeLayoutLimits(nodeOrType){
     const type = typeof nodeOrType === 'string' ? nodeOrType : String(nodeOrType?.type || '');
+    if(type === 'text') return {minWidth:80,minHeight:28,maxWidth:4000,autoHeight:true};
     if(type === 'image' && nodeOrType?.preserveOutputThumbnailSize){
         return {minWidth:1, minHeight:1, maxWidth:Number.POSITIVE_INFINITY, autoHeight:false};
     }
@@ -12042,7 +12065,36 @@ function syncClassicMediaNodeOrientation(el, node, mediaEl=null){
     }
     return portrait;
 }
+function canvasTextNodeContext(){
+    return {
+        begin:beginClassicHistoryTransaction, commit:commitClassicHistoryTransaction,
+        serialize:serializableCanvasNode, save:scheduleSave, scale:() => viewport.scale,
+        find:id => nodes.find(node => node.id === id), element:id => canvasNodeDomIndex.get(id),
+        isSelected:id => selected.has(id),
+        select(id, event){
+            if(event?.ctrlKey || event?.metaKey) selected.has(id) ? selected.delete(id) : selected.add(id);
+            else if(!selected.has(id)){ selected.clear(); selected.add(id); }
+            selectedOutputMedia = null;
+            refreshSelectionVisuals();
+        },
+        startDrag(event,node){ startNodeDrag(event,node); },
+        geometry(id){
+            invalidateCanvasGeometry([id]);
+            scheduleClassicNodeRectMeasure([id]);
+            scheduleMinimapNodeUpdate([id]);
+        },
+        duplicate(node){
+            const history = beginClassicHistoryTransaction('text-duplicate');
+            const duplicate = cloneNode(node,32,32);
+            selected.clear(); selected.add(duplicate.id);
+            addNode(duplicate); refreshSelectionVisuals();
+            commitClassicHistoryTransaction(history);
+        },
+        remove(id){ deleteNode(id); }
+    };
+}
 function renderNode(node){
+    if(node.type === 'text') return window.CanvasTextNode.render(node, canvasTextNodeContext());
     const priorNode=canvasNodeDomIndex.get(node.id);
     const previous=priorNode?.classList.contains(`${node.type}-node`) ? priorNode : null;
     window.CanvasLookbookNode?.normalize?.(node);
@@ -12726,6 +12778,7 @@ function refreshOutputNodeContent(node){
     return true;
 }
 function defaultNodeSize(type){
+    if(type === 'text') return {w:360,h:64};
     const lookbookSize = window.CanvasLookbookNode?.size?.(type);
     if(lookbookSize) return lookbookSize;
     const ecommerceSize = window.CanvasEcommerceNodes?.size?.(type);
@@ -23571,6 +23624,13 @@ function startNodeDrag(e, node){
         ox:dragTarget.x,
         oy:dragTarget.y
     };
+    const textDragNodes = [dragTarget, ...children.map(child => child.node)];
+    if(textDragNodes.some(item => item.type === 'text')){
+        dragNode.textHistory = beginClassicHistoryTransaction('text-move');
+        // 拖入/移出组会修改组成员列表，撤销移动时一起恢复该关系。
+        const historyNodes = new Map([...textDragNodes, ...nodes.filter(item => item.type === 'group')].map(item => [item.id,item]));
+        dragNode.textBefore = [...historyNodes.values()].map(item => ({id:item.id,before:cloneClassicHistoryValue(serializableCanvasNode(item))}));
+    }
     document.body.classList.add('canvas-node-drag');
     window.onmousemove = onNodeDrag;
     window.onmouseup = endDrag;
@@ -23921,6 +23981,11 @@ function endDrag(event=null){
         // 拖动 group/promptGroup 自身时不重新评估（成员跟着一起走，包含关系不变）
         const draggedGroup = moved.some(n => n.type === 'group' || n.type === 'promptGroup');
         if(!draggedGroup) updateGroupMembership(moved);
+        if(dragNode.textHistory){
+            const changes = dragNode.textBefore.map(change => ({...change,after:cloneClassicHistoryValue(serializableCanvasNode(nodes.find(node => node.id === change.id)))}))
+                .filter(change => JSON.stringify(change.before) !== JSON.stringify(change.after));
+            if(changes.length) commitClassicHistoryTransaction(dragNode.textHistory,{replacedNodes:changes});
+        }
     }
     dragNode = null;
     dragBoard = null;
@@ -24287,6 +24352,7 @@ function updateGroupMembership(movedNodes){
     const pairs = [
         {childType:'image', groupType:'group'},
         {childType:'prompt', groupType:'group'},
+        {childType:'text', groupType:'group'},
         {childType:'prompt', groupType:'promptGroup'}
     ];
     let changed = false;
@@ -24603,6 +24669,8 @@ function refreshSelectionVisuals(options={}){
     syncClassicImageNodeChromeForSelection(nextSelected);
     syncConnectionSelectionVisuals();
     classicSelectionFeedbackState = {ids:nextSelected};
+    const selectedText = canvas && nextSelected.size === 1 ? canvasNodeIndex.get([...nextSelected][0]) : null;
+    window.CanvasTextNode?.selection(selectedText?.type === 'text' ? selectedText : null, canvasTextNodeContext());
     renderSelectionHub({deferPosition:options?.deferHubPosition});
     if(workflowTransferModal?.classList.contains('open')) updateWorkflowTransferMeta();
     canvasArrangeBtn?.classList.toggle('visible', nextSelected.size > 0);

@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261015150918",
+      "version": "20261015150918",
+      "kind": "hot",
+      "updated_at": "2026-10-15T15:09:18+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "Lookbook提速：缩短故事与分镜重复输出，多张云端拼图并行生成，减少共享字段漏写返工；保留故事、摄影意图、表情和质检。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261015144929",
       "version": "20261015144929",
       "kind": "web",

@@ -65,7 +65,7 @@ async def run(app, snapshot, out, report):
     if report.get("node_defaults"):
         payload = app.EcommerceTaskRequest(
             operation="universal", mode="standard", inputs=snapshot["inputs"], options=snapshot["options"],
-            provider_id="shiying", model="gemini-3-pro-image-preview", count=1,
+            provider_id=report["image_route"]["provider_id"], model=report["image_route"]["model"], count=int(snapshot.get("count") or 1),
             aspect_ratio=snapshot["aspect_ratio"], resolution=snapshot["resolution"], quality=snapshot["quality"],
         )
         created = await app.create_ecommerce_task(payload)
@@ -82,17 +82,21 @@ async def run(app, snapshot, out, report):
             raise TimeoutError("default_node_task_timeout")
         value = task.get("request") or {}
         result = task.get("result") or {}
-        save(out / "node-task.json", {k: task.get(k) for k in ("id", "status", "error", "progress_status", "agent_trace", "lookbook_stage_timings", "options")})
+        save(out / "node-task.json", {k: task.get(k) for k in ("id", "status", "created_at", "updated_at", "error", "progress_status", "agent_trace", "lookbook_stage_timings", "lookbook_storyboard", "options")})
         save(out / "prepared.json", {"snapshot": {k: value.get(k) for k in ("operation", "mode", "inputs", "options", "count", "aspect_ratio", "resolution", "quality", "size")}})
         if task["status"] != "succeeded" or not result.get("images"):
             raise RuntimeError(task.get("error") or "default_node_generation_failed")
-        source = Path(app.output_file_from_url(result["images"][0]))
-        image_path = out / ("result" + source.suffix)
-        shutil.copy2(source, image_path)
+        image_paths = []
+        for index, url in enumerate(result["images"], 1):
+            source = Path(app.output_file_from_url(url))
+            image_path = out / (("result" if len(result["images"]) == 1 else f"result-{index}") + source.suffix)
+            shutil.copy2(source, image_path)
+            image_paths.append(image_path.name)
         quality = result.get("lookbook_quality") or {}
         save(out / "quality.json", quality)
         save(out / "prompts.json", app.lookbook_generation_prompts(value))
-        report.update(status="generated", stage="done", image=image_path.name, quality=quality,
+        report.update(status="generated", stage="done", image=image_paths[0], images=image_paths, quality=quality,
+                      total_elapsed_s=round(task["updated_at"]-task["created_at"], 3), stage_timings=task.get("lookbook_stage_timings"),
                       node_options={k: value.get("options", {}).get(k) for k in ("lookbook_bold_editorial", "lookbook_quality_gate", "lookbook_auto_repair")})
         save(out / "results.json", report)
         return

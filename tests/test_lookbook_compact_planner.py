@@ -7,7 +7,7 @@ import pytest
 import main
 from canvas_core.fashion_director import full_skill, normalize_plan
 from canvas_core.lookbook_brief import normalize_story, validate_story_shots, photographic_shot
-from canvas_core.lookbook_planner import PLANNER_VERSION, compact_planning_request, expand_compact_plan, apply_plan_patch, remove_duplicate_json_closer
+from canvas_core.lookbook_planner import PLANNER_VERSION, CAMERA_FIELDS, DESIGN_FIELDS, compact_planning_request, expand_compact_plan, apply_plan_patch, remove_duplicate_json_closer
 from canvas_core.lookbook_story import resolve_lookbook_layout_intent
 from tests.test_lookbook_two_stage import fixture, story_response, shots_response
 
@@ -46,7 +46,9 @@ def test_runtime_contract_is_small_without_full_skill_or_repeated_builtin_prompt
     schema = json.loads(message.split("JSON结构：")[-1])
     panel = schema["shot_cards"][0]["panel_cards"][0]
     assert not {"story_purpose", "continuity_in", "continuity_out", "render_prompt", "composition_risk"}.intersection(panel)
-    assert {"pitch_deg", "roll_deg", "visible_geometry"}.issubset(panel["camera"])
+    assert len(panel["camera"]) == len(CAMERA_FIELDS)
+    assert len(panel["image_design"]) == len(DESIGN_FIELDS)
+    assert json.dumps(CAMERA_FIELDS) in message and json.dumps(DESIGN_FIELDS) in message
     assert snapshot["options"]["lookbook_story"]["creative_concept"]["visual_hook"] in system
     assert "至少5格空间突破，其中至少3格真实强俯仰" in message
 
@@ -73,6 +75,56 @@ def test_compact_data_expands_without_changing_camera_action_or_expression():
     assert shot["camera"]["pitch_deg"] == 30
     assert shot["camera"]["perspective_effect"] == shot["camera"]["visible_geometry"]
     assert "lighting" not in json.loads(photographic_shot(shot))  # 公共光线由共享世界编译一次。
+
+
+def test_packed_panels_reduce_serialized_output_without_losing_visual_decisions():
+    snapshot, original = source(), compact_plan()
+    for panel in original["shot_cards"][0]["panel_cards"]:
+        panel["camera"]["projection"] = "rectilinear"
+    packed = copy.deepcopy(original)
+    for panel in packed["shot_cards"][0]["panel_cards"]:
+        for key, fields in (("camera", CAMERA_FIELDS), ("image_design", DESIGN_FIELDS)):
+            panel[key] = [panel[key][field] for field in fields]
+    assert len(json.dumps(packed)) < len(json.dumps(original)) * .9
+    expanded = expand_compact_plan(packed, snapshot)
+    for expected, actual in zip(original["shot_cards"][0]["panel_cards"], expanded["shot_cards"][0]["panel_cards"]):
+        assert actual["image_design"] == expected["image_design"]
+        assert all(actual["camera"][key] == value for key, value in expected["camera"].items())
+        assert actual["micro_expression"] == expected["micro_expression"]
+    bible, cards = normalize_plan(expanded, 1, snapshot["options"]["lookbook_layout_intent"], compiled=True)
+    validate_story_shots(cards, snapshot["options"])
+
+
+@pytest.mark.parametrize("key,length", [("camera", 8), ("camera", 10), ("image_design", 2), ("image_design", 4)])
+def test_packed_panels_reject_missing_or_shifted_positions(key, length):
+    data = compact_plan()
+    data["shot_cards"][0]["panel_cards"][0][key] = ["value"] * length
+    with pytest.raises(ValueError, match="数组必须恰好"):
+        expand_compact_plan(data, source())
+
+
+def test_missing_shared_camera_intensity_inherits_first_stage_semantic_decision():
+    snapshot, data = source(), compact_plan()
+    snapshot["options"]["lookbook_story"]["camera_direction"] = {
+        "goal": "安静的空间延展", "visual_strategy": "宽阔空间中的克制观看", "expression_level": 2,
+        "optics_intent": "wide", "spatial_freedom": "open", "source": "adaptive", "user_quote": "", "constraints": []}
+    data["campaign_bible"].pop("camera_intensity")
+    expanded = expand_compact_plan(data, snapshot)
+    assert expanded["campaign_bible"]["camera_intensity"] == 2
+    bible, cards = normalize_plan(expanded, 1, snapshot["options"]["lookbook_layout_intent"], compiled=True)
+    validate_story_shots(cards, snapshot["options"])
+
+
+def test_labeled_position_values_from_real_model_do_not_trigger_another_request():
+    snapshot, data = source(), compact_plan()
+    for panel in data["shot_cards"][0]["panel_cards"]:
+        panel["camera"]["projection"] = "rectilinear"
+        for key, fields in (("camera", CAMERA_FIELDS), ("image_design", DESIGN_FIELDS)):
+            panel[key] = [f"{field}:{panel[key][field]}" for field in fields]
+    bible, cards = normalize_plan(expand_compact_plan(data, snapshot), 1,
+        snapshot["options"]["lookbook_layout_intent"], compiled=True)
+    validate_story_shots(cards, snapshot["options"])
+    assert cards[0]["panel_cards"][0]["camera"]["pitch_deg"] == 30
 
 
 def test_auto_style_selection_is_preserved_without_sending_the_whole_style_library():

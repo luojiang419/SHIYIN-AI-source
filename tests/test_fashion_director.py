@@ -135,6 +135,54 @@ def test_generation_count_and_internal_master_anchor(outputs, grid, calls):
             assert "ONE standalone full-bleed photograph" in request["prompt"]
 
 
+@pytest.mark.asyncio
+async def test_cloud_grids_start_together_and_keep_order_without_cross_grid_anchor():
+    both_started = asyncio.Event()
+    calls = []
+
+    async def generate(**kwargs):
+        number = len(calls) + 1
+        calls.append(kwargs)
+        if len(calls) == 2:
+            both_started.set()
+        await both_started.wait()
+        if number == 1:
+            await asyncio.sleep(.01)
+        return {"images": [f"/assets/grid-{number}.png"], "raw": {}}
+
+    with patch.object(main, "execute_ai_image_batch", side_effect=generate):
+        result = await asyncio.wait_for(main.execute_lookbook_story_batch(snapshot(2, True),
+            {"provider_id": "images", "model": "image-model"}), 2)
+    assert result["images"] == ["/assets/grid-1.png", "/assets/grid-2.png"]
+    assert all(not any(ref.get("role") == "continuity-anchor" for ref in request["references"]) for request in calls)
+
+
+@pytest.mark.asyncio
+async def test_cancelling_parallel_grids_cleans_all_inflight_requests():
+    both_started = asyncio.Event()
+    active, cancelled = set(), set()
+
+    async def generate(**kwargs):
+        number = len(active) + 1
+        active.add(number)
+        if len(active) == 2:
+            both_started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            active.remove(number)
+            cancelled.add(number)
+
+    with patch.object(main, "execute_ai_image_batch", side_effect=generate):
+        task = asyncio.create_task(main.execute_lookbook_story_batch(snapshot(2, True),
+            {"provider_id": "images", "model": "image-model"}))
+        await asyncio.wait_for(both_started.wait(), 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert not active and cancelled == {1, 2}
+
+
 def test_fashion_quality_uses_product_and_style_instead_of_generic_plot_template():
     value = snapshot()
     llm = AsyncMock(return_value={"text": '{"passed":true,"score":90,"weak_indices":[]}'})

@@ -11,7 +11,9 @@ from .lookbook_camera_intent import camera_direction, camera_intent_rules
 from .lookbook_creativity import IMAGE_DESIGN_RULES
 from .lookbook_performance import PERFORMANCE_PLANNING_RULES
 
-PLANNER_VERSION = "lookbook-compact-plan-v1"
+PLANNER_VERSION = "lookbook-compact-plan-v2"
+CAMERA_FIELDS = ("lens_mm", "projection", "distance_m", "height_m", "pitch_deg", "roll_deg", "shot_size", "position", "visible_geometry")
+DESIGN_FIELDS = ("visible_idea", "body_state", "frame_pattern")
 
 
 def remove_duplicate_json_closer(value: str) -> str:
@@ -55,7 +57,7 @@ PLANNER_SYSTEM = """你是Lookbook时尚摄影导演。仅输出紧凑JSON，不
 保真是整组连续性要求，不是每格验货；商品被明确主推时至少三分之二格dominant，并由计划说明实际可见证据，覆盖真实廓形。未指定商品时允许脸部和局部。服装体积、开口、搭配与配饰不随动作改版。
 共同身份、衣着、环境、物理光源与摄影表面只写campaign_bible一次；用真实光源和肤质，保留用户指定的胶片影调/颗粒，不默认硬光、暖滤镜或虚假光晕。镜头变化保留场景结构和运动/视线轴，不凭空换店铺或复制人物。反射要有真实光学来源。
 每格只写独有的可见画面、动作、表情、重心接触、机位和构图。动作要具体，接触要有衣料受力；脸不可见就明确写不可见。普通站姿的角度换词不能算新画面。角度在照片内部执行，拼图分隔线保持端正。
-字段不要互相复述：image_design.visible_idea写画面吸引点；action_chain写动作；composition写取景裁切；camera.visible_geometry写近远尺度和上下平面的证据。每个文本字段尽量8–28个汉字，确有必要才延长。每格除camera与image_design外不要增加未列出的说明字段。九格整份JSON目标5000–7500字符，紧凑书写；明确用户要求的细节不能因字数目标丢失。
+字段不要互相复述：image_design的visible_idea写画面吸引点；action_chain写动作；composition写取景裁切；camera的visible_geometry写近远尺度和上下平面的证据。每个文本字段尽量8–20个汉字，必要的用户细节可以延长。camera和image_design按示例固定顺序输出数组，字段名不逐格重写，不省略数组项；程序会无损展开为具名字段。每格不要增加未列出的说明字段。九格整份JSON目标3500–5000字符，紧凑书写；不靠删掉真实视觉决定凑字数。
 """
 
 
@@ -74,12 +76,9 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
     context = {key: story[key] for key in ("title", "story", "intent", "creative_concept", "camera_intent", "reference_facts", "creative_extensions", "beats") if story.get(key)}
     panel = {
         "index": 1,
-        "image_design": {"visible_idea": "可见画面吸引点", "body_state": "", "frame_pattern": ""},
+        "image_design": ["可见画面吸引点", "本格body_state枚举值", "本格frame_pattern枚举值"],
         "action_chain": "动作", "micro_expression": "反应缘由与被捕捉的眼眉/嘴颊变化；脸不可见则说明", "weight_and_contact": "重心接触与受力",
-        "camera": {"lens_mm": "数字，按画面目标选择", "projection": "rectilinear或fisheye，按用户意图",
-                   "distance_m": "数字，距强调的前景平面", "height_m": "数字，距地面",
-                   "pitch_deg": "数字，真实光轴正仰负俯", "roll_deg": "数字，照片内部横滚", "shot_size": "景别", "position": "摄影师位置与看向",
-                   "visible_geometry": "近远尺度与上下平面"},
+        "camera": [None, "rectilinear或fisheye", None, None, None, None, "景别", "摄影师位置与看向", "近远尺度与上下平面"],
         "composition": "画框关系与裁切", "wardrobe_visibility": "本格衣物可见范围",
     }
     if product:
@@ -111,6 +110,9 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
                + "\n版式：" + json.dumps({key: layout[key] for key in ("explicit", "rows", "columns", "panel_count", "cell_aspect_ratio", "output_aspect_ratio", "gap_prompt") if key in layout}, ensure_ascii=False, separators=(",", ":"))
                + "\n明确主推商品：" + json.dumps(product, ensure_ascii=False, separators=(",", ":"))
                + ("\n用户开启的研究摘要：" + str(options["search_context"]) if options.get("search_context") else "")
+               + "\n数组只填值，不带字段名前缀；camera固定顺序=" + json.dumps(CAMERA_FIELDS)
+               + "；image_design固定顺序=" + json.dumps(DESIGN_FIELDS)
+               + "。示例null表示由你按本格设计填写的真实数字，不能原样返回null；镜头距离为距强调的前景平面，机位高度为距地面，pitch_deg正仰负俯，roll_deg仅影响照片内部。"
                + "\nJSON结构：" + json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
     series_size = panels if panels > 1 else count
     if not camera_direction(options) and bold_direction_active(options) and series_size >= 4:
@@ -127,9 +129,9 @@ def expand_compact_plan(data: dict, snapshot: dict, *, expected_compact: bool = 
     if not isinstance(data, dict):
         return data
     version = data.get("plan_version")
-    if version != PLANNER_VERSION and not (expected_compact and not version):
+    if version not in {PLANNER_VERSION, "lookbook-compact-plan-v1"} and not (expected_compact and not version):
         return data
-    strict_visual = version == PLANNER_VERSION or (expected_compact and isinstance(data.get("campaign_bible"), dict)
+    strict_visual = version in {PLANNER_VERSION, "lookbook-compact-plan-v1"} or (expected_compact and isinstance(data.get("campaign_bible"), dict)
                     and "reference_roles" not in data["campaign_bible"]
                     and all(data["campaign_bible"].get(key) for key in ("identity", "wardrobe", "environment", "physical_light", "photographic_surface")))
     data = copy.deepcopy(data)
@@ -146,6 +148,9 @@ def expand_compact_plan(data: dict, snapshot: dict, *, expected_compact: bool = 
     bible.setdefault("performance_amplitude", "按逐格动作与重心接触执行")
     bible.setdefault("facial_emotion", "按逐格表情与视线执行")
     bible.setdefault("continuity_ledger", ["保持共享身份、衣物、环境及物理光源"])
+    if direction := camera_direction(options):
+        # 第一阶段已有的语义强度直接继承，不能因漏抄元数据重写整个摄影方案。
+        bible.setdefault("camera_intensity", direction["expression_level"])
     data.setdefault("logline", story.get("title") or "")
     for output in data.get("shot_cards") or []:
         if not isinstance(output, dict):
@@ -153,6 +158,21 @@ def expand_compact_plan(data: dict, snapshot: dict, *, expected_compact: bool = 
         for panel in output.get("panel_cards") or [output]:
             if not isinstance(panel, dict):
                 continue
+            for key, fields in (("camera", CAMERA_FIELDS), ("image_design", DESIGN_FIELDS)):
+                values = panel.get(key)
+                if isinstance(values, list):
+                    if len(values) != len(fields):
+                        raise ValueError(f"紧凑镜头{key}数组必须恰好{len(fields)}项，不能省略视觉决定")
+                    normalized = {}
+                    for field, value in zip(fields, values):
+                        # 某些上游会给位置数组加回 schema 的字段名前缀；只移除
+                        # 与当前位置完全匹配的标签，不猜测字段顺序或改写视觉决定。
+                        if isinstance(value, str) and value.startswith(field + ":"):
+                            value = value[len(field) + 1:].strip()
+                        if field in {"lens_mm", "distance_m", "height_m", "pitch_deg", "roll_deg"} and isinstance(value, str) and re.fullmatch(r"-?\d+(?:\.\d+)?", value):
+                            value = json.loads(value)
+                        normalized[field] = value
+                    panel[key] = normalized
             if strict_visual:
                 for key in ("image_design", "action_chain", "micro_expression", "weight_and_contact", "camera", "composition", "wardrobe_visibility"):
                     if not panel.get(key):

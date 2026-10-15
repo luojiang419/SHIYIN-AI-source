@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--data", default="D:/Program Files/SHIYIN AI/data")
     parser.add_argument("--plan-only", action="store_true")
+    parser.add_argument("--task-entry", action="store_true", help="从正式任务入口完整测量故事、分镜、生图、质检与收尾，不复用已生成故事")
     parser.add_argument("--prepared", help="复用本脚本保存且经正式版本签名校验的真实方案")
     parser.add_argument("--review-image", help="配合--prepared，仅使用正式视觉终审复核现有图片，不生图")
     parser.add_argument("--vision-provider", help="仅本次隔离实测使用的已配置视觉平台；不修改安装版设置")
@@ -57,6 +58,10 @@ def main():
     report = {"status": "running", "source_task": args.task, "plan_only": args.plan_only,
               "image_route": {"provider_id": task["provider_id"], "model": task["model"]},
               "method": "正式两阶段导演→版本及构图校验→正式图片路由→视觉终审；原始需求与参考不变，不人工改模型返回方案"}
+    if args.task_entry:
+        if args.prepared or args.replay_story or args.review_image or args.plan_only:
+            parser.error("--task-entry不与方案或故事回放、仅规划、仅复核混用")
+        report.update(node_defaults=True, method="正式任务入口完整计时；同一原始需求、参考、数量与平台，不回放故事或手改镜头")
     if args.review_image:
         report.update(review_image=str(Path(args.review_image).resolve()),
                       method="复用真实方案与原始参考，仅执行正式视觉终审；不规划、不生图、不修图")
@@ -112,7 +117,8 @@ def main():
                 shutil.copy2(original, out / f"reference-{index}{original.suffix}")
             runner.save(out / "input.json", snapshot)
             asyncio.run(runner.run(app, snapshot, out, report))
-            if report.get("quality", {}).get("passed") is False:
+            quality = report.get("quality") or {}
+            if (quality.get("final") or quality).get("passed") is False:
                 report["status"] = "quality-failed"
                 runner.save(out / "results.json", report)
     except Exception as exc:

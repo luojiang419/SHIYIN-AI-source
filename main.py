@@ -20106,7 +20106,7 @@ async def execute_lookbook_story_batch(
     route: Dict[str, Any],
     progress_callback: Optional[Callable[[Dict[str, Any]], Any]] = None,
 ) -> Dict[str, Any]:
-    """按连续分镜逐张生成，避免依赖 provider 的批量 n 上限。"""
+    """使用独立单图请求；云端完整拼图并行，独立故事镜头保留连续性锚点。"""
     options = snapshot.get("options") if isinstance(snapshot.get("options"), dict) else {}
     count = max(1, min(LOOKBOOK_MAX_COUNT, int(snapshot.get("count") or options.get("lookbook_count") or 1)))
     cards = normalize_lookbook_shot_cards(options.get("lookbook_shot_cards"), count)
@@ -20125,6 +20125,10 @@ async def execute_lookbook_story_batch(
         refs = fashion_product_detail_references(snapshot, refs, max_reference_images - 1)
     semaphore = asyncio.Semaphore(LOOKBOOK_STORY_GENERATION_CONCURRENCY)
     started_at = time.time()
+    layout = options.get("lookbook_layout_intent") or {}
+    # 每张拼图已经联合规划完整的视觉世界；不再把另一张拼图的整幅布局
+    # 作为必等的首帧锚点。独立单幅系列和本地Qwen仍使用既有顺序策略。
+    parallel_grids = count > 1 and bool(layout.get("explicit")) and int(layout.get("panel_count") or 1) > 1 and not is_qwen21(route["model"])
 
     async def generate_card(card: Dict[str, Any], continuity_refs: Optional[List[Dict[str, Any]]] = None):
         index = int(card["index"])
@@ -20241,27 +20245,34 @@ async def execute_lookbook_story_batch(
         continuity_anchor = [{"url": master_batch["images"][0], "role": "continuity-anchor", "reference_type": "style",
                               "label": "完整系列导演联系表：按当前镜头编号重建，不能复制整张拼图",
                               "instruction": "沿用当前镜头对应格的身份、服装、产品、光线、胶片和镜头设计；最终只输出指定单幅"}]
-    try:
-        first = await generate_card(cards[0], continuity_anchor)
-        await publish(first)
-        if count > 1 and first.get("images") and not continuity_anchor:
-            continuity_anchor = [{
-                "url": first["images"][0],
-                "role": "continuity-anchor",
-                "reference_type": "style",
-                "label": "Lookbook 首帧连续性锚点（仅身份、服装、光线与色彩）",
-                "instruction": "只用于连续性，不复制首帧的相机、构图、动作或景别",
-            }]
-    except Exception as exc:
-        failures.append(str(getattr(exc, "detail", None) or exc)[:300])
+    if not parallel_grids:
+        try:
+            first = await generate_card(cards[0], continuity_anchor)
+            await publish(first)
+            if count > 1 and first.get("images") and not continuity_anchor:
+                continuity_anchor = [{
+                    "url": first["images"][0],
+                    "role": "continuity-anchor",
+                    "reference_type": "style",
+                    "label": "Lookbook 首帧连续性锚点（仅身份、服装、光线与色彩）",
+                    "instruction": "只用于连续性，不复制首帧的相机、构图、动作或景别",
+                }]
+        except Exception as exc:
+            failures.append(str(getattr(exc, "detail", None) or exc)[:300])
 
     if not failures and count > 1:
-        tasks = [asyncio.create_task(generate_card(card, continuity_anchor)) for card in cards[1:]]
-        for task in asyncio.as_completed(tasks):
-            try:
-                await publish(await task)
-            except Exception as exc:
-                failures.append(str(getattr(exc, "detail", None) or exc)[:300])
+        tasks = [asyncio.create_task(generate_card(card, continuity_anchor)) for card in (cards if parallel_grids else cards[1:])]
+        try:
+            for task in asyncio.as_completed(tasks):
+                try:
+                    await publish(await task)
+                except Exception as exc:
+                    failures.append(str(getattr(exc, "detail", None) or exc)[:300])
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
     if failures:
         raise HTTPException(status_code=502, detail="；".join(failures[:3]))
     if len(completed) != count:

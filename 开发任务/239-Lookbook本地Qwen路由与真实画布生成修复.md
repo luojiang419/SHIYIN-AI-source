@@ -1,11 +1,11 @@
 # Lookbook本地Qwen路由与真实画布生成修复
 
-当前状态：本机原生2K文生图及人物参考编辑已实测成功；服务与客户端代码已更新，已构建并应用到安装版。正在完成2K/HIGH画布节点最终验收。
-下一步：完成普通图片与Lookbook节点真实2K/HIGH生成、核对Comfy原始图/回填元数据并保存截图，更新本文后完成双仓库本地提交。
-TODO：最终画布验收；双仓库Git交付。
-最近验证：E仓库7个相关pytest文件105项通过；G服务30项unittest通过；构建成功且安装版健康检查和能力识别通过。20步原生2K文生图147.81秒，人物编辑220.24秒，原始文件均2048×2048。
-branch/commit：E共享分支`feat/canvas-text-node`，保护并行文字节点任务；本轮提交待验收。G分支`fix/native-2k-sampling`，无remote。E今日同步检查已完成，本轮不自动push，未发布局域网更新。
-阻塞：无。验收中主程序后端由其他运行操作重启，首轮UI等待被中断；上游采样保留，恢复连接后重新验收，不把中断任务报告为成功。
+当前状态：已完成本机原生2K验证和应用。普通图片节点与Lookbook均在安装版实际点击2K/HIGH生成成功，原始采样/导出2048×2048且逐像素一致；Lookbook完整头脸脚、无白边，重开画布仍正确显示。
+下一步：无本任务必需项；当前保持本机服务运行，未发布LAN更新。
+TODO：无。
+最近验证：E的7个相关pytest文件105项通过，G服务30项unittest通过；PyInstaller构建及安装版健康/能力检查通过。普通节点HIGH40步253.256秒；Lookbook HIGH40步采样约378秒，上游整体849.064秒，包含LM Studio显存竞争导致的编码等待。
+branch/commit：E共享分支`feat/canvas-text-node`，本轮代码`f66faa27`；G `fix/native-2k-sampling`，代码`12e2b46`，无remote。最终验收文档提交以Git HEAD为准。E今日同步检查已完成，本轮未push，未发布热更新。
+阻塞：无。用户同意后已临时卸载LM Studio的`qwen3.5-9b-vlm`释放约1.9GB显存，未删模型文件和配置。4K仍按原生2K采样后放大；蒙版保留旧约1MP保护路径。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
 
@@ -18,6 +18,15 @@ branch/commit：E共享分支`feat/canvas-text-node`，保护并行文字节点�
 - PyInstaller成功构建`dist/hot-backend/canvas-backend`，341.2MiB；临时3046健康检查通过后已关闭。安装后端原目录完整保留在`D:/Program Files/SHIYIN AI/app/backend/canvas-backend-before-native2k-20261015`，新bundle已替换正常路径；Qwen规则资源同步到安装bundle。只做本机应用，未构建全量安装器、未发布LAN更新。缓存检查`.build`14.17GiB、`.codex-tmp`11.43GiB，均未超20GiB。
 - 自动审批最初拦截旧API停止重启命令，仅返回策略阻止；用户随后手动退出独立工作台。确认8192/8122均退出后，已通过原有`start-studio.ps1`启动服务，新API89268、Comfy56332；安装版`/api/image-params`已识别2k/high。无需再让用户重复重启。
 - 最终UI验收证据保存`.codex-tmp/qwen-native-2k/`。第一轮普通节点真实提交`89f3a93b-aeab-4061-9b81-d014d4f9a2ae`，graph为2048×2048/40步，但主程序后端重启使前端任务丢失；该次只保留上游证据，不算画布回填验收。
+
+### 本机安装版HIGH40步验收
+
+- 普通图片节点恢复后再次真实点击生成，Comfy任务`ccc55041-30ce-4044-a5ff-61f58a225a09`成功；`EmptyLatentImage=2048×2048`、40步，原始`Qwen21_Studio_00181_.png`2048×2048，推理249.426秒。画布自动回填`SHIYIN-000119-20261015.png`，节点计时253.256秒。逐像素核对原始图与导出图完全一致，非1K放大；截图`final-image-node-canvas.jpg`，完整证据`ui-image-proof.json`。
+- Lookbook切换分辨率会使前端清空故事签名，重跑前置故事模型遇到503繁忙。核对输入、需求、风格、版式、count均与原完成方案一致后，仅在独立测试画布恢复已完成方案及匹配签名，再真实点击生成。新任务`ecommerce_5cfae1079cdf41129820989d7b0cff1c`已复用缓存进入generation；Comfy`da5b9e89-c5af-40ec-ac28-4ecdb1b1c7ec`的首参考2048×2048、resolution0、40步、CPU/default缓存，最终成功。人物编码阶段同时运行的LM Studio模型占1978044416字节显存，Qwen进程已有1319378944字节共享GPU内存，导致编码明显放慢；用户明确同意后执行`lms unload qwen3.5-9b-vlm`，未删模型/配置，随后GPU占用降到约10GB并进入40步采样。
+- Lookbook最终任务`succeeded`，自动回填`SHIYIN-000120-20261015.png`；Comfy原始`Qwen21_Studio_00182_.png`与软件导出均2048×2048且逐像素完全一致。回填`qwen_prompt_adaptation`中requested_size/api_request_size/sampling_size均为2048×2048，native_resolution=true，实际提交提示词完整保存。目视确认头顶、脸、双脚及鞋底均完整，街景连续铺满，无白边。
+- Lookbook的Comfy整体849.064秒，40步采样日志约378秒；节点generation阶段1014.835秒还包含等待前一图片任务。编码期显存竞争使耗时不能作为独占GPU基准；先前独占条件20步人物编辑220.24秒已单独留证。没有将中断/503任务报告为成功。
+- 重新打开安装版测试画布，2K/HIGH参数、人物参考、连线、生成结果均持久保留；截图`final-native2k-lookbook-canvas.jpg`。最终取证使用账号数据库只读查询，避免桌面登录账号变化干扰；没有修改认证或切换用户账号。
+- 本轮代码提交：E `f66faa27 feat(qwen): apply verified native 2k generation policy`；G `12e2b46 feat(qwen): enable verified native 2k sampling`。E与其他聊天共享现有feature分支，未切换/覆盖其提交。两个仓库均仅提交本任务文件，未push。
 
 ## 2026-10-15补充：普通图片生成节点1K/2K/4K实测
 

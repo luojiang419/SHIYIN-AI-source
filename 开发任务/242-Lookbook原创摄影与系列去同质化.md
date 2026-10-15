@@ -1,13 +1,23 @@
 # Lookbook 原创摄影与系列去同质化
 
-当前状态：人物表情专项修复已完成源码与真实成图验收；保留情境驱动的表演温差，不把整组统一改成微笑。
-下一步：需要客户端生效时正常重建后端并发布热更新，当前安装版未替换。
-TODO：本轮开发与验收完成，尚未打包发布。前景衣料的空间连接歧义仍保留，不宣称本轮解决全部空间/审美问题。
-最近验证：最终353项相关回归通过；旧图按新表演终审76分不通过，首轮实图80分不通过；第二轮已打开目视检查，第4/5/7格有可辨笑容、眼角与面颊变化，终审92分通过。
-branch/commit：`feat/lookbook-canvas-tutorial`；本轮源码提交见本文件最新Git提交。上一轮语义交接`769a4a7c`；今日同步标记为2026-10-15，仅本地commit，不push。
+当前状态：已完成；含新后端热更新20261015135422已在局域网和魔搭发布激活，包含机位、耗时、分镜提速、语义理解及表情修复。最低宿主2.0.7，旧版兼容检查点保留。
+下一步：用户在客户端检查更新、应用并重启；未替用户应用或重启现有客户端。
+TODO：无本轮开发或发布遗留项。前景衣料的空间歧义仍为已知局限，不宣称本轮解决所有空间问题。
+最近验证：353项相关回归；真实第二轮已目视确认第4/5/7格笑容与眼颊变化、终审92分；发布包1193文件/ZIP逐项哈希、7个冻结模块与源码一致、实际EXE/前端耗时显示、双端签名/完整下载及6类宿主兼容路由全部通过。
+branch/commit：`feat/lookbook-canvas-tutorial`；发布源码584f8183，语义交接769a4a7c，提速c217d386，耗时c8f13f83，机位b5373a87；发布记录以最新Git提交为准。今日同步标记为2026-10-15，仅本地commit，不push。
 阻塞：无。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
+
+## 2026-10-15 机位、语义规划、表情与耗时修复双端发布
+
+- 用户授权发布到局域网和魔搭。构建正常热更新20261015135422，最低宿主2.0.7；重新编译PyInstaller后端，复用源码无差异的20261013234000桌面宿主，保留Qwen2.1规则覆盖。未构建全量安装器，未改动深度模型与全量安装基准。
+- 包内1193文件，241399439字节，SHA-256：`fc555b330c2539e67a90cafe86000e742c33a51ab25d99b4eae0c00b58c6cd2c`。所有文件及ZIP逐项大小/哈希通过；main、lookbook_brief、fashion_director、lookbook_camera、lookbook_planner、lookbook_camera_intent、lookbook_performance的冻结代码与本轮源码编译结果一致，确认不是沿用旧后端。
+- 实际候选EXE在隔离数据目录、3052端口启动，健康/数据库/2.0.7宿主版本通过；用隔离账号打开真实包内画布，0脚本异常。完成任务总耗时10m46s，图像生图1m26s，页面显示与说明分别正确；已加载Lookbook模块。未执行额外付费生图，沿用本轮已完成的真实成图与353项回归证据。
+- 局域网既有独立后台已启动并保持运行，地址`http://192.168.0.24:3011`；导入激活、目录/计划Ed25519签名、匿名完整包下载SHA-256通过。2.0.0/2.0.1/2.0.5/2.0.6先返回20261013234000完整兼容检查点，2.0.7直接返回本包，所有计划最终目标均为本版。
+- 魔搭`jiangjiang419/shiyingai-updates`上传更新包后匿名完整回读大小/哈希一致，再激活public/latest.json及更新catalog计划目标。latest为本版/min2.0.7；catalog仍为20261013234000/min2.0.0，兼容清单与发布前逐项一致；两入口签名与新旧包Range通过。
+- 活动全量基准仍2.0.7；非热更新发布记录未变，fixed-models.json摘要仍`b6af134be3a3e5f18f07d05dfc00bb9fcfbc05301858c9cbf80ee79affdb68a8`。3052候选进程已关闭，用户3000客户端保持运行；未替用户应用更新。缓存.build=13.812GiB、.codex-tmp=12.013GiB，分别低于20GiB。
+- 完整证据位于`dist/hot-update/20261015135422/`：candidate-verification.json、packaged-health.json、browser/ui-proof.json、lan-import-verification.json、publication-verification.json、compatibility-verification.json、modelscope-publication-verification.json、cache-limit-verification.json。保护其他聊天未跟踪文件，只本地提交发布记录与更新历史，不再次推送GitHub。
 
 ## 2026-10-15 人物表情呆滞
 

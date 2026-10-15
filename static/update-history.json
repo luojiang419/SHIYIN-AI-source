@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261015135422",
+      "version": "20261015135422",
+      "kind": "hot",
+      "updated_at": "2026-10-15T13:54:22+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "Lookbook更新：修复平淡机位与表情呆滞，按完整需求和参考理解摄影意图；精简分镜规划、减少无效重试；输出节点显示完整任务耗时。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261015112104",
       "version": "20261015112104",
       "kind": "hot",

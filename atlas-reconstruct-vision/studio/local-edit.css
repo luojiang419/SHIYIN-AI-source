@@ -8,3 +8,5 @@
 
 #canvasArea.local-mask-painting .hotspot,#canvasArea.local-mask-painting .hotspot *{pointer-events:none!important}
 #canvasArea.local-mask-visible .mask-fill{display:none!important}
+
+#atlasLocalMaskRecovery{display:flex;flex-shrink:0;gap:6px;flex-wrap:wrap;margin-top:7px}

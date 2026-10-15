@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from canvas_core.atlas import ai_provider, edit_jobs
+from canvas_core.atlas import ai_provider, edit_jobs, local_masks
 from canvas_core.atlas.edit_contracts import EditDocument, EditSlot, PrepareRequest
 from canvas_core.atlas.shiyin_bridge import create_router
 
@@ -100,6 +100,16 @@ class AtlasGenerationSettingsTests(unittest.TestCase):
                                  {"aspectRatio": "4:3", "imageSize": "4K"})
                 self.assertIn("gemini-3-pro-image-preview", calls[0][0])
                 self.assertEqual(json.loads((output.parent / "manifest.json").read_text(encoding="utf-8"))["resolution"], "4K")
+                locator={'box_2d':[200,100,900,800],'positive_points':[[400,500]],'negative_points':[],'confidence':.95}
+                with patch('canvas_core.atlas.shiyin_bridge.httpx.post', return_value=SimpleNamespace(
+                    raise_for_status=lambda:None,
+                    json=lambda:{'candidates':[{'content':{'parts':[{'text':json.dumps(locator)}]}}]},
+                )) as request:
+                    result=ai_provider.analyze(reference,local_masks.locator_prompt('pants'),response_schema=local_masks.locator_schema())
+                self.assertEqual(local_masks.validate_locator(result)['confidence'],.95)
+                body=request.call_args.kwargs['json']
+                self.assertEqual(body['generationConfig']['responseSchema'],local_masks.locator_schema())
+                self.assertIn('gemini-2.5-flash',request.call_args.args[0])
         finally:
             edit_jobs._runtime.clear()
             edit_jobs._runtime.update(prior_jobs)

@@ -326,7 +326,11 @@ def mask_worker(identifier, mid):
             local_masks.model_path()
             x,y,w,h = snapshot["bbox"]
             source.crop((x,y,x+w,y+h)).save(out / "locator-source.png")
-            locator = local_masks.validate_locator(ai_provider.analyze(out / "locator-source.png", local_masks.locator_prompt(snapshot["target"])))
+            response = ai_provider.analyze(out / "locator-source.png", local_masks.locator_prompt(snapshot["target"]),
+                                           response_schema=local_masks.locator_schema())
+            # 保留本次结果，校验失败时也能定位原因；不保存凭据或上游 HTTP 响应。
+            write_json(out / "locator-response.json", response)
+            locator = local_masks.validate_locator(response)
             snapshot["locator"] = locator
             snapshot["mask_model"] = local_masks.MODEL_ID
         mask = local_masks.source_mask(source, snapshot["bbox"], snapshot["target"], snapshot["protected_boxes"], locator)
@@ -334,6 +338,8 @@ def mask_worker(identifier, mid):
         snapshot.update(status="succeeded", mask_pixels=int(np.count_nonzero(np.asarray(mask))))
     except Exception as error:
         snapshot.update(status="failed", error=str(error) if isinstance(error, (ValueError, ai_provider.ProviderError)) else "蒙版生成失败，请检查组件后重试")
+        if isinstance(error, local_masks.LocatorError):
+            snapshot.update(error_code=error.code, error_reason=error.reason)
     finally:
         with jobs.LOCK:
             write_json(out / "status.json", snapshot)

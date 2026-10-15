@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image
 
 ROOT=Path(__file__).resolve().parents[2]
-OUT=ROOT/'.codex-artifacts/atlas-local-edit-demo/frozen-check'
+OUT=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else ROOT/'.codex-artifacts/atlas-local-edit-demo/frozen-check'
 OUT.mkdir(parents=True,exist_ok=True)
 binary=Path(sys.argv[1]).resolve()
 data=OUT/('data-'+secrets.token_hex(3))
@@ -33,6 +33,7 @@ vision_requests=[]
 class VisionReplay(BaseHTTPRequestHandler):
     def do_POST(self):
         body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        assert body['generationConfig']['responseSchema']['required']==['box_2d','positive_points','negative_points','confidence']
         image=next(p['inlineData']['data'] for p in body['contents'][0]['parts'] if 'inlineData' in p)
         vision_requests.append(hashlib.sha256(base64.b64decode(image)).hexdigest())
         raw=json.dumps({'candidates':[{'content':{'parts':[{'text':fixture['text']}]}}]}).encode()

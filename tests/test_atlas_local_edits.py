@@ -1,8 +1,10 @@
 """单区接口验收：并发/过期/蒙版/历史/无损；模型桩只用于确定性接口测试。"""
 import io
+import json
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -111,6 +113,32 @@ class LocalEditsTests(unittest.TestCase):
         self.assertEqual(reloaded['active'],state['active'])
         self.assertEqual(reloaded['qa']['changed_outside'],0)
         np.testing.assert_array_equal(np.asarray(Image.open(jobs.folder('documents',self.identifier)/'original.png')),np.asarray(self.original))
+
+    def test_failed_locator_preserves_draft_and_can_recover_without_generating(self):
+        draft=self.draft(prompt='裤子改成白色',target='auto')
+        invalid={'box_2d':[300,200,900,800],'positive_points':[[50,50]],'confidence':.95}
+        with (patch.object(local.local_masks,'model_path'),
+              patch.object(ai_provider,'analyze',return_value=invalid) as analyze):
+            pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+            failed=self.poll('masks',pending['id'])
+        self.assertEqual(failed['status'],'failed')
+        self.assertEqual(failed['error_code'],'locator_invalid')
+        self.assertIn('目标框外',failed['error_reason'])
+        self.assertIn('response_schema',analyze.call_args.kwargs)
+        saved=json.loads((local.asset(self.identifier,'masks',pending['id'])/'locator-response.json').read_text(encoding='utf8'))
+        self.assertEqual(saved,invalid)
+        state=self.request('',method='GET')
+        self.assertEqual(state['drafts']['SLOT_01']['prompt'],'裤子改成白色')
+        self.assertEqual(state['active'],{})
+        self.assertEqual(self.calls,[])
+        # 用户明确切换范围即可预览并精修，不再请求视觉，也不提交生图。
+        draft=self.draft(revision=draft['revision'],prompt='裤子改成白色',target='region')
+        with patch.object(ai_provider,'analyze') as analyze:
+            pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+            recovered=self.poll('masks',pending['id'])
+        self.assertEqual(recovered['status'],'succeeded')
+        analyze.assert_not_called()
+        self.assertEqual(self.calls,[])
 
     def test_reject_stale_draft_source_geometry_and_concurrent_apply(self):
         candidate=self.candidate()

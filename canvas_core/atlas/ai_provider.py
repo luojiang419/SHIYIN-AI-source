@@ -144,10 +144,12 @@ def generate(prompt: str, images: list[Path], aspect: str, output: Path, setting
 
 
 def analyze(
-    image: Path, prompt: str, additional_images: list[Path] | None = None
+    image: Path, prompt: str, additional_images: list[Path] | None = None, *, response_schema: dict | None = None
 ) -> dict:
     analyzer = _runtime.get("analyze")
     if analyzer:
+        if response_schema is not None:
+            return analyzer(image, prompt, additional_images or [], response_schema=response_schema)
         return analyzer(image, prompt, additional_images or [])
     key = credential()
     if not key:
@@ -173,6 +175,8 @@ def analyze(
             "temperature": 0.1,
         },
     }
+    if response_schema is not None:
+        payload["generationConfig"]["responseSchema"] = response_schema
     for extra in additional_images or []:
         payload["contents"][0]["parts"].append(
             {

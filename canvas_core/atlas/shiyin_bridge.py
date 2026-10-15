@@ -117,14 +117,17 @@ def create_router(
         (output / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
         return target
 
-    def analyze(image: Path, prompt: str, additional: list[Path]) -> dict:
+    def analyze(image: Path, prompt: str, additional: list[Path], *, response_schema: dict | None = None) -> dict:
         key = provider_key("shiying").strip()
         model = "gemini-2.5-flash"
         parts = [{"text": prompt}]
         for item in [image, *additional]:
             parts.append({"inlineData": {"mimeType": "image/png", "data": base64.b64encode(item.read_bytes()).decode("ascii")}})
+        config = {"responseMimeType": "application/json", "temperature": 0.1}
+        if response_schema is not None:
+            config["responseSchema"] = response_schema
         try:
-            response = httpx.post(endpoint(current_provider("shiying"), model), headers={"Authorization": f"Bearer {key}"}, json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1}}, timeout=120)
+            response = httpx.post(endpoint(current_provider("shiying"), model), headers={"Authorization": f"Bearer {key}"}, json={"contents": [{"role": "user", "parts": parts}], "generationConfig": config}, timeout=120)
             response.raise_for_status()
             text = "".join(part.get("text", "") for candidate in response.json().get("candidates", []) for part in candidate.get("content", {}).get("parts", []))
             return json.loads(text.removeprefix("```json").removesuffix("```").strip())

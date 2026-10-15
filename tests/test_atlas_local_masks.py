@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 from PIL import Image
 
-from canvas_core.atlas.local_masks import component_runtime_root, inward_alpha, resolve_target, validate_locator
+from canvas_core.atlas.local_masks import LocatorError, component_runtime_root, inward_alpha, resolve_target, validate_locator
 
 
 class LocalMaskTests(unittest.TestCase):
@@ -47,6 +47,13 @@ class LocalMaskTests(unittest.TestCase):
             self.assertEqual(current.read_bytes(),before)
             record['installation']='../outside';current.write_text(json.dumps(record),encoding='utf8')
             with self.assertRaises(ValueError):component_runtime_root(manager)
+
+    def test_locator_reports_recoverable_failure_for_missing_target_and_bad_schema(self):
+        for value in (None, [], {'confidence':.9}, {'box_2d':[0,0,0,0], 'positive_points':[], 'confidence':0}):
+            with self.assertRaises(LocatorError) as caught:
+                validate_locator(value)
+            self.assertEqual(caught.exception.code, 'locator_invalid')
+            self.assertIn('尚未提交生图', str(caught.exception))
 
 
 if __name__=='__main__':unittest.main()

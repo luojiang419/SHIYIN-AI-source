@@ -76,7 +76,9 @@ def generate(prompt,images,aspect,output,settings):
         raise ai_provider.ProviderError('客户端连接中断，未自动重试，请核对任务记录',uncertain=True) from None
 
 
-def analyze(image,prompt,additional):
+def analyze(image,prompt,additional,*,response_schema=None):
+    if response_schema is not None:
+        prompt+='\nRequired JSON schema: '+json.dumps(response_schema)
     config=installed('/api/runtime/config')
     pid=config['default_provider_ids']['chat']
     option=next(p for p in config['api_providers'] if p['id']==pid)

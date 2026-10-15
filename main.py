@@ -242,6 +242,10 @@ from canvas_core.pose_calibration import (
     pose_calibration_prompt,
 )
 from canvas_core.lookbook_camera import CAMERA_QA as LOOKBOOK_CAMERA_QA
+from canvas_core.lookbook_planner import (
+    compact_planning_request, expand_compact_plan, can_patch_plan, patch_message, apply_plan_patch, remove_duplicate_json_closer,
+    PLANNER_VERSION as LOOKBOOK_PLANNER_VERSION,
+)
 from canvas_core.lookbook_brief import (
     STORY_VERSION as LOOKBOOK_STORY_VERSION, REFERENCE_LIMIT as LOOKBOOK_REFERENCE_LIMIT,
     STORY_SYSTEM as LOOKBOOK_STORY_SYSTEM, normalize_story as normalize_lookbook_story,
@@ -20972,7 +20976,7 @@ async def enrich_lookbook_plan(snapshot: Dict[str, Any]) -> Tuple[Dict[str, Any]
         return snapshot, {"status": "failed", "reason": str(exc)[:240]}
 
 
-def _parse_lookbook_json(text: str) -> Dict[str, Any]:
+def _parse_lookbook_json(text: str, diagnostics=None) -> Dict[str, Any]:
     value = str(text or "").strip()
     value = re.sub(r"^```(?:json)?\s*", "", value, flags=re.IGNORECASE)
     value = re.sub(r"\s*```$", "", value)
@@ -20980,7 +20984,16 @@ def _parse_lookbook_json(text: str) -> Dict[str, Any]:
         parsed = json.loads(value)
     except Exception:
         match = re.search(r"\{[\s\S]*\}", value)
-        parsed = json.loads(remove_lookbook_json_trailing_commas(match.group(0))) if match else {}
+        candidate = remove_lookbook_json_trailing_commas(match.group(0)) if match else "{}"
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            repaired = remove_duplicate_json_closer(candidate)
+            if repaired == candidate:
+                raise
+            parsed = json.loads(repaired)
+            if diagnostics is not None:
+                diagnostics["local_format_repair"] = "removed-one-duplicate-trailing-closer"
     return parsed if isinstance(parsed, dict) else {}
 
 
@@ -21166,6 +21179,22 @@ async def enrich_lookbook_brief_settings(snapshot: Dict[str, Any]) -> Tuple[Dict
     }
 
 
+async def request_lookbook_planner(request, calls, attempt):
+    started = time.monotonic()
+    call = {"attempt": attempt + 1, "status": "running",
+            "input_chars": len(request.system_prompt) + len(request.message) + sum(len(str(item.get("content") or "")) for item in request.messages)}
+    calls.append(call)
+    try:
+        result = await canvas_llm(request)
+        call.update(output_chars=len(str(result.get("text") or "")), timing=result.get("timing") or {}, usage=result.get("raw_usage"))
+        return result, call
+    except Exception as exc:
+        call.update(status="failed", error=str(exc)[:600])
+        raise
+    finally:
+        call["elapsed_seconds"] = round(time.monotonic() - started, 3)
+
+
 async def enrich_lookbook_storyboard(snapshot: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """故事模式：将用户 brief 和视觉策划转换为精确数量的连续分镜卡。"""
     options = dict(snapshot.get("options") or {})
@@ -21218,8 +21247,10 @@ async def enrich_lookbook_storyboard(snapshot: Dict[str, Any]) -> Tuple[Dict[str
         "必须把它落实到每张卡的色彩、布光、镜头、动作和后期；联网方法仅在已启用且有结果时作为补充，不能覆盖、稀释或平均混合选定风格。"
         f"数量唯一权威是当前任务的 {count} 张；风格文本中任何固定‘四张/Four separate outputs’都只是旧示例，不能改变数量、节奏或镜头职责。"
     )
+    compact_system, compact_message = compact_planning_request(snapshot, layout_intent) if lookbook_story_handoff(options) else ("", "")
     request = CanvasLLMRequest(
         message=(
+            compact_message if compact_system else
             "请把下面的用户故事制作成一组连续的时装故事大片分镜。必须严格输出 JSON，不要 Markdown，不要解释过程。"
             f"必须输出恰好 {count} 个 shot_cards，index 从 1 连续到 {count}，不能少卡、重复卡或改数量。"
             + ("第一轮故事已经完成。campaign_bible与镜头围绕服装/指定商品的自然展示展开，按人物情境安排动作与机位，不添加道具剧情，不套用固定景别或强行事件转折。"
@@ -21266,6 +21297,7 @@ async def enrich_lookbook_storyboard(snapshot: Dict[str, Any]) -> Tuple[Dict[str
             f"可迁移叙事方法：{json.dumps(options.get('lookbook_narrative_methods') or [], ensure_ascii=False)[:4000]}"
         ),
         system_prompt=(
+            compact_system if compact_system else
             "你是连续时装广告的总导演和分镜设计师。只输出严格 JSON。"
             "用户故事是叙事主线，参考图是不可违背的视觉事实。"
             "每张 shot card 必须能单独交给图片模型执行，并与相邻卡片共享人物、服装、空间、道具、光线和动作状态。"
@@ -21279,23 +21311,28 @@ async def enrich_lookbook_storyboard(snapshot: Dict[str, Any]) -> Tuple[Dict[str
         web_search=False,
         retry_524=1,
     )
-    if lookbook_story_handoff(options):
-        request.message = lookbook_editorial_planning_message(snapshot, layout_intent)
-        request.system_prompt = "你是时尚摄影导演。用户要求优先；只输出严格JSON。" + lookbook_story_handoff(options)
+    planner_calls = []
+    raw_plan, patch_mode = None, False
     try:
         for attempt in range(2):
-            result = await canvas_llm(request)
+            result, call = await request_lookbook_planner(request, planner_calls, attempt)
+            call["mode"] = "patch" if patch_mode else "complete"
             raw_text = str(result.get("text") or "")
             try:
-                data = _parse_lookbook_json(raw_text)
+                parsed = _parse_lookbook_json(raw_text, diagnostics=call)
+                raw_plan = apply_plan_patch(raw_plan, parsed) if patch_mode else parsed
+                data = expand_compact_plan(raw_plan, snapshot, expected_compact=bool(lookbook_story_handoff(options)))
                 cards = normalize_lookbook_shot_cards(data.get("shot_cards"), count)
                 cards = validate_lookbook_story_shots(cards, options)
+                call["status"] = "accepted"
                 break
             except (ValueError, TypeError) as exc:
+                call.update(status="rejected", error=str(exc)[:600])
                 if attempt:
                     raise
                 request.messages = [{"role": "assistant", "content": raw_text}]
-                request.message = f"分镜校验失败：{str(exc)[:600]}。仅修复缺失或重复镜头，保留正确参考事实，重新输出完整JSON方案。"
+                patch_mode = bool(lookbook_story_handoff(options)) and can_patch_plan(raw_plan, count)
+                request.message = patch_message(str(exc)) if patch_mode else f"分镜校验失败：{str(exc)[:600]}。仅修复缺失或重复镜头，保留正确参考事实，重新输出完整JSON方案。"
         cards = enforce_lookbook_shot_scale_contract(cards, count)
         cards = enforce_lookbook_story_rhythm_contract(cards, count)
         bible = data.get("campaign_bible")
@@ -21309,9 +21346,9 @@ async def enrich_lookbook_storyboard(snapshot: Dict[str, Any]) -> Tuple[Dict[str
         if data.get("logline"):
             options["lookbook_plan"] = str(options.get("lookbook_plan") or "") + "\n故事主线：" + str(data["logline"])[:2000]
         enriched = {**snapshot, "options": options, "prompt": build_ecommerce_prompt(snapshot["operation"], snapshot.get("inputs") or [], options)}
-        return enriched, {"status": "succeeded", "count": count, "logline": data.get("logline") or "", "shot_cards": cards}
+        return enriched, {"status": "succeeded", "count": count, "logline": data.get("logline") or "", "shot_cards": cards, "planner_calls": planner_calls, "planner_version": LOOKBOOK_PLANNER_VERSION if lookbook_story_handoff(options) else "legacy"}
     except Exception as exc:
-        return snapshot, {"status": "failed", "reason": str(exc)[:300]}
+        return snapshot, {"status": "failed", "reason": str(exc)[:300], "planner_calls": planner_calls}
 
 async def enrich_fashion_director_storyboard(snapshot: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """完整技能独立策划；输出数量与每张内部镜头数量分别校验。"""
@@ -21334,39 +21371,53 @@ async def enrich_fashion_director_storyboard(snapshot: Dict[str, Any]) -> Tuple[
     if not route:
         return snapshot, {"status": "failed", "reason": "时尚广告完整导演需要配置可用的 AI助手视觉模型"}
     references = [item for item in snapshot.get("inputs") or [] if isinstance(item, dict) and item.get("url")]
+    if lookbook_story_handoff(options):
+        system_prompt, message = compact_planning_request(snapshot, layout)
+    else:
+        system_prompt = fashion_full_skill() + "\n" + fashion_planning_message(snapshot, layout)
+        message = "请观察随请求提供的参考图，执行完整导演技能与本次任务方案，输出严格 JSON。"
     request = CanvasLLMRequest(
-        message="请观察随请求提供的参考图，执行完整导演技能与本次任务方案，输出严格 JSON。",
-        system_prompt=fashion_full_skill() + "\n" + fashion_planning_message(snapshot, layout) + lookbook_story_handoff(options),
+        message=message,
+        system_prompt=system_prompt,
         provider=route["provider_id"], model=route["model"],
         images=[str(item["url"]) for item in references],
         image_labels=[f"参考 {i} [{item.get('lookbook_role') or item.get('reference_type') or '待判断角色'}]: {item.get('label') or item.get('name') or ''}" for i, item in enumerate(references, 1)],
         web_search=False, retry_524=1,
     )
+    planner_calls = []
+    raw_plan, patch_mode = None, False
     try:
         for attempt in range(2):
-            result = await canvas_llm(request)
+            result, call = await request_lookbook_planner(request, planner_calls, attempt)
+            call["mode"] = "patch" if patch_mode else "complete"
             raw_text = str(result.get("text") or "")
             try:
-                data = _parse_lookbook_json(raw_text)
+                parsed = _parse_lookbook_json(raw_text, diagnostics=call)
+                raw_plan = apply_plan_patch(raw_plan, parsed) if patch_mode else parsed
+                data = expand_compact_plan(raw_plan, snapshot, expected_compact=bool(lookbook_story_handoff(options)))
                 bible, cards = normalize_fashion_plan(data, count, layout, compiled=bool(lookbook_story_handoff(options)))
                 cards = validate_lookbook_story_shots(cards, options)
+                call["status"] = "accepted"
                 break
             except (ValueError, TypeError) as exc:
+                call.update(status="rejected", error=str(exc)[:600])
                 if attempt:
                     raise
                 # 仅针对明确的结构问题纠正一次，不重试网络错误或退回旧模板。
                 request.messages = [{"role": "assistant", "content": raw_text}]
-                request.message = f"方案校验失败：{str(exc)[:600]}。修正缺失字段、PANEL 编号或长度预算，保留正确参考事实和导演设计，重新输出完整 JSON。"
+                patch_mode = bool(lookbook_story_handoff(options)) and can_patch_plan(raw_plan, count)
+                request.message = patch_message(str(exc)) if patch_mode else f"方案校验失败：{str(exc)[:600]}。修正缺失字段、PANEL 编号或长度预算，保留正确参考事实和导演设计，重新输出完整 JSON。"
         options.update(lookbook_bible=bible, lookbook_shot_cards=cards,
                        lookbook_plan=json.dumps(bible, ensure_ascii=False),
                        lookbook_story_summary=str(data.get("logline") or ""),
                        lookbook_layout_intent=layout)
         return {**snapshot, "options": options, "prompt": build_ecommerce_prompt(snapshot["operation"], snapshot.get("inputs") or [], options)}, {
             "status": "succeeded", "count": count, "director_version": FASHION_DIRECTOR_VERSION,
-            "panel_count": sum(len(card["panel_cards"]) for card in cards), "shot_cards": cards,
+            "panel_count": sum(len(card["panel_cards"]) for card in cards), "shot_cards": cards, "planner_calls": planner_calls,
+            "planner_version": LOOKBOOK_PLANNER_VERSION if lookbook_story_handoff(options) else "legacy",
         }
     except Exception as exc:
-        return snapshot, {"status": "failed", "reason": f"时尚广告导演规划失败：{str(exc)[:300]}"}
+        return snapshot, {"status": "failed", "reason": f"时尚广告导演规划失败：{str(exc)[:300]}", "planner_calls": planner_calls}
 
 
 def parse_lookbook_quality_result(text: str, image_count: int, correction_limit: int = 1200) -> Dict[str, Any]:
@@ -27059,6 +27110,18 @@ async def canvas_video_auto_parse(payload: CanvasVideoAutoParseRequest, progress
 
 @app.post("/api/canvas-llm")
 async def canvas_llm(payload: CanvasLLMRequest, progress_callback=None):
+    request_started = time.monotonic()
+    first_text_after = None
+
+    async def record_text_delta(delta):
+        nonlocal first_text_after
+        if delta and first_text_after is None:
+            first_text_after = time.monotonic() - request_started
+        if progress_callback is not None:
+            result = progress_callback(delta)
+            if asyncio.iscoroutine(result):
+                await result
+
     _llm_transport = resolve_chat_transport(payload.provider, payload.model, payload.ms_model)
     _llm_transport["web_search"] = bool(payload.web_search) and provider_supports_builtin_web_search(
         _llm_transport.get("provider")
@@ -27130,7 +27193,7 @@ async def canvas_llm(payload: CanvasLLMRequest, progress_callback=None):
                 _llm_transport,
                 upstream_messages,
                 payload.retry_524,
-                on_text_delta=progress_callback,
+                on_text_delta=record_text_delta,
             )
     except httpx.HTTPStatusError as exc:
         body = exc.response.text or ""
@@ -27165,6 +27228,9 @@ async def canvas_llm(payload: CanvasLLMRequest, progress_callback=None):
         "text": text,
         "model": model,
         "raw_usage": raw_data.get("usage"),
+        "timing": {"elapsed_seconds": round(time.monotonic() - request_started, 3),
+                   "first_text_after_seconds": round(first_text_after, 3) if first_text_after is not None else None,
+                   "streamed_text_observed": first_text_after is not None},
         "used_images": min(len(image_inputs), 20) if image_inputs else 0,
         "used_videos": min(len(video_inputs), 3) if video_inputs else 0,
         "web_search": search_evidence,

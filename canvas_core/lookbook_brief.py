@@ -9,7 +9,7 @@ from .lookbook_creativity import IMAGE_DESIGN_RULES, validate_image_designs
 from .lookbook_camera import CAMERA_DESIGN_RULES, camera_execution, validate_camera_designs
 
 STORY_VERSION = "lookbook-editorial-story-v5"
-DIRECTING_REVISION = "editorial-spatial-camera-v5"
+DIRECTING_REVISION = "editorial-compact-camera-v6"
 REFERENCE_LIMIT = 14  # 与现有图片路由及通用参考契约一致；解析不能静默截为12张。
 
 STORY_SYSTEM = """你是 Lookbook 时尚创意总监。这是第一次独立会话，只综合参考图片并确定故事与立意，下一次会话才编写生图分镜。
@@ -336,6 +336,8 @@ def photographic_shot(shot: dict) -> str:
     focus_fields = ("product_focus", "product_visibility", "product_emphasis") if shot.get("product_emphasis") else ("wardrobe_focus", "wardrobe_visibility")
     fields = ("photographic_role", "camera_reason", "capture_method", "action_chain", "micro_expression", "weight_and_contact", "camera", "composition", "lighting", *focus_fields)
     visual = {key: shot[key] for key in fields if shot.get(key)}
+    if shot.get("lighting_inherited"):
+        visual.pop("lighting", None)
     if (shot.get("image_design") or {}).get("visible_idea"):
         visual = {"picture": shot["image_design"]["visible_idea"], **visual}
     if execution := camera_execution(shot):

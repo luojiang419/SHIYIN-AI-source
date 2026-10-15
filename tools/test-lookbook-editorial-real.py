@@ -52,7 +52,9 @@ async def run(app, snapshot, out, report):
         started = time.monotonic()
         try:
             response = await original_llm(request)
-            save(out / f"llm-{number}-response.json", {"text": response.get("text")})
+            save(out / f"llm-{number}-response.json", {"text": response.get("text"), "timing": response.get("timing"), "usage": response.get("raw_usage")})
+            entry.update(input_chars=len(request.system_prompt) + len(request.message), output_chars=len(str(response.get("text") or "")),
+                         timing=response.get("timing") or {}, usage=response.get("raw_usage"))
             entry["status"] = "succeeded"
             return response
         finally:

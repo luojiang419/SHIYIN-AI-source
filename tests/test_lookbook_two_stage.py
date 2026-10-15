@@ -58,7 +58,7 @@ class TwoStageLookbookTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("服装", request.system_prompt)
                 return {"text": json.dumps(story_response(14), ensure_ascii=False)}
             self.assertIn("并肩赴约", request.system_prompt)
-            self.assertIn("WARDROBE-FIRST", request.system_prompt)
+            self.assertIn("保真是整组连续性要求", request.system_prompt)
             self.assertIn("visible_geometry", request.message)
             self.assertNotIn("后端强制契约", request.message)
             return {"text": json.dumps(shots_response())}

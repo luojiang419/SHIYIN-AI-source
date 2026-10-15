@@ -1,0 +1,230 @@
+"""紧凑的运行时分镜协议；不反复传输完整导演手册或要求模型重写公共事实。"""
+from __future__ import annotations
+
+import copy
+import json
+import re
+
+from .lookbook_brief import bold_direction_active, product_direction
+from .lookbook_camera import CAMERA_DESIGN_RULES
+from .lookbook_creativity import IMAGE_DESIGN_RULES
+
+PLANNER_VERSION = "lookbook-compact-plan-v1"
+
+
+def remove_duplicate_json_closer(value: str) -> str:
+    """仅移除末尾闭合序列里多写的一枚括号；不补内容、不闭合截断字符串。"""
+    ending = re.search(r"[\s\]}]+$", value)
+    if not ending:
+        return value
+    prefix = value[:ending.start()]
+    stack, quoted, escaped = [], False, False
+    for char in prefix:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char in "[{":
+            stack.append(char)
+        elif char in "]}":
+            if not stack or stack.pop() != ("[" if char == "]" else "{"):
+                return value
+    if quoted or not stack:
+        return value
+    expected = "".join("]" if char == "[" else "}" for char in reversed(stack))
+    actual = re.sub(r"\s", "", ending.group(0))
+    if len(actual) == len(expected) + 1 and any(actual[:i] + actual[i+1:] == expected for i in range(len(actual))):
+        candidate = prefix + expected
+        try:
+            json.loads(candidate)
+        except json.JSONDecodeError:
+            return value
+        return candidate
+    return value
+
+PLANNER_SYSTEM = """你是Lookbook时尚摄影导演。仅输出紧凑JSON，不写分析或Markdown。
+用户明确要求优先，人物身份、指定衣物结构、场景事实、输出数与版式必须保留。参考图按随图标签分别控制人物、商品、场景、姿态，不把人物参考的原机位锁死，不把风格参考当身份。身份保留面部几何、发型和体态；肤色曝光、天气和光线遵从用户及实际环境。仅改变用户要求替换的衣物。
+第一轮情境已完成，只补可执行照片，不重讲故事、不扩写设定。围绕本次视觉命题联合设计全部镜头，形成可独立成立的主视觉与强弱节奏。用户给了故事顺序就保留，未给剧情则不强编事件。坐蹲、侧背和换表情不能代替机位变化，神态优雅不要求相机保守。
+保真是整组连续性要求，不是每格验货；商品被明确主推时至少三分之二格dominant，并由计划说明实际可见证据，覆盖真实廓形。未指定商品时允许脸部和局部。服装体积、开口、搭配与配饰不随动作改版。
+共同身份、衣着、环境、物理光源与摄影表面只写campaign_bible一次；用真实光源和肤质，保留用户指定的胶片影调/颗粒，不默认硬光、暖滤镜或虚假光晕。镜头变化保留场景结构和运动/视线轴，不凭空换店铺或复制人物。反射要有真实光学来源。
+每格只写独有的可见画面、动作、表情、重心接触、机位和构图。动作要具体，接触要有衣料受力；脸不可见就明确写不可见。普通站姿的角度换词不能算新画面。角度在照片内部执行，拼图分隔线保持端正。
+字段不要互相复述：image_design.visible_idea写画面吸引点；action_chain写动作；composition写取景裁切；camera.visible_geometry写近远尺度和上下平面的证据。每个文本字段尽量8–28个汉字，确有必要才延长。每格除camera与image_design外不要增加未列出的说明字段。九格整份JSON目标5000–7500字符，紧凑书写；明确用户要求的细节不能因字数目标丢失。
+"""
+
+
+def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
+    options = snapshot.get("options") or {}
+    story = options.get("lookbook_story") or {}
+    product = product_direction(options)
+    style = options.get("lookbook_style") or {}
+    # 内置时尚技能已编译为上面的执行原则，只有自定义/其他风格需要原始风格说明。
+    style_context = {key: style[key] for key in ("id", "name", "description") if style.get(key)}
+    if style.get("id") == "auto":
+        decision = options.get("lookbook_auto_decision") or {}
+        style_context["selected"] = {key: decision[key] for key in ("selected_style_id", "selected_style_name", "art_direction") if decision.get(key)}
+    if style.get("id") != "fashion-advertising" or style.get("source") != "builtin":
+        style_context["prompt"] = style.get("prompt") or ""
+    context = {key: story[key] for key in ("title", "story", "intent", "creative_concept", "camera_intent", "reference_facts", "creative_extensions", "beats") if story.get(key)}
+    panel = {
+        "index": 1,
+        "image_design": {"visible_idea": "可见画面吸引点", "body_state": "", "frame_pattern": ""},
+        "action_chain": "动作", "micro_expression": "视线与表情", "weight_and_contact": "重心接触与受力",
+        "camera": {"lens_mm": 35, "projection": "rectilinear", "distance_m": 2, "height_m": 1,
+                   "pitch_deg": 0, "roll_deg": 0, "shot_size": "景别", "position": "摄影师位置与看向",
+                   "visible_geometry": "近远尺度与上下平面"},
+        "composition": "画框关系与裁切", "wardrobe_visibility": "本格衣物可见范围",
+    }
+    if product:
+        panel.update(product_focus="主推商品如何吸引注意", product_emphasis="dominant或supporting或none")
+    count = int(snapshot.get("count") or 1)
+    panels = int(layout.get("panel_count") or 1) if layout.get("explicit") else 1
+    output = {"index": 1, "panel_cards": [panel]} if panels > 1 else panel
+    schema = {"plan_version": PLANNER_VERSION,
+              "campaign_bible": {"identity": "面部发型关键特征", "wardrobe": "实际衣物与关键配饰",
+                                 "environment": "共享地点", "physical_light": "世界空间物理光源",
+                                 "photographic_surface": "色彩/胶片或数字表面", "axis_map": "运动与视线方向",
+                                 "camera_intensity": 4},
+              "shot_cards": [output]}
+    system = PLANNER_SYSTEM + "\n" + IMAGE_DESIGN_RULES
+    if bold_direction_active(options):
+        system += "\n" + CAMERA_DESIGN_RULES
+    system += "\n已完成的本次情境与参考事实：" + json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+    message = (f"交付恰好{count}个shot_cards，每个输出恰好{panels}格，输出及格内index均从1连续编号。"
+               "单幅不嵌套panel_cards，多格必须使用panel_cards。保持一次联合设计，不输出render_prompt、风险自评分或每格重复的公共设定。"
+               "camera.perspective_effect无需另写，其可见结果统一写入visible_geometry；特殊光线或慢门如确有必要，可额外写lighting/capture_method，否则省略。"
+               "无必要不输出商品放大框；易丢失的可见小结构可在campaign_bible.product_direction.detail_regions提供最多2个原图归一化框，不能杜撰。"
+               "\n用户原始需求（完整保留）：" + str(options.get("instruction") or "依据参考图创作")
+               + "\n风格：" + json.dumps(style_context, ensure_ascii=False, separators=(",", ":"))
+               + "\n版式：" + json.dumps({key: layout[key] for key in ("explicit", "rows", "columns", "panel_count", "cell_aspect_ratio", "output_aspect_ratio", "gap_prompt") if key in layout}, ensure_ascii=False, separators=(",", ":"))
+               + "\n明确主推商品：" + json.dumps(product, ensure_ascii=False, separators=(",", ":"))
+               + ("\n用户开启的研究摘要：" + str(options["search_context"]) if options.get("search_context") else "")
+               + "\nJSON结构：" + json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
+    series_size = panels if panels > 1 else count
+    if bold_direction_active(options) and series_size >= 4:
+        message = (f"本次机位数量请准确核对：{'每张拼图' if panels > 1 else '整组独立图片'}共{series_size}格，"
+                   f"至少{(series_size+1)//2}格空间突破，其中至少{(series_size+2)//3}格真实强俯仰；不能向下取整。\n" + message)
+    if len(message) > 18000:
+        system += "\n本次完整交付要求与JSON结构：" + message
+        message = "观察参考图，按系统上下文中完整保留的本次用户要求、情境与JSON结构输出紧凑分镜。"
+    return system, message
+
+
+def expand_compact_plan(data: dict, snapshot: dict, *, expected_compact: bool = False) -> dict:
+    """只适配旧内部结构，不填造缺失的摄影决定；核心字段仍由原校验负责。"""
+    if not isinstance(data, dict):
+        return data
+    version = data.get("plan_version")
+    if version != PLANNER_VERSION and not (expected_compact and not version):
+        return data
+    strict_visual = version == PLANNER_VERSION or (expected_compact and isinstance(data.get("campaign_bible"), dict)
+                    and "reference_roles" not in data["campaign_bible"]
+                    and all(data["campaign_bible"].get(key) for key in ("identity", "wardrobe", "environment", "physical_light", "photographic_surface")))
+    data = copy.deepcopy(data)
+    data["plan_version"] = PLANNER_VERSION
+    bible = data.get("campaign_bible")
+    if not isinstance(bible, dict):
+        return data
+    options = snapshot.get("options") or {}
+    story = options.get("lookbook_story") or {}
+    product = product_direction(options)
+    bible.setdefault("reference_roles", [{"reference_index": i, "roles": [ref.get("lookbook_role") or ref.get("reference_type") or "GENERAL_MOOD"]} for i, ref in enumerate(snapshot.get("inputs") or [], 1)])
+    supplied_product = bible.get("product_direction") or {}
+    bible["product_direction"] = {**supplied_product, **(product or {"target": "整体造型", "coverage": ["按逐格可见范围呈现现有造型"]})}
+    bible.setdefault("performance_amplitude", "按逐格动作与重心接触执行")
+    bible.setdefault("facial_emotion", "按逐格表情与视线执行")
+    bible.setdefault("continuity_ledger", ["保持共享身份、衣物、环境及物理光源"])
+    data.setdefault("logline", story.get("title") or "")
+    for output in data.get("shot_cards") or []:
+        if not isinstance(output, dict):
+            continue
+        for panel in output.get("panel_cards") or [output]:
+            if not isinstance(panel, dict):
+                continue
+            if strict_visual:
+                for key in ("image_design", "action_chain", "micro_expression", "weight_and_contact", "camera", "composition", "wardrobe_visibility"):
+                    if not panel.get(key):
+                        raise ValueError(f"紧凑镜头缺少实际视觉决定：{key}")
+            idea = (panel.get("image_design") or {}).get("visible_idea") or ""
+            panel.setdefault("beat", idea)
+            panel.setdefault("story_purpose", idea)
+            panel.setdefault("continuity_in", idea)
+            panel.setdefault("continuity_out", idea)
+            panel.setdefault("wardrobe_focus", product.get("target") or "整体造型")
+            panel.setdefault("product_focus", panel.get("wardrobe_focus"))
+            panel.setdefault("product_visibility", panel.get("wardrobe_visibility"))
+            if not panel.get("lighting"):
+                panel["lighting"] = bible.get("physical_light")
+                panel["lighting_inherited"] = True
+            camera = panel.get("camera")
+            if isinstance(camera, dict):
+                camera.setdefault("perspective_effect", camera.get("visible_geometry"))
+                camera.setdefault("angle", f"光轴俯仰{camera['pitch_deg']}度" if camera.get("pitch_deg") is not None else "")
+        panels = output.get("panel_cards")
+        if isinstance(panels, list) and panels and isinstance(panels[0], dict) and isinstance(panels[-1], dict):
+            for key in ("beat", "story_purpose", "continuity_in", "wardrobe_focus", "wardrobe_visibility", "camera", "action_chain", "micro_expression", "weight_and_contact", "composition", "lighting"):
+                output.setdefault(key, panels[0].get(key))
+            output.setdefault("continuity_out", panels[-1].get("continuity_out"))
+    return data
+
+
+def can_patch_plan(data, count: int) -> bool:
+    return (isinstance(data, dict) and isinstance(data.get("campaign_bible"), dict)
+            and isinstance(data.get("shot_cards"), list) and len(data["shot_cards"]) == count
+            and all(isinstance(card, dict) and card.get("index") == i for i, card in enumerate(data["shot_cards"], 1)))
+
+
+def patch_message(error: str) -> str:
+    return ("分镜校验失败：" + error[:600]
+            + "。保留原方案已正确的格子，只修复导致失败的少数格或共享字段，不重写整份方案。"
+            "若只缺一个强机位，就重新导演一格的真实机位、构图和可见几何，不得只虚报角度数字。"
+            "只输出紧凑JSON：{\"campaign_bible_patch\":{},\"panel_patches\":[{\"output_index\":1,\"panel_index\":1,\"panel\":{}}]}。"
+            "output_index为输出编号，panel_index为格内位置；panel必须是该格完整的紧凑镜头卡，保留所有必需视觉字段。"
+            "拼图的panel.index为格号，独立单幅的panel.index为输出编号。未改的共享字段和格子不要输出。")
+
+
+def apply_plan_patch(original: dict, patch: dict) -> dict:
+    if not isinstance(patch, dict):
+        raise ValueError("分镜补丁必须为对象")
+    # 兼容仍返回完整JSON的上游；不因此增加额外请求。
+    if "shot_cards" in patch:
+        return patch
+    bible_patch = patch.get("campaign_bible_patch") or {}
+    changes = patch.get("panel_patches") or []
+    if not isinstance(bible_patch, dict) or not isinstance(changes, list) or not (bible_patch or changes):
+        raise ValueError("分镜补丁缺少有效的共享字段或镜头修改")
+    result = copy.deepcopy(original)
+    result["campaign_bible"].update(bible_patch)
+    seen = set()
+    for change in changes:
+        if not isinstance(change, dict):
+            raise ValueError("分镜补丁条目必须为对象")
+        output_index, panel_index = change.get("output_index"), change.get("panel_index")
+        if (type(output_index) is not int or type(panel_index) is not int
+                or not 1 <= output_index <= len(result["shot_cards"]) or panel_index < 1):
+            raise ValueError("分镜补丁的输出或格号超出范围")
+        key = (output_index, panel_index)
+        if key in seen:
+            raise ValueError("分镜补丁重复修改同一格")
+        seen.add(key)
+        output, panel = result["shot_cards"][output_index - 1], change.get("panel")
+        panels = output.get("panel_cards")
+        expected_index = panel_index if isinstance(panels, list) else output_index
+        if not isinstance(panel, dict) or panel.get("index") != expected_index:
+            raise ValueError("分镜补丁缺少完整镜头卡或镜头编号不一致")
+        if isinstance(panels, list):
+            if panel_index > len(panels) + 1:
+                raise ValueError("分镜补丁不能跳过缺失格号")
+            if panel_index == len(panels) + 1:
+                panels.append(panel)
+            else:
+                panels[panel_index - 1] = panel
+        elif panel_index == 1:
+            result["shot_cards"][output_index - 1] = panel
+        else:
+            raise ValueError("独立单幅没有额外分格")
+    return result

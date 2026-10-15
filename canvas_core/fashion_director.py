@@ -16,7 +16,7 @@ from .lookbook_creativity import IMAGE_DESIGN_RULES
 from .lookbook_camera import CAMERA_DESIGN_RULES
 
 STYLE_ID = "fashion-advertising"
-DIRECTOR_VERSION = "fashion-director-1.2-spatial-4"
+DIRECTOR_VERSION = "fashion-director-1.2-compact-5"
 SKILL_RELATIVE_PATH = Path("skills/fashion-editorial-sequence-director/SKILL.md")
 
 

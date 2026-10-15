@@ -170,6 +170,8 @@ def test_actual_edit_payload_aligns_first_reference_and_records_sent_prompt(tmp_
     client_type = httpx.AsyncClient
 
     def handle(request):
+        if request.method == 'GET':
+            return httpx.Response(200, json={"data": []})
         body = BytesParser(policy=default).parsebytes(b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n" + request.content)
         for part in body.iter_parts():
             name = part.get_param("name", header="content-disposition")
@@ -192,3 +194,42 @@ def test_actual_edit_payload_aligns_first_reference_and_records_sent_prompt(tmp_
     assert raw["qwen_prompt_adaptation"]["reference_canvas_aligned"]
     assert raw["qwen_prompt_adaptation"]["submitted_prompt"] == observed["prompt"]
     assert "完整全身与脸部" in observed["prompt"]
+
+
+def test_native_service_edit_keeps_real_two_k_and_marks_four_k_export(tmp_path):
+    path = tmp_path/'portrait.png'; Image.new('RGB', (1024, 2048), 'red').save(path)
+    provider = {'id': 'local-qwen-image', 'base_url': 'http://127.0.0.1:8192'}
+    client_type = httpx.AsyncClient
+    for requested, expected_native in (('2048x2048', True), ('4096x4096', False)):
+        observed = {}
+        def handle(request):
+            if request.method == 'GET':
+                return httpx.Response(200, json={'data': [{'id': main.LOCAL_QWEN_IMAGE_MODEL, 'qwen_native_resolution': {'version': 1, 'max_pixels': 2048*2048, 'max_edge': 4096, 'reference_canvas': True}}]})
+            body = BytesParser(policy=default).parsebytes(b'Content-Type: '+request.headers['content-type'].encode()+b'\r\n\r\n'+request.content)
+            for part in body.iter_parts():
+                name = part.get_param('name', header='content-disposition')
+                if name == 'size': observed['size'] = part.get_payload(decode=True).decode()
+                if name == 'image': observed['reference_size'] = Image.open(BytesIO(part.get_payload(decode=True))).size
+            image = Image.new('RGB', (2048, 2048), 'blue'); image.paste('red', (0,0,2048,20)); image.paste('green', (0,2028,2048,2048))
+            buffer=BytesIO(); image.save(buffer, format='PNG')
+            return httpx.Response(200, json={'data': [{'b64_json': base64.b64encode(buffer.getvalue()).decode(), 'sampling_size': '2048x2048', 'native_resolution': True}]})
+        with patch.object(main, 'get_api_provider', return_value=provider), patch.object(main, 'output_file_from_url', return_value=str(path)), patch.object(main.httpx, 'AsyncClient', side_effect=lambda **kw: client_type(transport=httpx.MockTransport(handle), **kw)):
+            _,raw=asyncio.run(main.generate_ai_image('完整全身',requested,'high',main.LOCAL_QWEN_IMAGE_MODEL,[{'url':'/portrait.png','kind':'image'}],provider_id='local-qwen-image'))
+        assert observed == {'size':'2048x2048','reference_size':(2048,2048)}
+        final=Image.open(BytesIO(base64.b64decode(raw['data'][0]['b64_json'])))
+        assert final.size == tuple(map(int, requested.split('x')))
+        assert final.getpixel((final.width//2,0)) == (255,0,0)
+        assert final.getpixel((final.width//2,final.height-1)) == (0,128,0)
+        assert raw['qwen_prompt_adaptation']['sampling_size'] == '2048x2048'
+        assert raw['qwen_prompt_adaptation']['native_resolution'] is expected_native
+
+
+def test_native_two_k_default_requires_verified_service_capability():
+    provider={'id':'local-qwen-image','base_url':'http://127.0.0.1:8192','_qwen_native_resolution':{'max_pixels':2048*2048}}
+    fields=main.build_image_param_fields('api',provider,main.LOCAL_QWEN_IMAGE_MODEL)
+    assert fields[0]['default']['resolution'] == '2k'
+    assert next(f for f in fields if f['key']=='quality')['default'] == 'high'
+    provider.pop('_qwen_native_resolution')
+    assert main.build_image_param_fields('api',provider,main.LOCAL_QWEN_IMAGE_MODEL)[0]['default']['resolution']=='1k'
+    assert local_edit_request_size('1344x576',max_edge=4096,max_pixels=2048*2048)=='1344x576'
+    assert local_edit_request_size('4096x4096',max_edge=4096,max_pixels=2048*2048)=='2048x2048'

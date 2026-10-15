@@ -12,7 +12,7 @@ def is_qwen21(model: str) -> bool:
     return bool(re.search(r"qwen[-_ ]?(?:image[-_ ]?)?2[._-]1(?:\b|[-_])", str(model), re.I))
 
 
-def align_reference_canvas(path: str, size: str):
+def align_reference_canvas(path: str, size: str, *, max_edge: int = 1536):
     """本地编辑服务从首参考构建latent；延展背景匹配目标比例，防止中心裁人。"""
     match = re.fullmatch(r"(\d+)x(\d+)", str(size))
     if not match:
@@ -24,7 +24,7 @@ def align_reference_canvas(path: str, size: str):
         image = ImageOps.exif_transpose(source).convert("RGBA")
         if abs((image.width / image.height) / (width / height) - 1) < .01:
             return None
-        scale = min(1, 1536 / max(width, height))
+        scale = min(1, max(64, min(4096, max_edge)) / max(width, height))
         canvas_size = (round(width * scale), round(height * scale))
         contained = ImageOps.contain(image, canvas_size, Image.Resampling.LANCZOS)
         canvas = Image.new("RGB", canvas_size, (238, 238, 238))
@@ -45,15 +45,17 @@ def align_reference_canvas(path: str, size: str):
         return output.getvalue()
 
 
-def local_edit_request_size(size: str) -> str:
-    """本机服务把长边当reference面积尺度；限制到其已验证的约1MP预算。"""
+def local_edit_request_size(size: str, *, max_edge: int = 1024, max_pixels: int | None = None) -> str:
+    """旧服务保持1MP保护；报告原生画幅能力的新服务使用其已验证的像素预算。"""
     match = re.fullmatch(r"(\d+)x(\d+)", str(size))
     if not match:
         return size
     width, height = map(int, match.groups())
-    if min(width, height) < 64 or max(width, height) <= 1024:
+    if min(width, height) < 64:
         return size
-    scale = 1024 / max(width, height)
+    scale = min(1.0, max_edge / max(width, height), (max_pixels / (width * height)) ** .5 if max_pixels else 1.0)
+    if scale == 1:
+        return size
     return f"{max(64, round(width*scale))}x{max(64, round(height*scale))}"
 
 

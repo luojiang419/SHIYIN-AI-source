@@ -2397,6 +2397,27 @@ def executable_is_available(value: str) -> bool:
     return bool(os.path.isfile(candidate) or shutil.which(candidate))
 
 
+async def local_qwen_native_policy(client, provider: Dict[str, Any], model: str) -> Dict[str, Any]:
+    """只信任已鉴权本机服务报告的采样能力；旧服务继续使用原1K保护。"""
+    if not is_local_qwen_image_provider(provider) or not is_qwen21(model):
+        return {}
+    try:
+        response = await client.get(provider_endpoint_url(provider, "", "/v1/models"),
+                                    headers=api_headers(provider=provider, model=model), timeout=5)
+        response.raise_for_status()
+        for item in response.json().get("data") or []:
+            if not isinstance(item, dict) or not is_qwen21(item.get("id", "")):
+                continue
+            policy = item.get("qwen_native_resolution") or {}
+            if policy.get("version") == 1 and policy.get("reference_canvas") is True:
+                pixels, edge = int(policy["max_pixels"]), int(policy["max_edge"])
+                if 1024*1024 <= pixels <= 2048*2048 and 1024 <= edge <= 4096:
+                    return {"max_pixels": pixels, "max_edge": edge, "reference_canvas": True}
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return {}
+
+
 def is_local_qwen_image_provider(provider: Dict[str, Any]) -> bool:
     return provider.get("id") == "local-qwen-image" and is_loopback_address(
         urllib.parse.urlsplit(str(provider.get("base_url") or "")).hostname or ""
@@ -13478,6 +13499,9 @@ async def generate_ai_image(
     qwen_canvas_aligned = False
     qwen_request_size = qwen_local_edit_size(size) if local_qwen and is_qwen21(model) and image_refs and not mask_refs else size
     async with httpx.AsyncClient(timeout=request_timeout, trust_env=not local_qwen) as client:
+        qwen_native_policy = await local_qwen_native_policy(client, provider, model) if local_qwen and is_qwen21(model) and image_refs and not mask_refs else {}
+        if qwen_native_policy:
+            qwen_request_size = qwen_local_edit_size(size, max_edge=qwen_native_policy["max_edge"], max_pixels=qwen_native_policy["max_pixels"])
         response = None
         async def post_openai_edits(edit_files=None):
             data = {"model": model, "prompt": prompt, "size": qwen_request_size}
@@ -13535,7 +13559,8 @@ async def generate_ai_image(
                     path = output_file_from_url(ref.get("url", ""))
                     if not path:
                         continue
-                    aligned = qwen_align_reference_canvas(path, size) if local_qwen and is_qwen21(model) and not files and not mask_refs else None
+                    aligned = qwen_align_reference_canvas(path, qwen_request_size if qwen_native_policy else size,
+                        max_edge=qwen_native_policy.get("max_edge", 1536)) if local_qwen and is_qwen21(model) and not files and not mask_refs else None
                     if aligned is not None:
                         fh = BytesIO(aligned)
                         qwen_canvas_aligned = True
@@ -13606,6 +13631,10 @@ async def generate_ai_image(
             raw["qwen_prompt_adaptation"] = {"profile_id": "qwen-image-2.1", "submitted_prompt": prompt,
                                              "reference_canvas_aligned": qwen_canvas_aligned, "requested_size": size,
                                              "api_request_size": qwen_request_size}
+            first_image = (raw.get("data") or [{}])[0]
+            if isinstance(first_image, dict) and first_image.get("sampling_size"):
+                raw["qwen_prompt_adaptation"].update(sampling_size=first_image["sampling_size"],
+                    native_resolution=first_image.get("native_resolution") is True and qwen_request_size == size)
         try:
             return extract_image(raw), raw
         except HTTPException:
@@ -23218,11 +23247,12 @@ def build_image_param_fields(engine: str, provider: dict, model: str):
     """返回某平台/引擎的图像生成参数字段定义。客户端按 type 动态渲染并回填到生成请求。
     字段 key 直接对应 OnlineImageRequest 的字段名（size/quality/n/reference_images）。"""
     gpt_auto_size = engine == "api" and is_gpt_image_2_model(model)
+    qwen_native_2k = is_local_qwen_image_provider(provider) and is_qwen21(model) and (provider.get("_qwen_native_resolution") or {}).get("max_pixels", 0) >= 2048*2048
     image_resolutions = ([{"value": "auto", "label": "自动"}] + IMAGE_PARAM_RESOLUTIONS) if gpt_auto_size else IMAGE_PARAM_RESOLUTIONS
     size_field = {
         "key": "size", "type": "size", "label": "尺寸",
         "ratios": IMAGE_PARAM_RATIOS, "resolutions": image_resolutions,
-        "default": {"ratio": "1:1", "resolution": "auto" if gpt_auto_size else "1k"},
+        "default": {"ratio": "1:1", "resolution": "auto" if gpt_auto_size else "2k" if qwen_native_2k else "1k"},
     }
     count_field = {
         "key": "n", "type": "int", "label": "数量", "control": "chips",
@@ -23245,7 +23275,7 @@ def build_image_param_fields(engine: str, provider: dict, model: str):
                 {"value": "medium", "label": "中"},
                 {"value": "high", "label": "高"},
             ],
-            "default": "auto",
+            "default": "high" if qwen_native_2k else "auto",
         })
     fields.append(count_field)
     fields.append(refs_field)
@@ -23255,6 +23285,9 @@ def build_image_param_fields(engine: str, provider: dict, model: str):
 async def image_params(provider_id: str = "", model: str = ""):
     providers = load_api_providers()
     provider = next((p for p in providers if p.get("id") == (provider_id or "").strip().lower()), None) or {}
+    if is_local_qwen_image_provider(provider) and is_qwen21(model):
+        async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            provider = {**provider, "_qwen_native_resolution": await local_qwen_native_policy(client, provider, model)}
     if is_runninghub_provider(provider):
         engine = "runninghub"
     elif (provider_id or "").strip().lower() == "modelscope":

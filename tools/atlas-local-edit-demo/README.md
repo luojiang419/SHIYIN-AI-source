@@ -33,3 +33,5 @@ node tools/atlas-local-edit-demo/verify-pixels.cjs
 ## 真实模型验收
 
 按用户要求，另通过正式后端完成一次真实模型验证；演示页面的按钮仍为本地模拟。结论为像素保护通过、视觉未通过，原因与测量见 `real-validation.md`。`validate-real.py collect` 获取已有任务证据，`verify` 只做本地复算；两者都不重新生图。
+
+后续深入实测见 `deep-validation.md`：自动裤装蒙版、两区真实生成、100 次有效补丁交替替换与浏览器 PNG 导出已在当前样本通过。独立可操作页为 `http://127.0.0.1:8945/`，操作已有真实候选，不调用 AI。原有 8943 交互原型仍保持本地模拟，正式 UI 未接入。

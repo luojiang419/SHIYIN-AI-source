@@ -12,7 +12,7 @@
     <div class="steps"><span>01 元素识别</span><b>02 局部编辑</b><span>03 审阅导出</span></div>
     <div class="top-actions"><span class="demo-tag">交互演示</span><button id="uploadSource">上传原图</button><input type="file" id="sourceFile" accept="image/png,image/jpeg,image/webp" hidden><button id="export" class="primary">导出 PNG</button></div>
   </header>
-  <div class="intro"><div><b>只改这一处，保留每一处细节。</b><span>点击标定框就地编辑，面板自动避让原图。每处修改独立保存，随时撤回。</span></div><button id="explain">查看方案</button></div>
+  <div class="intro"><div><b>只改这一处，保留每一处细节。</b><span>面板跟随鼠标右侧，移入面板即可编辑。每处修改独立保存，随时撤回。</span></div><button id="explain">查看方案</button></div>
   <main class="workspace">
     <section class="canvas-panel" aria-label="数字标定画布">
       <div class="toolbar"><div><b>数字标定画布</b><span id="size">正在加载原图…</span></div><div class="toolbar-actions"><button id="selectTool" aria-pressed="true">选择</button><button id="drawTool" aria-pressed="false">新增框选</button><button id="undo" aria-label="撤销" disabled>撤销</button><button id="redo" aria-label="重做" disabled>重做</button><label class="small-check"><input id="boxesVisible" type="checkbox" checked>标定框</label></div></div>

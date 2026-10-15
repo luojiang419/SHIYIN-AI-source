@@ -7,6 +7,7 @@ let original=null, sourceSerial=0, regions=[], selected=null, patches=new Map(),
 let zoom=1, boardX=30, boardY=44, tool='select', dragging=null, editorOpen=true;
 let history=[], historyIndex=-1, log=['载入原图，等待局部编辑'], nextId=4, busy=false, noticeTimer;
 let generationId=0, referencesToRelease=[];
+let editorPointer=null,editorHovered=false,followFrame=0,followIdleTimer=0,pointerIntentReady=true;
 const MAX_SOURCE_PIXELS=16000000;
 function say(message){$('notice').textContent=message;$('notice').classList.add('show');clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').classList.remove('show'),4200);}
 function currentRegion(){return regions.find(r=>r.id===selected);}
@@ -23,34 +24,46 @@ function restore(index){if(index<0||index>=history.length)return;const saved=his
 function position(){if(!original)return;const width=original.width*zoom,height=original.height*zoom;boardX=Math.max(28,(stage.clientWidth-width)/2);boardY=42;artboard.style.cssText=`left:${boardX}px;top:${boardY}px;width:${width}px;height:${height}px`;$('zoomValue').textContent=`${Math.round(zoom*100)}%`;renderBoxes();positionEditor();}
 function positionEditor(){
   if(!original)return;
-  const r=currentRegion(),open=!!r&&editorOpen,boardWidth=original.width*zoom;
-  const editorWidth=Math.min(320,stage.clientWidth-24),gap=16;
-  const desktop=matchMedia('(min-width:761px)').matches;
-  const fitsBeside=boardWidth+editorWidth+gap+40<=stage.clientWidth;
-  const docked=open&&desktop&&!fitsBeside;
-  const host=docked?$('editorDock'):$('stageContent');
-  if(editor.parentElement!==host)host.append(editor);
-  editor.classList.toggle('docked',docked);editor.hidden=!open;
-  boardX=Math.max(28,(stage.clientWidth-boardWidth)/2);
-  if(fitsBeside&&stage.clientWidth-(boardX+boardWidth)-gap<editorWidth)boardX=Math.max(20,(stage.clientWidth-boardWidth-editorWidth-gap)/2);
-  artboard.style.left=`${boardX}px`;
-  let extentY=boardY+original.height*zoom+36;
-  let extentX=Math.max(stage.clientWidth,boardX+boardWidth+28);
+  const r=currentRegion(),open=!!r&&editorOpen;
+  const editorWidth=Math.min(320,stage.clientWidth-24),padding=12,gap=18;
+  if(editor.parentElement!==$('stageContent'))$('stageContent').append(editor);
+  editor.classList.remove('docked');editor.hidden=!open;
   if(open){
-    editor.style.width=docked?'100%':`${editorWidth}px`;
-    editor.style.maxHeight=docked?'':`${Math.max(160,stage.clientHeight-24)}px`;
-    let left=12,top=boardY+original.height*zoom+12;
-    if(fitsBeside){
-      left=boardX+boardWidth+gap;
-      top=Math.max(stage.scrollTop+12,Math.min(boardY+(r.y+r.h)*zoom+10,stage.scrollTop+stage.clientHeight-editor.offsetHeight-12));
-    }
-    editor.dataset.placement=docked?'dock':fitsBeside?'right':'below';
-    editor.style.left=docked?'':`${left}px`;editor.style.top=docked?'':`${top}px`;
-    if(!docked){extentY=Math.max(extentY,top+editor.offsetHeight+20);extentX=Math.max(extentX,left+editorWidth+12);}
+    editor.style.width=`${editorWidth}px`;
+    editor.style.maxHeight=`${Math.max(80,stage.clientHeight-24)}px`;
+    const bounds=stage.getBoundingClientRect();
+    const pointerX=editorPointer?editorPointer.x-bounds.left-stage.clientLeft:boardX+(r.x+r.w)*zoom-stage.scrollLeft;
+    const pointerY=editorPointer?editorPointer.y-bounds.top-stage.clientTop:boardY+r.y*zoom-stage.scrollTop;
+    let left=pointerX+gap,placement='pointer-right';
+    if(left+editorWidth>stage.clientWidth-padding){left=pointerX-editorWidth-gap;placement='pointer-left';}
+    left=Math.max(padding,Math.min(left,stage.clientWidth-editorWidth-padding));
+    const top=Math.max(padding,Math.min(pointerY-16,stage.clientHeight-editor.offsetHeight-padding));
+    editor.dataset.placement=placement;
+    editor.style.left=`${stage.scrollLeft+left}px`;editor.style.top=`${stage.scrollTop+top}px`;
   }
-  $('stageContent').style.width=`${extentX}px`;$('stageContent').style.height=`${extentY}px`;
+  $('stageContent').style.width=`${Math.max(stage.clientWidth,boardX+original.width*zoom+28)}px`;
+  $('stageContent').style.height=`${Math.max(stage.clientHeight,boardY+original.height*zoom+36)}px`;
 }
-function revealEditor(){positionEditor();if(editor.hidden)return;if(editor.classList.contains('docked')){$('editorDock').scrollIntoView({block:'nearest',behavior:'smooth'});return;}const top=parseFloat(editor.style.top),bottom=top+editor.offsetHeight;if(top<stage.scrollTop+8||bottom>stage.scrollTop+stage.clientHeight-8)stage.scrollTo({top:Math.max(0,bottom-stage.clientHeight+16),behavior:'smooth'});}
+function revealEditor(){positionEditor();}
+function setEditorPointer(e){editorPointer={x:e.clientX,y:e.clientY};}
+function followEditorPointer(e){
+  if(e.pointerType==='touch'||editorHovered||e.target.closest('#editor')||dragging||!editorOpen)return;
+  if(editor.contains(document.activeElement)&&document.activeElement.matches('textarea,input,select'))return;
+  const box=editor.getBoundingClientRect(),last=editorPointer;
+  // 停顿或点击后向面板移动时，保留一条可进入的通道，避免按钮追着鼠标跑。
+  if(last&&pointerIntentReady&&e.clientY>=box.top-8&&e.clientY<=box.bottom+8){
+    const towardsRight=editor.dataset.placement==='pointer-right'&&e.clientX>=last.x&&e.clientX<=box.left+2;
+    const towardsLeft=editor.dataset.placement==='pointer-left'&&e.clientX<=last.x&&e.clientX>=box.right-2;
+    if(towardsRight||towardsLeft)return;
+  }
+  setEditorPointer(e);pointerIntentReady=false;clearTimeout(followIdleTimer);
+  followIdleTimer=setTimeout(()=>{pointerIntentReady=true;},160);
+  if(!followFrame)followFrame=requestAnimationFrame(()=>{followFrame=0;if(!editorHovered)positionEditor();});
+}
+editor.addEventListener('pointerenter',()=>{editorHovered=true;if(followFrame){cancelAnimationFrame(followFrame);followFrame=0;}});
+editor.addEventListener('pointerleave',()=>{editorHovered=false;});
+stage.addEventListener('pointermove',followEditorPointer);
+stage.addEventListener('pointerdown',e=>{if(e.target.closest('#editor'))return;setEditorPointer(e);pointerIntentReady=true;if(editorOpen)positionEditor();},true);
 function renderBoxes(){const root=$('boxes');root.replaceChildren();for(const r of regions){const el=document.createElement('button');el.type='button';el.className='region-box'+(r.id===selected?' selected':'');el.setAttribute('aria-label',`编辑 ${r.id} ${r.name}`);el.setAttribute('aria-pressed',String(r.id===selected));el.dataset.regionId=r.id;el.style.cssText=`left:${r.x/original.width*100}%;top:${r.y/original.height*100}%;width:${r.w/original.width*100}%;height:${r.h/original.height*100}%`;const title=document.createElement('span');title.className='box-label';title.textContent=`${r.id} ${r.name}`;el.append(title);if(r.id===selected){const handle=document.createElement('span');handle.className='resize-handle';handle.setAttribute('aria-hidden','true');el.append(handle);}el.addEventListener('pointerdown',e=>startBoxDrag(e,r));el.addEventListener('click',()=>{if(!dragging){select(r.id);revealEditor();}});root.append(el);}}
 function renderList(){const list=$('regionList');list.replaceChildren();for(const r of regions){const row=document.createElement('div');row.className='region-row'+(r.id===selected?' active':'');const selectButton=document.createElement('button');selectButton.className='region-select';const num=document.createElement('span');num.textContent=r.id;const info=document.createElement('div');const name=document.createElement('b');name.textContent=r.name;const status=document.createElement('small');const patch=patches.get(r.id);status.textContent=patch?`版本 ${patch.version} · ${patch.visible===false?'已隐藏':'已应用'}`:(r.refs.length?`${r.refs.length} 张参考 · 未应用`:'原图 · 未修改');info.append(name,status);selectButton.append(num,info);selectButton.onclick=()=>{select(r.id);revealEditor();};const actions=document.createElement('div');actions.className='layer-actions';if(patch){const eye=document.createElement('button');eye.textContent=patch.visible===false?'显示':'隐藏';eye.setAttribute('aria-label',`${eye.textContent} ${r.name} 修改`);eye.onclick=()=>{patches.set(r.id,{...patch,visible:patch.visible===false});invalidate();draw();checkpoint(`${r.name}：${patch.visible===false?'显示':'隐藏'}效果`);};const revert=document.createElement('button');revert.textContent='恢复';revert.setAttribute('aria-label',`恢复 ${r.name} 原图`);revert.onclick=()=>{patches.delete(r.id);invalidate();draw();checkpoint(`${r.name}：恢复原图`);say('仅此处恢复原图，其他修改保持');};actions.append(eye,revert);}row.append(selectButton,actions);list.append(row);}}
 function renderReferences(){

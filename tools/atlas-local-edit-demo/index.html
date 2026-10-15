@@ -12,22 +12,18 @@
     <div class="steps"><span>01 元素识别</span><b>02 局部编辑</b><span>03 审阅导出</span></div>
     <div class="top-actions"><span class="demo-tag">交互演示</span><button id="uploadSource">上传原图</button><input type="file" id="sourceFile" accept="image/png,image/jpeg,image/webp" hidden><button id="export" class="primary">导出 PNG</button></div>
   </header>
-  <div class="intro"><div><b>只改这一处，保留每一处细节。</b><span>点击图中标定框，直接在框下编辑。每处修改独立保存，随时撤回。</span></div><button id="explain">查看方案</button></div>
+  <div class="intro"><div><b>只改这一处，保留每一处细节。</b><span>点击标定框就地编辑，面板自动避让原图。每处修改独立保存，随时撤回。</span></div><button id="explain">查看方案</button></div>
   <main class="workspace">
     <section class="canvas-panel" aria-label="数字标定画布">
       <div class="toolbar"><div><b>数字标定画布</b><span id="size">正在加载原图…</span></div><div class="toolbar-actions"><button id="selectTool" aria-pressed="true">选择</button><button id="drawTool" aria-pressed="false">新增框选</button><button id="undo" aria-label="撤销" disabled>撤销</button><button id="redo" aria-label="重做" disabled>重做</button><label class="small-check"><input id="boxesVisible" type="checkbox" checked>标定框</label></div></div>
       <div class="stage" id="stage">
         <div class="stage-content" id="stageContent"><div id="artboard"><canvas id="imageCanvas" aria-label="设计原图与有效局部补丁"></canvas><div id="boxes"></div><div id="draftBox" hidden></div></div>
         <section id="editor" class="editor" hidden aria-label="选区局部图片编辑器">
-          <header class="editor-head"><div><span id="editorId" class="region-id">03</span><b id="editorTitle">局部编辑</b></div><button id="closeEditor" aria-label="收起局部编辑器">收起</button></header>
-          <label class="prompt-label" for="prompt">想怎么修改<span>仅作用于当前标定范围</span></label>
-          <textarea id="prompt" rows="3" placeholder="描述此处要修改的内容，例如：牛仔裤改为深靛蓝，保留人物、光线与背景。"></textarea>
-          <div class="reference-head"><span>参考图 <small id="refCount">0 / 6</small></span><button id="addReference">添加参考图</button><input id="referenceFile" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
-          <div id="references" class="references"></div><div id="referenceDrop" class="reference-drop">也可将多张参考图拖到这里 · 仅本机读取</div>
-          <div class="editor-options"><label>编辑来源<select id="sourceMode"><option value="original">原图局部（推荐）</option><option value="current">细化已应用效果</option></select></label><label>向内羽化 <output id="featherValue">4 px</output><input id="feather" type="range" min="0" max="24" value="4" aria-label="向内羽化"></label><label>演示效果<select id="effect"><option value="indigo">深靛蓝</option><option value="warm">暖调光线</option><option value="mono">黑白质感</option></select></label></div>
-          <p class="simulation-note">本地演示：生成按钮模拟所选色彩效果；提示词与参考图暂不调用 AI。可导入真实局部候选检查回填。</p>
-          <div class="editor-actions"><button id="importCandidate">导入局部候选</button><input id="candidateFile" type="file" accept="image/png,image/jpeg,image/webp" hidden><button id="generate" class="primary">生成局部候选 · 演示</button></div>
-          <section id="candidatePanel" class="candidate-panel" hidden><div class="candidate-images"><figure><canvas id="beforeCrop"></canvas><figcaption>编辑来源</figcaption></figure><figure><canvas id="afterCrop"></canvas><figcaption id="candidateLabel">待应用候选</figcaption></figure></div><div class="candidate-actions"><span id="candidateStatus">预览不会改动画布</span><button id="discard">丢弃</button><button id="apply" class="primary">仅应用此处</button></div></section>
+          <header class="editor-head"><div><span id="editorId" class="region-id">03</span><b id="editorTitle">局部编辑</b></div><span class="editor-demo">本地演示</span><button id="closeEditor" aria-label="收起局部编辑器">收起</button></header>
+          <label class="sr-only" for="prompt">想怎么修改</label>
+          <textarea id="prompt" rows="2" placeholder="描述此处怎么修改…"></textarea>
+          <div id="references" class="references"></div>
+          <div class="editor-actions"><button id="addReference" aria-label="添加参考图">参考图 <small id="refCount">0 / 6</small></button><input id="referenceFile" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><button id="settingsToggle" aria-expanded="false" aria-controls="editorSettings">参数</button><button id="generate" class="primary">生成 · 演示</button></div>
         </section></div>
       </div>
       <footer class="canvas-footer"><span id="toolHint">点击标定框编辑 · 拖动框移动 · 右下角调整大小</span><div class="zoom-controls"><button id="zoomOut" aria-label="缩小画布">−</button><button id="fit">适配</button><button id="native">1:1</button><output id="zoomValue">100%</output><button id="zoomIn" aria-label="放大画布">＋</button></div></footer>
@@ -35,6 +31,10 @@
     <aside class="sidebar">
       <div class="side-heading"><h2>局部修改</h2><span id="patchCount">0 处已应用</span></div>
       <p class="side-description">原图保留，每个选区是一份独立修改。</p>
+      <div id="editorDock"></div>
+      <section id="referencePanel" class="editor-settings" hidden aria-label="参考图管理"><div class="settings-heading"><h3>参考图管理</h3><button id="closeReferences" aria-label="收起参考图管理">收起</button></div><div id="referenceManager"></div><button id="addManagedReference">添加参考图</button></section>
+      <section id="candidatePanel" class="candidate-panel" hidden aria-label="局部候选对比"><h3>局部候选 <span>确认后才应用</span></h3><div class="candidate-images"><figure><canvas id="beforeCrop"></canvas><figcaption>编辑来源</figcaption></figure><figure><canvas id="afterCrop"></canvas><figcaption id="candidateLabel">待应用候选</figcaption></figure></div><div class="candidate-actions"><span id="candidateStatus">预览不会改动画布</span><button id="discard">丢弃</button><button id="apply" class="primary">仅应用此处</button></div></section>
+      <section id="editorSettings" class="editor-settings" hidden aria-label="局部编辑参数"><div class="settings-heading"><h3>局部编辑参数</h3><button id="closeSettings" aria-label="收起局部编辑参数">收起</button></div><div class="editor-options"><label>编辑来源<select id="sourceMode"><option value="original">原图局部（推荐）</option><option value="current">细化已应用效果</option></select></label><label>向内羽化 <output id="featherValue">4 px</output><input id="feather" type="range" min="0" max="24" value="4" aria-label="向内羽化"></label><label>演示效果<select id="effect"><option value="indigo">深靛蓝</option><option value="warm">暖调光线</option><option value="mono">黑白质感</option></select></label></div><button id="importCandidate">导入局部候选</button><input id="candidateFile" type="file" accept="image/png,image/jpeg,image/webp" hidden><p class="simulation-note">本地演示尚未接入 AI，生成按钮模拟所选色彩效果。支持拖入最多 6 张参考图；可导入真实局部候选验证回填。</p></section>
       <div class="base-layer"><b>原始底图</b><span>永久保留 · 原像素</span></div>
       <div id="regionList" class="region-list"></div>
       <div class="properties" id="properties"><h3>选区范围 <span>原图像素</span></h3><div class="coord-grid"><label>X<input id="coordX" type="number" min="0"></label><label>Y<input id="coordY" type="number" min="0"></label><label>宽<input id="coordW" type="number" min="8"></label><label>高<input id="coordH" type="number" min="8"></label></div><button id="updateRegion">更新选区范围</button><button id="removeRegion" class="quiet">删除当前标定框</button></div>

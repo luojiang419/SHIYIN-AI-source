@@ -186,7 +186,7 @@ if (mount && !mount.hidden) {
             const ids = new Set(nodes.map(node => node.id));
             for (const id of nodeVersions.keys()) if (!ids.has(id)) nodeVersions.delete(id);
             for (const id of invalidated) if (!ids.has(id)) invalidated.delete(id);
-            scene = { nodes: nodes.slice(), viewport: { ...viewport }, epoch: scene.epoch + 1 };
+            scene = { ...scene, nodes: nodes.slice(), viewport: { ...viewport }, epoch: scene.epoch + 1 };
             draw();
         },
         updateViewport(viewport) {

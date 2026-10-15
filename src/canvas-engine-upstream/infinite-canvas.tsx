@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { canvasThemes, type CanvasBackgroundMode } from "./canvas-theme";
 import { useThemeStore } from "./theme-store";
@@ -55,11 +55,13 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
         scaleRef.current = viewport.k;
     }, [viewport]);
 
-    const publishViewport = (nextViewport: ViewportTransform) => {
+    const viewportChangeRef = useRef(onViewportChange);
+    viewportChangeRef.current = onViewportChange;
+    const publishViewport = useCallback((nextViewport: ViewportTransform) => {
         viewportRef.current = nextViewport;
         scaleRef.current = nextViewport.k;
-        onViewportChange(nextViewport);
-    };
+        viewportChangeRef.current(nextViewport);
+    }, []);
 
     useEffect(
         () => () => {

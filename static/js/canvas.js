@@ -3124,7 +3124,7 @@ function refreshOutputTimer(skipOrphanPrune=false){
                 document.querySelectorAll('.output-time-pill.running').forEach(pill => {
                     const pendingId = pill.closest('[data-pending-id]')?.dataset.pendingId;
                     const pending = pendingById.get(pendingId);
-                    if(pending) pill.textContent = formatRunDuration(nowMs() - Number(pending.startedAt || nowMs()));
+                    if(pending) pill.textContent = pendingOutputTimeLabel(pending);
                 });
             } else {
                 clearInterval(outputTimer);
@@ -9820,8 +9820,58 @@ function refreshNodes(ids=[]){
     render();
 }
 
+const pendingRunRefreshIds = new Set();
+let pendingRunRefreshCanvasId = '';
+let pendingRunRefreshTimer = 0;
+let runRefreshPointerHeld = false;
+const runRefreshHeldKeys = new Set();
+function canvasRunRefreshBusy(){
+    const active = document.activeElement;
+    return Boolean(runRefreshPointerHeld || runRefreshHeldKeys.size || dragNode || resizeNode || dragBoard || minimapDrag || tempLink || selectDrag || llmPaneDrag
+        || (active && window.StudioFocusGuard?.isEditable?.(active) && (board?.contains(active) || active.closest?.('#canvasTextPanel,#selectionHub')))
+        || nodesEl.querySelector('.image-quick-choice.open,.video-quick-choice.open'));
+}
+function flushPendingRunRefresh(){
+    if(pendingRunRefreshTimer) clearTimeout(pendingRunRefreshTimer);
+    pendingRunRefreshTimer = 0;
+    if(!pendingRunRefreshIds.size) return;
+    if(!canvas || String(canvas.id) !== pendingRunRefreshCanvasId){ pendingRunRefreshIds.clear(); return; }
+    if(canvasRunRefreshBusy()) return;
+    const ids = [...pendingRunRefreshIds].filter(id => nodes.some(node => node.id === id));
+    pendingRunRefreshIds.clear();
+    refreshNodes(ids);
+}
+function schedulePendingRunRefresh(){
+    if(pendingRunRefreshIds.size && !pendingRunRefreshTimer) pendingRunRefreshTimer = setTimeout(flushPendingRunRefresh, 0);
+}
+document.addEventListener('pointerdown', event => {
+    if(board?.contains(event.target) || event.target?.closest?.('#canvasTextPanel,#selectionHub')) runRefreshPointerHeld = true;
+}, true);
+['pointerup','pointercancel'].forEach(type => document.addEventListener(type, () => { runRefreshPointerHeld = false; schedulePendingRunRefresh(); }, true));
+document.addEventListener('keydown', event => {
+    if(/^(Arrow|Control|Meta)/.test(event.code) || event.code === 'Space') runRefreshHeldKeys.add(event.code);
+}, true);
+document.addEventListener('keyup', event => { runRefreshHeldKeys.delete(event.code); schedulePendingRunRefresh(); }, true);
+['focusout','compositionend','click'].forEach(type => document.addEventListener(type, schedulePendingRunRefresh, true));
+window.addEventListener('blur', () => { runRefreshPointerHeld = false; runRefreshHeldKeys.clear(); schedulePendingRunRefresh(); });
 function refreshRunNodes(node, out=null){
-    refreshNodes([node?.id, out?.id]);
+    if(pendingRunRefreshCanvasId !== String(canvas?.id || '')) pendingRunRefreshIds.clear();
+    pendingRunRefreshCanvasId = String(canvas?.id || '');
+    [node?.id, out?.id].filter(Boolean).forEach(id => pendingRunRefreshIds.add(id));
+    if(canvasRunRefreshBusy()){
+        // 后台状态不能拆掉正在操作的节点。只更新安全的输出内部，操作结束后
+        // 合并补齐源节点/检查点；pointer与focus离开事件负责唤醒，不轮询重绘。
+        [node, out].filter(item => item?.type === 'output').forEach(item => {
+            const el = canvasNodeDomIndex.get(item.id);
+            if(!el?.contains(document.activeElement) && !(runRefreshPointerHeld && el?.matches(':active')) && refreshOutputNodeContent(item)){
+                scheduleClassicNodeRectMeasure([item.id]);
+                markClassicConnectionsDirtyForNodes([item.id]);
+                scheduleLinksRender();
+            }
+        });
+        return;
+    }
+    flushPendingRunRefresh();
 }
 function normalizedPendingPreviewSize(size){
     const w = Number(size?.w ?? size?.width ?? 0);
@@ -9885,6 +9935,11 @@ function pendingOutputStyle(pending, useGridLayout=false){
     if(grid) return gridOutputItemStyle(grid);
     return styles.length ? ` style="${styles.join(';')}"` : '';
 }
+function pendingOutputTimeLabel(pending){
+    if(pending?.canvasTaskType === 'ecommerce-lookbook' && pending.lookbookSlotIndex) return `镜头 ${pending.lookbookSlotIndex}/${pending.lookbookTotal || '?'}`;
+    if(pending?.poseReplicateBatchTotal > 1) return `服装 ${pending.poseReplicateBatchIndex}/${pending.poseReplicateBatchTotal}`;
+    return formatRunDuration(nowMs() - Number(pending?.startedAt || nowMs()));
+}
 function renderPendingOutput(pending, useGridLayout=false){
     if(pending?.failed){
         const taskId = pending.recoverTaskId || '';
@@ -9906,11 +9961,7 @@ function renderPendingOutput(pending, useGridLayout=false){
         return `<div class="output-img-wrap loading-wrap lookbook-slot-complete" data-pending-id="${escapeAttr(pending.id)}" style="display:none" aria-hidden="true"></div>`;
     }
     const canCancel = pending?.canvasTaskType === 'online-video' && pending?.canvasTaskId;
-    const slot = pending?.canvasTaskType === 'ecommerce-lookbook' && pending.lookbookSlotIndex
-        ? `<span class="output-time-pill running">镜头 ${pending.lookbookSlotIndex}/${pending.lookbookTotal || '?'}</span>`
-        : pending?.poseReplicateBatchTotal > 1
-            ? `<span class="output-time-pill running" title="${escapeAttr(pending.poseReplicateTargetName || '')}">服装 ${pending.poseReplicateBatchIndex}/${pending.poseReplicateBatchTotal}</span>`
-            : `<span class="output-time-pill running">${formatRunDuration(nowMs() - Number(pending.startedAt || nowMs()))}</span>`;
+    const slot = `<span class="output-time-pill running" title="${escapeAttr(pending.poseReplicateTargetName || '')}">${escapeHtml(pendingOutputTimeLabel(pending))}</span>`;
     return `<div class="output-img-wrap loading-wrap" data-pending-id="${escapeAttr(pending.id)}"${pendingOutputStyle(pending, useGridLayout)}>${slot}<div class="output-spinner"></div>${canCancel ? `<button class="output-cancel-task" type="button" title="取消视频任务" aria-label="取消视频任务">×</button>` : `<button class="output-del" title="${tr('common.delete')}">×</button>`}</div>`;
 }
 function selectedCanvasDownloadItems(){
@@ -12755,7 +12806,7 @@ function refreshOutputNodeContent(node){
         if(!wanted.has(key)) child.remove();
         else child.dataset.outputKey = key;
     });
-    items.forEach(item => {
+    items.forEach((item, index) => {
         let child = [...grid.children].find(el => el.dataset.outputKey === item.key);
         if(!child){
             grid.insertAdjacentHTML('beforeend', item.html);
@@ -12788,7 +12839,7 @@ function refreshOutputNodeContent(node){
             child.dataset.outputHtml = item.html;
         }
         bindOutputWrap(child, node);
-        grid.appendChild(child);
+        if(grid.children[index] !== child) grid.insertBefore(child, grid.children[index] || null);
     });
     bindCanvasPreviewImageFallbacks(grid);
     syncCanvasSelectedImageResolution(el);

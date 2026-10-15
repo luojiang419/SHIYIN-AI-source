@@ -19980,6 +19980,47 @@ def lookbook_scene_reference_package_prompt(references: List[Dict[str, Any]]) ->
     )
 
 
+async def execute_qwen_lookbook_grid(snapshot, route, card, references):
+    """明确版式逐格编辑再合成，避免Qwen宽幅一次出图重复人物。"""
+    from PIL import Image
+    layout = snapshot["options"]["lookbook_layout_intent"]
+    rows, columns = int(layout["rows"]), int(layout["columns"])
+    panels = card.get("panel_cards") or []
+    if not panels or len(panels) != rows * columns:
+        raise HTTPException(status_code=400, detail="Qwen拼图镜头数与版式不一致，未自动补造分格")
+    width, height = map(int, snapshot["size"].split("x"))
+    gap = max(0, round(min(width / columns, height / rows) * float(layout.get("gap") or 0) / 100))
+    canvas = Image.new("RGB", (width, height), (238, 238, 238))
+    started = time.time()
+    actual_prompts, panel_items = [], []
+    for index, panel in enumerate(panels):
+        row, column = divmod(index, columns)
+        cell_width = (width - gap * (columns - 1)) / columns
+        cell_height = (height - gap * (rows - 1)) / rows
+        left, top = round(column * (cell_width + gap)), round(row * (cell_height + gap))
+        right, bottom = round(column * (cell_width + gap) + cell_width), round(row * (cell_height + gap) + cell_height)
+        size = f"{right-left}x{bottom-top}"
+        prompt = qwen_lookbook_prompt(snapshot, panel, references, single_panel=True)
+        batch = await execute_ai_image_batch(prompt=prompt, provider_id=route["provider_id"], model=route["model"],
+            size=size, quality=snapshot["quality"], references=references, count=1, prefix="lookbook_panel_",
+            allow_edit_endpoint_fallback=False, semantic_mask=True)
+        path = output_file_from_url(batch["images"][0])
+        if not path:
+            raise HTTPException(status_code=502, detail=f"Qwen第{index+1}格图片无法读取，未输出不完整拼图")
+        with Image.open(path) as image:
+            canvas.paste(image.convert("RGB").resize((right-left, bottom-top), Image.Resampling.LANCZOS), (left, top))
+        meta = (batch.get("image_items") or [{}])[0]
+        adaptation = meta.get("qwen_prompt_adaptation") or {}
+        actual_prompts.append(adaptation.get("submitted_prompt") or prompt)
+        panel_items.append({"panel_index": index+1, "size": size, "image": batch["images"][0], "qwen_prompt_adaptation": adaptation})
+    output = BytesIO()
+    canvas.save(output, format="PNG")
+    url = await save_ai_image_to_output({"type": "b64", "value": base64.b64encode(output.getvalue()).decode("ascii"), "mime_type": "image/png"}, prefix="ecommerce_", enterprise_filename=True)
+    adaptation = {"profile_id": "qwen-image-2.1", "strategy": "per-panel-composite", "submitted_prompt": "\n\n".join(actual_prompts), "submitted_prompts": actual_prompts, "requested_size": snapshot["size"], "panels": panel_items}
+    metadata = {**image_output_meta(url, {}), "qwen_prompt_adaptation": adaptation}
+    return {"images": [url], "image_items": [metadata], "raw": {"qwen_prompt_adaptation": adaptation}, "generation_elapsed_seconds": round(time.time()-started, 3)}
+
+
 async def execute_lookbook_story_batch(
     snapshot: Dict[str, Any],
     route: Dict[str, Any],
@@ -19997,7 +20038,10 @@ async def execute_lookbook_story_batch(
         max_reference_images = max(len(refs), int(route.get("max_reference_images") or ONLINE_IMAGE_REFERENCE_MAX))
     except (TypeError, ValueError):
         max_reference_images = max(len(refs), ONLINE_IMAGE_REFERENCE_MAX)
-    refs = fashion_product_detail_references(snapshot, refs, max_reference_images - 1)
+    # Qwen逐格编辑直接使用用户参考；自动裁出的衣物细节可能被误读为新增人物，
+    # 且在本机16GB运行时增加多图编码负载。用户显式提供的商品参考仍完整保留。
+    if not is_qwen21(route["model"]):
+        refs = fashion_product_detail_references(snapshot, refs, max_reference_images - 1)
     semaphore = asyncio.Semaphore(LOOKBOOK_STORY_GENERATION_CONCURRENCY)
     started_at = time.time()
 
@@ -20020,18 +20064,22 @@ async def execute_lookbook_story_batch(
         for attempt in range(LOOKBOOK_STORY_MAX_RETRIES + 1):
             try:
                 async with semaphore:
-                    batch = await execute_ai_image_batch(
-                        prompt=current_prompt,
-                        provider_id=route["provider_id"],
-                        model=route["model"],
-                        size=snapshot["size"],
-                        quality=snapshot["quality"],
-                        references=card_refs,
-                        count=1,
-                        prefix="ecommerce_",
-                        allow_edit_endpoint_fallback=False,
-                        semantic_mask=True,
-                    )
+                    layout = options.get("lookbook_layout_intent") or {}
+                    if is_qwen21(route["model"]) and layout.get("explicit") and int(layout.get("panel_count") or 1) > 1:
+                        batch = await execute_qwen_lookbook_grid(snapshot, route, card, card_refs)
+                    else:
+                        batch = await execute_ai_image_batch(
+                            prompt=current_prompt,
+                            provider_id=route["provider_id"],
+                            model=route["model"],
+                            size=snapshot["size"],
+                            quality=snapshot["quality"],
+                            references=card_refs,
+                            count=1,
+                            prefix="ecommerce_",
+                            allow_edit_endpoint_fallback=False,
+                            semantic_mask=True,
+                        )
                 images = list(batch.get("images") or [])[:1]
                 if not images:
                     raise HTTPException(status_code=502, detail=f"第 {index} 个故事镜头没有返回图片")

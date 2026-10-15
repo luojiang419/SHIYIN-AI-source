@@ -13,7 +13,7 @@ def is_qwen21(model: str) -> bool:
 
 
 def align_reference_canvas(path: str, size: str):
-    """本地编辑服务从首参考构建latent；先补白匹配目标比例，防止返回后中心裁人。"""
+    """本地编辑服务从首参考构建latent；延展背景匹配目标比例，防止中心裁人。"""
     match = re.fullmatch(r"(\d+)x(\d+)", str(size))
     if not match:
         return None
@@ -78,8 +78,17 @@ def framing_instruction(shot: dict) -> str:
         return "执行此格明确指定的局部或特写范围，不扩大为全身照。"
     if re.search(r"产品|商品|静物|平铺|packshot|still.life|product", size, re.I):
         return "商品主体及其指定结构完整位于画框内，保持计划要求的产品景别。"
+    view = " ".join(_text(shot.get(k)) for k in ("composition", "micro_expression")) + " " + _text(camera.get("position")) + " " + _text(camera.get("visible_geometry"))
+    back_view = bool(re.search(r"背面|背影|正后方|面部不可见|back view|rear view", view, re.I))
+    side_view = not back_view and bool(re.search(r"侧面|侧脸|side view|profile view", view, re.I))
+    face = "后脑与头发轮廓" if back_view else ("完整侧脸轮廓" if side_view else "完整脸部")
+    direction = "保持背对相机，不回头、不展示正面脸。" if back_view else ("严格按指定侧面机位拍摄，只见朝向相机一侧的眼睛与面部轮廓，不转回正面。" if side_view else "")
     if re.search(r"全身|全景|远景|full.body|full.length|wide shot", size, re.I):
-        return "完整全身构图：头发最高点、完整脸部、双脚与鞋底均在画面内；头顶上方及鞋底下方各留约5%安全空间，人物整体缩小到该画框内。"
+        return direction + f"完整全身构图：头发最高点、{face}、双脚与鞋底均在画面内；头顶上方及鞋底下方各留约5%安全空间，人物整体缩小到该画框内。"
+    if back_view:
+        return "保持背面镜头，完整头顶与后脑在画框内，不回头；裁切只发生在此镜头指定的身体下缘。"
+    if side_view:
+        return direction + "头顶与完整侧脸轮廓在画框内，裁切只发生在此镜头指定的身体下缘。"
     return "人物镜头的完整脸部与头顶位于画框内并清楚可见，裁切只发生在此镜头指定的身体下缘。"
 
 
@@ -91,25 +100,32 @@ def _text(value):
     return str(value or "").strip()
 
 
-def lookbook_prompt(snapshot: dict, card: dict, references: list) -> str:
+def lookbook_prompt(snapshot: dict, card: dict, references: list, *, single_panel: bool = False) -> str:
     """已完成的导演规划转为Qwen编辑指令，不再灌入通用过程契约/JSON。"""
     options = snapshot.get("options") or {}
     bible = options.get("lookbook_bible") or {}
     layout = options.get("lookbook_layout_intent") or {}
-    grid = layout.get("explicit") and int(layout.get("panel_count") or 1) > 1
+    grid = not single_panel and layout.get("explicit") and int(layout.get("panel_count") or 1) > 1
     panels = (card.get("panel_cards") or [card]) if grid else [(card.get("panel_cards") or [card])[0]]
     if grid:
         opening = f"制作一张包含{layout.get('rows', 1)}行{layout.get('columns', len(panels))}列、共{len(panels)}格的时装摄影组图。每格独立构图，按从左到右、从上到下的顺序呈现。"
+        if re.search(r"同一位|一位|一个人|单人|single person|one (?:person|model|woman|man)", str(options.get('instruction') or ''), re.I) and not re.search(r"双人|多人|[二三四五六七八九两2-9]位|[二三四五六七八九两2-9]个(?:人|模特)|two people|multiple people", str(options.get('instruction') or ''), re.I):
+            opening += f"每格只出现参考中的一位人物一次，整张图总共{len(panels)}个人物形象；同一格不并排展示多个角度，不添加重复人物。商品细节参考只用于还原衣物，不作为新增人物或分格。"
     else:
         opening = ("以参考素材制作" if references else "画面是") + "一张独立的真实时装摄影照片，整个画面是一幅照片。"
     role_map = "；".join(f"<image{i}>用于{r.get('lookbook_role') or r.get('reference_type') or r.get('role') or '参考素材'}" for i, r in enumerate(references, 1))
-    framing = " ".join((f"第{i}格：" if grid else "") + framing_instruction(panel) for i, panel in enumerate(panels, 1))
-    lines = [opening, framing, "参考来源：" + role_map if role_map else "", "用户需求：" + str(options.get("instruction") or "依据参考素材设计时装摄影。")]
+    # 分格只编号描述一次，避免Qwen将前置逐格摘要与后文逐格明细画成两组人物。
+    framing = "各格的景别与正侧背朝向以对应镜头为准；全身镜头完整保留头顶与鞋底。" if grid else framing_instruction(panels[0])
+    brief = "本次只拍摄下述一个机位的一张独立照片，只出现此镜头指定的人物，不添加其他视角、分格或重复人物。" if single_panel else "用户需求：" + str(options.get("instruction") or "依据参考素材设计时装摄影。")
+    lines = [opening, framing, "参考来源：" + role_map if role_map else "", brief]
     if references:
         lines.append("保留人物参考中的同一人身份与可辨识配饰；服装、商品、姿态、场景参考分别只拥有其指定属性，不能互换。")
     for key, label in (("wardrobe", "服装"), ("products", "商品"), ("product_direction", "商品保留"), ("environment", "场景"), ("location", "地点"), ("physical_light", "光线"), ("lighting", "照明"), ("palette", "色彩"), ("photographic_surface", "摄影质感")):
         if bible.get(key):
-            lines.append(label + "：" + _text(bible[key]))
+            value = bible[key]
+            if single_panel and key == "product_direction" and isinstance(value, dict):
+                value = {k: v for k, v in value.items() if k in ("target", "immutable_features")}
+            lines.append(label + "：" + _text(value))
     for index, panel in enumerate(panels, 1):
         details = [f"第{index}格：" if grid else "画面构图：", framing_instruction(panel)]
         if panel.get("render_prompt") and not any(panel.get(k) for k in ("action_chain", "composition", "camera")):

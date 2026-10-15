@@ -19,3 +19,13 @@
 证据保存在 `.codex-artifacts/atlas-local-edit-demo/`：`integrated-data`、`sam-production-check`、`frozen-check/result.json` 和 `backend-build.log`。这些证据不把确定性模型桩或响应重放计时当作在线生图结果。
 
 原图之外的像素保护与非破坏补丁替换可验证；模型实际修改区域内部仍会重新生成，不能承诺该区域内部绝对无损。自动蒙版需预览，用户可精修后再生成。
+
+## 实际发布与安装
+
+热更新 **20261015180321** 已局域网发布并通过正常立即应用安装、自动重启确认就绪。5343 个发布/ZIP/安装文件逐项 SHA 一致；287350129 字节，SHA-256 `5751393af4a6beb55de2a8ae3f3becbf55a55361a136b475a219d899155b0832`。未发布魔搭，未更换活动全量2.0.7或固定模型。
+
+安装版实际文档 `9eb7df2f9067` / 候选 `2ba4e17e80ee`：真实视觉服务与本地 SAM、真实 SHIYING Gemini3 Pro/2K/1参考，非桩/非重放；变化16736px，蒙版外0px，770×884不变；1272匹配点/0.401px漂移；真实下载 PNG 与服务端逐像素一致，刷新补丁恢复。截图见 `.codex-artifacts/atlas-local-edit-demo/installed-comparison.png`、`installed-editor.png`。
+
+自动蒙版在白描边和鞋尖有少量过选，需要预览和画笔精修。像素保护针对确认蒙版，不冒充服装语义轮廓百分之百精确。
+
+延期应用路径触发已有宿主重复 helper 的问题，自动回滚后1193项基准文件一致；最终正常立即应用成功，5343项安装文件一致，pending清除、ready确认。宿主延期入口本轮未修改，详见任务243及避坑指南。

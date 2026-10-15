@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261015153413",
+      "version": "20261015153413",
+      "kind": "web",
+      "updated_at": "2026-10-15T15:34:13+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "修复输出状态刷新打断画布操作，保留输入、拖拽、缩放、连线与平移，稳定镜头和计时标签。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261015150918",
       "version": "20261015150918",
       "kind": "hot",

@@ -12,14 +12,14 @@
     <div class="steps"><span>01 元素识别</span><b>02 局部编辑</b><span>03 审阅导出</span></div>
     <div class="top-actions"><span class="demo-tag">交互演示</span><button id="uploadSource">上传原图</button><input type="file" id="sourceFile" accept="image/png,image/jpeg,image/webp" hidden><button id="export" class="primary">导出 PNG</button></div>
   </header>
-  <div class="intro"><div><b>只改这一处，保留每一处细节。</b><span>点击标定框，在点击位置右侧打开面板；打开后固定，方便操作。</span></div><button id="explain">查看方案</button></div>
+  <div class="intro"><div><b>只改这一处，保留每一处细节。</b><span>点击标定框打开面板，拖动标题栏自由摆放；松开后固定。</span></div><button id="explain">查看方案</button></div>
   <main class="workspace">
     <section class="canvas-panel" aria-label="数字标定画布">
       <div class="toolbar"><div><b>数字标定画布</b><span id="size">正在加载原图…</span></div><div class="toolbar-actions"><button id="selectTool" aria-pressed="true">选择</button><button id="drawTool" aria-pressed="false">新增框选</button><button id="undo" aria-label="撤销" disabled>撤销</button><button id="redo" aria-label="重做" disabled>重做</button><label class="small-check"><input id="boxesVisible" type="checkbox" checked>标定框</label></div></div>
       <div class="stage" id="stage">
         <div class="stage-content" id="stageContent"><div id="artboard"><canvas id="imageCanvas" aria-label="设计原图与有效局部补丁"></canvas><div id="boxes"></div><div id="draftBox" hidden></div></div>
         <section id="editor" class="editor" hidden aria-label="选区局部图片编辑器">
-          <header class="editor-head"><div><span id="editorId" class="region-id">03</span><b id="editorTitle">局部编辑</b></div><span class="editor-demo">本地演示</span><button id="closeEditor" aria-label="收起局部编辑器">收起</button></header>
+          <header class="editor-head" title="拖动标题栏移动面板"><div><span id="editorId" class="region-id">03</span><b id="editorTitle">局部编辑</b></div><span class="editor-demo">本地演示</span><button id="closeEditor" aria-label="收起局部编辑器">收起</button></header>
           <label class="sr-only" for="prompt">想怎么修改</label>
           <textarea id="prompt" rows="2" placeholder="描述此处怎么修改…"></textarea>
           <div id="references" class="references"></div>

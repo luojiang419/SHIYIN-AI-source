@@ -7,7 +7,7 @@ let original=null, sourceSerial=0, regions=[], selected=null, patches=new Map(),
 let zoom=1, boardX=30, boardY=44, tool='select', dragging=null, editorOpen=false;
 let history=[], historyIndex=-1, log=['载入原图，等待局部编辑'], nextId=4, busy=false, noticeTimer;
 let generationId=0, referencesToRelease=[];
-let editorAnchor=null;
+let editorAnchor=null,editorManualPosition=null,editorDrag=null;
 const MAX_SOURCE_PIXELS=16000000;
 function say(message){$('notice').textContent=message;$('notice').classList.add('show');clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').classList.remove('show'),4200);}
 function currentRegion(){return regions.find(r=>r.id===selected);}
@@ -36,8 +36,10 @@ function positionEditor(){
     const pointerY=editorAnchor?editorAnchor.y-bounds.top-stage.clientTop:boardY+r.y*zoom-stage.scrollTop;
     let left=pointerX+gap,placement='click-right';
     if(left+editorWidth>stage.clientWidth-padding){left=pointerX-editorWidth-gap;placement='click-left';}
+    if(editorManualPosition){left=editorManualPosition.x-bounds.left-stage.clientLeft;placement='manual';}
     left=Math.max(padding,Math.min(left,stage.clientWidth-editorWidth-padding));
-    const top=Math.max(padding,Math.min(pointerY-16,stage.clientHeight-editor.offsetHeight-padding));
+    const preferredTop=editorManualPosition?editorManualPosition.y-bounds.top-stage.clientTop:pointerY-16;
+    const top=Math.max(padding,Math.min(preferredTop,stage.clientHeight-editor.offsetHeight-padding));
     editor.dataset.placement=placement;
     editor.style.left=`${stage.scrollLeft+left}px`;editor.style.top=`${stage.scrollTop+top}px`;
   }
@@ -45,6 +47,30 @@ function positionEditor(){
   $('stageContent').style.height=`${Math.max(stage.clientHeight,boardY+original.height*zoom+36)}px`;
 }
 function revealEditor(){positionEditor();}
+const editorDragHandle=editor.querySelector('.editor-head');
+editorDragHandle.addEventListener('pointerdown',event=>{
+  if(event.button!==0||event.target.closest('button,a,input,textarea,select')||!editorOpen)return;
+  event.preventDefault();event.stopPropagation();
+  const bounds=editor.getBoundingClientRect();
+  editorManualPosition={x:bounds.left,y:bounds.top};
+  editorDrag={pointerId:event.pointerId,offsetX:event.clientX-bounds.left,offsetY:event.clientY-bounds.top};
+  editor.classList.add('panel-dragging');editorDragHandle.setPointerCapture(event.pointerId);
+});
+editorDragHandle.addEventListener('pointermove',event=>{
+  if(!editorDrag||editorDrag.pointerId!==event.pointerId)return;
+  event.preventDefault();
+  editorManualPosition={x:event.clientX-editorDrag.offsetX,y:event.clientY-editorDrag.offsetY};
+  positionEditor();
+});
+function finishEditorDrag(event){
+  if(!editorDrag||editorDrag.pointerId!==event.pointerId)return;
+  editorDrag=null;editor.classList.remove('panel-dragging');
+  const bounds=editor.getBoundingClientRect();editorManualPosition={x:bounds.left,y:bounds.top};
+  if(editorDragHandle.hasPointerCapture(event.pointerId))editorDragHandle.releasePointerCapture(event.pointerId);
+}
+editorDragHandle.addEventListener('pointerup',finishEditorDrag);
+editorDragHandle.addEventListener('pointercancel',finishEditorDrag);
+editorDragHandle.addEventListener('lostpointercapture',finishEditorDrag);
 function renderBoxes(){const root=$('boxes');root.replaceChildren();for(const r of regions){const el=document.createElement('button');el.type='button';el.className='region-box'+(r.id===selected?' selected':'');el.setAttribute('aria-label',`编辑 ${r.id} ${r.name}`);el.setAttribute('aria-pressed',String(r.id===selected));el.dataset.regionId=r.id;el.style.cssText=`left:${r.x/original.width*100}%;top:${r.y/original.height*100}%;width:${r.w/original.width*100}%;height:${r.h/original.height*100}%`;const title=document.createElement('span');title.className='box-label';title.textContent=`${r.id} ${r.name}`;el.append(title);if(r.id===selected){const handle=document.createElement('span');handle.className='resize-handle';handle.setAttribute('aria-hidden','true');el.append(handle);}el.addEventListener('pointerdown',e=>startBoxDrag(e,r));el.addEventListener('click',()=>{if(!dragging){select(r.id);revealEditor();}});root.append(el);}}
 function renderList(){const list=$('regionList');list.replaceChildren();for(const r of regions){const row=document.createElement('div');row.className='region-row'+(r.id===selected?' active':'');const selectButton=document.createElement('button');selectButton.className='region-select';const num=document.createElement('span');num.textContent=r.id;const info=document.createElement('div');const name=document.createElement('b');name.textContent=r.name;const status=document.createElement('small');const patch=patches.get(r.id);status.textContent=patch?`版本 ${patch.version} · ${patch.visible===false?'已隐藏':'已应用'}`:(r.refs.length?`${r.refs.length} 张参考 · 未应用`:'原图 · 未修改');info.append(name,status);selectButton.append(num,info);selectButton.onclick=()=>{select(r.id);revealEditor();};const actions=document.createElement('div');actions.className='layer-actions';if(patch){const eye=document.createElement('button');eye.textContent=patch.visible===false?'显示':'隐藏';eye.setAttribute('aria-label',`${eye.textContent} ${r.name} 修改`);eye.onclick=()=>{patches.set(r.id,{...patch,visible:patch.visible===false});invalidate();draw();checkpoint(`${r.name}：${patch.visible===false?'显示':'隐藏'}效果`);};const revert=document.createElement('button');revert.textContent='恢复';revert.setAttribute('aria-label',`恢复 ${r.name} 原图`);revert.onclick=()=>{patches.delete(r.id);invalidate();draw();checkpoint(`${r.name}：恢复原图`);say('仅此处恢复原图，其他修改保持');};actions.append(eye,revert);}row.append(selectButton,actions);list.append(row);}}
 function renderReferences(){
@@ -67,7 +93,7 @@ function renderReferences(){
   $('addReference').disabled=r.refs.length>=6;$('addManagedReference').disabled=r.refs.length>=6;positionEditor();
 }
 function loadEditor(){const r=currentRegion();if(!r){editor.hidden=true;$('properties').hidden=true;return;}$('properties').hidden=false;$('editorId').textContent=r.id;$('editorTitle').textContent=`${r.name} · 局部编辑`;$('prompt').value=r.prompt;$('imageModel').value=r.imageModel;$('resolution').value=r.resolution;$('sourceMode').value=r.sourceMode;$('feather').value=r.feather;$('featherValue').textContent=`${r.feather} px`;$('effect').value=r.effect;for(const [id,key] of [['coordX','x'],['coordY','y'],['coordW','w'],['coordH','h']])$(id).value=r[key];$('candidatePanel').hidden=!candidate||candidate.regionId!==r.id;if(candidate?.regionId===r.id)showCandidate();renderReferences();positionEditor();}
-function select(id,event=null){const changed=selected!==id;if(changed){candidate=null;generationId++;setBusy(false);}if(changed||!editorOpen){editorAnchor=event?{x:event.clientX,y:event.clientY}:null;}selected=id;editorOpen=true;renderBoxes();renderList();loadEditor();}
+function select(id,event=null){const changed=selected!==id;if(changed){candidate=null;generationId++;setBusy(false);}if(changed||!editorOpen){editorAnchor=event?{x:event.clientX,y:event.clientY}:null;editorManualPosition=null;}selected=id;editorOpen=true;renderBoxes();renderList();loadEditor();}
 function draftChanged(){const r=currentRegion();r.revision++;invalidate();renderList();positionEditor();}
 function setBusy(value){busy=value;$('generate').disabled=value||!original;$('importCandidate').disabled=value;$('generate').textContent=value?'生成中…':'生成 · 演示';}
 function cropPixels(region,sourceMode){const source=sourceMode==='current'?AtlasPixels.compose(original.data,original.width,original.height,[...patches.values()]):original.data;const crop=new Uint8ClampedArray(region.w*region.h*4);for(let y=0;y<region.h;y++){const offset=((region.y+y)*original.width+region.x)*4;crop.set(source.subarray(offset,offset+region.w*4),y*region.w*4);}return crop;}

@@ -106,7 +106,9 @@ cpu_only_excluded_binaries = {
     "onnxruntime_providers_tensorrt.dll",
 }
 a.binaries = [
-    item for item in a.binaries if item[0].replace("\\", "/").rsplit("/", 1)[-1].lower() not in cpu_only_excluded_binaries
+    item for item in a.binaries
+    if item[0].replace("\\", "/").rsplit("/", 1)[-1].lower() not in cpu_only_excluded_binaries
+    and not item[0].replace("\\", "/").lower().startswith("torch/")
 ]
 pyz = PYZ(a.pure)
 

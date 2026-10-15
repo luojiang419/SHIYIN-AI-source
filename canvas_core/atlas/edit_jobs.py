@@ -144,7 +144,7 @@ def default_document():
         )
         for s in loaded.scene.slots
     ]
-    slots[2].protected_boxes = [(546, 448, 46, 47), (493, 505, 130, 23)]
+    slots[2].protected_boxes = [(546, 448, 46, 47), (493, 505, 102, 23)]
     document = EditDocument(
         document_id=identifier,
         name="Collage-03",
@@ -190,6 +190,8 @@ def document_save(identifier: str, payload: EditDocument):
             raise HTTPException(400, "不能修改文档 ID 或原图尺寸")
         if current.version != payload.version:
             raise HTTPException(409, "模板已被其他操作更新，请重新载入")
+        from .local_edits import validate_document_update
+        validate_document_update(current, payload)
         updated = payload.model_copy(update={"version": current.version + 1})
         write_json(
             folder("documents", identifier) / "document.json",

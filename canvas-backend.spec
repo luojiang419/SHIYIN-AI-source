@@ -1,6 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 import os
+import importlib.util
+from pathlib import Path
 import runpy
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
@@ -14,13 +16,39 @@ hiddenimports = collect_submodules("uvicorn") + collect_submodules("websockets")
     "numpy",
     "onnxruntime",
     "onnxruntime.capi._pybind_state",
+    # 旧迁移抠图组件只保留 torch/transformers；其轻量 Python 依赖由宿主提供。
+    # 不把 PyTorch、Transformers 或模型权重重新打进后端。
+    "huggingface_hub",
+    "huggingface_hub.hf_api",
+    "huggingface_hub.file_download",
+    "huggingface_hub._snapshot_download",
+    "huggingface_hub.utils",
+    "filelock",
+    "fsspec",
+    "jinja2",
+    "sympy",
+    "networkx",
 ]
+
+# 旧迁移组件仅包含原生扩展，轻量包装层和动态子模块需在后端提供。
+# 保留源码供 Torch 的 inspect 使用；不包含 torch/transformers 和模型权重。
+compat_packages = ("huggingface_hub", "filelock", "fsspec", "jinja2", "sympy", "networkx", "torchgen",
+                   "regex", "safetensors", "tokenizers", "tqdm")
+compat_files = []
+for package in compat_packages:
+    package_root = Path(importlib.util.find_spec(package).origin).parent
+    for path in package_root.rglob("*"):
+        relative = path.relative_to(package_root)
+        if path.is_file() and not any(part in {"tests", "test", "__pycache__", "benchmarks"} for part in relative.parts) and path.suffix in {".py", ".pyd", ".json", ".txt"}:
+            compat_files.append((str(path), str(Path(package) / relative.parent)))
+hiddenimports += ["pickletools", "filecmp", "unittest.mock", "doctest", "pstats", "cProfile", "timeit", "fractions", "statistics", "cmath"]
 
 a = Analysis(
     ["backend_entry.py"],
     pathex=["."],
     binaries=[],
     datas=[
+        *compat_files,
         ("tools/video-depth-lab/worker-overlays", "canvas_core/video_depth_workers"),
         ("canvas_core/distribution-public-key.hex", "canvas_core"),
         ("canvas_core/person_depth_manifest.json", "canvas_core"),
@@ -28,6 +56,13 @@ a = Analysis(
         ("canvas_core/video_depth_manifest.json", "canvas_core"),
         ("canvas_core/video_depth_runtime_manifest.json", "canvas_core"),
         ("canvas_core/atlas/templates", "canvas_core/atlas/templates"),
+        *copy_metadata("huggingface-hub"),
+        *copy_metadata("filelock"),
+        *copy_metadata("fsspec"),
+        *copy_metadata("jinja2"),
+        *copy_metadata("sympy"),
+        *copy_metadata("networkx"),
+        *[item for name in ("PyYAML", "tqdm", "regex", "requests", "packaging", "numpy", "Pillow", "safetensors", "tokenizers", "torch") for item in copy_metadata(name)],
         ("skills/fashion-editorial-sequence-director", "skills/fashion-editorial-sequence-director"),
         ("skills/image-prompt-polish", "skills/image-prompt-polish"),
         ("skills/linkfox-expert-aigc-videogen-image-to-video", "skills/linkfox-expert-aigc-videogen-image-to-video"),
@@ -62,7 +97,6 @@ a = Analysis(
         "transformers",
         "tokenizers",
         "safetensors",
-        "huggingface_hub",
     ],
     noarchive=False,
     optimize=1,

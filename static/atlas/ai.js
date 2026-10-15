@@ -284,7 +284,7 @@
     $('#artboard').style.display='none';
     $('.canvas-toolbar .title span').textContent='未打开原图';
     $('#canvasArea .view-hint').textContent='点击 ＋ 添加设计图，或拖入原图';
-    build();window.atlasHistory?.activate(null);lock(false);
+    build();window.atlasHistory?.activate(null);lock(false);document.dispatchEvent(new Event('atlas-document-changed'));
   }
   async function closeDocument(identifier){
     if(busy||tabsBusy)return;
@@ -371,6 +371,7 @@
     setCompareCanvas(doc.width,doc.height);
     $('#artboard > img').src=doc.base_url;
     build();policyToUI();fitView(false);rememberTab(data);window.atlasHistory?.activate(doc.document_id);
+    document.dispatchEvent(new Event('atlas-document-changed'));
     $('#canvasNote').textContent=slots.length?'参考图仅绑定内容，生成后查看原位设计效果':'请点击 AI 识别，或手动切割创建槽位';
   }
   function policyToUI(){
@@ -408,6 +409,7 @@
     return saveChain;
   }
   async function deleteSlot(i){
+    if(slots[i]&&window.atlasLocalEditor?.isApplied('SLOT_'+slots[i].id)){message('该区域已有局部补丁，请先恢复此处原图再删除');return;}
     if(!slots[i])return;
     const removed=slots[i],old=slots.map((s,j)=>({s,file:state.files[j],url:state.urls[j]}));
     if(state.urls[i])URL.revokeObjectURL(state.urls[i]);old.splice(i,1);slots.length=0;state.files={};state.urls={};
@@ -622,5 +624,14 @@
     const last=localStorage.getItem('atlas-ai-job');
     if(last){try{const job=await api('/jobs/'+last);if(job.status==='running')await monitor(last);}catch{}}
   }
+  window.atlasLocalHost={
+    getDocument:()=>doc?structuredClone(doc):null,
+    getSlots:()=>slots.map(s=>({...s})),
+    selectedSlotId:()=>slots[state.selected]?'SLOT_'+slots[state.selected].id:'',
+    saveDocument:async()=>{if(!doc)throw Error('请先打开设计图');await persistCurrentTab();return structuredClone(doc);},
+    generationSettings:()=>loadGenerationSettings(),
+    generationOptions:()=>generationCapabilities.generation_options||[],
+    notify:message,
+  };
   init();
 })();

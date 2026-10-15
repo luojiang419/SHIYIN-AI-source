@@ -26,11 +26,13 @@
     const undo = document.querySelector('#undoBtn');
     const redo = document.querySelector('#redoBtn');
     if (!undo || !redo) return;
-    undo.disabled = blocked || !history || history.index === 0;
-    redo.disabled = blocked || !history || history.index === history.snapshots.length - 1;
-    undo.title = `撤销 Ctrl+Z（可回退 ${history?.index || 0}/${MAX_UNDO} 步）`;
+    const local=window.atlasLocalEditor;
+    const localMode=local?.shouldHandleHistory();
+    undo.disabled = blocked || (localMode?!local.hasUndo():(!history || history.index === 0));
+    redo.disabled = blocked || (localMode?!local.hasRedo():(!history || history.index === history.snapshots.length - 1));
+    undo.title = localMode?'撤销局部修改 Ctrl+Z':`撤销 Ctrl+Z（可回退 ${history?.index || 0}/${MAX_UNDO} 步）`;
     redo.title = '重做 Ctrl+Shift+Z / Ctrl+Y';
-    document.querySelector('#undoCount').textContent = `${history?.index || 0}/${MAX_UNDO}`;
+    document.querySelector('#undoCount').textContent = localMode?'局部':`${history?.index || 0}/${MAX_UNDO}`;
   }
   function activate(documentId) {
     activeId = documentId;
@@ -70,6 +72,7 @@
     document.dispatchEvent(new CustomEvent('atlas-history-restored', {detail:{documentId:activeId}}));
   }
   function undo() {
+    if(window.atlasLocalEditor?.shouldHandleHistory()){if(!window.atlasLocalEditor.hasUndo())return false;window.atlasLocalEditor.undo();return true;}
     const history = current();
     if (blocked || !history || history.index === 0) return false;
     const label = history.labels[history.index - 1];
@@ -80,6 +83,7 @@
     return true;
   }
   function redo() {
+    if(window.atlasLocalEditor?.shouldHandleHistory()){if(!window.atlasLocalEditor.hasRedo())return false;window.atlasLocalEditor.redo();return true;}
     const history = current();
     if (blocked || !history || history.index >= history.snapshots.length - 1) return false;
     const label = history.labels[history.index];
@@ -100,5 +104,6 @@
     if (action && action()) { event.preventDefault(); event.stopImmediatePropagation(); }
   }, true);
   window.atlasHistory = {activate, syncBaseline, record, undo, redo, setBlocked(value){blocked=!!value;updateButtons();}};
+  document.addEventListener('atlas-local-updated',updateButtons);
   updateButtons();
 })();

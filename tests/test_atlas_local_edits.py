@@ -1,0 +1,215 @@
+"""单区接口验收：并发/过期/蒙版/历史/无损；模型桩只用于确定性接口测试。"""
+import io
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import numpy as np
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
+
+from canvas_core.atlas import ai_provider, edit_jobs as jobs, local_edits as local
+from canvas_core.atlas.edit_contracts import EditDocument, EditSlot
+from canvas_core.atlas.submission import write_json
+
+
+class LocalEditsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.previous_jobs = dict(jobs._runtime)
+        self.previous_provider = dict(ai_provider._runtime)
+        jobs.configure_runtime(data_root=lambda: self.root, artifact_url=lambda p: '/artifacts/'+p.relative_to(self.root).as_posix(),
+                               validate_generation_settings=lambda p,m:{'provider_id':p,'model':m})
+        self.identifier = 'aabbcc112233'
+        folder = jobs.folder('documents', self.identifier)
+        folder.mkdir(parents=True)
+        self.original = Image.fromarray(np.random.default_rng(42).integers(0,256,(72,96,3),dtype=np.uint8))
+        self.original.save(folder/'original.png')
+        self.document = EditDocument(document_id=self.identifier,width=96,height=72,reviewed=True,slots=[
+            EditSlot(slot_id='SLOT_01',name='左侧',bbox=(8,12,25,36)),
+            EditSlot(slot_id='SLOT_02',name='右侧',bbox=(56,12,28,36)),
+        ])
+        write_json(folder/'document.json',self.document.model_dump(mode='json'))
+        app = FastAPI()
+        app.include_router(jobs.router,prefix='/api/atlas')
+        app.include_router(local.router,prefix='/api/atlas')
+        self.client = TestClient(app)
+        self.base = '/api/atlas/documents/'+self.identifier+'/local'
+        self.calls=[]
+
+        def generate(prompt, images, aspect, output, settings=None):
+            self.calls.append({'prompt':prompt,'images':images,'settings':settings})
+            output.mkdir(parents=True)
+            source=Image.open(images[0]).convert('RGB')
+            guide=Image.open(images[1]).convert('L')
+            # 编辑导向来自真正提交的白色蒙版，不读取测试选区常量。
+            candidate=Image.composite(Image.new('RGB',source.size,'#6c8f42'),source,guide)
+            path=output/'generated.png'
+            candidate.save(path)
+            return path
+        ai_provider.configure_runtime(generate=generate)
+
+    def tearDown(self):
+        self.client.close()
+        jobs._runtime.clear();jobs._runtime.update(self.previous_jobs)
+        ai_provider._runtime.clear();ai_provider._runtime.update(self.previous_provider)
+        self.temp.cleanup()
+
+    def request(self,path,body=None,method='POST',status=200):
+        response=self.client.request(method,self.base+path,json=body)
+        self.assertEqual(response.status_code,status,response.text)
+        return response.json() if response.headers.get('content-type','').startswith('application/json') else response
+
+    def draft(self,sid='SLOT_01',revision=0,**fields):
+        return self.request('/drafts/'+sid,{'prompt':'只修改此处颜色','target':'region','expected_revision':revision,**fields},'PUT')
+
+    def poll(self,kind,identifier):
+        for _ in range(200):
+            result=self.request('/'+kind+'/'+identifier,method='GET')
+            if result['status'] in ('succeeded','failed','unknown'):
+                return result
+            time.sleep(.01)
+        self.fail('后台任务未在测试时间内结束')
+
+    def candidate(self,sid='SLOT_01',draft=None,mask=None):
+        draft=draft or self.draft(sid)
+        if mask is None:
+            pending=self.request('/masks',{'slot_id':sid,'draft_revision':draft['revision']})
+            mask=self.poll('masks',pending['id'])
+            self.assertEqual(mask['status'],'succeeded',mask)
+        pending=self.request('/candidates',{'slot_id':sid,'draft_revision':draft['revision'],'mask_id':mask['id']})
+        result=self.poll('candidates',pending['id'])
+        self.assertEqual(result['status'],'succeeded',result)
+        return result
+
+    def apply(self,candidate,revision):
+        return self.request('/apply',{'candidate_id':candidate['id'],'expected_revision':revision})
+
+    def exported(self,revision):
+        response=self.request('/export?revision='+str(revision),method='GET')
+        return Image.open(io.BytesIO(response.content)).convert('RGB')
+
+    def test_two_regions_replacement_history_and_disk_reload(self):
+        one=self.candidate()
+        state=self.apply(one,0)
+        once=np.asarray(self.exported(state['revision']))
+        state=self.apply(one,state['revision'])
+        self.assertEqual(state['revision'],1,'同一有效候选重复应用不产生新历史')
+        two=self.candidate('SLOT_02')
+        state=self.apply(two,state['revision'])
+        both=np.asarray(self.exported(state['revision']))
+        mask=np.asarray(Image.open(local.asset(self.identifier,'candidates',one['id'])/'mask.png'))>0
+        np.testing.assert_array_equal(once[mask],both[mask])
+        state=self.request('/history/undo',{'expected_revision':state['revision']})
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])),once)
+        state=self.request('/history/redo',{'expected_revision':state['revision']})
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])),both)
+        reloaded=self.request('',method='GET')
+        self.assertEqual(reloaded['active'],state['active'])
+        self.assertEqual(reloaded['qa']['changed_outside'],0)
+        np.testing.assert_array_equal(np.asarray(Image.open(jobs.folder('documents',self.identifier)/'original.png')),np.asarray(self.original))
+
+    def test_reject_stale_draft_source_geometry_and_concurrent_apply(self):
+        candidate=self.candidate()
+        self.draft(revision=1,prompt='改成另一个颜色')
+        self.request('/apply',{'candidate_id':candidate['id'],'expected_revision':0},status=409)
+        current=self.candidate(draft=self.draft(revision=2,prompt='改成另一个颜色'))
+        state=self.apply(current,0)
+        self.request('/revert/SLOT_01',{'expected_revision':0},status=409)
+        payload=self.document.model_dump(mode='json');payload['slots'][0]['bbox']=[9,12,25,36]
+        response=self.client.put('/api/atlas/documents/'+self.identifier,json=payload)
+        self.assertEqual(response.status_code,409)
+        state=self.request('/revert/SLOT_01',{'expected_revision':state['revision']})
+        response=self.client.put('/api/atlas/documents/'+self.identifier,json=payload)
+        self.assertEqual(response.status_code,200,response.text)
+        self.request('/apply',{'candidate_id':current['id'],'expected_revision':state['revision']},status=409)
+
+    def test_manual_mask_clips_to_bbox_and_preserves_holes(self):
+        draft=self.draft()
+        pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+        mask=self.poll('masks',pending['id'])
+        painted=Image.new('L',(96,72),255)
+        ImageDraw.Draw(painted).rectangle((16,20,24,31),fill=0)
+        buffer=io.BytesIO();painted.save(buffer,format='PNG')
+        response=self.client.post(self.base+'/masks/'+mask['id']+'/paint',files={'image':('mask.png',buffer.getvalue(),'image/png')})
+        self.assertEqual(response.status_code,200,response.text)
+        manual=response.json()
+        draft['revision']=manual['draft_revision']
+        candidate=self.candidate(draft=draft,mask=manual)
+        state=self.apply(candidate,0)
+        result=np.asarray(self.exported(state['revision']))
+        expected=np.asarray(self.original)
+        np.testing.assert_array_equal(result[20:32,16:25],expected[20:32,16:25])
+        np.testing.assert_array_equal(result[:12],expected[:12])
+        self.assertTrue(manual['manual'])
+        restored=self.request('',method='GET')['masks']['SLOT_01']
+        self.assertEqual(restored['id'],manual['id'])
+        self.assertTrue(restored['manual'])
+
+    def test_multi_reference_order_and_no_automatic_application(self):
+        ids=[]
+        for color in ('red','blue'):
+            buffer=io.BytesIO();Image.new('RGB',(8,8),color).save(buffer,format='PNG')
+            response=self.client.post('/api/atlas/references',files={'image':('ref.png',buffer.getvalue(),'image/png')})
+            self.assertEqual(response.status_code,200,response.text)
+            ids.append(response.json()['reference_id'])
+        self.candidate(draft=self.draft(references=ids))
+        self.assertEqual([p.parent.name for p in self.calls[0]['images'][2:]],ids)
+        self.assertEqual(self.request('',method='GET')['active'],{})
+
+    def test_failed_unknown_generation_never_changes_active_patch(self):
+        ready=self.candidate();state=self.apply(ready,0)
+        before=np.asarray(self.exported(state['revision']))
+        def fail(*_args,**_kwargs):
+            raise ai_provider.ProviderError('结果未知',uncertain=True)
+        ai_provider.configure_runtime(generate=fail)
+        draft=self.draft(revision=1,prompt='再修改一次')
+        mask_job=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+        mask=self.poll('masks',mask_job['id'])
+        pending=self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id']})
+        result=self.poll('candidates',pending['id'])
+        self.assertEqual(result['status'],'unknown')
+        self.request('/apply',{'candidate_id':result['id'],'expected_revision':state['revision']},status=409)
+        np.testing.assert_array_equal(before,np.asarray(self.exported(state['revision'])))
+
+    def test_refinement_rejects_changed_base_patch_revision(self):
+        draft=self.draft(source_mode='current')
+        right=self.candidate(draft=draft)
+        left=self.candidate('SLOT_02')
+        state=self.apply(left,0)
+        self.request('/apply',{'candidate_id':right['id'],'expected_revision':state['revision']},status=409)
+
+    def test_painting_invalidates_earlier_candidates(self):
+        candidate=self.candidate()
+        response=self.client.post(self.base+'/masks/'+candidate['mask_id']+'/paint',
+                                  files={'image':('mask.png',(local.asset(self.identifier,'masks',candidate['mask_id'])/'mask.png').read_bytes(),'image/png')})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()['draft_revision'],2)
+        stale=self.request('/candidates/'+candidate['id'],method='GET')
+        self.assertTrue(stale['stale'])
+        self.request('/apply',{'candidate_id':candidate['id'],'expected_revision':0},status=409)
+
+    def test_overlapping_effective_masks_are_rejected_without_mutation(self):
+        document=self.document.model_copy(deep=True)
+        document.slots[1].bbox=(22,18,28,36)
+        write_json(jobs.folder('documents',self.identifier)/'document.json',document.model_dump(mode='json'))
+        first=self.candidate()
+        second=self.candidate('SLOT_02')
+        state=self.apply(first,0)
+        before=np.asarray(self.exported(state['revision']))
+        self.request('/apply',{'candidate_id':second['id'],'expected_revision':state['revision']},status=409)
+        np.testing.assert_array_equal(before,np.asarray(self.exported(state['revision'])))
+        self.assertEqual(self.request('',method='GET')['active'],state['active'])
+
+    def test_source_pixel_change_rejects_old_patch_state(self):
+        candidate=self.candidate();self.apply(candidate,0)
+        changed=self.original.copy();changed.putpixel((0,0),(1,2,3))
+        changed.save(jobs.folder('documents',self.identifier)/'original.png')
+        self.request('',method='GET',status=409)
+
+
+if __name__=='__main__':
+    unittest.main()

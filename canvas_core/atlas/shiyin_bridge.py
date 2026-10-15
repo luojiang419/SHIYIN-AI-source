@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from . import ai_provider
 from .edit_jobs import configure_runtime as configure_jobs
 from .edit_jobs import router as jobs_router
+from .local_edits import router as local_router
 
 
 def create_router(
@@ -99,6 +100,8 @@ def create_router(
                     inline = part.get("inlineData") or {}
                     if inline.get("data"):
                         return base64.b64decode(inline["data"])
+        except httpx.TimeoutException as error:
+            raise ai_provider.ProviderError("SHIYIN 图片服务响应超时，结果状态未知；请先核对任务记录，未自动重试", uncertain=True) from error
         except (httpx.HTTPError, ValueError) as error:
             raise ai_provider.ProviderError("SHIYIN 图片服务未返回可用结果；请求未自动重试") from error
         raise ai_provider.ProviderError("SHIYIN 图片服务未返回图片")
@@ -136,6 +139,7 @@ def create_router(
                    validate_generation_settings=validate_generation_settings)
     router = APIRouter()
     router.include_router(jobs_router, prefix="/api/atlas")
+    router.include_router(local_router, prefix="/api/atlas")
 
     @router.get("/api/atlas/artifacts/{path:path}")
     def artifact(path: str):

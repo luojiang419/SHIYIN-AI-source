@@ -20,15 +20,54 @@
     for(const selector of ['.atlas-layers-dock.pinned .atlas-layers-panel','.atlas-queue-dock:has(.atlas-queue-pin[aria-pressed="true"]) .atlas-queue-panel']){const panel=q(selector);if(panel&&panel.getBoundingClientRect().width)right=Math.min(right,panel.getBoundingClientRect().left-20);}
     const left=bounds.left+32,top=bounds.top+44,bottom=bounds.bottom-58;
     const width=Math.max(1,right-left),height=Math.max(1,bottom-top),scale=Math.min(8,width/slot.w,height/slot.h)*.92;
-    state.zoom=scale*canvas.width/state.fitWidth;applyView();
-    const board=art.getBoundingClientRect(),x=board.left+(slot.x+slot.w/2)/canvas.width*board.width,y=board.top+(slot.y+slot.h/2)/canvas.height*board.height;
-    state.panX+=left+width/2-x;state.panY+=top+height/2-y;applyView();
+    animateView({zoom:scale*canvas.width/state.fitWidth,panX:left+width/2-(bounds.left+bounds.width/2)-(slot.x+slot.w/2-canvas.width/2)*scale,panY:top+height/2-(bounds.top+bounds.height/2)-(slot.y+slot.h/2-canvas.height/2)*scale});
   }
-  // 原卡片先完成选中与状态同步，再按目标框尺寸适配视图；容器委托兼容重建卡片。
-  q('#slotList').addEventListener('click',e=>{const card=e.target.closest('.slot-card');if(card&&!e.target.closest('button,input,select,textarea,a'))fitSlotFromCard(Number(card.dataset.index));});
-  q('#slotList').addEventListener('keydown',e=>{const card=e.target.closest('.slot-card');if(card&&e.target===card&&['Enter',' '].includes(e.key))fitSlotFromCard(Number(card.dataset.index));});
   const composite=document.createElement('canvas');composite.id='demoComposite';composite.className='atlas-demo-canvas';art.append(composite);
   const maskView=document.createElement('canvas');maskView.id='demoMaskView';maskView.className='atlas-demo-canvas atlas-demo-mask';art.append(maskView);
+  const focusVeil=document.createElement('div');focusVeil.id='demoFocusVeil';focusVeil.setAttribute('aria-hidden','true');focusVeil.innerHTML='<i class="focus-piece"></i><i class="focus-piece"></i><i class="focus-piece"></i><i class="focus-piece"></i>';area.append(focusVeil);
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  let focusActive=false,focusRect=null,viewMotion=null,viewFrame=0,focusPointer=null;
+  function bezierEase(progress){if(progress<=0||progress>=1)return progress;let lo=0,hi=1;for(let n=0;n<16;n++){const t=(lo+hi)/2,x=3*(1-t)*(1-t)*t*.22+3*(1-t)*t*t*.36+t*t*t;if(x<progress)lo=t;else hi=t;}return 1-(1-(lo+hi)/2)**3;}
+  function updateFocusAperture(){
+    const slot=slots[state.selected];if(!focusActive||!slot)return;
+    const bounds=area.getBoundingClientRect(),board=art.getBoundingClientRect(),scale=board.width/canvas.width;
+    const target={left:board.left-bounds.left+slot.x*scale-8,top:board.top-bounds.top+slot.y*scale-8,right:board.left-bounds.left+(slot.x+slot.w)*scale+8,bottom:board.top-bounds.top+(slot.y+slot.h)*scale+8};
+    if(viewMotion?.holeFrom){const t=viewMotion.progress;for(const key of Object.keys(target))target[key]=viewMotion.holeFrom[key]+(target[key]-viewMotion.holeFrom[key])*t;}
+    const clamp=(v,max)=>Math.max(0,Math.min(max,v));target.left=clamp(target.left,bounds.width);target.right=clamp(target.right,bounds.width);target.top=clamp(target.top,bounds.height);target.bottom=clamp(target.bottom,bounds.height);
+    focusRect=target;const {left,top,right,bottom}=target;
+    // 四块独立背景滤镜保留中间真实空洞，避免浏览器把镂空区域也参与模糊。
+    const pieces=[[0,0,bounds.width,top],[0,bottom,bounds.width,bounds.height-bottom],[0,top,left,bottom-top],[right,top,bounds.width-right,bottom-top]];
+    [...focusVeil.children].forEach((piece,index)=>{const [x,y,w,h]=pieces[index];piece.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;});
+  }
+  const originalApplyView=applyView;applyView=function(){
+    if(viewMotion){
+      // 动画中只同步视图和标定层；隐藏的逐框菜单在结束后统一定位。
+      const viewport=q('#canvasViewport'),width=state.fitWidth*state.zoom,layoutWidth=Math.min(width,canvas.width);viewport.style.width=layoutWidth+'px';viewport.style.transform=`translate(${state.panX}px,${state.panY}px) scale(${width/layoutWidth})`;q('#zoomResetBtn').textContent=Math.round(width/canvas.width*100)+'%';
+      const bounds=area.getBoundingClientRect(),board=art.getBoundingClientRect(),annotations=q('#annotationLayer');annotations.style.left=board.left-bounds.left+'px';annotations.style.top=board.top-bounds.top+'px';annotations.style.width=board.width+'px';annotations.style.height=board.height+'px';
+    }else originalApplyView();updateFocusAperture();
+  };
+  const originalSyncSlotPosition=syncSlotPosition;syncSlotPosition=function(index){originalSyncSlotPosition(index);updateFocusAperture();};
+  function stopViewMotion(){cancelAnimationFrame(viewFrame);viewFrame=0;const moving=!!viewMotion;viewMotion=null;area.dataset.demoViewMoving='false';if(moving){originalApplyView();updateFocusAperture();}}
+  function clearVisualFocus(){stopViewMotion();focusActive=false;area.classList.remove('demo-focus-active');}
+  function enableVisualFocus(){focusActive=true;area.classList.add('demo-focus-active');updateFocusAperture();}
+  function animateView(target){
+    const holeFrom=focusRect?{...focusRect}:null;stopViewMotion();enableVisualFocus();
+    const from={zoom:state.zoom,panX:state.panX,panY:state.panY},duration=reducedMotion.matches?0:580,start=performance.now();
+    const motion={holeFrom,progress:0};viewMotion=motion;area.dataset.demoViewMoving='true';
+    const tick=now=>{if(viewMotion!==motion)return;const t=duration?Math.min(1,(now-start)/duration):1,ease=bezierEase(t);motion.progress=ease;for(const k of ['zoom','panX','panY'])state[k]=from[k]+(target[k]-from[k])*ease;applyView();if(t<1)viewFrame=requestAnimationFrame(tick);else{stopViewMotion();updateFocusAperture();}};
+    if(duration)viewFrame=requestAnimationFrame(tick);else tick(start);
+  }
+  // 替换演示中的原入口，防止原卡片先瞬移、后开始缓动；原始脚本文件仍原样提供。
+  focusSlotFromCard=function(index){const slot=slots[index];if(!slot)return;if(state.cutMode)setCutMode(false);if(state.clean||art.classList.contains('clean')){state.clean=false;art.classList.remove('clean');q('#cleanBtn').classList.remove('active');q('#canvasNote').style.display='block';}if(!state.showLabels){state.showLabels=true;q('#labelBtn').classList.add('active');}select(index,false);fitSlotFromCard(index);};
+  area.addEventListener('wheel',e=>{if(!e.target.closest('.atlas-layers-dock,.atlas-queue-dock,.atlas-queue-preview'))stopViewMotion();},true);
+  document.addEventListener('pointerdown',e=>{const hot=e.target.closest('.hotspot');if(hot&&!e.target.closest('button,.resize-handle')){focusPointer={index:Number(hot.dataset.index),x:e.clientX,y:e.clientY,moved:false};enableVisualFocus();}else focusPointer=null;if(e.target.closest('#canvasArea')&&!e.target.closest('.atlas-layers-dock,.atlas-queue-dock,.atlas-queue-preview'))stopViewMotion();},true);
+  document.addEventListener('pointermove',e=>{if(focusPointer&&Math.hypot(e.clientX-focusPointer.x,e.clientY-focusPointer.y)>4)focusPointer.moved=true;},true);
+  // 原画布在pointerup重建标定节点，不能依赖旧节点之后还会发出click。
+  document.addEventListener('pointerup',()=>{const point=focusPointer;focusPointer=null;if(point&&!point.moved)requestAnimationFrame(()=>fitSlotFromCard(point.index));},true);
+  document.addEventListener('pointercancel',()=>{focusPointer=null;},true);
+  area.addEventListener('keydown',e=>{const hot=e.target.closest('.hotspot');if(hot&&e.target===hot&&['Enter',' '].includes(e.key))fitSlotFromCard(Number(hot.dataset.index));});
+  q('#fitViewBtn').addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();const previous={width:state.fitWidth*state.zoom,panX:state.panX,panY:state.panY};clearVisualFocus();fitView(false);const target={zoom:1,panX:0,panY:0};state.zoom=previous.width/state.fitWidth;state.panX=previous.panX;state.panY=previous.panY;applyView();animateView(target);focusActive=false;area.classList.remove('demo-focus-active');},true);
+  for(const id of ['cleanBtn','cutBtn','layoutLeftBtn','layoutBottomBtn','demoInspectorToggle','demoInspectorClose'])q('#'+id).addEventListener('click',clearVisualFocus,true);
   const banner=document.createElement('span');banner.className='atlas-demo-tag';banner.innerHTML='<button id="demoOpenControls">当前真实页面 · 分组图层演示</button>';
   q('.flowbar .actions').prepend(banner);
   const status=document.createElement('div');status.className='atlas-demo-preview-status';status.textContent='隔离演示 · 本地调色模拟，不调用 AI';area.append(status);
@@ -72,7 +111,7 @@
     q('#demoLayers').innerHTML=[...ds.layers].reverse().map(l=>`<article class="atlas-demo-layer${l.id===ds.selected?' selected':''}" data-id="${l.id}" tabindex="0" aria-label="图层 ${l.id}"><div class="layer-row"><button class="eye" aria-label="${l.visible?'隐藏':'显示'}图层 ${l.id}" data-action="eye">${l.visible?'◉':'○'}</button><img src="${layerThumb(l)}" alt="区域 ${l.id}"><div class="layer-copy"><b>${l.id} · ${esc(l.name)}</b><small>${l.pending?'候选待应用':l.applied?'已应用':'原图区域'} · ${l.maskKind}蒙版${l.group?' · 请求 '+l.group:''}</small></div></div>${l.id===ds.selected?`<div class="layer-edit"><button data-action="up" aria-label="上移图层" ${ds.layers.indexOf(l)===ds.layers.length-1?'disabled':''}>↑</button><button data-action="down" aria-label="下移图层" ${ds.layers.indexOf(l)===0?'disabled':''}>↓</button><input type="range" min="0" max="100" value="${l.opacity}" aria-label="图层透明度"><output>${l.opacity}%</output><button data-action="apply" ${l.pending?'':'disabled'}>应用</button></div>`:''}</article>`).join('');
     q('#demoLayers').querySelectorAll('article').forEach(el=>{
       const l=ds.layers.find(l=>l.id===el.dataset.id);
-      const choose=()=>{const i=slots.findIndex(s=>s.id===l.id);if(i>=0)select(i,false);ds.selected=l.id;renderLayers();compose();if(l.pending)preview(l);};
+      const choose=()=>{const i=slots.findIndex(s=>s.id===l.id);if(i>=0)focusSlotFromCard(i);ds.selected=l.id;renderLayers();compose();if(l.pending)preview(l);};
       el.onclick=e=>{if(!e.target.closest('button,input'))choose();};el.onkeydown=e=>{if(e.target===el&&['Enter',' '].includes(e.key)){e.preventDefault();choose();}};
       el.querySelectorAll('[data-action]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.action;
         if(a==='eye'){l.visible=!l.visible;compose();renderLayers();}
@@ -139,7 +178,7 @@
   q('#demoExport').onclick=()=>{if(!ds.base)return;const c=document.createElement('canvas');c.width=composite.width;c.height=composite.height;c.getContext('2d').putImageData(new ImageData(core.compose(ds.base,c.width,c.height,compositionLayers()),c.width,c.height),0,0);c.toBlob(blob=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`atlas-layers-${c.width}x${c.height}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},'image/png');};
   q('#demoMaskToggle').onclick=()=>{ds.mask=!ds.mask;renderMask();};
   for(const [id,ellipse] of [['demoEllipse',true],['demoRectangle',false]])q('#'+id).onclick=()=>{if(ds.run)return;const l=current();if(!l)return;l.mask=makeMask(l.box,ellipse);l.maskKind=ellipse?'椭圆':'矩形';ds.mask=true;compose();renderLayers();};
-  q('#demoBrush').onclick=()=>{if(ds.run)return;ds.paint=ds.paint?null:'erase';ds.mask=true;q('#demoBrush').setAttribute('aria-pressed',String(!!ds.paint));area.classList.toggle('demo-mask-paint',!!ds.paint);renderMask();};
+  q('#demoBrush').onclick=()=>{if(ds.run)return;stopViewMotion();ds.paint=ds.paint?null:'erase';ds.mask=true;q('#demoBrush').setAttribute('aria-pressed',String(!!ds.paint));area.classList.toggle('demo-mask-paint',!!ds.paint);renderMask();};
   let painting=false,last=null;
   function paint(e){const l=current();if(!l)return;const rect=art.getBoundingClientRect(),x=(e.clientX-rect.left)/rect.width*canvas.width-l.box.x,y=(e.clientY-rect.top)/rect.height*canvas.height-l.box.y;const steps=last?Math.max(1,Math.ceil(Math.hypot(x-last.x,y-last.y)/3)):1;for(let k=1;k<=steps;k++){const cx=last?last.x+(x-last.x)*k/steps:x,cy=last?last.y+(y-last.y)*k/steps:y;for(let py=Math.max(0,Math.floor(cy-10));py<Math.min(l.box.h,cy+10);py++)for(let px=Math.max(0,Math.floor(cx-10));px<Math.min(l.box.w,cx+10);px++)if((px-cx)**2+(py-cy)**2<100)l.mask[py*l.box.w+px]=0;}last={x,y};l.maskKind='手绘';compose();}
   area.addEventListener('pointerdown',e=>{if(!ds.paint||ds.run||e.button!==0||e.target.closest('.atlas-layers-dock,.view-controls'))return;e.preventDefault();e.stopImmediatePropagation();painting=true;last=null;area.setPointerCapture(e.pointerId);paint(e);},true);
@@ -151,7 +190,9 @@
   async function importAsset(e,isMask){try{const l=ds.layers.find(l=>l.id===importId),f=e.target.files[0];if(!l||!f||ds.run)return;const img=await image(await dataURL(f));if(!((img.width===canvas.width&&img.height===canvas.height)||(img.width===l.box.w&&img.height===l.box.h)))throw Error(`尺寸不匹配：需要 ${canvas.width}×${canvas.height} 整图或 ${l.box.w}×${l.box.h} 局部图`);const p=crop(img,l.box);if(isMask){for(let i=0;i<l.mask.length;i++)l.mask[i]=Math.round((p[i*4]*.2126+p[i*4+1]*.7152+p[i*4+2]*.0722)*p[i*4+3]/255);l.maskKind='导入';ds.mask=true;compose();}else{l.pending=p;preview(l);}render();notify(isMask?'真实蒙版已导入':'真实结果已作为当前图层候选导入，请明确应用');}catch(error){notify(error.message);}finally{e.target.value='';}}
   resultInput.onchange=e=>importAsset(e,false);maskInput.onchange=e=>importAsset(e,true);
   document.addEventListener('atlas-queue-open-job',e=>{if(!String(e.detail?.job?.job_id).startsWith('demo-'))return;e.stopImmediatePropagation();const j=ds.jobs.find(j=>j.job_id===e.detail.job.job_id),l=ds.layers.find(l=>l.id===j?.regions[0]?.id);if(l){ds.selected=l.id;open();renderLayers();preview(l);}},true);
-  document.addEventListener('atlas-document-changed',()=>sync().catch(e=>notify(e.message)));
+  document.addEventListener('atlas-document-changed',()=>{clearVisualFocus();sync().catch(e=>notify(e.message));});
+  window.addEventListener('resize',stopViewMotion);
+  q('#demoPreset24').addEventListener('click',clearVisualFocus,true);
   q('#protectInput').addEventListener('change',compose);
   document.addEventListener('slot-selected',()=>{if(!ds.base)return;ds.selected=slots[state.selected]?.id;sync().catch(e=>notify(e.message));});
   // 原页面初始化异步，等待真实文档就绪，不另外创建假 DOM。

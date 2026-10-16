@@ -5,3 +5,16 @@
 @media(max-height:900px){.atlas-layers-panel header{padding:7px 10px}.atlas-demo-controls{max-height:32%;padding:5px 9px}.atlas-demo-controls #demoPlan{max-height:45px}.atlas-demo-controls #demoRunStatus{max-height:38px}.atlas-layer-actions{padding:5px 9px}.atlas-demo-mask-tools{padding:4px 9px;max-height:45px;overflow:auto}.atlas-layer-list{min-height:50px}.atlas-layer-base{padding:5px 9px}.atlas-layer-foot{display:none}}
 /* 保留队列按钮可点击，优先于当前队列运行时注入的样式。 */.atlas-queue-dock .atlas-queue-panel{right:46px}#canvasArea .atlas-queue-dock.open .atlas-queue-handle{opacity:1;pointer-events:auto;z-index:2}
 /* 标定属性默认收起，完整保留原面板及其编辑状态。 */#demoInspector[hidden]{display:none!important}#workspace.demo-inspector-collapsed.bottom-mode{grid-template-columns:minmax(0,1fr);grid-template-areas:"canvas" "slots"}#workspace.demo-inspector-collapsed:not(.bottom-mode){grid-template-columns:306px minmax(0,1fr);grid-template-areas:"slots canvas"}#demoInspectorToggle{white-space:nowrap;flex-shrink:0}#demoInspectorClose{font-size:10px;white-space:nowrap}#demoInspectorToggle[aria-expanded=true]{border-color:var(--sy-line-strong);color:var(--sy-text)}@media(max-width:1200px){#workspace.demo-inspector-collapsed:not(.bottom-mode){grid-template-columns:280px minmax(0,1fr)}}
+/* 聚焦只作用于显示层，与镜头共用同一条贝塞尔缓动。 */
+#demoFocusVeil{position:absolute;inset:0;z-index:7;pointer-events:none}
+/* 在各块自身淡化，父级 opacity/will-change 会阻断子块的真实背景滤镜。 */
+#demoFocusVeil .focus-piece{position:absolute;background:rgba(8,10,13,.44);backdrop-filter:blur(5px) saturate(.68);pointer-events:none;opacity:0;transition:opacity 580ms cubic-bezier(.22,1,.36,1)}
+#canvasArea.demo-focus-active #demoFocusVeil .focus-piece{opacity:1}
+#canvasArea #annotationLayer{z-index:8}
+#canvasArea #annotationLayer .hotspot{transition:opacity 580ms cubic-bezier(.22,1,.36,1),filter 580ms cubic-bezier(.22,1,.36,1),border-color 580ms cubic-bezier(.22,1,.36,1)}
+#canvasArea.demo-focus-active #annotationLayer .hotspot:not(.active){opacity:.14;filter:blur(.8px)}
+#canvasArea.demo-focus-active #annotationLayer .hotspot.active{opacity:1;filter:none;box-shadow:0 0 0 1px #ffffff50,0 0 24px #ffffff12}
+#canvasArea #annotationLayer .hotspot .mask-fill{transition:opacity 580ms cubic-bezier(.22,1,.36,1)}
+#canvasArea.demo-focus-active #annotationLayer .hotspot .mask-fill{opacity:0}
+#canvasArea[data-demo-view-moving=true] .hotspot-actions{visibility:hidden!important}
+@media(prefers-reduced-motion:reduce){#demoFocusVeil .focus-piece,#canvasArea #annotationLayer .hotspot,#canvasArea #annotationLayer .hotspot .mask-fill{transition-duration:0ms}}

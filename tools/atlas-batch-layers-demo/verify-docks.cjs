@@ -1,60 +1,49 @@
-/* 实际页面的悬停、点击持续展开、空白收起和图钉交互。 */
+/* 共用右侧栏：点击切换、数据保留、固定/收起和真实鼠标命中。 */
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
+const path=require('node:path');
 (async()=>{
   const browser=await chromium.launch({headless:true});
   try{
     const page=await browser.newPage({viewport:{width:1560,height:1050}}),errors=[];
     page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:8948/');await page.waitForFunction(()=>window.AtlasBatchDemo?.snapshot().layers.length===9);
-    const empty=async()=>page.locator('#canvasArea').click({position:{x:12,y:100}});
-    const move=async()=>{await page.mouse.move(300,115);await page.waitForTimeout(300);};
-    const cases=[{name:'layers',handle:'#demoLayersHandle',panel:'.atlas-layers-panel',pin:'#demoPin'},
-      {name:'queue',handle:'.atlas-queue-handle',panel:'.atlas-queue-panel',pin:'.atlas-queue-pin'}];
-    for(const item of cases){
-      await page.locator(item.handle).hover();await page.locator(item.panel).waitFor({state:'visible'});
-      await move();await page.locator(item.panel).waitFor({state:'hidden'});
-      await page.locator(item.handle).click();await move();assert.equal(await page.locator(item.panel).isVisible(),true);
-      assert.equal(await page.locator(item.handle).getAttribute('aria-expanded'),'true');
-      // 面板内部空位、其他控件的焦点与点击均不冒充页面空白。
-      await page.locator(item.panel).locator('b').first().click();await move();assert.equal(await page.locator(item.panel).isVisible(),true);
-      await page.locator('#themeSelect').focus();await move();assert.equal(await page.locator(item.panel).isVisible(),true);
-      await empty();await page.locator(item.panel).waitFor({state:'hidden'});assert.equal(await page.locator(item.handle).getAttribute('aria-expanded'),'false');
-      await page.locator(item.handle).click();await page.locator(item.pin).click();await empty();await move();assert.equal(await page.locator(item.panel).isVisible(),true);
-      assert.equal(await page.locator(item.pin).getAttribute('aria-pressed'),'true');
-      await page.locator(item.pin).click();await empty();await page.locator(item.panel).waitFor({state:'hidden'});
-    }
-    // 两个按钮分别点击后均可持续展开，点击空白统一收起。
-    await page.locator('#demoLayersHandle').click();await page.locator('.atlas-queue-handle').click();await move();
-    assert.equal(await page.locator('.atlas-layers-panel').isVisible(),true);assert.equal(await page.locator('.atlas-queue-panel').isVisible(),true);
-    await empty();await page.locator('.atlas-layers-panel').waitFor({state:'hidden'});await page.locator('.atlas-queue-panel').waitFor({state:'hidden'});
-    // 用真实坐标立即移动/点击，避免locator自动重试到队列关闭后掩盖透明遮挡。
-    const center=async selector=>{const b=await page.locator(selector).boundingBox();return{x:b.x+b.width/2,y:b.y+b.height/2};};
-    const hitAndGlow=async selector=>{const p=await center(selector);await page.mouse.move(p.x,p.y);const result=await page.locator(selector).evaluate((el,p)=>{const s=getComputedStyle(el),target=document.elementFromPoint(p.x,p.y);return{hit:el.contains(target),target:target?.id||target?.className,hover:el.matches(':hover'),outline:[s.outlineWidth,s.outlineStyle,s.outlineColor,s.outlineOffset]};},p);assert.equal(result.hit,true,selector+'被其他元素遮挡 '+JSON.stringify(result)+' '+JSON.stringify(railChecks));assert.equal(result.hover,true);assert.equal(result.outline[0],'2px');assert.equal(result.outline[1],'solid');assert.equal(result.outline[3],'2px');return result.outline;};
-    const railChecks=[];
+    const sidebar=page.locator('#demoSharedSidebar'),body=page.locator('#demoSidebarBody');
+    const cases=[{view:'properties',handle:'#demoInspectorToggle',pane:'#demoInspector'},
+      {view:'queue',handle:'.atlas-queue-handle',pane:'.atlas-queue-dock'},
+      {view:'layers',handle:'#demoLayersHandle',pane:'#demoLayersDock'}];
+    const layoutFrame=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const blank=()=>page.locator('#canvasArea').click({position:{x:12,y:110}});
+    const glow=async item=>{const b=await page.locator(item.handle).boundingBox(),p={x:b.x+b.width/2,y:b.y+b.height/2};await page.mouse.move(p.x,p.y);const hit=await page.locator(item.handle).evaluate((el,p)=>{const s=getComputedStyle(el);return{own:el.contains(document.elementFromPoint(p.x,p.y)),hover:el.matches(':hover'),outline:[s.outlineWidth,s.outlineStyle,s.outlineColor,s.outlineOffset]};},p);assert.equal(hit.own,true,item.view+'入口被遮挡');assert.equal(hit.hover,true);assert.equal(hit.outline[0],'2px');assert.equal(hit.outline[1],'solid');assert.equal(hit.outline[3],'2px');return hit.outline;};
+    const verifyPane=async item=>{assert.equal(await sidebar.getAttribute('data-view'),item.view);for(const c of cases){assert.equal(await page.locator(c.pane).isVisible(),c===item);assert.equal(await page.locator(c.handle).getAttribute('aria-expanded'),String(c===item));}const g=await page.evaluate(()=>{const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return{left:r.left,right:r.right,top:r.top,bottom:r.bottom}};return{side:rect('#demoSharedSidebar'),canvas:rect('#canvasArea'),content:rect('#demoSidebarContent'),pane:rect('#demoSidebarContent>[class].open')}});assert.ok(g.side.left>=g.canvas.right+8);assert.ok(g.pane.left>=g.content.left-1&&g.pane.right<=g.content.right+1);assert.ok(g.pane.top>=g.content.top-1&&g.pane.bottom<=g.content.bottom+1);};
+    assert.equal(await body.isVisible(),false);
+    const combinations=[];
     for(const size of [{width:1560,height:1050},{width:1050,height:820}]){
       await page.setViewportSize(size);
       for(const layout of ['left','bottom']){
         await page.locator(layout==='left'?'#layoutLeftBtn':'#layoutBottomBtn').click();await page.waitForTimeout(200);
-        for(const expanded of [false,true]){
-          if(await page.locator('#demoInspector').isVisible()!==expanded)await page.locator('#demoInspectorToggle').click();
-          await page.locator('.atlas-queue-handle').click();
-          const queueGlow=await hitAndGlow('.atlas-queue-handle');
-          assert.deepEqual(await hitAndGlow('#demoInspectorToggle'),queueGlow);
-          const p=await center('#demoInspectorToggle');await page.mouse.click(p.x,p.y);assert.equal(await page.locator('#demoInspector').isVisible(),!expanded);
-          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-          const geometry=await page.evaluate(()=>{const a=document.querySelector('#canvasArea').getBoundingClientRect(),i=document.querySelector('#demoInspectorToggle').getBoundingClientRect(),l=document.querySelector('#demoLayersHandle').getBoundingClientRect(),v=document.querySelector('#viewControls').getBoundingClientRect();return{top:i.top,min:a.top+10,bottom:l.bottom,max:v.top-6};});assert.ok(geometry.top>=geometry.min,JSON.stringify(geometry));assert.ok(geometry.bottom<=geometry.max,JSON.stringify(geometry));
-          // 属性栏切换后队列仍展开，不能挡住图层入口。
-          assert.equal(await page.locator('.atlas-queue-handle').getAttribute('aria-expanded'),'true');
-          assert.deepEqual(await hitAndGlow('#demoLayersHandle'),queueGlow);const l=await center('#demoLayersHandle');await page.mouse.click(l.x,l.y);
-          assert.equal(await page.locator('#demoLayersHandle').getAttribute('aria-expanded'),'true');
-          await page.locator('.atlas-queue-handle').click();await page.locator('.atlas-queue-pin').click();
-          assert.deepEqual(await hitAndGlow('#demoInspectorToggle'),queueGlow);assert.deepEqual(await hitAndGlow('#demoLayersHandle'),queueGlow);
-          await hitAndGlow('.atlas-queue-handle');await page.locator('.atlas-queue-pin').click();await empty();await move();
-          railChecks.push({size,layout,inspectorInitiallyExpanded:expanded});
-        }
+        let reference;
+        for(const item of cases){const outline=await glow(item);reference??=outline;assert.deepEqual(outline,reference);assert.equal(await body.isVisible(),false);}
+        for(const item of cases){await page.locator(item.handle).click();await layoutFrame();await verifyPane(item);for(const other of cases)await glow(other);assert.equal(await sidebar.getAttribute('data-view'),item.view);}
+        await page.locator('#demoInspectorClose').click();assert.equal(await body.isVisible(),false);
+        combinations.push({size,layout,exclusivePane:true,noCanvasOverlap:true,allHandlesReachable:true});
       }
     }
-    assert.deepEqual(errors,[]);console.log(JSON.stringify({status:'passed',docks:cases.map(c=>c.name),hover:true,clickHold:true,focusAndPanelClicksPreserved:true,blankDismiss:true,pinPreserved:true,bothOpen:true,queueCannotBlockRail:true,railChecks,pageErrors:errors}));
+    // 切换复用节点、输入与滚动位置，不重建功能。
+    await page.locator('#demoInspectorToggle').click();await page.locator('#styleInput').fill('共用侧栏保留属性草稿');await page.evaluate(()=>{window.__originalStyleInput=document.querySelector('#styleInput');});
+    await page.locator('#demoLayersHandle').click();await page.locator('#demoControls summary').click();await page.locator('#demoConcurrency').selectOption('2');await page.locator('#demoLayers').evaluate(el=>el.scrollTop=80);const scroll=await page.locator('#demoLayers').evaluate(el=>el.scrollTop);
+    await page.locator('.atlas-queue-handle').click();await page.locator('#demoInspectorToggle').click();assert.equal(await page.locator('#styleInput').inputValue(),'共用侧栏保留属性草稿');assert.equal(await page.evaluate(()=>window.__originalStyleInput===document.querySelector('#styleInput')),true);
+    await page.locator('#demoLayersHandle').click();assert.equal(await page.locator('#demoConcurrency').inputValue(),'2');assert.equal(await page.locator('#demoLayers').evaluate(el=>el.scrollTop),scroll);
+    await blank();assert.equal(await body.isVisible(),false);
+    await page.locator('#demoLayersHandle').click();await page.locator('#demoSidebarPin').click();await page.locator('.atlas-queue-handle').click();await blank();await page.keyboard.press('Escape');assert.equal(await sidebar.getAttribute('data-view'),'queue');assert.equal(await body.isVisible(),true);
+    await page.locator('#demoSidebarPin').click();await page.keyboard.press('Escape');assert.equal(await body.isVisible(),false);
+    // 原任务预览也留在队列侧栏里；API程序化展示走统一入口。
+    await page.evaluate(()=>{AtlasGenerationQueue.upsert({job_id:'sidebar-check',status:'succeeded',created_at:Date.now()/1000,groups:[{slot_ids:['SLOT_01']}],output_url:'/reference.jpg'});AtlasGenerationQueue.show('sidebar-check');});
+    await layoutFrame();await verifyPane(cases[1]);assert.equal(await page.locator('#demoSharedSidebar .atlas-queue-preview.show').isVisible(),true);
+    const preview=await page.locator('.atlas-queue-preview').boundingBox(),side=await sidebar.boundingBox();assert.ok(preview.x>=side.x&&preview.x+preview.width<=side.x+side.width);
+    await page.keyboard.press('Escape');assert.equal(await body.isVisible(),true);assert.equal(await page.locator('.atlas-queue-preview').isVisible(),false);await page.keyboard.press('Escape');assert.equal(await body.isVisible(),false);
+    await page.locator('#demoLayersHandle').focus();await page.keyboard.press('Space');assert.equal(await sidebar.getAttribute('data-view'),'layers');await page.keyboard.press('ArrowUp');assert.equal(await page.locator('.atlas-queue-handle').evaluate(el=>el===document.activeElement),true);
+    await page.setViewportSize({width:1560,height:1050});await layoutFrame();await page.screenshot({path:path.resolve(__dirname,'../../.codex-artifacts/atlas-batch-layers-demo/shared-sidebar-layers.png')});
+    assert.deepEqual(errors,[]);console.log(JSON.stringify({status:'passed',combinations,clickOnly:true,sharedPanel:true,nodeAndDraftPreserved:true,scrollPreserved:true,blankDismiss:true,sharedPin:true,escape:true,queuePreviewDocked:true,keyboard:true,pageErrors:errors}));
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

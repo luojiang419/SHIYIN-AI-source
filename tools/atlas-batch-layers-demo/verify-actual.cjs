@@ -21,9 +21,8 @@ fs.mkdirSync(out,{recursive:true});
     }
     assert.equal(await page.locator('.flow-step').count(),5);assert.equal(await page.locator('#slotList .slot-card').count(),9);
     const handles=await page.evaluate(()=>({queue:document.querySelector('.atlas-queue-handle').getBoundingClientRect().top,layer:document.querySelector('#demoLayersHandle').getBoundingClientRect().top}));assert.ok(handles.layer>handles.queue);
-    await page.locator('#demoLayersHandle').hover();await page.locator('.atlas-layers-panel').waitFor({state:'visible'});
-    await page.mouse.move(300,115);await page.locator('.atlas-layers-panel').waitFor({state:'hidden'});
-    await page.locator('#demoOpenControls').click();await page.locator('#demoPin').click();
+    await page.locator('#demoLayersHandle').hover();assert.equal(await page.locator('.atlas-layers-panel').isVisible(),false);
+    await page.locator('#demoOpenControls').click();await page.locator('#demoSidebarPin').click();
     await page.mouse.move(300,115);assert.equal(await page.locator('.atlas-layers-panel').isVisible(),true);
     await page.locator('#demoFailSecond').check();await page.locator('#demoPreset24').click();
     await page.waitForFunction(()=>AtlasBatchDemo.snapshot().layers.length===24&&atlasLocalHost.getDocument().slots.length===24);
@@ -67,6 +66,7 @@ fs.mkdirSync(out,{recursive:true});
     await page.locator('#protectInput').evaluate(el=>el.closest('details').open=true);
     await page.locator('#protectInput').fill(`${px},${py},8,8`);await page.locator('#protectInput').dispatchEvent('change');
     assert.deepEqual((await pixels()).slice(offset,offset+4),original.slice(offset,offset+4));
+    await page.locator('#demoLayersHandle').click();
     // 导出只包含 applied，透明度、图层顺序、蒙版都应进入 PNG。
     const downloadPromise=page.waitForEvent('download');await page.locator('#demoExport').click();const download=await downloadPromise;await download.saveAs(path.join(out,'export.png'));fs.writeFileSync(path.join(out,'expected.rgba'),Buffer.from(await pixels()));
     await page.locator('#demoControls').evaluate(el=>el.open=false);await page.screenshot({path:path.join(out,'desktop.png')});
@@ -90,7 +90,7 @@ fs.mkdirSync(out,{recursive:true});
     await page.setViewportSize({width:1050,height:820});await page.mouse.move(100,100);await page.screenshot({path:path.join(out,'compact.png')});
     const geometry=await page.locator('.atlas-layers-panel').boundingBox();assert.ok(geometry.y>=0&&geometry.y+geometry.height<=820);
     assert.deepEqual(errors,[]);
-    const report={status:'passed',sourcePage:'static/atlas/index.html',originalScriptsUnchanged:4,requests:jobs,frameGroups:4,regionLayers:24,actualServerConcurrency:true,failureRetryOnly:true,cancellationIsolation:true,visibility:true,opacity:true,maskImport:true,resultImport:true,maskBrush:true,textProtectionPriority:true,layerOrdering:true,exportSize:[770,884],actualLocalEditorSixRefUpload:true,multiReferenceGroups:5,hoverAndPin:true,pageErrors:errors,networkOnlyLocalhost:true};
+    const report={status:'passed',sourcePage:'static/atlas/index.html',originalScriptsUnchanged:4,requests:jobs,frameGroups:4,regionLayers:24,actualServerConcurrency:true,failureRetryOnly:true,cancellationIsolation:true,visibility:true,opacity:true,maskImport:true,resultImport:true,maskBrush:true,textProtectionPriority:true,layerOrdering:true,exportSize:[770,884],actualLocalEditorSixRefUpload:true,multiReferenceGroups:5,sharedSidebarAndPin:true,pageErrors:errors,networkOnlyLocalhost:true};
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

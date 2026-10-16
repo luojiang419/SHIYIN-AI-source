@@ -1,0 +1,35 @@
+/* 隔离演示：三功能共用真实右侧栏，不覆盖画布。 */
+#workspace.demo-shared-sidebar{--demo-sidebar-width:50px;grid-template-columns:306px minmax(0,1fr) var(--demo-sidebar-width);grid-template-areas:"slots canvas tools";grid-template-rows:minmax(0,1fr);min-height:0}
+#workspace.demo-shared-sidebar.demo-sidebar-open{--demo-sidebar-width:344px}
+#workspace.demo-shared-sidebar.bottom-mode{grid-template-columns:minmax(0,1fr) var(--demo-sidebar-width);grid-template-rows:minmax(0,1fr) clamp(218px,27vh,250px);grid-template-areas:"canvas tools" "slots tools"}
+#demoSharedSidebar{grid-area:tools;display:grid;grid-template-columns:minmax(0,1fr) 48px;min-width:0;min-height:0;height:100%;overflow:hidden;background:var(--sy-panel)}
+#demoSidebarRail{grid-column:2;grid-row:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px 0;min-height:0;overflow:auto;background:var(--sy-panel)}
+#demoSidebarBody{grid-column:1;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border-right:1px solid var(--sy-line)}
+#demoSharedSidebar [hidden]{display:none!important}
+#demoSidebarHeader{height:52px;flex:0 0 52px;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 10px;border-bottom:1px solid var(--sy-line)}
+#demoSidebarHeader>b{font-size:12px;white-space:nowrap}#demoSidebarHeader>div{display:flex;gap:5px}#demoSidebarHeader button{font-size:10px;height:28px;padding:0 7px;white-space:nowrap}
+#demoSidebarPin[aria-pressed=true]{background:var(--sy-accent);color:var(--sy-accent-text)}
+#demoSidebarContent{flex:1;min-width:0;min-height:0;overflow:hidden;position:relative}
+#demoSharedSidebar #demoSidebarRail>button{position:static;inset:auto;transform:none;width:38px;height:76px;min-height:76px;flex-shrink:0;padding:0;gap:5px;z-index:auto;opacity:1;pointer-events:auto}
+#demoSharedSidebar #demoSidebarRail>button:hover,#demoSharedSidebar #demoSidebarRail>button:focus-visible{outline:2px solid var(--sy-accent);outline-offset:2px}
+#demoSharedSidebar #demoSidebarRail>button[aria-pressed=true]{background:var(--sy-accent);color:var(--sy-accent-text)}
+#demoSharedSidebar #demoInspector,#demoSharedSidebar .atlas-layers-dock,#demoSharedSidebar .atlas-queue-dock{position:static;inset:auto;transform:none;display:flex;flex-direction:column;grid-area:auto;width:100%;height:100%;max-height:none;min-height:0;margin:0;border:0;border-radius:0;box-shadow:none;pointer-events:auto;overflow:hidden;z-index:auto!important}
+#demoSharedSidebar .atlas-layers-dock::before{display:none}
+#demoSharedSidebar #demoInspector>.panel-head,#demoSharedSidebar .atlas-layers-panel>header,#demoSharedSidebar .atlas-queue-head,#demoSharedSidebar .atlas-layer-foot{display:none}
+#demoSharedSidebar .atlas-layers-panel,#demoSharedSidebar .atlas-queue-panel{position:static;inset:auto;transform:none;display:flex;flex-direction:column;width:100%;height:100%;max-height:none;min-height:0;border:0;border-radius:0;box-shadow:none;opacity:1;visibility:visible;pointer-events:auto;background:var(--sy-panel);overflow:hidden;transition:none}
+#demoSharedSidebar .atlas-queue-panel{flex:1}
+#demoSharedSidebar .atlas-layer-list,#demoSharedSidebar .atlas-queue-list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#demoSharedSidebar .atlas-demo-controls{max-height:42%;flex-shrink:0}
+#demoSharedSidebar .atlas-demo-mask-tools{max-height:none;flex-shrink:0}
+#demoSharedSidebar .atlas-layer-base{flex-shrink:0}
+#demoSharedSidebar #demoInspector .inspect-body{display:block;flex:1;min-height:0;overflow:auto;padding:14px;overscroll-behavior:contain}
+#demoSharedSidebar #demoInspector .selected-head{display:flex;padding-bottom:14px;border-bottom:1px solid var(--sy-line)}
+#demoSharedSidebar #demoInspector .section{padding:15px 0;border-bottom:1px solid var(--sy-line)}
+#demoSharedSidebar #demoInspector .replace-actions{display:grid;flex:0 0 auto;padding:10px 14px;margin:0}
+#demoSharedSidebar .atlas-queue-preview{position:static;inset:auto;transform:none;display:none;flex:0 1 auto;width:100%;height:auto;max-height:45%;padding:8px;overflow:auto;opacity:1;visibility:visible;pointer-events:auto}
+#demoSharedSidebar .atlas-queue-preview.show{display:flex}
+#demoSharedSidebar .atlas-queue-preview-card{width:100%;max-height:none;box-shadow:none;flex-shrink:0}
+#demoSharedSidebar .atlas-queue-preview-image{height:170px;min-height:80px;flex:none}
+#demoSharedSidebar .atlas-queue-preview-image img{max-height:170px}
+@media(max-width:1200px){#workspace.demo-shared-sidebar{grid-template-columns:240px minmax(0,1fr) var(--demo-sidebar-width)}#workspace.demo-shared-sidebar.demo-sidebar-open{--demo-sidebar-width:324px}#workspace.demo-shared-sidebar.bottom-mode{grid-template-columns:minmax(0,1fr) var(--demo-sidebar-width)}}
+@media(max-width:820px){#workspace.demo-shared-sidebar,#workspace.demo-shared-sidebar.bottom-mode{display:grid;min-height:900px;height:calc(100vh - 90px);grid-template-columns:minmax(0,1fr) var(--demo-sidebar-width);grid-template-rows:minmax(520px,1fr) 260px;grid-template-areas:"canvas tools" "slots tools";overflow:hidden}#workspace.demo-shared-sidebar .canvas-panel,#workspace.demo-shared-sidebar .slot-panel{margin:0;min-height:0;height:auto}#workspace.demo-shared-sidebar.demo-sidebar-open{--demo-sidebar-width:300px}#workspace.demo-shared-sidebar .slot-panel{display:flex;flex-direction:column}#workspace.demo-shared-sidebar .canvas-area{min-height:0}#demoSharedSidebar{margin:0}}

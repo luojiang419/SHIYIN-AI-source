@@ -52,10 +52,13 @@ node tools/atlas-batch-layers-demo/verify-actual.cjs
 node tools/atlas-batch-layers-demo/verify-docks.cjs
 node tools/atlas-batch-layers-demo/verify-slots-sidebar.cjs
 node tools/atlas-batch-layers-demo/verify-versions.cjs
+node tools/atlas-batch-layers-demo/verify-library-motion.cjs
 node tools/atlas-batch-layers-demo/verify-focus-motion.cjs
 node tools/atlas-batch-layers-demo/verify-focus-exit.cjs
 node tools/atlas-batch-layers-demo/verify-editor-layout.cjs
 ```
+
+作品管理与审阅的打开、关闭及往返使用580ms同曲线贝塞尔过渡，支持快速反向接续和减少动态效果；原生作品列表与审阅数据流程不变。`verify-library-motion.cjs`在浏览器内提供测试作品，覆盖中间帧、退出几何、Esc、审阅往返、草稿/相机/像素保留和小窗口。
 
 内核覆盖 0/1/6/7/12/13/24 框、多参考、并发和取消、透明 alpha、蒙版孔洞、叠加顺序与重复重合成。浏览器直接验证当前真实页面，检查正式四个 JS 原样提供、24 框四请求实际重叠、失败单独重试、取消隔离、显隐/透明度/排序、原有局部面板六参考上传、灰度蒙版/真实结果导入、画笔、文字保护和原尺寸导出。共用侧栏检查覆盖两个窗口、左右布局、面板互斥、按钮命中与光效、无画布重叠、节点/草稿/滚动保留、统一固定和收起、队列预览与键盘操作。
 

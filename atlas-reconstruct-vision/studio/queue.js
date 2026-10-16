@@ -59,13 +59,14 @@
   const previewStatus = preview.querySelector('.atlas-queue-preview-copy small');
   const errorNote = dock.querySelector('.atlas-queue-error');
   const jobs = new Map();
+  const localJobs = new Map();
   let selectedId = null;
   let pinned = false;
   let closeTimer = null;
   let fetching = false;
   let lastSignature = '';
 
-  function isRunning(job) { return job.status === 'running'; }
+  function isRunning(job) { return ['queued','running'].includes(job.status); }
   function isFinished(job) { return job.status === 'succeeded' || job.status === 'partial'; }
   function elapsed(job) {
     const start = Number(job.started_at || job.created_at) * 1000;
@@ -73,26 +74,32 @@
     return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
   }
   function title(job) {
+    if (job.local_edit) return job.title || '局部编辑';
     const ids = [...new Set((job.groups || []).flatMap(group => group.slot_ids || []))];
     const names = ids.slice(0, 2).map(id => window.atlasQueueSlotName?.(id) || id);
     return names.length ? `${names.join('、')}${ids.length > 2 ? ' 等' : ''}` : `生成任务 ${String(job.job_id).slice(0, 8)}`;
   }
   function status(job) {
-    if (isRunning(job)) return `生成中 ${elapsed(job)}`;
+    if (isRunning(job)) return `${job.phase === 'mask' ? '识别修改范围' : '生成中'} ${elapsed(job)}`;
+    if (job.local_edit && job.status === 'succeeded') return job.applied ? '已应用' : job.stale ? '候选已过期，可查看' : '候选已生成，待应用';
     return ({succeeded:'已生成', partial:'部分完成', failed:'生成失败', unknown:'状态待确认'})[job.status] || '待处理';
   }
   function visibleJobs() {
-    return [...jobs.values()].filter(job => !job.trashed_at && job.status !== 'prepared')
+    return [...jobs.values(), ...localJobs.values()].filter(job => !job.trashed_at && job.status !== 'prepared')
       .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0)).slice(0, 8);
   }
   function signature() {
-    return JSON.stringify(visibleJobs().map(job => [job.job_id, job.status, job.output_url, job.original_url, job.annotated_url, job.trashed_at, job.created_at, (job.groups || []).map(group => group.slot_ids)]));
+    return JSON.stringify(visibleJobs().map(job => [job.job_id, job.status, job.output_url, job.original_url, job.annotated_url, job.trashed_at, job.created_at, job.applied, job.stale, job.error, job.phase, (job.groups || []).map(group => group.slot_ids)]));
   }
+  function lookup(id) { return localJobs.get(id) || jobs.get(id); }
   function renderPreview() {
-    const job = jobs.get(selectedId);
+    const job = lookup(selectedId);
     if (!job || job.trashed_at || job.status === 'prepared') { preview.classList.remove('show'); selectedId = null; return; }
     previewTitle.textContent = title(job);
     previewStatus.textContent = status(job);
+    if (job.error) previewStatus.textContent += ' · ' + job.error;
+    preview.querySelector('.atlas-queue-details').hidden = !!job.preparing;
+    preview.querySelector('.atlas-queue-details').textContent = job.local_edit ? '查看局部结果' : '任务详情';
     const src = job.output_url || job.original_url || job.annotated_url || '';
     if (previewImage.getAttribute('src') !== src) previewImage.src = src;
     previewImage.hidden = !src;
@@ -135,10 +142,10 @@
   }
   function updateTimes() {
     for (const button of list.querySelectorAll('.atlas-queue-job')) {
-      const job = jobs.get(button.dataset.jobId);
+      const job = lookup(button.dataset.jobId);
       if (job && isRunning(job)) button.querySelector('small').textContent = status(job);
     }
-    if (selectedId && jobs.has(selectedId)) previewStatus.textContent = status(jobs.get(selectedId));
+    if (selectedId && lookup(selectedId) && isRunning(lookup(selectedId))) previewStatus.textContent = status(lookup(selectedId));
   }
   function upsert(job) {
     if (!job?.job_id) return;
@@ -150,12 +157,16 @@
     if (fetching) return;
     fetching = true;
     try {
-      const response = await fetch('/api/atlas/jobs', {signal: AbortSignal.timeout(12000)});
+      const [response, local] = await Promise.all([
+        fetch('/api/atlas/jobs', {signal: AbortSignal.timeout(12000)}),
+        window.atlasLocalEditor?.queueJobs() || Promise.resolve(null),
+      ]);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const records = await response.json();
       if (!Array.isArray(records)) throw new Error('任务列表格式无效');
       jobs.clear();
       for (const job of records) if (job?.job_id) jobs.set(job.job_id, job);
+      if (local) { localJobs.clear(); for (const job of local) localJobs.set(job.job_id, job); }
       errorNote.hidden = true;
       if (signature() !== lastSignature) render();
     } catch (error) {
@@ -185,8 +196,8 @@
   pin.addEventListener('click', () => setPinned(!pinned));
   preview.querySelector('.atlas-queue-close').addEventListener('click', () => { preview.classList.remove('show'); selectedId = null; render(); });
   preview.querySelector('.atlas-queue-details').addEventListener('click', () => {
-    const job = jobs.get(selectedId);
-    if (job) { preview.classList.remove('show'); document.dispatchEvent(new CustomEvent('atlas-queue-open-job', {detail:{job}})); }
+    const job = lookup(selectedId);
+    if (job) { preview.classList.remove('show'); document.dispatchEvent(new CustomEvent(job.local_edit ? 'atlas-local-open-result' : 'atlas-queue-open-job', {detail:{job}})); }
   });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
@@ -198,7 +209,10 @@
       dock.classList.remove('open'); handle.setAttribute('aria-expanded', 'false');
     }
   }, true);
-  window.AtlasGenerationQueue = {refresh, upsert};
+  window.AtlasGenerationQueue = {refresh, upsert,
+    setLocal(records) { localJobs.clear(); for (const job of records) localJobs.set(job.job_id, job); if (signature() !== lastSignature) render(); },
+    show(id) { if (!lookup(id)) return; selectedId = id; open(); render(); renderPreview(); },
+  };
   render();
   refresh();
   setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 5000);

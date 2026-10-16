@@ -123,12 +123,15 @@
       const documentInfo=await api('/documents/'+documentId);
       const source=documentInfo.source_image_id;
       if(!source)throw new Error('服务尚未加载审阅分组接口，请重启本地服务');
-      const records=await api('/jobs?source_image_id='+encodeURIComponent(source));
+      const [ordinary,local]=await Promise.all([api('/jobs?source_image_id='+encodeURIComponent(source)),window.atlasLocalEditor?.outputJobs(documentId)||Promise.resolve([])]);
+      const records=[...ordinary,...local];
       if(request!==reviewNavigation||doc.document_id!==documentId)return;
       const versions=records.filter(item=>item.output_url&&!item.trashed_at&&['succeeded','partial'].includes(item.status)).sort((a,b)=>b.created_at-a.created_at||b.job_id.localeCompare(a.job_id));
       if(!versions.length){message('当前原图暂无可审阅结果，请完成生成或检查回收站');return;}
       const saved=localStorage.getItem('atlas-review-source:'+source);
-      const selected=versions.find(item=>item.job_id===saved)||versions[0];
+      const previous=versions.find(item=>item.job_id===saved);
+      const selected=versions[0].local_edit&&versions[0].created_at>(previous?.created_at||0)?versions[0]:previous||versions[0];
+      if(selected.local_edit){await window.atlasLocalEditor.showOutput(selected);return;}
       closeGallery();activateReviewStep();openReview(selected);
     }catch(error){message('无法打开审阅：'+error.message);}finally{if(request===reviewNavigation)step.removeAttribute('aria-busy');}
   }
@@ -627,6 +630,8 @@
   window.atlasLocalHost={
     getDocument:()=>doc?structuredClone(doc):null,
     getSlots:()=>slots.map(s=>({...s})),
+    getDocuments:()=>documentTabs.map(item=>({...item})),
+    openDocument:async identifier=>{await switchDocument(identifier);if(doc?.document_id!==identifier)throw Error('无法切换到该结果的原设计，请结束当前操作后重试');},
     selectedSlotId:()=>slots[state.selected]?'SLOT_'+slots[state.selected].id:'',
     saveDocument:async()=>{if(!doc)throw Error('请先打开设计图');await persistCurrentTab();return structuredClone(doc);},
     generationSettings:()=>loadGenerationSettings(),

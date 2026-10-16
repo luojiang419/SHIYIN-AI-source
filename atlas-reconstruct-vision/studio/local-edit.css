@@ -10,3 +10,5 @@
 #canvasArea.local-mask-visible .mask-fill{display:none!important}
 
 #atlasLocalMaskRecovery{display:flex;flex-shrink:0;gap:6px;flex-wrap:wrap;margin-top:7px}
+
+#atlasLocalCompare .local-result-history{display:flex;gap:6px;overflow:auto;margin-top:10px}#atlasLocalCompare .local-result-history button{flex-shrink:0;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#atlasLocalCompare [data-download]{text-decoration:none}

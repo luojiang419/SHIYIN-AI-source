@@ -53,7 +53,8 @@ class PrepareRequest(BaseModel):
     document_id: str = Field(pattern=r"^[a-f0-9]{12}$")
     version: int
     mode: Literal["quick", "precise"]
-    bindings: dict[str, str] = Field(min_length=1, max_length=12)
+    bindings: dict[str, str | list[str]] = Field(min_length=1, max_length=99)
+    concurrency: int = Field(default=4, ge=1, le=4)
     provider_id: str = "shiying"
     model: str = ""
     resolution: Literal["2K", "4K"] = "2K"

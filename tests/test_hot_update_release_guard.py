@@ -54,3 +54,20 @@ def test_guard_reads_original_routes_through_nested_hotfix_wrappers():
             "main.py", "exec")
     layers = BUILD_HOT_UPDATE.frozen_main_layers(code)
     assert any('create_atlas_router' in layer.co_names and 'atlas_router' in layer.co_names for layer in layers)
+
+
+def test_atlas_guard_rejects_old_upload_only_sidecar():
+    main = compile('create_atlas_router = None\natlas_router = None', 'main.py', 'exec')
+    bridge = compile('create_router = None', 'bridge.py', 'exec')
+    jobs = compile('upload_document = None', 'jobs.py', 'exec')
+    layers = compile('', 'layers.py', 'exec')
+    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, bridge, jobs, layers)
+
+
+def test_atlas_guard_accepts_current_sources_and_requires_mounted_layer_router():
+    main = compile('create_atlas_router = None\natlas_router = None', 'main.py', 'exec')
+    modules = [compile((ROOT/'canvas_core/atlas'/name).read_text(encoding='utf-8'), name, 'exec')
+               for name in ['shiyin_bridge.py','edit_jobs.py','layer_edits.py']]
+    assert BUILD_HOT_UPDATE.atlas_layers_available(main, *modules)
+    modules[0] = compile('create_router = None', 'bridge.py', 'exec')
+    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, *modules)

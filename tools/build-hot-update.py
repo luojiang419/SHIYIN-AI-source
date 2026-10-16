@@ -80,7 +80,7 @@ def backend_supports_current_topaz_models(executable):
 
 
 def backend_supports_atlas_routes(executable):
-    """Prevent publishing a sidecar without the Atlas document upload API."""
+    """防止新的图层前端配上只支持旧 Atlas 接口的 sidecar。"""
     if not executable.is_file():
         return False
     try:
@@ -89,14 +89,20 @@ def backend_supports_atlas_routes(executable):
         main_module = archive.extract('main')
         bridge = archive.extract('canvas_core.atlas.shiyin_bridge')
         jobs = archive.extract('canvas_core.atlas.edit_jobs')
-        return (
-            any('create_atlas_router' in layer.co_names and 'atlas_router' in layer.co_names
-                for layer in frozen_main_layers(main_module))
-            and 'create_router' in bridge.co_names
-            and 'upload_document' in jobs.co_names
-        )
+        layers = archive.extract('canvas_core.atlas.layer_edits')
+        return atlas_layers_available(main_module, bridge, jobs, layers)
     except (OSError, AttributeError, KeyError, ValueError):
         return False
+
+
+def atlas_layers_available(main_module, bridge, jobs, layers):
+    return (
+        any('create_atlas_router' in layer.co_names and 'atlas_router' in layer.co_names
+            for layer in frozen_main_layers(main_module))
+        and {'create_router', 'layers_router'}.issubset(bridge.co_names)
+        and {'upload_document', 'run_group', 'cancel_job'}.issubset(jobs.co_names)
+        and {'update_layers', 'apply_many', 'upload_mask', 'import_result', 'ingest_job'}.issubset(layers.co_names)
+    )
 
 
 def frozen_main_layers(main_module):
@@ -205,7 +211,7 @@ def main():
         except (OSError, ValueError, KeyError) as error:
             raise ValueError('指定后端缺失或冻结归档损坏') from error
         if not backend_supports_atlas_routes(backend/'canvas-backend.exe'):
-            raise ValueError('指定后端缺少重构视界文档上传接口')
+            raise ValueError('指定后端缺少重构视界六参考并发与持久图层接口')
         if not backend_supports_try_on_depth(backend/'canvas-backend.exe'):
             raise ValueError('指定后端缺少自由换衣深度生成辅助函数')
     if sum((args.bootstrap, args.updater_only, args.web_only)) > 1:
@@ -224,7 +230,7 @@ def main():
             if not backend_supports_current_topaz_models(backend/'canvas-backend.exe'):
                 raise RuntimeError('热更新后端仍缺少 Topaz Video 新版模型目录检测，请清理 PyInstaller 缓存后重建')
             if not backend_supports_atlas_routes(backend/'canvas-backend.exe'):
-                raise RuntimeError('热更新后端仍缺少重构视界文档上传接口，请检查 PyInstaller 构建输入')
+                raise RuntimeError('热更新后端仍缺少重构视界六参考并发与持久图层接口，请检查 PyInstaller 构建输入')
             if not backend_supports_try_on_depth(backend/'canvas-backend.exe'):
                 raise RuntimeError('热更新后端缺少自由换衣深度生成辅助函数，请检查 PyInstaller 构建输入')
     snapshot=ROOT/'dist/hot-update'/args.version

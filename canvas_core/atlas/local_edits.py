@@ -119,7 +119,7 @@ def public_job(identifier: str, kind: str, jid: str, state=None) -> dict:
             value["stale"] = False
         except HTTPException as error:
             value.update(stale=True, stale_reason=error.detail)
-    for name in ("mask.png", "alpha.png", "preview.png", "color.png"):
+    for name in ("mask.png", "alpha.png", "preview.png", "color.png", "thumbnail.png"):
         if (out / name).exists():
             value[name.split(".")[0] + "_url"] = jobs.url(out / name)
     return value
@@ -131,7 +131,7 @@ def public_state(identifier: str, value: dict | None = None) -> dict:
     for path in (root(identifier) / "candidates").glob("*/status.json"):
         candidates.append(public_job(identifier, "candidates", path.parent.name, value))
     candidates.sort(key=lambda item: (item["created_at"], item["id"]), reverse=True)
-    value["candidates"] = candidates[:40]
+    value["candidates"] = candidates[:240]
     # 保存的手绘/自动蒙版可跨刷新复用；只返回仍匹配草稿和几何快照的最新成功版本。
     masks = {}
     for path in (root(identifier) / "masks").glob("*/status.json"):
@@ -145,6 +145,10 @@ def public_state(identifier: str, value: dict | None = None) -> dict:
         if previous is None or item["created_at"] > previous["created_at"]:
             masks[item["slot_id"]] = public_job(identifier,"masks",item["id"],value)
     value["masks"] = masks
+    for config in value.get("layers", {}).values():
+        if config.get("mask_id"):
+            from .layer_edits import mask_path
+            config["mask_url"] = jobs.url(mask_path(identifier, config["mask_id"]))
     value["can_undo"] = value["history_index"] > 0
     value["can_redo"] = value["history_index"] < len(value["history"]) - 1
     value.pop("history", None)
@@ -169,6 +173,13 @@ def check_draft(identifier, sid, revision, state=None):
 
 def validate_snapshot(identifier, snapshot, state=None):
     state = state or read_state(identifier)
+    if snapshot.get("batch_snapshot") is not None:
+        frozen = snapshot["batch_snapshot"]
+        if snapshot["source_id"] != state["source_id"] or frozen["signature"] != signature(slot_for(identifier, snapshot["slot_id"])):
+            raise HTTPException(409, "原图或标定范围已变化，分组候选已过期")
+        if frozen["draft_revision"] != state["drafts"].get(snapshot["slot_id"], {}).get("revision", 0):
+            raise HTTPException(409, "局部草稿已变化，请重新生成该区域")
+        return
     check_draft(identifier, snapshot["slot_id"], snapshot["draft_revision"], state)
     if snapshot["source_id"] != state["source_id"] or snapshot["slot_signature"] != signature(slot_for(identifier, snapshot["slot_id"])):
         raise HTTPException(409, "源图或标定范围已变化，此候选已过期")
@@ -183,7 +194,8 @@ def validate_document_update(current, updated):
     state = jobs.read(path)
     new = {s.slot_id: s for s in updated.slots}
     for old in current.slots:
-        if old.slot_id in state["active"] and (old.slot_id not in new or signature(old) != signature(new[old.slot_id])):
+        changed = old.slot_id not in new or (old.bbox != new[old.slot_id].bbox if state.get("layered") else signature(old) != signature(new[old.slot_id]))
+        if old.slot_id in state["active"] and changed:
             raise HTTPException(409, "该标定框已有局部补丁，请先恢复此处原图，再移动、缩放、修改保护框或删除")
 
 
@@ -191,14 +203,28 @@ def compose(identifier, state, target: Path) -> dict:
     original = Image.open(source_path(identifier)).convert("RGB")
     result = original.copy()
     support = np.zeros((original.height, original.width), bool)
-    for sid, cid in sorted(state["active"].items()):
+    settings = state.get("layers", {})
+    for sid, cid in sorted(state["active"].items(), key=lambda item: (settings.get(item[0], {}).get("order", int(item[0][5:])), item[0])):
         out = asset(identifier, "candidates", cid)
         candidate = jobs.read(out / "status.json")
         if candidate["status"] != "succeeded" or candidate["slot_id"] != sid:
             raise HTTPException(409, "补丁记录不完整，未修改当前画面")
         alpha = Image.open(out / "alpha.png").convert("L")
+        if state.get("layered"):
+            from .layer_edits import effective_mask
+            config = settings.get(sid, {})
+            if not config.get("visible", True) or config.get("opacity", 100) == 0:
+                continue
+            alpha = effective_mask(identifier, sid, config, alpha)
+            alpha = alpha.point(lambda value: round(value * config.get("opacity", 100) / 100))
+        else:
+            from PIL import ImageDraw
+            draw = ImageDraw.Draw(alpha)
+            for slot in jobs.get_document(identifier).slots:
+                for px,py,pw,ph in slot.protected_boxes:
+                    draw.rectangle((px,py,px+pw-1,py+ph-1), fill=0)
         allowed = np.asarray(alpha) > 0
-        if np.any(support & allowed):
+        if not state.get("layered") and np.any(support & allowed):
             raise HTTPException(409, "两个区域的实际蒙版相交，请恢复其中一处或缩小蒙版后再应用")
         support |= allowed
         x, y, w, h = candidate["context"]
@@ -219,15 +245,19 @@ def compose(identifier, state, target: Path) -> dict:
     return {"changed_outside": outside, "changed_pixels": int(changed.sum()), "width": original.width, "height": original.height}
 
 
-def commit_active(identifier, state, active, history=True):
-    if history and active == state["active"]:
+def commit_active(identifier, state, active, history=True, layers=None, force=False):
+    if not force and history and active == state["active"] and (layers is None or layers == state.get("layers", {})):
         return public_state(identifier, state)
     next_state = copy.deepcopy(state)
+    next_state["schema"] = 2
     next_state["active"] = active
+    if layers is not None:
+        next_state.update(layers=layers, layered=True)
     next_state["revision"] += 1
     next_state["qa"] = compose(identifier, next_state, root(identifier) / f"composite-{next_state['revision']}.png")
     if history:
-        history_values = next_state["history"][:next_state["history_index"]+1] + [copy.deepcopy(active)]
+        snapshot = {"_active": copy.deepcopy(active), "_layers": copy.deepcopy(next_state.get("layers", {})), "_layered": next_state.get("layered", False)}
+        history_values = next_state["history"][:next_state["history_index"]+1] + [snapshot]
         next_state["history"] = history_values[-100:]
         next_state["history_index"] = len(next_state["history"]) - 1
     store(identifier, next_state)
@@ -488,6 +518,8 @@ def render_candidate(out, snapshot, source, color, mask, context):
     candidate = source.copy()
     candidate.paste(color, (x,y))
     Image.composite(candidate, source, alpha).save(out / "preview.png")
+    sx,sy,sw,sh = snapshot["bbox"]
+    Image.composite(candidate, source, alpha).crop((sx,sy,sx+sw,sy+sh)).resize((72,80)).save(out / "thumbnail.png")
     snapshot.update(status="succeeded", context=context, finished_at=time.time(),
                     mask_pixels=int(np.count_nonzero(np.asarray(mask))))
 
@@ -560,7 +592,7 @@ def apply(identifier: str, payload: ApplyRequest):
         if candidate["status"] != "succeeded":
             raise HTTPException(409, "该候选未通过校验，不能应用")
         validate_snapshot(identifier, candidate, state)
-        return commit_active(identifier, state, {**state["active"], candidate["slot_id"]: payload.candidate_id})
+        return commit_active(identifier, state, {**state["active"], candidate["slot_id"]: payload.candidate_id}, layers=state.get("layers", {}) if candidate.get("batch_snapshot") else None)
 
 
 @router.post("/documents/{identifier}/local/revert/{sid}")
@@ -586,10 +618,15 @@ def history(identifier: str, direction: Literal["undo", "redo"], payload: Revisi
             return public_state(identifier, state)
         state["history_index"] = index
         # 删除或移动过的槽位不能通过撤销重新套用旧位置补丁。
-        active = state["history"][index]
+        snapshot = state["history"][index]
+        active = snapshot.get("_active", snapshot)
+        state["layers"] = copy.deepcopy(snapshot.get("_layers", {}))
+        state["layered"] = snapshot.get("_layered", False)
         for sid, cid in active.items():
             candidate = status_at(asset(identifier, "candidates", cid))
-            if signature(slot_for(identifier, sid)) != candidate["slot_signature"]:
+            current = slot_for(identifier, sid)
+            changed = list(current.bbox) != list(candidate.get("bbox", candidate["context"])) if state.get("layered") else signature(current) != candidate["slot_signature"]
+            if changed:
                 raise HTTPException(409, "历史补丁的标定框已变化，无法恢复")
         return commit_active(identifier, state, copy.deepcopy(active), history=False)
 

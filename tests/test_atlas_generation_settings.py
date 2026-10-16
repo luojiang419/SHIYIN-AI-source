@@ -43,6 +43,9 @@ class AtlasGenerationSettingsTests(unittest.TestCase):
                     document_id="a1b2c3d4e5f6", name="原图", width=3200, height=2400,
                     reviewed=True, slots=[EditSlot(slot_id="SLOT_01", name="区域", bbox=(0, 0, 1600, 1200))],
                 )
+                original = root / "documents" / document.document_id / "original.png"
+                original.parent.mkdir(parents=True)
+                Image.new("RGB", (3200, 2400), "white").save(original)
 
                 def package(_document, _original, _references, _mode, output):
                     output.mkdir(parents=True)
@@ -50,7 +53,7 @@ class AtlasGenerationSettingsTests(unittest.TestCase):
                     (output / "submission.json").write_text(
                         json.dumps({"document": document.model_dump(mode="json")}), encoding="utf-8",
                     )
-                    return {"groups": [], "expected_calls": 1}
+                    return {"groups": [], "expected_calls": 1, "document": document.model_dump(mode="json")}
 
                 edit_jobs.configure_runtime(
                     data_root=lambda: root,

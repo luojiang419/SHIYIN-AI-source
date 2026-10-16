@@ -20,7 +20,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(
         jobs.ai_provider,
         "capabilities",
-        lambda: {"configured": True, "generator_available": True},
+        lambda: {"configured": True, "generator_available": True, "generation_model": "test-model"},
     )
     return TestClient(app)
 
@@ -29,6 +29,15 @@ def png(color="red", size=(40, 70)):
     buffer = io.BytesIO()
     Image.new("RGB", size, color).save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def run_prepared_worker(identifier, selected):
+    # 工作线程现在只执行已获准启动的任务，测试也遵循 prepared→running 生命周期。
+    out = jobs.folder("jobs", identifier)
+    state = jobs.read(out / "job.json")
+    state.update(status="running", run_token="test-run")
+    jobs.write_json(out / "job.json", state)
+    jobs.run_worker(identifier, selected)
 
 
 def prepare(client, mode="precise", bindings=None):
@@ -134,7 +143,7 @@ def test_review_group_survives_document_copy_and_excludes_other_images(client):
 def test_worker_precise_preserves_outside_and_quick_reports_changes(
     client, monkeypatch
 ):
-    def generate(prompt, images, aspect, output):
+    def generate(prompt, images, aspect, output, settings=None):
         output.mkdir(parents=True)
         image = Image.open(images[0]).convert("RGB")
         image.paste("red", (0, 0, image.width, image.height))
@@ -145,7 +154,7 @@ def test_worker_precise_preserves_outside_and_quick_reports_changes(
     monkeypatch.setattr(jobs, "group_alignment", lambda *args: {"passed": True})
     for mode in ["precise", "quick"]:
         _, job = prepare(client, mode)
-        jobs.run_worker(job["job_id"], ["group-01"])
+        run_prepared_worker(job["job_id"], ["group-01"])
         result = client.get("/api/ai/jobs/" + job["job_id"]).json()
         assert result["status"] == "succeeded"
         assert result["qa"]["changed_outside_allowed_region"] == 0
@@ -209,7 +218,7 @@ def test_unknown_request_requires_explicit_retry_acknowledgement(client, monkeyp
         raise jobs.ai_provider.ProviderError("timeout", True)
 
     monkeypatch.setattr(jobs.ai_provider, "generate", fail)
-    jobs.run_worker(job["job_id"], ["group-01"])
+    run_prepared_worker(job["job_id"], ["group-01"])
     assert client.get("/api/ai/jobs/" + job["job_id"]).json()["status"] == "unknown"
     assert (
         client.post(
@@ -247,7 +256,7 @@ def test_analysis_does_not_overwrite_until_reviewed(client, monkeypatch):
     assert result["document"]["reviewed"] is False
 
 
-def test_original_dimensions_preserved_and_reference_limited_to_2k(client):
+def test_original_and_reference_dimensions_preserved(client):
     source = png(size=(2100, 100))
     doc = client.post(
         "/api/ai/documents", files={"image": ("original.png", source, "image/png")}
@@ -256,7 +265,7 @@ def test_original_dimensions_preserved_and_reference_limited_to_2k(client):
         "/api/ai/references", files={"image": ("ref.png", source, "image/png")}
     ).json()
     assert doc["width"] == 2100
-    assert ref["width"] == 2048
+    assert ref["width"] == 2100
 
 
 def test_alignment_rejects_layout_shift_but_accepts_identical():
@@ -361,7 +370,7 @@ def test_real_ai_candidate_composite_regression(mode, tmp_path):
     assert state["qa"]["changed_outside_allowed_region"] == 0
 
 
-def test_unaligned_quick_candidate_is_explicitly_unprotected(client, monkeypatch):
+def test_unaligned_quick_candidate_keeps_mask_protection(client, monkeypatch):
     _, job = prepare(client, "quick")
     out = jobs.folder("jobs", job["job_id"])
     state = jobs.read(out / "job.json")
@@ -370,8 +379,8 @@ def test_unaligned_quick_candidate_is_explicitly_unprotected(client, monkeypatch
     g["status"] = "succeeded"
     g["alignment"] = {"passed": False}
     jobs.composite_job(out, state)
-    assert state["qa"]["changed_outside_allowed_region"] > 0
-    assert not state["qa"]["protected_composite"]
+    assert state["qa"]["changed_outside_allowed_region"] == 0
+    assert state["qa"]["protected_composite"]
 
 
 def test_copy_job_restores_frozen_settings_without_overwriting_original(client):

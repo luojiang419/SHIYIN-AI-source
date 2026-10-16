@@ -323,3 +323,8 @@ def render_batch(
 
 from .edit_jobs import router as ai_router
 app.include_router(ai_router, prefix="/api/ai")
+from .local_edits import router as local_router
+from .layer_edits import router as layers_router
+app.include_router(ai_router, prefix="/api/atlas")
+app.include_router(local_router, prefix="/api/atlas")
+app.include_router(layers_router, prefix="/api/atlas")

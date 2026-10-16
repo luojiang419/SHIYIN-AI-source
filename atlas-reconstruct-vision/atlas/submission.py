@@ -31,9 +31,21 @@ def intersects(a, b):
     )
 
 
-def groups(slots: list[EditSlot], mode: str):
-    if mode == "quick":
-        return [slots]
+def groups(slots: list[EditSlot], mode: str, reference_counts=None):
+    # 标定顺序稳定，每请求最多六框和六张替换参考；上下文图另计。
+    if reference_counts is not None or mode == "quick":
+        counts = reference_counts or {s.slot_id: 1 for s in slots}
+        result, current, count = [], [], 0
+        for slot in slots:
+            refs = counts.get(slot.slot_id, 0)
+            if refs > 6:
+                raise ValueError(f"{slot.slot_id} 的替换参考不能超过六张")
+            if current and (len(current) == 6 or count + refs > 6):
+                result.append(current)
+                current, count = [], 0
+            current.append(slot)
+            count += refs
+        return result + ([current] if current else [])
     result = []
     for slot in slots:
         touching = [g for g in result if any(intersects(slot.bbox, s.bbox) for s in g)]
@@ -130,7 +142,7 @@ def restore_canvas(candidate: Image.Image, transform: dict):
 def prepare_package(
     document: EditDocument,
     original_path: Path,
-    references: dict[str, Path],
+    references: dict[str, Path | list[Path]],
     mode: str,
     folder: Path,
 ):
@@ -146,7 +158,8 @@ def prepare_package(
     if not full_support.getbbox():
         raise ValueError("保护区覆盖了全部编辑区")
     specs = []
-    for index, group in enumerate(groups(selected, mode)):
+    references = {sid: ([paths] if isinstance(paths, Path) else paths) for sid, paths in references.items()}
+    for index, group in enumerate(groups(selected, mode, {sid: len(paths) for sid, paths in references.items()})):
         group_id = f"group-{index + 1:02d}"
         out = folder / group_id
         out.mkdir()
@@ -184,20 +197,13 @@ def prepare_package(
         policies = []
         for slot in group:
             sx, sy, sw, sh = slot.bbox
-            if mode == "quick":
-                locator = out / f"{slot.slot_id}-locator.png"
-                original.crop((sx, sy, sx + sw, sy + sh)).save(locator)
-                images.append(locator)
-                roles.append(
-                    f"Image {len(images)}: LOCATOR_{slot.slot_id}，原图中【{slot.name}】的定位样本。它是要移除的旧主体，不要把这个裁片放大或输出。"
-                )
-            dest = out / f"{slot.slot_id}-reference.png"
-            with Image.open(references[slot.slot_id]) as reference:
-                reference.convert("RGB").save(dest)
-            images.append(dest)
-            roles.append(
-                f"Image {len(images)}: REF_{slot.slot_id}，仅作为 {slot.slot_id} 的新内容来源。"
-            )
+            # 编号定位统一由同视野标定图提供，不额外塞入逐框定位裁片。
+            for ref_index, reference_path in enumerate(references[slot.slot_id]):
+                dest = out / (f"{slot.slot_id}-reference.png" if ref_index == 0 else f"{slot.slot_id}-{ref_index + 1}-reference.png")
+                with Image.open(reference_path) as reference:
+                    reference.convert("RGB").save(dest)
+                images.append(dest)
+                roles.append(f"Image {len(images)}: REF_{slot.slot_id}_{ref_index+1}，仅作为 {slot.slot_id} 的新内容来源。")
             policies.append(
                 {
                     "slot_id": slot.slot_id,
@@ -254,13 +260,13 @@ background=template_design 时保留/重建原设计背景，不复制参考拍�
             }
         )
     package = {
-        "protocol": "single_view_v4",
+        "protocol": "six_reference_layers_v1",
         "document": document.model_dump(mode="json"),
         "mode": mode,
         "resolution": "2K",
         "groups": specs,
         "original_sha256": digest(folder / "original.png"),
-        "reference_sha256": {sid: digest(p) for sid, p in references.items()},
+        "reference_sha256": {sid: [digest(p) for p in paths] for sid, paths in references.items()},
         "allowed_sha256": digest(folder / "allowed.png"),
         "expected_calls": len(specs),
     }

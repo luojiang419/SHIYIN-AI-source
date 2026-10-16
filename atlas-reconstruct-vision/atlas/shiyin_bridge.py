@@ -18,6 +18,7 @@ from . import ai_provider
 from .edit_jobs import configure_runtime as configure_jobs
 from .edit_jobs import router as jobs_router
 from .local_edits import router as local_router
+from .layer_edits import router as layers_router
 
 
 def create_router(
@@ -70,6 +71,9 @@ def create_router(
             "analysis_model": "gemini-2.5-flash",
             "resolution": "2K",
             "max_images": 14,
+            "max_replacement_references": 6,
+            "max_group_slots": 6,
+            "max_concurrency": 4,
             "automatic_retries": 0,
         }
 
@@ -143,6 +147,7 @@ def create_router(
     router = APIRouter()
     router.include_router(jobs_router, prefix="/api/atlas")
     router.include_router(local_router, prefix="/api/atlas")
+    router.include_router(layers_router, prefix="/api/atlas")
 
     @router.get("/api/atlas/artifacts/{path:path}")
     def artifact(path: str):

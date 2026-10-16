@@ -1,0 +1,189 @@
+"""可持久化图层：沿用局部补丁的原图、候选与修订历史。"""
+from __future__ import annotations
+
+import copy
+import io
+import time
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, File, HTTPException, UploadFile, Form
+from PIL import Image, ImageChops, ImageDraw, ImageOps
+from pydantic import BaseModel, Field
+
+from . import edit_jobs as jobs, local_edits as local
+from .edit_contracts import EditDocument
+from .submission import region_mask, write_json
+
+router = APIRouter()
+
+
+class Layer(BaseModel):
+    slot_id: str = Field(pattern=r"^SLOT_\d{2}$")
+    visible: bool = True
+    opacity: int = Field(default=100, ge=0, le=100)
+    mask_kind: Literal["candidate", "rectangle", "ellipse", "painted"] = "candidate"
+    mask_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
+
+
+class LayersRequest(BaseModel):
+    expected_revision: int = Field(ge=0)
+    layers: list[Layer] = Field(max_length=99)
+
+
+class ApplyMany(BaseModel):
+    expected_revision: int = Field(ge=0)
+    candidate_ids: list[str] = Field(min_length=1, max_length=99)
+
+
+def mask_path(identifier, mid):
+    # asset 校验文档与12位ID，文件路径不接受前端任意字符串。
+    return local.asset(identifier, "layer-masks", mid).with_suffix(".png")
+
+
+def effective_mask(identifier, sid, config, candidate=None):
+    document = jobs.get_document(identifier)
+    slot = local.slot_for(identifier, sid)
+    allowed = region_mask(document, [slot])
+    if config.get("bbox") != list(slot.bbox):
+        config = {}
+    kind = config.get("mask_kind", "candidate")
+    if config.get("mask_id"):
+        mask = Image.open(mask_path(identifier, config["mask_id"])).convert("L")
+    elif kind == "ellipse":
+        mask = Image.new("L", allowed.size, 0)
+        x,y,w,h = slot.bbox
+        ImageDraw.Draw(mask).ellipse((x,y,x+w-1,y+h-1), fill=255)
+    elif kind == "candidate" and candidate is not None:
+        mask = candidate
+    else:
+        mask = allowed
+    if mask.size != allowed.size:
+        raise HTTPException(409, "图层蒙版尺寸不一致，请重新设置")
+    return ImageChops.multiply(mask, allowed)
+
+
+@router.put("/documents/{identifier}/local/layers")
+def update_layers(identifier: str, payload: LayersRequest):
+    with jobs.LOCK:
+        state = local.read_state(identifier)
+        local.check_revision(state, payload.expected_revision)
+        settings = {}
+        for order, item in enumerate(payload.layers):
+            if item.slot_id in settings:
+                raise HTTPException(400, "图层ID重复")
+            slot = local.slot_for(identifier, item.slot_id)
+            if item.mask_id and not mask_path(identifier, item.mask_id).is_file():
+                raise HTTPException(400, "图层蒙版不存在")
+            settings[item.slot_id] = {**item.model_dump(exclude={"slot_id"}), "order": order, "bbox": list(slot.bbox)}
+        return local.commit_active(identifier, state, state["active"], layers=settings, force=not state.get("layered"))
+
+
+@router.post("/documents/{identifier}/local/layers/apply")
+def apply_many(identifier: str, payload: ApplyMany):
+    with jobs.LOCK:
+        state = local.read_state(identifier)
+        local.check_revision(state, payload.expected_revision)
+        active = dict(state["active"])
+        for cid in payload.candidate_ids:
+            item = local.status_at(local.asset(identifier, "candidates", cid))
+            if item["status"] != "succeeded":
+                raise HTTPException(409, "候选尚未完成或未通过检查")
+            local.validate_snapshot(identifier, item, state)
+            active[item["slot_id"]] = cid
+        return local.commit_active(identifier, state, active, layers=state.get("layers", {}), force=not state.get("layered"))
+
+
+def read_image(image):
+    raw = image.file.read(40*1024*1024+1)
+    if len(raw) > 40*1024*1024:
+        raise HTTPException(400, "图片不能超过40MB")
+    try:
+        result = Image.open(io.BytesIO(raw))
+        if max(result.size) > 8192 or min(result.size) < 1:
+            raise ValueError()
+        return ImageOps.exif_transpose(result).convert("RGBA")
+    except (ValueError, OSError, Image.DecompressionBombError) as error:
+        raise HTTPException(400, "图片无效或超过8192px") from error
+
+
+@router.post("/documents/{identifier}/local/layers/{sid}/mask")
+def upload_mask(identifier: str, sid: str, image: UploadFile = File(...), expected_revision: int = Form(...)):
+    picture = read_image(image)
+    with jobs.LOCK:
+        state = local.read_state(identifier)
+        local.check_revision(state, expected_revision)
+        slot = local.slot_for(identifier, sid)
+        source = Image.open(local.source_path(identifier))
+        x,y,w,h = slot.bbox
+        if picture.size not in (source.size, (w,h)):
+            raise HTTPException(400, "蒙版须为原图尺寸或当前标定尺寸，不能自动拉伸")
+        mask = ImageChops.multiply(picture.convert("L"), picture.getchannel("A"))
+        if mask.size != source.size:
+            full = Image.new("L", source.size, 0)
+            full.paste(mask, (x,y));mask = full
+        mid = uuid.uuid4().hex[:12]
+        path = mask_path(identifier, mid);path.parent.mkdir(parents=True, exist_ok=True);mask.save(path)
+        settings = copy.deepcopy(state.get("layers", {}))
+        settings[sid] = {**settings.get(sid, {}), "mask_id": mid, "mask_kind": "painted", "bbox": list(slot.bbox)}
+        return local.commit_active(identifier, state, state["active"], layers=settings)
+
+
+@router.post("/documents/{identifier}/local/layers/{sid}/import")
+def import_result(identifier: str, sid: str, image: UploadFile = File(...), expected_revision: int = Form(...)):
+    picture = read_image(image)
+    with jobs.LOCK:
+        state = local.read_state(identifier);local.check_revision(state, expected_revision)
+        document = jobs.get_document(identifier);slot = local.slot_for(identifier, sid)
+        x,y,w,h = slot.bbox
+        if picture.size == (document.width, document.height):
+            picture = picture.crop((x,y,x+w,y+h))
+        elif picture.size != (w,h):
+            raise HTTPException(400, "结果须为原图尺寸或当前标定尺寸，不能自动拉伸")
+        alpha = Image.new("L", (document.width, document.height), 0)
+        alpha.paste(picture.getchannel("A"), (x,y))
+        alpha = ImageChops.multiply(alpha, region_mask(document, [slot]))
+        candidate = create_candidate(identifier, sid, picture.convert("RGB"), alpha, [x,y,w,h], state, manual=True)
+        return local.public_job(identifier, "candidates", candidate, state)
+
+
+def create_candidate(identifier, sid, color, alpha, context, state, **extra):
+    cid = uuid.uuid4().hex[:12];out = local.asset(identifier, "candidates", cid);out.mkdir(parents=True)
+    color.save(out / "color.png");alpha.save(out / "alpha.png");alpha.save(out / "mask.png")
+    source = Image.open(local.source_path(identifier)).convert("RGB")
+    x,y,w,h = context;layer = source.copy();layer.paste(color, (x,y))
+    Image.composite(layer, source, alpha).save(out / "preview.png")
+    color.resize((72,80)).save(out / "thumbnail.png")
+    slot = local.slot_for(identifier, sid)
+    item = {"id": cid, "slot_id": sid, "bbox": list(slot.bbox), "source_id": state["source_id"], "slot_signature": local.signature(slot),
+            "batch_snapshot": {"signature": local.signature(slot), "draft_revision": state["drafts"].get(sid, {}).get("revision", 0)},
+            "draft": {"prompt": "导入图层结果", "source_mode": "original", "feather": 0}, "target": "region",
+            "status": "succeeded", "created_at": time.time(), "context": context, **extra}
+    write_json(out / "status.json", item)
+    return cid
+
+
+def ingest_job(out, job):
+    """成功组转换成每标定一个候选，不自动应用；重试不会重复导入成功组。"""
+    identifier = job["document_id"]
+    frozen = EditDocument.model_validate(jobs.read(out / "submission.json")["document"])
+    state = local.read_state(identifier)
+    for group in job["groups"]:
+        if group["status"] != "succeeded" or group.get("layer_candidates"):
+            continue
+        candidate = Image.open(out / group["group_id"] / "candidate.png").convert("RGB")
+        gx,gy,_,_ = group["context"]
+        allowed = Image.open(out / group["group_id"] / "allowed.png").convert("L")
+        group["layer_candidates"] = []
+        for sid in group["slot_ids"]:
+            slot = next(s for s in frozen.slots if s.slot_id == sid)
+            x,y,w,h = slot.bbox
+            mask = ImageChops.multiply(allowed, region_mask(frozen, [slot]))
+            color = candidate.crop((x-gx,y-gy,x-gx+w,y-gy+h))
+            # 被删除的槽位只保留原任务候选，不往已变化文档写入补丁。
+            if not any(s.slot_id == sid for s in jobs.get_document(identifier).slots):
+                continue
+            cid = create_candidate(identifier, sid, color, mask, list(slot.bbox), state,
+                batch_snapshot=job["slot_snapshots"][sid], slot_signature=job["slot_snapshots"][sid]["signature"],
+                batch_job_id=job["job_id"], draft={"prompt": "分组生成 · " + slot.name, "source_mode": "original", "feather": 0})
+            group["layer_candidates"].append(cid)

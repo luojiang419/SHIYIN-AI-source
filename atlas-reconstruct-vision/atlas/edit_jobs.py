@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "outputs/ai"
 LOCK = threading.RLock()
 POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="atlas-ai")
+GROUP_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="atlas-group")
 ACTIVE: set[str] = set()
 router = APIRouter()
 
@@ -197,7 +198,18 @@ def document_save(identifier: str, payload: EditDocument):
             folder("documents", identifier) / "document.json",
             updated.model_dump(mode="json"),
         )
-        return document_result(updated)
+        result = document_result(updated)
+        if [s.protected_boxes for s in current.slots] != [s.protected_boxes for s in updated.slots] and (folder("documents", identifier) / "local/state.json").exists():
+            from .local_edits import read_state, commit_active
+            local_state = read_state(identifier)
+            if local_state["active"]:
+                try:
+                    refreshed = commit_active(identifier, local_state, local_state["active"], history=False, force=True)
+                except Exception:
+                    write_json(folder("documents", identifier) / "document.json", current.model_dump(mode="json"))
+                    raise
+                result["local_revision"] = refreshed["revision"]
+        return result
 
 
 @router.post("/references")
@@ -337,11 +349,10 @@ def prepare_job(request: PrepareRequest):
         }
         generation = {**generation, "adaptive_resolution": request.adaptive_resolution,
                       "resolution": resolve_job_resolution(document.width, document.height, request.resolution, request.adaptive_resolution)}
-        refs = {
-            sid: folder("references", rid) / "reference.png"
-            for sid, rid in request.bindings.items()
-        }
-        if not all(p.is_file() for p in refs.values()):
+        refs = {sid: [folder("references", rid) / "reference.png" for rid in ([rids] if isinstance(rids, str) else rids)] for sid, rids in request.bindings.items()}
+        if any(len(paths) > 6 for paths in refs.values()):
+            raise HTTPException(400, "每个标定最多六张替换参考")
+        if not all(p.is_file() for paths in refs.values() for p in paths):
             raise HTTPException(400, "参考图不存在，请重新上传")
         identifier = uuid.uuid4().hex[:12]
         out = folder("jobs", identifier)
@@ -355,6 +366,28 @@ def prepare_job(request: PrepareRequest):
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
+        from .local_edits import read_state, signature
+        local_state = read_state(document.document_id)
+        package["local_drafts"] = {sid: local_state["drafts"].get(sid, {}) for sid in refs}
+        from .layer_edits import effective_mask
+        from .local_edits import public_state
+        from PIL import ImageChops
+        saved_masks = public_state(document.document_id, local_state)["masks"]
+        full_support = Image.new("L", (document.width, document.height), 0)
+        for group in package["groups"]:
+            support = Image.new("L", full_support.size, 0)
+            for sid in group["slot_ids"]:
+                saved_mask = saved_masks.get(sid)
+                alpha = Image.open(folder("documents", document.document_id) / "local/masks" / saved_mask["id"] / "mask.png").convert("L") if saved_mask else None
+                mask = effective_mask(document.document_id, sid, local_state.get("layers", {}).get(sid, {}), alpha)
+                support = ImageChops.lighter(support, mask)
+            if not support.getbbox():
+                raise HTTPException(400, "本组蒙版为空，请调整允许修改的范围")
+            support.save(out / group["group_id"] / "allowed.png")
+            full_support = ImageChops.lighter(full_support, support)
+        full_support.save(out / "allowed.png")
+        package["allowed_sha256"] = digest(out / "allowed.png")
+        write_json(out / "submission.json", package)
         job = {
             "job_id": identifier,
             "mode": request.mode,
@@ -366,7 +399,16 @@ def prepare_job(request: PrepareRequest):
             "generation": generation,
             "visual_review": "pending",
             "provider": ai_provider.capabilities(),
+            "document_id": document.document_id,
+            "concurrency": request.concurrency,
+            "slot_snapshots": {s.slot_id: {"signature": signature(s), "draft_revision": local_state["drafts"].get(s.slot_id, {}).get("revision", 0)} for s in document.slots if s.slot_id in refs},
         }
+        # 草稿内容按准备时冻结；之后的输入不会悄悄改变已提交的请求。
+        for group in job["groups"]:
+            prompt_path = out / group["group_id"] / "prompt.txt"
+            requirements = {sid: local_state["drafts"].get(sid, {}).get("prompt", "") for sid in group["slot_ids"]}
+            with prompt_path.open("a", encoding="utf-8") as stream:
+                stream.write("\n各标定的用户修改要求（优先于默认替换策略）：\n" + json.dumps(requirements, ensure_ascii=False))
         write_json(out / "job.json", job)
         # 不把 ZIP 包本身递归包含进去。
         import zipfile
@@ -403,7 +445,7 @@ def public_job(job):
     for group in result["groups"]:
         group["reference_images"] = [
             {
-                "slot_id": Path(p).name.removesuffix("-reference.png"),
+                "slot_id": Path(p).name.split("-")[0],
                 "url": url(out / p),
             }
             for p in group["images"]
@@ -414,6 +456,8 @@ def public_job(job):
             if (out / group["group_id"] / "candidate.png").exists()
             else None
         )
+        if (out / group["group_id"] / "preview.png").is_file():
+            group["output_url"] = url(out / group["group_id"] / "preview.png")
     return result
 
 
@@ -430,13 +474,14 @@ def composite_job(out: Path, job: dict):
         x, y, w, h = group["context"]
         layer = original.copy()
         layer.paste(candidate, (x, y))
-        protected = job["mode"] == "precise" or group.get("alignment", {}).get(
-            "passed", False
-        )
+        protected = job.get("document_id") is not None or job["mode"] == "precise" or group.get("alignment", {}).get("passed", False)
         all_protected = all_protected and protected
         raw_changes = np.any(np.asarray(layer) != np.asarray(original), axis=2)
         raw_outside += int(np.count_nonzero(raw_changes & (np.asarray(mask) == 0)))
-        result = Image.composite(layer, result, inward_feather_mask(mask)) if protected else layer
+        alpha = mask if job.get("document_id") else inward_feather_mask(mask)
+        result = Image.composite(layer, result, alpha) if protected else layer
+        if job.get("document_id"):
+            Image.composite(layer, original, alpha).save(out / group["group_id"] / "preview.png")
         support = np.maximum(support, np.asarray(mask))
     result.save(out / "final.png")
     changed = np.any(np.asarray(result) != np.asarray(original), axis=2)
@@ -553,66 +598,79 @@ def marker_residue(original, candidate, group, document):
     return False
 
 
+def run_group(identifier, group_id, token):
+    out = folder("jobs", identifier)
+    alignment = None
+    with LOCK:
+        job = read(out / "job.json")
+        if job.get("run_token") != token or job["status"] != "running":
+            return
+        group = next(g for g in job["groups"] if g["group_id"] == group_id)
+        group.update(status="running", attempt=group["attempt"] + 1, started_at=time.time())
+        group.pop("error", None)
+        write_json(out / "job.json", job)
+    group_path = out / group_id
+    try:
+        image = ai_provider.generate(
+            (group_path / "prompt.txt").read_text(encoding="utf-8"), [out / p for p in group["images"]],
+            group["aspect_ratio"], group_path / f"attempt-{group['attempt']}",
+            job.get("generation") or {"provider_id": "shiying", "model": ai_provider.capabilities()["generation_model"], "resolution": job.get("resolution", "2K")},
+        )
+        with Image.open(image) as generated:
+            restored = restore_canvas(generated, group["transform"])
+            actual_size = list(generated.size)
+        with LOCK:
+            latest = read(out / "job.json")
+            if latest.get("run_token") != token or latest["status"] != "running":
+                return  # 在途请求可能已经计费，但取消后的结果永不写入候选或图层。
+        restored.save(group_path / "candidate.png")
+        x, y, w, h = group["context"]
+        original = Image.open(out / "original.png").crop((x, y, x + w, y + h))
+        mask = Image.open(group_path / "allowed.png").crop((x, y, x + w, y + h))
+        alignment = group_alignment(original, restored, mask)
+        if marker_residue(original, restored, group, read(out / "submission.json")["document"]):
+            raise ValueError("检测到标定线残留，候选已保留，未采用到最终图")
+        if job["mode"] == "precise" and not alignment["passed"]:
+            raise ValueError("候选上下文位置未通过校验，已保留候选但未回填；请检查后重新生成")
+        outcome = {"status": "succeeded", "alignment": alignment, "generated_size": actual_size}
+    except ai_provider.ProviderError as error:
+        outcome = {"status": "unknown" if error.uncertain else "failed", "error": str(error)}
+    except (ValueError, OSError) as error:
+        outcome = {"status": "failed", "error": str(error)}
+        if alignment is not None:
+            outcome["alignment"] = alignment
+    except Exception:
+        outcome = {"status": "failed", "error": "处理失败，保留提交包，请检查服务端状态"}
+    with LOCK:
+        job = read(out / "job.json")
+        if job.get("run_token") != token or job["status"] != "running":
+            return
+        group = next(g for g in job["groups"] if g["group_id"] == group_id)
+        group.update(outcome, finished_at=time.time())
+        if outcome["status"] == "succeeded" and job.get("document_id"):
+            from .layer_edits import ingest_job
+            source = Image.open(out / "original.png").convert("RGB")
+            layer = source.copy();layer.paste(restored, tuple(group["context"][:2]))
+            Image.composite(layer, source, Image.open(group_path / "allowed.png").convert("L")).save(group_path / "preview.png")
+            ingest_job(out, job)
+        write_json(out / "job.json", job)
+
+
 def run_worker(identifier, selected):
     out = folder("jobs", identifier)
     try:
-        for group_id in selected:
+        with LOCK:
+            initial = read(out / "job.json")
+            token = initial.get("run_token")
+        # 独立组线程池避免协调线程等待同一池造成死锁；全局最多四个模型调用。
+        limit = initial.get("concurrency", 4)
+        for offset in range(0, len(selected), limit):
+            futures = [GROUP_POOL.submit(copy_context().run, run_group, identifier, gid, token) for gid in selected[offset:offset+limit]]
+            for future in futures:
+                future.result()
             with LOCK:
-                job = read(out / "job.json")
-                group = next(g for g in job["groups"] if g["group_id"] == group_id)
-                group["status"] = "running"
-                group["attempt"] += 1
-                group.pop("error", None)
-                write_json(out / "job.json", job)
-            group_path = out / group_id
-            try:
-                image = ai_provider.generate(
-                    (group_path / "prompt.txt").read_text(encoding="utf-8"),
-                    [out / p for p in group["images"]],
-                    group["aspect_ratio"],
-                    group_path / f"attempt-{group['attempt']}",
-                    job.get("generation") or {"provider_id": "shiying", "model": ai_provider.capabilities()["generation_model"], "resolution": job.get("resolution", "2K")},
-                )
-                with Image.open(image) as generated:
-                    restored = restore_canvas(generated, group["transform"])
-                    actual_size = list(generated.size)
-                restored.save(group_path / "candidate.png")
-                x, y, w, h = group["context"]
-                original = Image.open(out / "original.png").crop((x, y, x + w, y + h))
-                mask = Image.open(group_path / "allowed.png").crop((x, y, x + w, y + h))
-                alignment = group_alignment(original, restored, mask)
-                if marker_residue(
-                    original, restored, group, read(out / "submission.json")["document"]
-                ):
-                    raise ValueError("检测到标定线残留，候选已保留，未采用到最终图")
-                if job["mode"] == "precise" and not alignment["passed"]:
-                    raise ValueError(
-                        "候选上下文位置未通过校验，已保留候选但未回填；请检查后重新生成"
-                    )
-                outcome = {
-                    "status": "succeeded",
-                    "alignment": alignment,
-                    "generated_size": actual_size,
-                }
-            except ai_provider.ProviderError as error:
-                outcome = {
-                    "status": "unknown" if error.uncertain else "failed",
-                    "error": str(error),
-                }
-            except (ValueError, OSError) as error:
-                outcome = {"status": "failed", "error": str(error)}
-                if "alignment" in locals():
-                    outcome["alignment"] = alignment
-            except Exception:
-                outcome = {
-                    "status": "failed",
-                    "error": "处理失败，保留提交包，请检查服务端状态",
-                }
-            with LOCK:
-                job = read(out / "job.json")
-                group = next(g for g in job["groups"] if g["group_id"] == group_id)
-                group.update(outcome)
-                write_json(out / "job.json", job)
+                if read(out / "job.json")["status"] == "cancelled":
+                    return
         with LOCK:
             job = read(out / "job.json")
             statuses = [g["status"] for g in job["groups"]]
@@ -629,6 +687,9 @@ def run_worker(identifier, selected):
                 )
             )
             job["finished_at"] = time.time()
+            if job.get("document_id"):
+                from .layer_edits import ingest_job
+                ingest_job(out, job)
             write_json(out / "job.json", job)
     finally:
         with LOCK:
@@ -637,6 +698,9 @@ def run_worker(identifier, selected):
             if job["status"] == "running":
                 job["status"] = "unknown"
                 job["error"] = "任务中断，请核对生成记录"
+                for group in job["groups"]:
+                    if group["status"] == "running":
+                        group.update(status="unknown", error="处理流程中断，未自动重新请求模型")
                 write_json(out / "job.json", job)
 
 
@@ -710,7 +774,7 @@ def start_job(identifier: str):
         cap = ai_provider.capabilities()
         if not cap["configured"] or not cap["generator_available"]:
             raise HTTPException(400, "生成服务尚未配置完整")
-        job["status"] = "running"
+        job.update(status="running", run_token=uuid.uuid4().hex, started_at=time.time())
         write_json(out / "job.json", job)
         ACTIVE.add("job:" + identifier)
         POOL.submit(copy_context().run, run_worker, identifier, [g["group_id"] for g in job["groups"]])
@@ -722,7 +786,7 @@ def retry_job(identifier: str, request: RetryRequest):
     with LOCK:
         out = folder("jobs", identifier)
         job = read(out / "job.json")
-        if job["status"] in ("running", "prepared"):
+        if job["status"] in ("running", "prepared") or "job:" + identifier in ACTIVE:
             raise HTTPException(409, "任务正在执行或尚未开始")
         selected = set(request.group_ids)
         groups = {g["group_id"]: g for g in job["groups"]}
@@ -739,10 +803,25 @@ def retry_job(identifier: str, request: RetryRequest):
                     409,
                     "此前请求状态未知；请核对服务端记录，再明确接受重试可能重复计费",
                 )
-        job["status"] = "running"
+        job.update(status="running", run_token=uuid.uuid4().hex)
         write_json(out / "job.json", job)
         ACTIVE.add("job:" + identifier)
         POOL.submit(copy_context().run, run_worker, identifier, sorted(selected))
+        return public_job(job)
+
+
+@router.post("/jobs/{identifier}/cancel")
+def cancel_job(identifier: str):
+    with LOCK:
+        out = folder("jobs", identifier)
+        job = read(out / "job.json")
+        if job["status"] not in ("prepared", "running"):
+            return public_job(job)
+        job.update(status="cancelled", finished_at=time.time())
+        for group in job["groups"]:
+            if group["status"] in ("prepared", "running"):
+                group.update(status="cancelled", error="已停止采用结果；在途请求可能已计费，未自动重试")
+        write_json(out / "job.json", job)
         return public_job(job)
 
 
@@ -849,15 +928,17 @@ def copy_job_document(identifier: str):
         out.mkdir(parents=True)
         shutil.copyfile(source / "original.png", out / "original.png")
         bindings = {}
+        multiple = {}
         for group in package["groups"]:
             for relative in group["images"]:
                 if relative.endswith("-reference.png"):
-                    sid = Path(relative).name.removesuffix("-reference.png")
+                    sid = Path(relative).name.split("-")[0]
                     rid = uuid.uuid4().hex[:12]
                     ref = folder("references", rid) / "reference.png"
                     ref.parent.mkdir(parents=True)
                     shutil.copyfile(source / relative, ref)
-                    bindings[sid] = rid
+                    bindings.setdefault(sid, rid)
+                    multiple.setdefault(sid, []).append(rid)
         payload = {
             **package["document"],
             "document_id": new_id,
@@ -866,6 +947,13 @@ def copy_job_document(identifier: str):
         }
         document = EditDocument.model_validate(payload)
         write_json(out / "document.json", document.model_dump(mode="json"))
+        if package.get("local_drafts"):
+            from .local_edits import Draft, read_state, store
+            local_state = read_state(new_id)
+            for sid, frozen in package["local_drafts"].items():
+                local_state["drafts"][sid] = {**Draft().model_dump(exclude={"expected_revision"}), **frozen,
+                    "references": multiple.get(sid, []), "revision": 1}
+            store(new_id, local_state)
         return document_result(document)
 
 

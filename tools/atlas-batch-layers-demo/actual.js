@@ -8,6 +8,8 @@
   const notify=message=>host.notify(message),num=n=>String(n).padStart(2,'0');
   const statusNames={queued:'等待',running:'生成中',ready:'待应用',failed:'失败',cancelled:'取消'};
   const art=q('#artboard'),area=q('#canvasArea'),editor=q('#atlasLocalPanel');
+  // 首次进入不铺满标定色块，仍可通过原遮罩菜单手动开启。
+  state.maskMode='off';refreshMaskPreview();
   let editorHeight=148,editorManual=false,editorSlot='',editorReflow=0;
   editor.classList.add('demo-region-editor');
   function editorSize(){const bounds=area.getBoundingClientRect(),minimum=q('#atlasLocalRefs').children.length?184:144,maxHeight=Math.max(minimum,Math.min(360,(bounds.height-102)*.48));editor.style.setProperty('--demo-editor-max-height',maxHeight+'px');editor.style.setProperty('--demo-editor-width',Math.max(180,Math.min(320,bounds.width-96))+'px');return{width:Math.max(180,Math.min(320,bounds.width-96)),height:editor.hidden?Math.min(editorHeight,maxHeight):editor.getBoundingClientRect().height};}

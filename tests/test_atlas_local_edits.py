@@ -131,6 +131,7 @@ class LocalEditsTests(unittest.TestCase):
         self.assertEqual(state['drafts']['SLOT_01']['prompt'],'裤子改成白色')
         self.assertEqual(state['active'],{})
         self.assertEqual(self.calls,[])
+
         # 用户明确切换范围即可预览并精修，不再请求视觉，也不提交生图。
         draft=self.draft(revision=draft['revision'],prompt='裤子改成白色',target='region')
         with patch.object(ai_provider,'analyze') as analyze:
@@ -139,6 +140,34 @@ class LocalEditsTests(unittest.TestCase):
         self.assertEqual(recovered['status'],'succeeded')
         analyze.assert_not_called()
         self.assertEqual(self.calls,[])
+
+    def test_edge_recompose_preserves_old_candidate_and_never_calls_models(self):
+        candidate=self.candidate()
+        folder=local.asset(self.identifier,'candidates',candidate['id'])
+        snapshot=jobs.read(folder/'status.json');snapshot.update(target='pants',manual=False)
+        write_json(folder/'status.json',snapshot)
+        old_preview=(folder/'preview.png').read_bytes()
+        # 用户改变过标定框：允许修复旧预览，但新副本仍必须保持过期保护。
+        document=self.document.model_dump(mode='json');document['slots'][0]['bbox']=[9,12,24,36]
+        write_json(jobs.folder('documents',self.identifier)/'document.json',document)
+        with (patch.object(ai_provider,'generate',side_effect=AssertionError('不应生图')),
+              patch.object(local.local_masks,'segment',side_effect=AssertionError('不应重新识别'))):
+            pending=self.request('/candidates/'+candidate['id']+'/refine-edge')
+            refined=self.poll('candidates',pending['id'])
+            repeated=self.request('/candidates/'+candidate['id']+'/refine-edge')
+        self.assertEqual(refined['status'],'succeeded',refined)
+        self.assertEqual(refined['additional_generation_calls'],0)
+        self.assertEqual(refined['parent_candidate_id'],candidate['id'])
+        self.assertEqual(refined['edge_policy'],local.local_masks.EDGE_POLICY)
+        self.assertTrue(refined['stale'])
+        self.assertEqual(repeated['id'],refined['id'])
+        self.assertEqual((folder/'preview.png').read_bytes(),old_preview)
+        self.assertEqual(self.request('',method='GET')['active'],{})
+        self.request('/apply',{'candidate_id':refined['id'],'expected_revision':0},status=409)
+        self.assertEqual(len(self.calls),1)
+        # 手绘不能通过边缘修复绕过原来的精确范围。
+        snapshot['manual']=True;write_json(folder/'status.json',snapshot)
+        self.request('/candidates/'+candidate['id']+'/refine-edge',status=400)
 
     def test_reject_stale_draft_source_geometry_and_concurrent_apply(self):
         candidate=self.candidate()

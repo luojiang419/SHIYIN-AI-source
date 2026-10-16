@@ -16,6 +16,8 @@ from PIL import Image
 
 MODEL_ID = "facebook/sam-vit-base"
 MODEL_REVISION = "70c1a07f894ebb5b307fd9eaaee97b9dfc16068f"
+EDGE_POLICY = "auto-coverage-v2"
+AUTO_EDGE_MARGIN = 3
 TARGET_NAMES = {"pants": "pants / jeans", "top": "upper garment / shirt", "dress": "dress", "skirt": "skirt",
                 "bag": "bag", "hat": "hat", "scarf": "scarf", "belt": "belt"}
 TARGETS = ("auto", "region", "pants", "top", "dress", "skirt", "bag", "hat", "scarf", "belt")
@@ -262,15 +264,30 @@ def source_mask(image: Image.Image, bbox, target: str, protected_boxes, locator:
     return Image.fromarray(allowed)
 
 
+def automatic_edit_mask(outline: Image.Image, bbox, protected_boxes) -> Image.Image:
+    """补足 SAM 漏掉的抗锯齿细边；只用于自动对象，生成前就纳入允许范围。"""
+    binary = (np.asarray(outline.convert("L")) > 0).astype(np.uint8)
+    radius = AUTO_EDGE_MARGIN
+    expanded = cv2.dilate(binary, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius*2+1, radius*2+1)))
+    x,y,w,h = bbox
+    allowed = np.zeros_like(expanded)
+    allowed[y:y+h,x:x+w] = expanded[y:y+h,x:x+w]
+    for px,py,pw,ph in protected_boxes:
+        allowed[py:py+ph,px:px+pw] = 0
+    if not allowed.any():
+        raise ValueError("边缘补偿后的蒙版为空，请重新选择范围")
+    return Image.fromarray(allowed*255)
+
+
 def candidate_mask(source: Image.Image, candidate: Image.Image, bbox, mask: Image.Image,
-                   locator: dict | None, target: str, protected_boxes, manual: bool) -> Image.Image:
+                   locator: dict | None, target: str, protected_boxes, manual: bool,
+                   outline: Image.Image | None = None) -> Image.Image:
     if target == "region" or manual or locator is None:return mask
-    old = np.asarray(mask) > 0
+    old = np.asarray(outline if outline is not None else mask) > 0
     new = segment(candidate,bbox,locator) > 0
     for px,py,pw,ph in protected_boxes:new[py:py+ph,px:px+pw] = False
     union = old | new
     if not union.any() or np.count_nonzero(old & new) / np.count_nonzero(union) < .75:
         raise ValueError("目标轮廓变化过大，候选已保留但未允许应用；请调整蒙版后重新生成")
-    # 自动轮廓只能在原轮廓的 6px 内修正边缘，避免把新出现的非目标内容扩大写入。
-    nearby = cv2.dilate(old.astype(np.uint8),cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(13,13))) > 0
-    return Image.fromarray((old | (new & nearby)).astype(np.uint8)*255)
+    # 轮廓只用于形状校验；回填范围固定为生成前已预览的允许蒙版，不在返回后扩大。
+    return mask

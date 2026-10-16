@@ -7,7 +7,8 @@ import unittest
 import numpy as np
 from PIL import Image
 
-from canvas_core.atlas.local_masks import LocatorError, component_runtime_root, inward_alpha, resolve_target, validate_locator
+from canvas_core.atlas.local_masks import LocatorError, automatic_edit_mask, candidate_mask, component_runtime_root, inward_alpha, resolve_target, validate_locator
+from unittest.mock import patch
 
 
 class LocalMaskTests(unittest.TestCase):
@@ -54,6 +55,34 @@ class LocalMaskTests(unittest.TestCase):
                 validate_locator(value)
             self.assertEqual(caught.exception.code, 'locator_invalid')
             self.assertIn('尚未提交生图', str(caught.exception))
+
+    def test_automatic_coverage_removes_dark_rim_and_clips_to_user_limits(self):
+        # 分割漏了2px黑裤边；仅向内羽化会把原黑色混回，边缘补偿应完整覆盖。
+        source=Image.new('RGB',(40,40),'#dddddd')
+        pixels=np.asarray(source).copy();pixels[8:32,10:25]=[10,20,30];source=Image.fromarray(pixels)
+        model=Image.new('RGB',(40,40),'white')
+        outline=np.zeros((40,40),np.uint8);outline[10:30,12:23]=255
+        allowed=automatic_edit_mask(Image.fromarray(outline),(8,6,20,30),[(17,17,3,4)])
+        alpha=inward_alpha(allowed,2)
+        result=np.asarray(Image.composite(model,source,alpha))
+        np.testing.assert_array_equal(result[12:28,10],np.full((16,3),255))
+        np.testing.assert_array_equal(result[12:28,24],np.full((16,3),255))
+        np.testing.assert_array_equal(result[17:21,17:20],pixels[17:21,17:20])
+        mask=np.asarray(allowed)>0;outside=mask.copy();outside[6:36,8:28]=False
+        self.assertFalse(outside.any())
+        np.testing.assert_array_equal(result[~mask],pixels[~mask])
+
+    def test_candidate_shape_check_does_not_expand_preapproved_mask(self):
+        outline=np.zeros((40,40),np.uint8);outline[10:30,12:23]=255
+        mask=automatic_edit_mask(Image.fromarray(outline),(0,0,40,40),[])
+        slightly_wider=outline.copy();slightly_wider[10:30,23]=255
+        image=Image.new('RGB',(40,40))
+        with patch('canvas_core.atlas.local_masks.segment',return_value=slightly_wider):
+            checked=candidate_mask(image,image,(0,0,40,40),mask,{},'pants',[],False,Image.fromarray(outline))
+        np.testing.assert_array_equal(np.asarray(checked),np.asarray(mask))
+        # 手绘蒙版原样返回，包括孔洞，不应用自动补偿。
+        manual=Image.fromarray(outline)
+        self.assertIs(candidate_mask(image,image,(0,0,40,40),manual,{},'pants',[],True),manual)
 
 
 if __name__=='__main__':unittest.main()

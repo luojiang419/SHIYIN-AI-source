@@ -137,6 +137,8 @@ def public_state(identifier: str, value: dict | None = None) -> dict:
     for path in (root(identifier) / "masks").glob("*/status.json"):
         item = status_at(path.parent)
         if item["status"] != "succeeded":continue
+        if item["target"] != "region" and not item["manual"] and item.get("edge_policy") != local_masks.EDGE_POLICY:
+            continue  # 旧自动蒙版需重新预览，不影响手绘版本和既有候选的查看/下载。
         try:validate_snapshot(identifier,item,value)
         except HTTPException:continue
         previous = masks.get(item["slot_id"])
@@ -334,6 +336,10 @@ def mask_worker(identifier, mid):
             snapshot["locator"] = locator
             snapshot["mask_model"] = local_masks.MODEL_ID
         mask = local_masks.source_mask(source, snapshot["bbox"], snapshot["target"], snapshot["protected_boxes"], locator)
+        if snapshot["target"] != "region":
+            mask.save(out / "outline.png")
+            mask = local_masks.automatic_edit_mask(mask, snapshot["bbox"], snapshot["protected_boxes"])
+            snapshot.update(edge_policy=local_masks.EDGE_POLICY, edge_margin=local_masks.AUTO_EDGE_MARGIN)
         mask.save(out / "mask.png")
         snapshot.update(status="succeeded", mask_pixels=int(np.count_nonzero(np.asarray(mask))))
     except Exception as error:
@@ -399,6 +405,8 @@ def generate(identifier: str, payload: GenerateRequest):
         snapshot = status_at(mask_out)
         if snapshot["status"] != "succeeded" or snapshot["slot_id"] != payload.slot_id:
             raise HTTPException(409, "请先生成当前区域的有效蒙版")
+        if snapshot["target"] != "region" and not snapshot["manual"] and snapshot.get("edge_policy") != local_masks.EDGE_POLICY:
+            raise HTTPException(409, "自动蒙版的边缘规则已更新，请重新预览蒙版后生成；尚未提交生图")
         validate_snapshot(identifier, snapshot, state)
         validate = jobs._runtime.get("validate_generation_settings")
         generation = validate(draft["provider_id"], draft["model"]) if validate else {"provider_id": draft["provider_id"], "model": draft["model"]}
@@ -452,23 +460,85 @@ def generation_worker(identifier, cid):
             color = restore_canvas(raw, transform)
             snapshot["generated_size"] = list(raw.size)
             snapshot["generated_format"] = raw.format
-        color.save(out / "color.png")
         candidate = source.copy()
         candidate.paste(color, (x,y))
-        mask = local_masks.candidate_mask(source, candidate, snapshot["bbox"], mask, snapshot.get("locator"), snapshot["target"], snapshot["protected_boxes"], snapshot["manual"])
-        mask.save(out / "mask.png")
-        alpha = local_masks.inward_alpha(mask, snapshot["draft"]["feather"])
-        alpha.save(out / "alpha.png")
-        alignment = jobs.group_alignment(source.crop((x,y,x+w,y+h)), color, mask.crop((x,y,x+w,y+h)))
-        snapshot["alignment"] = alignment
-        if not alignment["passed"]:
-            raise ValueError("候选视野或位置漂移，已保留结果但禁止应用；请检查后重新生成")
-        preview = Image.composite(candidate, source, alpha)
-        preview.save(out / "preview.png")
-        snapshot.update(status="succeeded", context=[x,y,w,h], finished_at=time.time())
+        outline_path = mask_out / "outline.png"
+        outline = Image.open(outline_path).convert("L") if outline_path.is_file() else None
+        mask = local_masks.candidate_mask(source, candidate, snapshot["bbox"], mask, snapshot.get("locator"), snapshot["target"], snapshot["protected_boxes"], snapshot["manual"], outline)
+        render_candidate(out, snapshot, source, color, mask, [x,y,w,h])
     except Exception as error:
         snapshot.update(status="unknown" if isinstance(error, ai_provider.ProviderError) and error.uncertain else "failed",
                         error=str(error) if isinstance(error, (ValueError, ai_provider.ProviderError)) else "局部生成失败，原图和已应用补丁保持不变；未自动重试", finished_at=time.time())
+    finally:
+        with jobs.LOCK:
+            write_json(out / "status.json", snapshot)
+            jobs.ACTIVE.discard(job_key(out))
+
+
+def render_candidate(out, snapshot, source, color, mask, context):
+    x,y,w,h = context
+    color.save(out / "color.png")
+    mask.save(out / "mask.png")
+    alpha = local_masks.inward_alpha(mask, snapshot["draft"]["feather"])
+    alpha.save(out / "alpha.png")
+    alignment = jobs.group_alignment(source.crop((x,y,x+w,y+h)), color, mask.crop((x,y,x+w,y+h)))
+    snapshot["alignment"] = alignment
+    if not alignment["passed"]:
+        raise ValueError("候选视野或位置漂移，已保留结果但禁止应用；请检查后重新生成")
+    candidate = source.copy()
+    candidate.paste(color, (x,y))
+    Image.composite(candidate, source, alpha).save(out / "preview.png")
+    snapshot.update(status="succeeded", context=context, finished_at=time.time(),
+                    mask_pixels=int(np.count_nonzero(np.asarray(mask))))
+
+
+@router.post("/documents/{identifier}/local/candidates/{cid}/refine-edge")
+def refine_candidate_edge(identifier: str, cid: str):
+    with jobs.LOCK:
+        before = asset(identifier, "candidates", cid)
+        snapshot = status_at(before)
+        if snapshot["status"] != "succeeded" or not (before / "color.png").is_file():
+            raise HTTPException(409, "请先取得生成成功的候选")
+        if snapshot["manual"] or snapshot["target"] == "region":
+            raise HTTPException(400, "手绘与标定范围按用户蒙版严格回填，不自动扩展边缘")
+        if snapshot.get("edge_policy") == local_masks.EDGE_POLICY:
+            return public_job(identifier, "candidates", cid)
+        for path in (root(identifier) / "candidates").glob("*/status.json"):
+            previous = status_at(path.parent)
+            if (previous.get("parent_candidate_id") == cid and previous.get("edge_policy") == local_masks.EDGE_POLICY
+                    and previous["status"] in ("queued", "running", "succeeded")):
+                return public_job(identifier, "candidates", previous["id"])
+        # 保留旧候选和原修订合同；即使标定已改变也可修复预览，但仍不能应用过期候选。
+        new_id = uuid.uuid4().hex[:12]
+        out = asset(identifier, "candidates", new_id)
+        out.mkdir(parents=True)
+        next_snapshot = copy.deepcopy(snapshot)
+        next_snapshot.update(id=new_id, status="queued", created_at=time.time(), parent_candidate_id=cid,
+                             processing="edge-recompose", edge_policy=local_masks.EDGE_POLICY,
+                             edge_margin=local_masks.AUTO_EDGE_MARGIN, additional_generation_calls=0)
+        next_snapshot.pop("finished_at", None)
+        write_json(out / "status.json", next_snapshot)
+        jobs.ACTIVE.add(job_key(out))
+        jobs.POOL.submit(copy_context().run, edge_worker, identifier, new_id, cid)
+        return public_job(identifier, "candidates", new_id)
+
+
+def edge_worker(identifier, cid, parent_id):
+    out = asset(identifier, "candidates", cid)
+    snapshot = jobs.read(out / "status.json")
+    try:
+        with jobs.LOCK:
+            snapshot["status"] = "running"
+            write_json(out / "status.json", snapshot)
+        parent = asset(identifier, "candidates", parent_id)
+        mask_out = asset(identifier, "masks", snapshot["mask_id"])
+        source = Image.open(mask_out / "source.png").convert("RGB")
+        original_outline = Image.open(mask_out / "mask.png").convert("L")
+        mask = local_masks.automatic_edit_mask(original_outline, snapshot["bbox"], snapshot["protected_boxes"])
+        color = Image.open(parent / "color.png").convert("RGB")
+        render_candidate(out, snapshot, source, color, mask, snapshot["context"])
+    except Exception as error:
+        snapshot.update(status="failed", error=str(error) if isinstance(error, ValueError) else "边缘重新合成失败，原候选保留；未调用生图", finished_at=time.time())
     finally:
         with jobs.LOCK:
             write_json(out / "status.json", snapshot)

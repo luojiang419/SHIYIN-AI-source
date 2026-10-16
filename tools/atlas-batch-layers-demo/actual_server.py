@@ -67,8 +67,8 @@ ai_provider.configure_runtime(generate=blocked, analyze=blocked, credential=lamb
 @app.get('/')
 def index():
     source = (ROOT / 'static/atlas/index.html').read_text(encoding='utf-8')
-    source = source.replace('</head>', '<link rel="stylesheet" href="/demo/actual.css"><link rel="stylesheet" href="/demo/sidebar.css"></head>')
-    source = source.replace('</body>', '<script src="/demo/core.js"></script><script src="/demo/actual.js"></script></body>')
+    source = source.replace('</head>', '<link rel="stylesheet" href="/demo/actual.css"><link rel="stylesheet" href="/demo/sidebar.css"><link rel="stylesheet" href="/demo/versions.css"></head>')
+    source = source.replace('</body>', '<script src="/demo/core.js"></script><script src="/demo/versions.js"></script><script src="/demo/actual.js"></script></body>')
     return HTMLResponse(source, headers={'Cache-Control':'no-store'})
 
 

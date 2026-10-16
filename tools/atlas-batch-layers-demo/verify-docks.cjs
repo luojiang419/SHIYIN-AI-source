@@ -40,11 +40,11 @@ const path=require('node:path');
     await page.locator('#demoSidebarPin').click();await page.keyboard.press('Escape');assert.equal(await body.isVisible(),false);
     // 原任务预览也留在队列侧栏里；API程序化展示走统一入口。
     await page.evaluate(()=>{AtlasGenerationQueue.upsert({job_id:'sidebar-check',status:'succeeded',created_at:Date.now()/1000,groups:[{slot_ids:['SLOT_01']}],output_url:'/reference.jpg'});AtlasGenerationQueue.show('sidebar-check');});
-    await layoutFrame();await verifyPane(cases.find(c=>c.view==='queue'));assert.equal(await page.locator('#demoSharedSidebar .atlas-queue-preview.show').isVisible(),true);
-    const preview=await page.locator('.atlas-queue-preview').boundingBox(),side=await sidebar.boundingBox();assert.ok(preview.x>=side.x&&preview.x+preview.width<=side.x+side.width);
-    await page.keyboard.press('Escape');assert.equal(await body.isVisible(),true);assert.equal(await page.locator('.atlas-queue-preview').isVisible(),false);await page.keyboard.press('Escape');assert.equal(await body.isVisible(),false);
+    await layoutFrame();await verifyPane(cases.find(c=>c.view==='queue'));assert.equal(await page.locator('#demoVersionViewer .atlas-queue-preview.show').isVisible(),true);
+    const preview=await page.locator('#demoVersionViewer').boundingBox(),side=await sidebar.boundingBox();assert.ok(preview.x+preview.width<side.x);
+    await page.keyboard.press('Escape');await page.locator('#demoVersionViewer').waitFor({state:'hidden'});assert.equal(await body.isVisible(),true);await page.keyboard.press('Escape');assert.equal(await body.isVisible(),false);
     await page.locator('#demoLayersHandle').focus();await page.keyboard.press('Space');assert.equal(await sidebar.getAttribute('data-view'),'layers');await page.keyboard.press('ArrowUp');assert.equal(await page.locator('.atlas-queue-handle').evaluate(el=>el===document.activeElement),true);
     await page.setViewportSize({width:1560,height:1050});await layoutFrame();await page.screenshot({path:path.resolve(__dirname,'../../.codex-artifacts/atlas-batch-layers-demo/shared-sidebar-layers.png')});
-    assert.deepEqual(errors,[]);console.log(JSON.stringify({status:'passed',combinations,clickOnly:true,sharedPanel:true,nodeAndDraftPreserved:true,scrollPreserved:true,blankDismiss:true,sharedPin:true,escape:true,queuePreviewDocked:true,keyboard:true,pageErrors:errors}));
+    assert.deepEqual(errors,[]);console.log(JSON.stringify({status:'passed',combinations,clickOnly:true,sharedPanel:true,nodeAndDraftPreserved:true,scrollPreserved:true,blankDismiss:true,sharedPin:true,escape:true,queuePreviewInMainArea:true,keyboard:true,pageErrors:errors}));
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

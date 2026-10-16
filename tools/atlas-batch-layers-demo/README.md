@@ -16,9 +16,11 @@ python tools/atlas-batch-layers-demo/actual_server.py --port 8948
 
 标定遮罩默认关闭，保留标定框和编号；需要时在“显示遮罩”菜单手动开启“全部显示”或“选中显示”，再次点击当前模式可关闭。每次刷新恢复默认关闭。
 
-右侧“槽位 / 标定属性 / 生成版本 / 图层”四个按钮共用一个侧栏。默认收起，只保留按钮条；点击按钮显示对应功能，点击其他按钮直接切换，同一时刻只显示一项。左侧与底部不再保留独立槽位区，旧槽位位置开关隐藏，画布占满剩余宽高。侧栏占独立布局空间，功能面板和任务预览不悬浮在画布上。切换保留素材、属性输入、生成任务、图层状态和滚动位置，刷新默认收起。槽位按钮显示已填充/总数；生成版本按钮与其他入口一样显示图标和文字，并保留任务数量。
+右侧“槽位 / 标定属性 / 生成版本 / 图层”四个按钮共用一个侧栏。默认收起，只保留按钮条；点击按钮显示对应功能，点击其他按钮直接切换，同一时刻只显示一项。左侧与底部不再保留独立槽位区，旧槽位位置开关隐藏，画布占满剩余宽高。侧栏占独立布局空间；生成版本列表留在右侧，点击后在左侧主操作区浏览大图。切换保留素材、属性输入、生成任务、图层状态和滚动位置，刷新默认收起。槽位按钮显示已填充/总数；生成版本按钮与其他入口一样显示图标和文字，并保留任务数量。
 
 鼠标悬停只显示相同的光效轮廓，不自动展开或切换。侧栏标题提供统一“固定”和“收起”；再次点击当前按钮、点击空白或按 Esc 可收起未固定侧栏，固定后空白与 Esc 保持侧栏显示。Esc 优先关闭队列任务预览。面板内操作、画笔绘制和拖动画布不误收起；收起按钮始终可用。按钮支持键盘Space/Enter、上下方向键及Home/End。
+
+点击生成版本条目后，大图在左侧主操作区适配显示，进入、切换、退出使用580ms `cubic-bezier(.22,1,.36,1)` 淡化/位移过渡。可继续点右侧条目、点上一个/下一个或按左右方向键浏览；支持滚轮缩放、按钮缩放、拖拽及适配。“返回编辑”、Esc或图片外沿空白平滑退出，恢复原编辑缩放/位置、聚焦和草稿；切换侧栏工具或原设计时也退出。浏览不会应用候选、修改像素或蒙版。慢返回不会覆盖后选图片，加载失败提供重新载入。系统减少动态效果时立即完成。
 
 点击槽位卡片会将画布视图自动缩放、居中到对应标定框，按侧栏展开后的实际画布空间保留边距。重复点击保持相同倍率；“适配”返回整图。上传/删除等卡片内按钮不触发缩放，查看视图的变化不修改图片像素或标定坐标。
 
@@ -47,6 +49,7 @@ node tools/atlas-batch-layers-demo/verify-core.cjs
 node tools/atlas-batch-layers-demo/verify-actual.cjs
 node tools/atlas-batch-layers-demo/verify-docks.cjs
 node tools/atlas-batch-layers-demo/verify-slots-sidebar.cjs
+node tools/atlas-batch-layers-demo/verify-versions.cjs
 node tools/atlas-batch-layers-demo/verify-focus-motion.cjs
 node tools/atlas-batch-layers-demo/verify-focus-exit.cjs
 node tools/atlas-batch-layers-demo/verify-editor-layout.cjs

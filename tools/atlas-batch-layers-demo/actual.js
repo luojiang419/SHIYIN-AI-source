@@ -94,7 +94,7 @@
   area.addEventListener('keydown',e=>{const hot=e.target.closest('.hotspot');if(hot&&e.target===hot&&['Enter',' '].includes(e.key))fitSlotFromCard(Number(hot.dataset.index));});
   q('#fitViewBtn').addEventListener('click',e=>{if(!focusActive)return;e.preventDefault();e.stopImmediatePropagation();exitVisualFocus();},true);
   // window捕获先于原队列的document捕获，避免Escape被旧面板截断。
-  window.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(focusActive){e.preventDefault();exitVisualFocus();}if(sidebarView&&!document.querySelector('.modal.show,dialog[open],.atlas-queue-preview.show')){e.preventDefault();e.stopImmediatePropagation();if(!ds.pinned)setSidebar(null);}},true);
+  window.addEventListener('keydown',e=>{if(e.key!=='Escape'||area.classList.contains('demo-version-mode'))return;if(focusActive){e.preventDefault();exitVisualFocus();}if(sidebarView&&!document.querySelector('.modal.show,dialog[open],.atlas-queue-preview.show')){e.preventDefault();e.stopImmediatePropagation();if(!ds.pinned)setSidebar(null);}},true);
   for(const id of ['cleanBtn','cutBtn','layoutLeftBtn','layoutBottomBtn'])q('#'+id).addEventListener('click',clearVisualFocus,true);
   const banner=document.createElement('span');banner.className='atlas-demo-tag';banner.innerHTML='<button id="demoOpenControls">当前真实页面 · 分组图层演示</button>';
   q('.flowbar .actions').prepend(banner);
@@ -205,6 +205,7 @@
   for(const type of ['pointerenter','pointerleave','focusin','focusout'])queueDock.addEventListener(type,e=>e.stopImmediatePropagation(),true);
   function setSidebar(view,{toggle=false}={}){
     if(toggle&&sidebarView===view)view=null;const resized=!!sidebarView!==!!view;sidebarView=view;ds.open=view==='layers';
+    if(view!=='queue'&&queuePreview.classList.contains('show'))queuePreview.querySelector('.atlas-queue-close').click();
     sidebar.dataset.view=view||'';workspace.classList.toggle('demo-sidebar-open',!!view);sidebarBody.hidden=!view;
     for(const [key,pane] of Object.entries(sidebarPanes)){pane.hidden=key!==view;pane.classList.toggle('open',key===view);const button=sidebarButtons[key];button.setAttribute('aria-expanded',String(key===view));button.setAttribute('aria-pressed',String(key===view));}
     q('#demoSidebarTitle').textContent=sidebarTitles[view]||'';
@@ -212,6 +213,7 @@
   }
   const nativeQueueShow=window.AtlasGenerationQueue.show;window.AtlasGenerationQueue.show=function(...args){nativeQueueShow.apply(this,args);if(queuePreview.classList.contains('show'))setSidebar('queue');};
   setSidebar(null);
+  window.AtlasVersionViewer.create({area,preview:queuePreview,list:queueDock.querySelector('.atlas-queue-list'),beforeOpen:stopViewMotion});
   // 点击可操作控件和面板内容不属于空白点击，避免打断编辑。
   const isBlankTarget=target=>!target.closest('#demoSharedSidebar,.modal,#atlasLocalPanel,button,a,input,select,textarea,label,summary,[role="button"],[contenteditable="true"],.slot-card,.hotspot');
   document.addEventListener('pointerdown',e=>{blankPointer=e.button===0&&isBlankTarget(e.target)?{x:e.clientX,y:e.clientY,moved:false}:null;},true);
@@ -231,7 +233,7 @@
   q('#demoBrush').onclick=()=>{if(ds.run)return;stopViewMotion();ds.paint=ds.paint?null:'erase';ds.mask=true;q('#demoBrush').setAttribute('aria-pressed',String(!!ds.paint));area.classList.toggle('demo-mask-paint',!!ds.paint);renderMask();};
   let painting=false,last=null;
   function paint(e){const l=current();if(!l)return;const rect=art.getBoundingClientRect(),x=(e.clientX-rect.left)/rect.width*canvas.width-l.box.x,y=(e.clientY-rect.top)/rect.height*canvas.height-l.box.y;const steps=last?Math.max(1,Math.ceil(Math.hypot(x-last.x,y-last.y)/3)):1;for(let k=1;k<=steps;k++){const cx=last?last.x+(x-last.x)*k/steps:x,cy=last?last.y+(y-last.y)*k/steps:y;for(let py=Math.max(0,Math.floor(cy-10));py<Math.min(l.box.h,cy+10);py++)for(let px=Math.max(0,Math.floor(cx-10));px<Math.min(l.box.w,cx+10);px++)if((px-cx)**2+(py-cy)**2<100)l.mask[py*l.box.w+px]=0;}last={x,y};l.maskKind='手绘';compose();}
-  area.addEventListener('pointerdown',e=>{if(!ds.paint||ds.run||e.button!==0||e.target.closest('.atlas-layers-dock,.view-controls'))return;e.preventDefault();e.stopImmediatePropagation();painting=true;last=null;area.setPointerCapture(e.pointerId);paint(e);},true);
+  area.addEventListener('pointerdown',e=>{if(area.classList.contains('demo-version-mode')||!ds.paint||ds.run||e.button!==0||e.target.closest('.atlas-layers-dock,.view-controls'))return;e.preventDefault();e.stopImmediatePropagation();painting=true;last=null;area.setPointerCapture(e.pointerId);paint(e);},true);
   area.addEventListener('pointermove',e=>{if(!painting)return;e.preventDefault();e.stopImmediatePropagation();paint(e);},true);
   function finishPaint(e){if(!painting)return;painting=false;last=null;area.releasePointerCapture(e.pointerId);e.stopImmediatePropagation();renderLayers();}
   area.addEventListener('pointerup',finishPaint,true);area.addEventListener('pointercancel',finishPaint,true);

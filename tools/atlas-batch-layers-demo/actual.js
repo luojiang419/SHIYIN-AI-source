@@ -102,7 +102,11 @@
   // 与真实队列保持同样的事件隔离，防止画布抓手抢走面板按钮和滚轮。
   dock.addEventListener('pointerdown',e=>e.stopPropagation());
   dock.addEventListener('wheel',e=>e.stopPropagation());
-  function layoutPanel(){const panel=dock.querySelector('.atlas-layers-panel');panel.style.height=Math.max(200,area.clientHeight-24)+'px';panel.style.maxHeight='none';panel.style.top=(12-dock.offsetTop)+'px';panel.style.transform='none';}
+  function layoutPanel(){
+    const height=Math.max(40,Math.min(76,(area.clientHeight-100)/3)),step=height+10,half=step+height/2,center=Math.max(half+12,Math.min(area.clientHeight/2,area.clientHeight-68-half));
+    area.style.setProperty('--demo-rail-height',height+'px');area.style.setProperty('--demo-rail-step',step+'px');area.style.setProperty('--demo-rail-center',center+'px');
+    const panel=dock.querySelector('.atlas-layers-panel');panel.style.height=Math.max(200,area.clientHeight-24)+'px';panel.style.maxHeight='none';panel.style.top=(12-dock.offsetTop)+'px';panel.style.transform='none';
+  }
   new ResizeObserver(layoutPanel).observe(area);requestAnimationFrame(layoutPanel);
   const resultInput=document.createElement('input');resultInput.id='demoResultInput';resultInput.type='file';resultInput.accept='image/png,image/jpeg,image/webp';dock.append(resultInput);
   const maskInput=document.createElement('input');maskInput.id='demoMaskInput';maskInput.type='file';maskInput.accept='image/png';dock.append(maskInput);

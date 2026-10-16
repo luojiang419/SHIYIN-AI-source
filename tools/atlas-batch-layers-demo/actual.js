@@ -185,9 +185,14 @@
   function open(){setSidebar('layers');}
   // 复用原DOM与闭包；槽位、属性、队列、图层只切换同一个侧栏。
   const queueDock=q('.atlas-queue-dock'),queueHandle=q('.atlas-queue-handle'),queuePreview=q('.atlas-queue-preview');
+  queueHandle.classList.add('atlas-layers-handle');queueHandle.querySelector('.atlas-queue-symbol').innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="14" rx="2"/><path d="M16 17v4H4V7h4M11 7h6M11 10h6M11 13h4"/></svg>';
+  const versionLabel=document.createElement('small');versionLabel.innerHTML='生成<br>版本';queueHandle.querySelector('.atlas-queue-symbol').after(versionLabel);
+  queueDock.setAttribute('aria-label','生成版本面板');queueDock.querySelector('.atlas-queue-head b').textContent='生成版本';
+  // 原组件刷新任务时仍会写入旧名称，只同步标签，保留原计数节点与任务闭包。
+  new MutationObserver(()=>{const label=queueHandle.getAttribute('aria-label')||'';if(label.includes('生成队列'))queueHandle.setAttribute('aria-label',label.replaceAll('生成队列','生成版本'));}).observe(queueHandle,{attributes:true,attributeFilter:['aria-label']});
   const layerHandle=q('#demoLayersHandle'),sidebarButtons={slots:slotsToggle,properties:inspectorToggle,queue:queueHandle,layers:layerHandle},sidebarPanes={slots:slotPanel,properties:inspector,queue:queueDock,layers:dock};
   sidebarContent.append(queueDock);queueDock.append(queuePreview);sidebarRail.append(queueHandle,layerHandle);
-  const sidebarTitles={slots:'编号槽位',properties:'标定属性',queue:'生成队列',layers:'图层'};
+  const sidebarTitles={slots:'编号槽位',properties:'标定属性',queue:'生成版本',layers:'图层'};
   // 原流程按钮在目标捕获阶段终止后续监听，提前于它路由到槽位栏。
   document.addEventListener('click',e=>{const step=e.target.closest('.flow-step');if(step&&['2','3'].includes(step.dataset.flow))setSidebar('slots');},true);
   const updateSlotCount=()=>{const count=Object.keys(state.files).length;q('#demoSlotsCount').textContent=count+'/'+slots.length;};

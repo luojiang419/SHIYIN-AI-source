@@ -7,7 +7,20 @@
   const savedDocuments=new Map(),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const notify=message=>host.notify(message),num=n=>String(n).padStart(2,'0');
   const statusNames={queued:'等待',running:'生成中',ready:'待应用',failed:'失败',cancelled:'取消'};
-  const art=q('#artboard'),area=q('#canvasArea');
+  const art=q('#artboard'),area=q('#canvasArea'),editor=q('#atlasLocalPanel');
+  let editorHeight=148,editorManual=false,editorSlot='',editorReflow=0;
+  editor.classList.add('demo-region-editor');
+  function editorSize(){const bounds=area.getBoundingClientRect(),minimum=q('#atlasLocalRefs').children.length?184:144,maxHeight=Math.max(minimum,Math.min(360,(bounds.height-102)*.48));editor.style.setProperty('--demo-editor-max-height',maxHeight+'px');editor.style.setProperty('--demo-editor-width',Math.max(180,Math.min(320,bounds.width-96))+'px');return{width:Math.max(180,Math.min(320,bounds.width-96)),height:editor.hidden?Math.min(editorHeight,maxHeight):editor.getBoundingClientRect().height};}
+  function placeEditorBelow(){
+    if(editor.hidden||editorManual)return;const slot=slots[state.selected];if(!slot)return;
+    const bounds=area.getBoundingClientRect(),board=art.getBoundingClientRect(),size=editorSize(),scale=board.width/canvas.width;
+    const center=board.left+(slot.x+slot.w/2)*scale,bottom=board.top+(slot.y+slot.h)*scale;
+    const left=Math.max(bounds.left+12,Math.min(bounds.right-size.width-68,center-size.width/2)),top=Math.max(bounds.top+12,Math.min(bounds.bottom-size.height-58,bottom+16));
+    if(Math.abs((parseFloat(editor.style.left)||0)-left)>.1)editor.style.left=left+'px';if(Math.abs((parseFloat(editor.style.top)||0)-top)>.1)editor.style.top=top+'px';
+  }
+  function reflowEditor(){cancelAnimationFrame(editorReflow);editorReflow=requestAnimationFrame(()=>{if(editor.hidden){editorManual=false;return;}const height=editorSize().height,changed=Math.abs(height-editorHeight)>4;editorHeight=height;if(changed&&focusActive&&!editorManual)fitSlotFromCard(state.selected);placeEditorBelow();});}
+  editor.querySelector('header').addEventListener('pointerdown',e=>{if(e.button===0&&!e.target.closest('button'))editorManual=true;});
+  new ResizeObserver(reflowEditor).observe(editor);new MutationObserver(reflowEditor).observe(editor,{attributes:true,attributeFilter:['hidden']});
   const workspace=q('#workspace'),inspector=q('.inspector');inspector.id='demoInspector';
   const inspectorToggle=document.createElement('button');inspectorToggle.id='demoInspectorToggle';inspectorToggle.className='icon-btn';inspectorToggle.type='button';inspectorToggle.setAttribute('aria-controls',inspector.id);q('.toolbar-right').prepend(inspectorToggle);
   const inspectorClose=document.createElement('button');inspectorClose.id='demoInspectorClose';inspectorClose.className='icon-btn';inspectorClose.type='button';inspectorClose.textContent='收起 ›';inspectorClose.setAttribute('aria-label','收起标定属性');q('.inspector .panel-head .counter').replaceWith(inspectorClose);
@@ -19,8 +32,9 @@
     const bounds=area.getBoundingClientRect();let right=bounds.right-68;
     for(const selector of ['.atlas-layers-dock.pinned .atlas-layers-panel','.atlas-queue-dock:has(.atlas-queue-pin[aria-pressed="true"]) .atlas-queue-panel']){const panel=q(selector);if(panel&&panel.getBoundingClientRect().width)right=Math.min(right,panel.getBoundingClientRect().left-20);}
     const left=bounds.left+32,top=bounds.top+44,bottom=bounds.bottom-58;
-    const width=Math.max(1,right-left),height=Math.max(1,bottom-top),scale=Math.min(8,width/slot.w,height/slot.h)*.92;
-    animateView({zoom:scale*canvas.width/state.fitWidth,panX:left+width/2-(bounds.left+bounds.width/2)-(slot.x+slot.w/2-canvas.width/2)*scale,panY:top+height/2-(bounds.top+bounds.height/2)-(slot.y+slot.h/2-canvas.height/2)*scale});
+    const width=Math.max(1,right-left),height=Math.max(1,bottom-top),reserve=editorSize().height+16,scale=Math.min(8,width/slot.w,Math.max(40,height-reserve)/slot.h)*.92;
+    const centerY=top+(height-(slot.h*scale+reserve))/2+slot.h*scale/2;
+    animateView({zoom:scale*canvas.width/state.fitWidth,panX:left+width/2-(bounds.left+bounds.width/2)-(slot.x+slot.w/2-canvas.width/2)*scale,panY:centerY-(bounds.top+bounds.height/2)-(slot.y+slot.h/2-canvas.height/2)*scale});
   }
   const composite=document.createElement('canvas');composite.id='demoComposite';composite.className='atlas-demo-canvas';art.append(composite);
   const maskView=document.createElement('canvas');maskView.id='demoMaskView';maskView.className='atlas-demo-canvas atlas-demo-mask';art.append(maskView);
@@ -44,9 +58,9 @@
       // 动画中只同步视图和标定层；隐藏的逐框菜单在结束后统一定位。
       const viewport=q('#canvasViewport'),width=state.fitWidth*state.zoom,layoutWidth=Math.min(width,canvas.width);viewport.style.width=layoutWidth+'px';viewport.style.transform=`translate(${state.panX}px,${state.panY}px) scale(${width/layoutWidth})`;q('#zoomResetBtn').textContent=Math.round(width/canvas.width*100)+'%';
       const bounds=area.getBoundingClientRect(),board=art.getBoundingClientRect(),annotations=q('#annotationLayer');annotations.style.left=board.left-bounds.left+'px';annotations.style.top=board.top-bounds.top+'px';annotations.style.width=board.width+'px';annotations.style.height=board.height+'px';
-    }else originalApplyView();updateFocusAperture();
+    }else originalApplyView();updateFocusAperture();placeEditorBelow();
   };
-  const originalSyncSlotPosition=syncSlotPosition;syncSlotPosition=function(index){originalSyncSlotPosition(index);updateFocusAperture();};
+  const originalSyncSlotPosition=syncSlotPosition;syncSlotPosition=function(index){originalSyncSlotPosition(index);updateFocusAperture();placeEditorBelow();};
   function stopViewMotion(){cancelAnimationFrame(viewFrame);viewFrame=0;const moving=!!viewMotion;viewMotion=null;area.dataset.demoViewMoving='false';if(moving){originalApplyView();updateFocusAperture();}}
   function clearVisualFocus(){stopViewMotion();focusActive=false;area.classList.remove('demo-focus-active');}
   function enableVisualFocus(){focusActive=true;area.classList.add('demo-focus-active');updateFocusAperture();}
@@ -190,11 +204,11 @@
   async function importAsset(e,isMask){try{const l=ds.layers.find(l=>l.id===importId),f=e.target.files[0];if(!l||!f||ds.run)return;const img=await image(await dataURL(f));if(!((img.width===canvas.width&&img.height===canvas.height)||(img.width===l.box.w&&img.height===l.box.h)))throw Error(`尺寸不匹配：需要 ${canvas.width}×${canvas.height} 整图或 ${l.box.w}×${l.box.h} 局部图`);const p=crop(img,l.box);if(isMask){for(let i=0;i<l.mask.length;i++)l.mask[i]=Math.round((p[i*4]*.2126+p[i*4+1]*.7152+p[i*4+2]*.0722)*p[i*4+3]/255);l.maskKind='导入';ds.mask=true;compose();}else{l.pending=p;preview(l);}render();notify(isMask?'真实蒙版已导入':'真实结果已作为当前图层候选导入，请明确应用');}catch(error){notify(error.message);}finally{e.target.value='';}}
   resultInput.onchange=e=>importAsset(e,false);maskInput.onchange=e=>importAsset(e,true);
   document.addEventListener('atlas-queue-open-job',e=>{if(!String(e.detail?.job?.job_id).startsWith('demo-'))return;e.stopImmediatePropagation();const j=ds.jobs.find(j=>j.job_id===e.detail.job.job_id),l=ds.layers.find(l=>l.id===j?.regions[0]?.id);if(l){ds.selected=l.id;open();renderLayers();preview(l);}},true);
-  document.addEventListener('atlas-document-changed',()=>{clearVisualFocus();sync().catch(e=>notify(e.message));});
+  document.addEventListener('atlas-document-changed',()=>{editorManual=false;editorSlot='';clearVisualFocus();sync().catch(e=>notify(e.message));});
   window.addEventListener('resize',stopViewMotion);
   q('#demoPreset24').addEventListener('click',clearVisualFocus,true);
   q('#protectInput').addEventListener('change',compose);
-  document.addEventListener('slot-selected',()=>{if(!ds.base)return;ds.selected=slots[state.selected]?.id;sync().catch(e=>notify(e.message));});
+  document.addEventListener('slot-selected',()=>{const sid=slots[state.selected]?.id;if(sid!==editorSlot){editorSlot=sid;editorManual=false;}if(!ds.base)return;ds.selected=sid;sync().catch(e=>notify(e.message));});
   // 原页面初始化异步，等待真实文档就绪，不另外创建假 DOM。
   const ready=setInterval(()=>{if(host.getDocument()){clearInterval(ready);sync().catch(e=>notify(e.message));}},100);
   setInterval(()=>{if(ds.run)renderJobs();},250);

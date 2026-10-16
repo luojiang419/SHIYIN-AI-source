@@ -18,3 +18,4 @@
 #canvasArea.demo-focus-active #annotationLayer .hotspot .mask-fill{opacity:0}
 #canvasArea[data-demo-view-moving=true] .hotspot-actions{visibility:hidden!important}
 @media(prefers-reduced-motion:reduce){#demoFocusVeil .focus-piece,#canvasArea #annotationLayer .hotspot,#canvasArea #annotationLayer .hotspot .mask-fill{transition-duration:0ms}}
+/* 编辑器默认居中停靠在选区下方，参数内部滚动。 */#atlasLocalPanel.demo-region-editor{width:var(--demo-editor-width,320px)!important;max-width:var(--demo-editor-width,320px)!important;max-height:var(--demo-editor-max-height,360px)!important}

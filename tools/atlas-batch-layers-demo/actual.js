@@ -98,11 +98,20 @@
     }catch(error){ds.run=null;q('#renderBtn').disabled=false;render();notify(error.message);}
   }
   function cancel(){if(!ds.run)return;ds.run.controller.abort();ds.epoch++;for(const j of ds.jobs)if(['queued','running'].includes(j.status)){j.status='cancelled';j.finished=Date.now();}renderJobs();publish().catch(()=>{});}
-  function open(){ds.open=true;dock.classList.add('open');q('#demoLayersHandle').setAttribute('aria-expanded','true');}
-  function close(){if(ds.pinned)return;ds.open=false;dock.classList.remove('open');q('#demoLayersHandle').setAttribute('aria-expanded','false');}
-  let closeTimer;dock.addEventListener('pointerenter',()=>{clearTimeout(closeTimer);open();});dock.addEventListener('pointerleave',()=>{closeTimer=setTimeout(close,180);});dock.addEventListener('focusin',open);dock.addEventListener('focusout',e=>{if(!dock.contains(e.relatedTarget))close();});q('#demoLayersHandle').onclick=()=>ds.open?close():open();
+  function open(){ds.open=true;dock.classList.add('open');dock.style.zIndex='15';const queue=q('.atlas-queue-dock');if(queue)queue.style.zIndex='14';q('#demoLayersHandle').setAttribute('aria-expanded','true');}
+  function close(){if(ds.pinned||ds.clickOpen)return;ds.open=false;dock.classList.remove('open');q('#demoLayersHandle').setAttribute('aria-expanded','false');}
+  let closeTimer;dock.addEventListener('pointerenter',()=>{clearTimeout(closeTimer);open();});dock.addEventListener('pointerleave',()=>{closeTimer=setTimeout(close,180);});dock.addEventListener('focusin',open);dock.addEventListener('focusout',e=>{if(!dock.contains(e.relatedTarget))close();});q('#demoLayersHandle').onclick=()=>{ds.clickOpen=true;open();};
+  // 当前队列源码原样加载，在演示扩展中增加“点击后持续展开”。
+  const queueDock=q('.atlas-queue-dock'),queueHandle=q('.atlas-queue-handle'),queuePin=q('.atlas-queue-pin');let queueClickOpen=false;
+  queueDock.addEventListener('pointerenter',()=>{queueDock.style.zIndex='15';dock.style.zIndex='14';});
+  const queuePinned=()=>queuePin.getAttribute('aria-pressed')==='true';
+  queueHandle.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();queueClickOpen=true;queueDock.classList.add('open');queueHandle.setAttribute('aria-expanded','true');},true);
+  for(const type of ['pointerleave','focusout'])queueDock.addEventListener(type,e=>{if(queueClickOpen||queuePinned())e.stopImmediatePropagation();},true);
+  new MutationObserver(()=>{if(!queueDock.classList.contains('open'))queueClickOpen=false;}).observe(queueDock,{attributes:true,attributeFilter:['class']});
+  // 点击可操作控件和面板内容不属于空白点击，避免打断编辑。
+  document.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('#demoLayersDock,.atlas-queue-dock,.atlas-queue-preview,.modal,#atlasLocalPanel,button,a,input,select,textarea,label,summary,[role="button"],[contenteditable="true"],.slot-card,.hotspot'))return;clearTimeout(closeTimer);ds.clickOpen=false;close();queueClickOpen=false;if(!queuePinned()){queueDock.classList.remove('open');queueHandle.setAttribute('aria-expanded','false');}},true);
   q('#demoPin').onclick=()=>{ds.pinned=!ds.pinned;dock.classList.toggle('pinned',ds.pinned);q('#demoPin').setAttribute('aria-pressed',String(ds.pinned));q('#demoPin').textContent=ds.pinned?'已固定 ◉':'固定 ♧';if(ds.pinned)open();};
-  q('#demoOpenControls').onclick=()=>{open();q('#demoControls').open=true;};q('#demoGenerate').onclick=()=>generate();q('#demoCancel').onclick=cancel;q('#demoApplyAll').onclick=()=>apply(ds.layers);
+  q('#demoOpenControls').onclick=()=>{ds.clickOpen=true;open();q('#demoControls').open=true;};q('#demoGenerate').onclick=()=>generate();q('#demoCancel').onclick=cancel;q('#demoApplyAll').onclick=()=>apply(ds.layers);
   q('#demoHideAll').onclick=()=>{const visible=ds.layers.some(l=>l.visible);for(const l of ds.layers)l.visible=!visible;q('#demoHideAll').textContent=visible?'全部显示':'全部隐藏';compose();renderLayers();};
   q('#demoPreset24').onclick=async()=>{if(ds.run)return;slots.length=0;const w=canvas.width,h=canvas.height;for(let i=0;i<24;i++){const id=num(i+1);slots.push({id,key:'SLOT_'+id,name:'演示区域 '+id,meta:'scene',x:Math.floor(w*(.045+i%4*.245)),y:Math.floor(h*((Math.floor(i/4)+.13)/6)),w:Math.floor(w*.19),h:Math.floor(h/6*.72),z:i+1,anchor:'中心锚点',ai:{kind:'scene',style:'保持原位设计效果',protected_boxes:[],confidence:1}});}state.selected=0;build();select(0,false);await host.saveDocument();ds.jobs=[];q('#demoControls').open=false;await sync();notify('当前真实页面已载入 24 个可操作标定框，按每六框分组');};
   q('#renderBtn').addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();generate();},true);

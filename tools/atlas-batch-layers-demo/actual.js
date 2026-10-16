@@ -26,7 +26,8 @@
   const workspace=q('#workspace'),inspector=q('.inspector');inspector.id='demoInspector';
   const sidebar=document.createElement('aside');sidebar.id='demoSharedSidebar';sidebar.className='panel';sidebar.setAttribute('aria-label','编辑工具侧栏');sidebar.innerHTML='<section id="demoSidebarBody" hidden><header id="demoSidebarHeader"><b id="demoSidebarTitle"></b><div><button id="demoSidebarPin" class="icon-btn" type="button" aria-label="固定侧栏" aria-pressed="false" title="固定侧栏">固定 ♧</button></div></header><div id="demoSidebarContent"></div></section><nav id="demoSidebarRail" aria-label="右侧工具"></nav>';workspace.append(sidebar);workspace.classList.add('demo-shared-sidebar');
   const sidebarBody=q('#demoSidebarBody'),sidebarContent=q('#demoSidebarContent'),sidebarRail=q('#demoSidebarRail');let sidebarView=null;
-  sidebarContent.append(inspector);inspector.hidden=true;
+  const slotPanel=q('.slot-panel');slotPanel.id='demoSlotsPane';sidebarContent.append(slotPanel,inspector);slotPanel.hidden=true;inspector.hidden=true;
+  const slotsToggle=document.createElement('button');slotsToggle.id='demoSlotsHandle';slotsToggle.className='atlas-layers-handle';slotsToggle.type='button';slotsToggle.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg><small>槽位</small><b id="demoSlotsCount">0</b>';sidebarRail.append(slotsToggle);
   const inspectorToggle=document.createElement('button');inspectorToggle.id='demoInspectorToggle';inspectorToggle.className='atlas-layers-handle atlas-inspector-handle';inspectorToggle.type='button';inspectorToggle.setAttribute('aria-controls',inspector.id);inspectorToggle.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6"/></svg><small>标定<br>属性</small>';sidebarRail.append(inspectorToggle);
   inspectorToggle.addEventListener('pointerdown',e=>e.stopPropagation());inspectorToggle.addEventListener('wheel',e=>e.stopPropagation());
   const inspectorClose=document.createElement('button');inspectorClose.id='demoInspectorClose';inspectorClose.className='icon-btn';inspectorClose.type='button';inspectorClose.textContent='收起 ›';inspectorClose.setAttribute('aria-label','收起右侧面板');q('#demoSidebarHeader>div').append(inspectorClose);
@@ -182,11 +183,15 @@
   }
   function cancel(){if(!ds.run)return;ds.run.controller.abort();ds.epoch++;for(const j of ds.jobs)if(['queued','running'].includes(j.status)){j.status='cancelled';j.finished=Date.now();}renderJobs();publish().catch(()=>{});}
   function open(){setSidebar('layers');}
-  // 复用原DOM与闭包，禁用旧悬浮停靠行为；三个入口只切换同一个侧栏。
+  // 复用原DOM与闭包；槽位、属性、队列、图层只切换同一个侧栏。
   const queueDock=q('.atlas-queue-dock'),queueHandle=q('.atlas-queue-handle'),queuePreview=q('.atlas-queue-preview');
-  const layerHandle=q('#demoLayersHandle'),sidebarButtons={properties:inspectorToggle,queue:queueHandle,layers:layerHandle},sidebarPanes={properties:inspector,queue:queueDock,layers:dock};
+  const layerHandle=q('#demoLayersHandle'),sidebarButtons={slots:slotsToggle,properties:inspectorToggle,queue:queueHandle,layers:layerHandle},sidebarPanes={slots:slotPanel,properties:inspector,queue:queueDock,layers:dock};
   sidebarContent.append(queueDock);queueDock.append(queuePreview);sidebarRail.append(queueHandle,layerHandle);
-  const sidebarTitles={properties:'标定属性',queue:'生成队列',layers:'图层'};
+  const sidebarTitles={slots:'编号槽位',properties:'标定属性',queue:'生成队列',layers:'图层'};
+  // 原流程按钮在目标捕获阶段终止后续监听，提前于它路由到槽位栏。
+  document.addEventListener('click',e=>{const step=e.target.closest('.flow-step');if(step&&['2','3'].includes(step.dataset.flow))setSidebar('slots');},true);
+  const updateSlotCount=()=>{const count=Object.keys(state.files).length;q('#demoSlotsCount').textContent=count+'/'+slots.length;};
+  new MutationObserver(updateSlotCount).observe(q('#slotList'),{childList:true,subtree:true,attributes:true,attributeFilter:['class']});updateSlotCount();
   for(const [view,button] of Object.entries(sidebarButtons)){
     button.title=sidebarTitles[view];button.setAttribute('aria-controls',sidebarPanes[view].id);button.setAttribute('aria-label',sidebarTitles[view]);
     button.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();setSidebar(view,{toggle:true});},true);

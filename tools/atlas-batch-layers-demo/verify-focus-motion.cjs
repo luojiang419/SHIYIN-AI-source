@@ -8,7 +8,7 @@ const output=path.resolve(__dirname,'../../.codex-artifacts/atlas-batch-layers-d
     const page=await browser.newPage({viewport:{width:1920,height:1080}}),errors=[];
     page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:8948/');await page.waitForFunction(()=>window.AtlasBatchDemo?.snapshot().layers.length===9);
-    await page.locator('#layoutLeftBtn').click();await page.waitForTimeout(200);
+    await page.locator('#demoSlotsHandle').click();await page.waitForTimeout(200);
     const originalPixels=await page.locator('#demoComposite').evaluate(c=>c.toDataURL());
     await page.evaluate(()=>{
       window.__cameraEvents=[];

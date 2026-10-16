@@ -8,7 +8,7 @@ const output=path.resolve(__dirname,'../../.codex-artifacts/atlas-batch-layers-d
     const page=await browser.newPage({viewport:{width:1920,height:1080}}),errors=[];page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:8948/');await page.waitForFunction(()=>window.AtlasBatchDemo?.snapshot().layers.length===9);
     const check=async index=>{
-      await page.locator('.slot-card').nth(index).locator('.slot-copy').click();await page.locator('#atlasLocalPanel').waitFor({state:'visible'});
+      if(!await page.locator('#demoSlotsPane').isVisible())await page.locator('#demoSlotsHandle').click();await page.locator('.slot-card').nth(index).locator('.slot-copy').click();await page.locator('#atlasLocalPanel').waitFor({state:'visible'});
       await page.waitForFunction(index=>{
         const area=document.querySelector('#canvasArea'),editor=document.querySelector('#atlasLocalPanel'),target=document.querySelectorAll('.hotspot')[index];
         if(area.dataset.demoViewMoving!=='false'||!target||editor.hidden)return false;
@@ -22,10 +22,10 @@ const output=path.resolve(__dirname,'../../.codex-artifacts/atlas-batch-layers-d
     };
     const checks=[];
     for(const mode of ['left','bottom']){
-      await page.locator(mode==='left'?'#layoutLeftBtn':'#layoutBottomBtn').click();await page.waitForTimeout(200);
+      await page.evaluate(mode=>setLayout(mode,false),mode);await page.waitForTimeout(200);
       for(const index of [0,1,4,5,6,8])checks.push({mode,...await check(index)});
     }
-    await page.locator('#layoutLeftBtn').click();await page.waitForTimeout(200);await check(4);
+    await check(4);
     await page.locator('#atlasLocalPrompt').fill('参数展开与收起后保留编辑内容');
     await page.locator('#atlasLocalParams').click();await page.waitForFunction(()=>document.querySelector('#canvasArea').dataset.demoViewMoving==='true');await page.waitForFunction(()=>document.querySelector('#canvasArea').dataset.demoViewMoving==='false');
     const expanded=await page.evaluate(()=>{const p=document.querySelector('#atlasLocalPanel').getBoundingClientRect(),t=document.querySelector('.hotspot.active').getBoundingClientRect(),a=document.querySelector('#canvasArea').getBoundingClientRect();return{gap:p.top-t.bottom,bottom:p.bottom,limit:a.bottom-58};});
@@ -37,7 +37,7 @@ const output=path.resolve(__dirname,'../../.codex-artifacts/atlas-batch-layers-d
     await page.mouse.move(header.x+100,header.y+8);await page.mouse.down();await page.mouse.move(header.x+150,header.y-25,{steps:5});await page.mouse.up();
     assert.notEqual((await page.locator('#atlasLocalPanel').boundingBox()).x,before.x);await check(1);
     await page.screenshot({path:path.join(output,'editor-below-selection.png')});
-    await page.setViewportSize({width:1050,height:820});await page.locator('#layoutBottomBtn').click();await page.waitForTimeout(200);await check(0);await check(5);
+    await page.setViewportSize({width:1050,height:820});await page.waitForTimeout(200);await check(0);await check(5);
     const reference=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=8;const x=c.getContext('2d');x.fillStyle='#98a88a';x.fillRect(0,0,8,8);return c.toDataURL().split(',')[1];}),'base64');
     await page.locator('#atlasLocalPanel input[type=file]').setInputFiles(Array.from({length:6},(_,i)=>({name:`reference-${i}.png`,mimeType:'image/png',buffer:reference})));
     await page.waitForFunction(()=>document.querySelector('#atlasLocalAdd span').textContent==='6/6');

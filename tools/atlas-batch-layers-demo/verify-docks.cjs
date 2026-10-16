@@ -9,7 +9,7 @@ const path=require('node:path');
     page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:8948/');await page.waitForFunction(()=>window.AtlasBatchDemo?.snapshot().layers.length===9);
     const sidebar=page.locator('#demoSharedSidebar'),body=page.locator('#demoSidebarBody');
-    const cases=[{view:'properties',handle:'#demoInspectorToggle',pane:'#demoInspector'},
+    const cases=[{view:'slots',handle:'#demoSlotsHandle',pane:'#demoSlotsPane'},{view:'properties',handle:'#demoInspectorToggle',pane:'#demoInspector'},
       {view:'queue',handle:'.atlas-queue-handle',pane:'.atlas-queue-dock'},
       {view:'layers',handle:'#demoLayersHandle',pane:'#demoLayersDock'}];
     const layoutFrame=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -21,7 +21,8 @@ const path=require('node:path');
     for(const size of [{width:1560,height:1050},{width:1050,height:820}]){
       await page.setViewportSize(size);
       for(const layout of ['left','bottom']){
-        await page.locator(layout==='left'?'#layoutLeftBtn':'#layoutBottomBtn').click();await page.waitForTimeout(200);
+        // 兼容旧版保存的left/bottom偏好；位置开关不再展示。
+        await page.evaluate(layout=>setLayout(layout,false),layout);await page.waitForTimeout(200);
         let reference;
         for(const item of cases){const outline=await glow(item);reference??=outline;assert.deepEqual(outline,reference);assert.equal(await body.isVisible(),false);}
         for(const item of cases){await page.locator(item.handle).click();await layoutFrame();await verifyPane(item);for(const other of cases)await glow(other);assert.equal(await sidebar.getAttribute('data-view'),item.view);}
@@ -39,7 +40,7 @@ const path=require('node:path');
     await page.locator('#demoSidebarPin').click();await page.keyboard.press('Escape');assert.equal(await body.isVisible(),false);
     // 原任务预览也留在队列侧栏里；API程序化展示走统一入口。
     await page.evaluate(()=>{AtlasGenerationQueue.upsert({job_id:'sidebar-check',status:'succeeded',created_at:Date.now()/1000,groups:[{slot_ids:['SLOT_01']}],output_url:'/reference.jpg'});AtlasGenerationQueue.show('sidebar-check');});
-    await layoutFrame();await verifyPane(cases[1]);assert.equal(await page.locator('#demoSharedSidebar .atlas-queue-preview.show').isVisible(),true);
+    await layoutFrame();await verifyPane(cases.find(c=>c.view==='queue'));assert.equal(await page.locator('#demoSharedSidebar .atlas-queue-preview.show').isVisible(),true);
     const preview=await page.locator('.atlas-queue-preview').boundingBox(),side=await sidebar.boundingBox();assert.ok(preview.x>=side.x&&preview.x+preview.width<=side.x+side.width);
     await page.keyboard.press('Escape');assert.equal(await body.isVisible(),true);assert.equal(await page.locator('.atlas-queue-preview').isVisible(),false);await page.keyboard.press('Escape');assert.equal(await body.isVisible(),false);
     await page.locator('#demoLayersHandle').focus();await page.keyboard.press('Space');assert.equal(await sidebar.getAttribute('data-view'),'layers');await page.keyboard.press('ArrowUp');assert.equal(await page.locator('.atlas-queue-handle').evaluate(el=>el===document.activeElement),true);

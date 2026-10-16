@@ -30,7 +30,7 @@ fs.mkdirSync(out,{recursive:true});
     const order=(await snapshot()).layers.map(l=>l.id);
     const pixels=()=>page.locator('#demoComposite').evaluate(c=>Array.from(c.getContext('2d').getImageData(0,0,c.width,c.height).data));
     const original=await pixels();
-    await page.locator('#renderBtn').click();
+    await page.locator('#demoSlotsHandle').click();await page.locator('#renderBtn').click();
     await page.waitForFunction(()=>AtlasBatchDemo.snapshot().jobs.filter(j=>j.status==='running').length>=2);
     await page.waitForFunction(()=>!AtlasBatchDemo.snapshot().running&&AtlasBatchDemo.snapshot().jobs.length===4);
     let jobs=(await snapshot()).jobs;assert.equal(jobs.filter(j=>j.status==='failed').length,1);
@@ -72,17 +72,17 @@ fs.mkdirSync(out,{recursive:true});
     await page.locator('#demoControls').evaluate(el=>el.open=false);await page.screenshot({path:path.join(out,'desktop.png')});
     // 取消时限制两并发，确认另两组未被启动，并能开始下一批。
     await page.locator('#demoOpenControls').click();await page.locator('#demoFailSecond').uncheck();await page.locator('#demoConcurrency').selectOption('2');await page.locator('#demoPreset24').click();
-    await page.waitForFunction(()=>AtlasBatchDemo.snapshot().jobs.length===0);await page.locator('#renderBtn').click();await page.waitForFunction(()=>AtlasBatchDemo.snapshot().jobs.filter(j=>j.status==='running').length===2);
+    await page.waitForFunction(()=>AtlasBatchDemo.snapshot().jobs.length===0);await page.locator('#demoSlotsHandle').click();await page.locator('#renderBtn').click();await page.waitForFunction(()=>AtlasBatchDemo.snapshot().jobs.filter(j=>j.status==='running').length===2);
     await page.locator('#demoCancel').click();await page.waitForFunction(()=>!AtlasBatchDemo.snapshot().running);assert.ok((await snapshot()).jobs.every(j=>j.status==='cancelled'));
     assert.ok((await snapshot()).layers.every(l=>!l.pending));
-    await page.locator('#renderBtn').click();await page.waitForFunction(()=>!AtlasBatchDemo.snapshot().running&&AtlasBatchDemo.snapshot().jobs.every(j=>j.status==='ready'));
+    await page.locator('#demoSlotsHandle').click();await page.locator('#renderBtn').click();await page.waitForFunction(()=>!AtlasBatchDemo.snapshot().running&&AtlasBatchDemo.snapshot().jobs.every(j=>j.status==='ready'));
     assert.equal((await snapshot()).layers.filter(l=>l.pending).length,24);
     // 真正的局部面板上传六参考；下次生成必须把此框单独成组。
     await page.evaluate(()=>window.atlasLocalEditor.open('SLOT_01',350,180));await page.locator('#atlasLocalPanel').waitFor({state:'visible'});
     const tiny=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=8;return c.toDataURL().split(',')[1];}),'base64');
     await page.locator('#atlasLocalPanel input[type=file]').setInputFiles(Array.from({length:6},(_,i)=>({name:`ref-${i}.png`,mimeType:'image/png',buffer:tiny})));
     await page.waitForFunction(()=>document.querySelector('#atlasLocalAdd span').textContent==='6/6');
-    await page.locator('#atlasLocalClose').click();await page.locator('#renderBtn').click();
+    await page.locator('#atlasLocalClose').click();await page.locator('#demoSlotsHandle').click();await page.locator('#renderBtn').click();
     await page.waitForFunction(()=>!AtlasBatchDemo.snapshot().running&&AtlasBatchDemo.snapshot().jobs.length===5);
     assert.deepEqual((await snapshot()).jobs[0].regions,['01']);
     // 实际响应内容证明是源码原样加载；网络出口全部限制到本机。

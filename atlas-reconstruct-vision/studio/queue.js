@@ -36,8 +36,8 @@
   const dock = document.createElement('div');
   dock.className = 'atlas-queue-dock';
   dock.id = 'atlasQueueDock';
-  dock.setAttribute('aria-label', '生成队列停靠区');
-  dock.innerHTML = '<div class="atlas-queue-panel"><div class="atlas-queue-head"><b>生成队列</b><button class="atlas-queue-pin" type="button" aria-label="固定展开" aria-pressed="false" title="固定展开"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2H6v-2l4-4-1-6Z M12 15v6"/></svg></button><span class="atlas-queue-count">0</span></div><div class="atlas-queue-list"></div><div class="atlas-queue-footer">点击任务快速查看</div><div class="atlas-queue-error" hidden></div></div><button class="atlas-queue-handle" type="button" aria-label="展开生成队列" aria-expanded="false"><span class="atlas-queue-symbol" aria-hidden="true">▣</span><span class="atlas-queue-handle-count">0</span></button>';
+  dock.setAttribute('aria-label', '生成版本停靠区');
+  dock.innerHTML = '<div class="atlas-queue-panel"><div class="atlas-queue-head"><b>生成版本</b><button class="atlas-queue-pin" type="button" aria-label="固定展开" aria-pressed="false" title="固定展开"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2H6v-2l4-4-1-6Z M12 15v6"/></svg></button><span class="atlas-queue-count">0</span></div><div class="atlas-queue-list"></div><div class="atlas-queue-footer">点击任务快速查看</div><div class="atlas-queue-error" hidden></div></div><button class="atlas-queue-handle" type="button" aria-label="展开生成版本" aria-expanded="false"><span class="atlas-queue-symbol" aria-hidden="true">▣</span><span class="atlas-queue-handle-count">0</span></button>';
   const preview = document.createElement('div');
   preview.className = 'atlas-queue-preview';
   preview.id = 'atlasQueuePreview';
@@ -86,7 +86,7 @@
   }
   function visibleJobs() {
     return [...jobs.values(), ...localJobs.values()].filter(job => !job.trashed_at && job.status !== 'prepared')
-      .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0)).slice(0, 8);
+      .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0)).slice(0, 240);
   }
   function signature() {
     return JSON.stringify(visibleJobs().map(job => [job.job_id, job.status, job.output_url, job.original_url, job.annotated_url, job.trashed_at, job.created_at, job.applied, job.stale, job.error, job.phase, (job.groups || []).map(group => group.slot_ids)]));
@@ -112,7 +112,7 @@
     count.textContent = handleCount.textContent = String(visible.length);
     const runningCount = visible.filter(isRunning).length;
     dock.classList.toggle('has-running', runningCount > 0);
-    handle.setAttribute('aria-label', `展开生成队列：${visible.length} 个任务，${runningCount} 个生成中`);
+    handle.setAttribute('aria-label', `展开生成版本：${visible.length} 个任务，${runningCount} 个生成中`);
     list.replaceChildren();
     if (!visible.length) {
       const empty = document.createElement('div');
@@ -147,9 +147,19 @@
     }
     if (selectedId && lookup(selectedId) && isRunning(lookup(selectedId))) previewStatus.textContent = status(lookup(selectedId));
   }
-  function upsert(job) {
+  function storeJob(job) {
     if (!job?.job_id) return;
-    jobs.set(job.job_id, job);
+    if(job.document_id&&job.slot_snapshots&&job.groups?.length){
+      jobs.delete(job.job_id);
+      for(const [index,group] of job.groups.entries())jobs.set(job.job_id+'--'+group.group_id,{
+        ...job,job_id:job.job_id+'--'+group.group_id,parent_job_id:job.job_id,
+        groups:[group],status:group.status==='prepared'&&job.status==='running'?'queued':group.status,
+        output_url:group.output_url,created_at:job.created_at+index/100000,error:group.error,
+      });
+    }else jobs.set(job.job_id, job);
+  }
+  function upsert(job) {
+    storeJob(job);
     if (signature() !== lastSignature) render();
     else updateTimes();
   }
@@ -165,7 +175,7 @@
       const records = await response.json();
       if (!Array.isArray(records)) throw new Error('任务列表格式无效');
       jobs.clear();
-      for (const job of records) if (job?.job_id) jobs.set(job.job_id, job);
+      for (const job of records) storeJob(job);
       if (local) { localJobs.clear(); for (const job of local) localJobs.set(job.job_id, job); }
       errorNote.hidden = true;
       if (signature() !== lastSignature) render();

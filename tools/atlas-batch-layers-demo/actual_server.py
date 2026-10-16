@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 import argparse
 import sys
 import json
+import re
 from local_generator import generate_image, DemoFailure
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +68,9 @@ ai_provider.configure_runtime(generate=blocked, analyze=blocked, credential=lamb
 @app.get('/')
 def index():
     source = (ROOT / 'static/atlas/index.html').read_text(encoding='utf-8')
+    # 正式接入后仍保留隔离演示入口，避免同时加载两套工作区扩展。
+    source = re.sub(r'<link rel="stylesheet" href="(?:workspace|sidebar|versions|library-motion)\.css[^\"]*">', '', source)
+    source = re.sub(r'<script src="(?:layers|versions|workspace|library-motion)\.js[^\"]*"></script>', '', source)
     source = source.replace('</head>', '<link rel="stylesheet" href="/demo/actual.css"><link rel="stylesheet" href="/demo/sidebar.css"><link rel="stylesheet" href="/demo/versions.css"><link rel="stylesheet" href="/demo/library-motion.css"></head>')
     source = source.replace('</body>', '<script src="/demo/core.js"></script><script src="/demo/versions.js"></script><script src="/demo/actual.js"></script><script src="/demo/library-motion.js"></script></body>')
     return HTMLResponse(source, headers={'Cache-Control':'no-store'})

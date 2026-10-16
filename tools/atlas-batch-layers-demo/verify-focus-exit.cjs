@@ -12,7 +12,7 @@ const path=require('node:path');
     const camera=()=>page.evaluate(()=>[state.zoom,state.panX,state.panY]);
     const active=()=>area.evaluate(el=>el.classList.contains('demo-focus-active'));
     const settle=()=>page.waitForFunction(()=>document.querySelector('#canvasArea').dataset.demoViewMoving==='false');
-    const focus=async index=>{if(!await page.locator('#demoSlotsPane').isVisible())await page.locator('#demoSlotsHandle').click();await page.locator('.slot-card').nth(index).locator('.slot-copy').click();await panel.waitFor({state:'visible'});await settle();};
+    const focus=async index=>{if(await page.locator('#demoSlotsHandle').getAttribute('aria-expanded')!=='true')await page.locator('#demoSlotsHandle').click();await page.locator('.slot-card').nth(index).locator('.slot-copy').click();await panel.waitFor({state:'visible'});await settle();};
     const blank=async()=>{const b=await area.boundingBox();await page.mouse.click(b.x+14,b.y+b.height/2);};
     const done=async()=>{await settle();await panel.waitFor({state:'hidden'});await page.waitForFunction(()=>getComputedStyle(document.querySelector('#demoFocusVeil .focus-piece')).opacity==='0');assert.deepEqual(await camera(),[1,0,0]);assert.equal(await active(),false);};
     await focus(4);

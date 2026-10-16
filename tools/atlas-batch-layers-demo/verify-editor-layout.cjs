@@ -8,7 +8,7 @@ const output=path.resolve(__dirname,'../../.codex-artifacts/atlas-batch-layers-d
     const page=await browser.newPage({viewport:{width:1920,height:1080}}),errors=[];page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:8948/');await page.waitForFunction(()=>window.AtlasBatchDemo?.snapshot().layers.length===9);
     const check=async index=>{
-      if(!await page.locator('#demoSlotsPane').isVisible())await page.locator('#demoSlotsHandle').click();await page.locator('.slot-card').nth(index).locator('.slot-copy').click();await page.locator('#atlasLocalPanel').waitFor({state:'visible'});
+      if(await page.locator('#demoSlotsHandle').getAttribute('aria-expanded')!=='true')await page.locator('#demoSlotsHandle').click();await page.locator('.slot-card').nth(index).locator('.slot-copy').click();await page.locator('#atlasLocalPanel').waitFor({state:'visible'});
       await page.waitForFunction(index=>{
         const area=document.querySelector('#canvasArea'),editor=document.querySelector('#atlasLocalPanel'),target=document.querySelectorAll('.hotspot')[index];
         if(area.dataset.demoViewMoving!=='false'||!target||editor.hidden)return false;

@@ -203,13 +203,22 @@
     button.addEventListener('keydown',e=>{if(e.code==='Space')e.stopPropagation();if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;e.preventDefault();const buttons=Object.values(sidebarButtons),index=buttons.indexOf(button),next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length;buttons[next].focus();});
   }
   for(const type of ['pointerenter','pointerleave','focusin','focusout'])queueDock.addEventListener(type,e=>e.stopImmediatePropagation(),true);
+  let sidebarFrame=0,sidebarMotion=null,sidebarFade=null,sidebarContentFade=null;
+  function animateSidebar(){
+    cancelAnimationFrame(sidebarFrame);const from=sidebar.getBoundingClientRect().width,target=sidebarView?parseFloat(getComputedStyle(workspace).getPropertyValue('--demo-sidebar-open-width')):50,duration=reducedMotion.matches?0:580,start=performance.now(),motion={};sidebarMotion=motion;sidebar.dataset.moving='true';
+    const tick=now=>{if(sidebarMotion!==motion)return;const t=duration?Math.min(1,(now-start)/duration):1;workspace.style.setProperty('--demo-sidebar-width',(from+(target-from)*bezierEase(t))+'px');applyView();if(t<1){sidebarFrame=requestAnimationFrame(tick);return;}sidebarMotion=null;sidebar.dataset.moving='false';workspace.style.removeProperty('--demo-sidebar-width');if(!sidebarView){sidebarBody.hidden=true;for(const pane of Object.values(sidebarPanes)){pane.hidden=true;pane.classList.remove('open');}}if(!focusExiting&&!area.classList.contains('demo-version-mode')){if(focusActive)fitSlotFromCard(state.selected);else fitView(false);}};
+    if(duration)sidebarFrame=requestAnimationFrame(tick);else tick(start);
+  }
   function setSidebar(view,{toggle=false}={}){
-    if(toggle&&sidebarView===view)view=null;const resized=!!sidebarView!==!!view;sidebarView=view;ds.open=view==='layers';
+    if(toggle&&sidebarView===view)view=null;const previous=sidebarView,resized=!!previous!==!!view,wasHidden=sidebarBody.hidden,bodyStyle=getComputedStyle(sidebarBody),opacity=wasHidden?'0':bodyStyle.opacity,transform=wasHidden?'translateX(14px)':bodyStyle.transform;
+    // 在切换布局目标前保留当前宽度，反向点击也能从当前帧接续。
+    if(resized)workspace.style.setProperty('--demo-sidebar-width',sidebar.getBoundingClientRect().width+'px');sidebarView=view;ds.open=view==='layers';
     if(view!=='queue'&&queuePreview.classList.contains('show'))queuePreview.querySelector('.atlas-queue-close').click();
-    sidebar.dataset.view=view||'';workspace.classList.toggle('demo-sidebar-open',!!view);sidebarBody.hidden=!view;
-    for(const [key,pane] of Object.entries(sidebarPanes)){pane.hidden=key!==view;pane.classList.toggle('open',key===view);const button=sidebarButtons[key];button.setAttribute('aria-expanded',String(key===view));button.setAttribute('aria-pressed',String(key===view));}
-    q('#demoSidebarTitle').textContent=sidebarTitles[view]||'';
-    if(resized)requestAnimationFrame(()=>{if(focusExiting)return;if(focusActive)fitSlotFromCard(state.selected);else fitView(false);});
+    sidebar.dataset.view=view||'';workspace.classList.toggle('demo-sidebar-open',!!view);if(view)sidebarBody.hidden=false;
+    for(const [key,pane] of Object.entries(sidebarPanes)){if(view||wasHidden){pane.hidden=key!==view;pane.classList.toggle('open',key===view);}const button=sidebarButtons[key];button.setAttribute('aria-expanded',String(key===view));button.setAttribute('aria-pressed',String(key===view));}
+    if(view)q('#demoSidebarTitle').textContent=sidebarTitles[view];
+    if(resized){sidebarFade?.cancel();sidebarFade=sidebarBody.animate([{opacity,transform},{opacity:view?1:0,transform:view?'translateX(0)':'translateX(14px)'}],{duration:reducedMotion.matches?0:580,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'});sidebarBody.style.pointerEvents=view?'':'none';animateSidebar();}
+    else if(view&&previous!==view){sidebarContentFade?.cancel();sidebarContentFade=sidebarContent.animate([{opacity:0,transform:'translateX(10px)'},{opacity:1,transform:'translateX(0)'}],{duration:reducedMotion.matches?0:360,easing:'cubic-bezier(.22,1,.36,1)'});}
   }
   const nativeQueueShow=window.AtlasGenerationQueue.show;window.AtlasGenerationQueue.show=function(...args){nativeQueueShow.apply(this,args);if(queuePreview.classList.contains('show'))setSidebar('queue');};
   setSidebar(null);

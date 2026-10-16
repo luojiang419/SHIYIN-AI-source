@@ -14,8 +14,8 @@ const path=require('node:path');
       for(const preference of ['left','bottom']){
         await page.evaluate(mode=>setLayout(mode,false),preference);await page.waitForTimeout(50);
         for(const expanded of [false,true]){
-          if(await page.locator('#demoSlotsPane').isVisible()!==expanded)await page.locator('#demoSlotsHandle').click();
-          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+          if((await page.locator('#demoSlotsHandle').getAttribute('aria-expanded')==='true')!==expanded)await page.locator('#demoSlotsHandle').click();
+          await page.waitForFunction(()=>document.querySelector('#demoSharedSidebar').dataset.moving!=='true');await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
           const g=await page.evaluate(()=>{const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return{x:r.x,right:r.right,bottom:r.bottom,height:r.height}};return{workspace:rect('#workspace'),canvas:rect('#canvasArea'),sidebar:rect('#demoSharedSidebar'),directSlotPanels:document.querySelectorAll('#workspace>.slot-panel').length};});
           assert.equal(g.directSlotPanels,0);assert.ok(g.canvas.x<=16);assert.ok(g.canvas.bottom>=g.workspace.bottom-16);assert.ok(g.sidebar.x>=g.canvas.right+8);assert.ok(g.canvas.height>size.height*.65);
           frames.push({size,preference,expanded,canvasWidth:Math.round(g.canvas.right-g.canvas.x),canvasHeight:Math.round(g.canvas.height)});

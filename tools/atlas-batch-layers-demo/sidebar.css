@@ -1,12 +1,12 @@
 /* 隔离演示：槽位及编辑工具共用真实右侧栏，不覆盖画布。 */
-#workspace.demo-shared-sidebar{--demo-sidebar-width:50px;grid-template-columns:minmax(0,1fr) var(--demo-sidebar-width);grid-template-areas:"canvas tools";grid-template-rows:minmax(0,1fr);min-height:0}
-#workspace.demo-shared-sidebar.demo-sidebar-open{--demo-sidebar-width:344px}
+#workspace.demo-shared-sidebar{--demo-sidebar-open-width:344px;--demo-sidebar-width:50px;grid-template-columns:minmax(0,1fr) var(--demo-sidebar-width);grid-template-areas:"canvas tools";grid-template-rows:minmax(0,1fr);min-height:0}
+#workspace.demo-shared-sidebar.demo-sidebar-open{--demo-sidebar-width:var(--demo-sidebar-open-width)}
 #workspace.demo-shared-sidebar.bottom-mode{grid-template-columns:minmax(0,1fr) var(--demo-sidebar-width);grid-template-rows:minmax(0,1fr);grid-template-areas:"canvas tools"}
 #workspace.demo-shared-sidebar>.canvas-panel{height:auto;min-height:0}
 #workspace.demo-shared-sidebar .layout-switch{display:none}
 #demoSharedSidebar{grid-area:tools;display:grid;grid-template-columns:minmax(0,1fr) 48px;min-width:0;min-height:0;height:100%;overflow:hidden;background:var(--sy-panel)}
-#demoSidebarRail{grid-column:2;grid-row:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px 0;min-height:0;overflow:auto;background:var(--sy-panel)}
-#demoSidebarBody{grid-column:1;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border-right:1px solid var(--sy-line)}
+#demoSidebarRail{grid-column:2;grid-row:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px 0;min-height:0;overflow:auto;background:var(--sy-panel);position:relative;z-index:1}
+#demoSidebarBody{grid-column:1;grid-row:1;display:flex;flex-direction:column;min-width:0;width:calc(var(--demo-sidebar-open-width) - 50px);min-height:0;overflow:hidden;border-right:1px solid var(--sy-line)}
 #demoSharedSidebar [hidden]{display:none!important}
 #demoSidebarHeader{height:52px;flex:0 0 52px;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 10px;border-bottom:1px solid var(--sy-line)}
 #demoSidebarHeader>b{font-size:12px;white-space:nowrap}#demoSidebarHeader>div{display:flex;gap:5px}#demoSidebarHeader button{font-size:10px;height:28px;padding:0 7px;white-space:nowrap}
@@ -48,5 +48,5 @@
 #demoSharedSidebar .atlas-queue-preview-card{width:100%;max-height:none;box-shadow:none;flex-shrink:0}
 #demoSharedSidebar .atlas-queue-preview-image{height:170px;min-height:80px;flex:none}
 #demoSharedSidebar .atlas-queue-preview-image img{max-height:170px}
-@media(max-width:1200px){#workspace.demo-shared-sidebar.demo-sidebar-open{--demo-sidebar-width:324px}}
-@media(max-width:820px){#workspace.demo-shared-sidebar,#workspace.demo-shared-sidebar.bottom-mode{display:grid;min-height:600px;height:calc(100vh - 90px);grid-template-columns:minmax(0,1fr) var(--demo-sidebar-width);grid-template-rows:minmax(0,1fr);grid-template-areas:"canvas tools";overflow:hidden}#workspace.demo-shared-sidebar .canvas-panel{margin:0;min-height:0;height:auto}#workspace.demo-shared-sidebar.demo-sidebar-open{--demo-sidebar-width:300px}#workspace.demo-shared-sidebar .canvas-area{min-height:0}#demoSharedSidebar{margin:0}}
+@media(max-width:1200px){#workspace.demo-shared-sidebar{--demo-sidebar-open-width:324px}}
+@media(max-width:820px){#workspace.demo-shared-sidebar,#workspace.demo-shared-sidebar.bottom-mode{--demo-sidebar-open-width:300px;display:grid;min-height:600px;height:calc(100vh - 90px);grid-template-columns:minmax(0,1fr) var(--demo-sidebar-width);grid-template-rows:minmax(0,1fr);grid-template-areas:"canvas tools";overflow:hidden}#workspace.demo-shared-sidebar .canvas-panel{margin:0;min-height:0;height:auto}#workspace.demo-shared-sidebar .canvas-area{min-height:0}#demoSharedSidebar{margin:0}}

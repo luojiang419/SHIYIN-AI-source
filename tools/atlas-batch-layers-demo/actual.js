@@ -14,6 +14,19 @@
   function setInspectorExpanded(expanded){inspector.hidden=!expanded;workspace.classList.toggle('demo-inspector-collapsed',!expanded);inspectorToggle.setAttribute('aria-expanded',String(expanded));inspectorToggle.textContent=expanded?'标定属性 ‹':'标定属性 ›';inspectorToggle.title=expanded?'收起标定属性':'展开标定属性';requestAnimationFrame(()=>fitView(false));}
   inspectorToggle.onclick=()=>setInspectorExpanded(inspector.hidden);inspectorClose.onclick=()=>{setInspectorExpanded(false);inspectorToggle.focus();};setInspectorExpanded(false);
   for(const button of [inspectorToggle,inspectorClose])button.addEventListener('keydown',e=>{if(e.code==='Space')e.stopPropagation();});
+  function fitSlotFromCard(index){
+    const slot=slots[index];if(!slot||!state.fitWidth||!slot.w||!slot.h)return;
+    const bounds=area.getBoundingClientRect();let right=bounds.right-68;
+    for(const selector of ['.atlas-layers-dock.pinned .atlas-layers-panel','.atlas-queue-dock:has(.atlas-queue-pin[aria-pressed="true"]) .atlas-queue-panel']){const panel=q(selector);if(panel&&panel.getBoundingClientRect().width)right=Math.min(right,panel.getBoundingClientRect().left-20);}
+    const left=bounds.left+32,top=bounds.top+44,bottom=bounds.bottom-58;
+    const width=Math.max(1,right-left),height=Math.max(1,bottom-top),scale=Math.min(8,width/slot.w,height/slot.h)*.92;
+    state.zoom=scale*canvas.width/state.fitWidth;applyView();
+    const board=art.getBoundingClientRect(),x=board.left+(slot.x+slot.w/2)/canvas.width*board.width,y=board.top+(slot.y+slot.h/2)/canvas.height*board.height;
+    state.panX+=left+width/2-x;state.panY+=top+height/2-y;applyView();
+  }
+  // 原卡片先完成选中与状态同步，再按目标框尺寸适配视图；容器委托兼容重建卡片。
+  q('#slotList').addEventListener('click',e=>{const card=e.target.closest('.slot-card');if(card&&!e.target.closest('button,input,select,textarea,a'))fitSlotFromCard(Number(card.dataset.index));});
+  q('#slotList').addEventListener('keydown',e=>{const card=e.target.closest('.slot-card');if(card&&e.target===card&&['Enter',' '].includes(e.key))fitSlotFromCard(Number(card.dataset.index));});
   const composite=document.createElement('canvas');composite.id='demoComposite';composite.className='atlas-demo-canvas';art.append(composite);
   const maskView=document.createElement('canvas');maskView.id='demoMaskView';maskView.className='atlas-demo-canvas atlas-demo-mask';art.append(maskView);
   const banner=document.createElement('span');banner.className='atlas-demo-tag';banner.innerHTML='<button id="demoOpenControls">当前真实页面 · 分组图层演示</button>';

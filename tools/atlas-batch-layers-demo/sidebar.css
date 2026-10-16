@@ -33,9 +33,12 @@
 #demoSlotsPane .slot-tools{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto;flex:0 0 auto;gap:7px;padding:10px;border-left:0;border-bottom:1px solid var(--sy-line)}
 #demoSlotsPane .slot-tools .btn,#demoSlotsPane .slot-tools #historyBtn{width:100%;height:38px;max-width:100%;padding:0 6px;font-size:11px;box-shadow:none}
 #demoSlotsPane #slotList{display:grid;grid-template-columns:minmax(0,1fr);flex:1;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;gap:7px;align-content:start;align-items:stretch;padding:9px}
-#demoSlotsPane .slot-card{width:100%;min-width:0;height:auto;grid-template-columns:42px minmax(0,1fr) 64px;gap:7px;padding:7px}
+#demoSlotsPane .slot-card{width:100%;min-width:0;height:auto;grid-template-columns:42px minmax(0,1fr) 58px 24px;gap:7px;padding:7px}
 #demoSlotsPane .slot-copy span{white-space:normal;font-size:9px;line-height:1.35}
 #demoSlotsPane .slot-upload{height:34px}
+#demoSlotsPane .slot-delete{position:static;inset:auto;grid-column:4;display:grid;place-items:center;width:24px;height:34px;padding:0;border:1px solid var(--sy-line-strong);border-radius:6px;background:var(--sy-control);color:var(--sy-muted);cursor:pointer}
+#demoSlotsPane .slot-delete:hover,#demoSlotsPane .slot-delete:focus-visible{background:var(--sy-panel);color:var(--sy-text);outline:2px solid var(--sy-accent);outline-offset:1px}
+#demoSlotsPane .slot-status{pointer-events:none}
 #demoSharedSidebar #demoSlotsHandle b{font-size:8px;white-space:nowrap}
 #demoSharedSidebar .atlas-queue-preview{position:static;inset:auto;transform:none;display:none;flex:0 1 auto;width:100%;height:auto;max-height:45%;padding:8px;overflow:auto;opacity:1;visibility:visible;pointer-events:auto}
 #demoSharedSidebar .atlas-queue-preview.show{display:flex}

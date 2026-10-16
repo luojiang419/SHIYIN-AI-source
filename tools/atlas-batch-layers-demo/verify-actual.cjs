@@ -60,6 +60,7 @@ fs.mkdirSync(out,{recursive:true});
     await page.mouse.move(box.x+box.width*.5,box.y+box.height*.5);await page.mouse.down();await page.mouse.move(box.x+box.width*.7,box.y+box.height*.5,{steps:4});await page.mouse.up();
     assert.notEqual(await page.locator('#demoMaskView').evaluate(c=>c.toDataURL()),maskBefore);await page.locator('#demoBrush').click();
     // 真实属性面板里的文字保护区必须优先于新图层蒙版。
+    await page.locator('#demoInspectorToggle').click();
     const protectedBox=(await snapshot()).layers.find(l=>l.id==='24').box;
     const px=protectedBox.x+Math.floor(protectedBox.w*.3),py=protectedBox.y+Math.floor(protectedBox.h*.5),offset=(py*770+px)*4;
     const beforeProtection=(await pixels()).slice(offset,offset+4);assert.notDeepEqual(beforeProtection,original.slice(offset,offset+4));

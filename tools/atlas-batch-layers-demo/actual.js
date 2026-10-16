@@ -8,6 +8,12 @@
   const notify=message=>host.notify(message),num=n=>String(n).padStart(2,'0');
   const statusNames={queued:'等待',running:'生成中',ready:'待应用',failed:'失败',cancelled:'取消'};
   const art=q('#artboard'),area=q('#canvasArea');
+  const workspace=q('#workspace'),inspector=q('.inspector');inspector.id='demoInspector';
+  const inspectorToggle=document.createElement('button');inspectorToggle.id='demoInspectorToggle';inspectorToggle.className='icon-btn';inspectorToggle.type='button';inspectorToggle.setAttribute('aria-controls',inspector.id);q('.toolbar-right').prepend(inspectorToggle);
+  const inspectorClose=document.createElement('button');inspectorClose.id='demoInspectorClose';inspectorClose.className='icon-btn';inspectorClose.type='button';inspectorClose.textContent='收起 ›';inspectorClose.setAttribute('aria-label','收起标定属性');q('.inspector .panel-head .counter').replaceWith(inspectorClose);
+  function setInspectorExpanded(expanded){inspector.hidden=!expanded;workspace.classList.toggle('demo-inspector-collapsed',!expanded);inspectorToggle.setAttribute('aria-expanded',String(expanded));inspectorToggle.textContent=expanded?'标定属性 ‹':'标定属性 ›';inspectorToggle.title=expanded?'收起标定属性':'展开标定属性';requestAnimationFrame(()=>fitView(false));}
+  inspectorToggle.onclick=()=>setInspectorExpanded(inspector.hidden);inspectorClose.onclick=()=>{setInspectorExpanded(false);inspectorToggle.focus();};setInspectorExpanded(false);
+  for(const button of [inspectorToggle,inspectorClose])button.addEventListener('keydown',e=>{if(e.code==='Space')e.stopPropagation();});
   const composite=document.createElement('canvas');composite.id='demoComposite';composite.className='atlas-demo-canvas';art.append(composite);
   const maskView=document.createElement('canvas');maskView.id='demoMaskView';maskView.className='atlas-demo-canvas atlas-demo-mask';art.append(maskView);
   const banner=document.createElement('span');banner.className='atlas-demo-tag';banner.innerHTML='<button id="demoOpenControls">当前真实页面 · 分组图层演示</button>';

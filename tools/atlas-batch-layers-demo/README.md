@@ -18,7 +18,7 @@ python tools/atlas-batch-layers-demo/actual_server.py --port 8948
 
 点击插槽卡片会将画布视图自动缩放、居中到对应标定框，保留四周边距并避让已固定的图层/队列面板。左侧与底部插槽布局均可用，重复点击保持相同倍率；“适配”返回整图。上传/删除等卡片内按钮不触发缩放，查看视图的变化不修改图片像素或标定坐标。
 
-选中标定后，主体区域保持清晰，其他区域平滑模糊、变暗，其他标定框与色块淡出。卡片、画布点击和图层选择的聚焦使用580ms `cubic-bezier(.22,1,.36,1)` 过渡；快速切换从当前镜头位置接续，手动滚轮/拖动可接管。“适配”平滑返回整图并退出聚焦。系统开启减少动态效果时立即完成。这些效果只用于查看，不进入导出。
+选中标定后，主体区域保持清晰，其他区域平滑模糊、变暗，其他标定框与色块淡出。卡片、画布点击和图层选择的聚焦使用580ms `cubic-bezier(.22,1,.36,1)` 过渡；快速切换从当前镜头位置接续，手动滚轮/拖动可接管。点击页面任意空白处、按 Esc 或点“适配”，以相同曲线返回整图，背景恢复清晰，编辑框淡出收起且草稿保留。点击编辑框/控件或拖动画布不会被误判为空白点击；退出中重新选框可接续聚焦。系统开启减少动态效果时立即完成。这些效果只用于查看，不进入导出。
 
 局部编辑框默认居中放在当前选区下方，间距16px；聚焦时为编辑框一起预留高度。展开生成参数会平滑调整选区视图，参数内部滚动，提示词、参考图和生成按钮保留可用。标题栏仍可手动拖动；换到其他标定框后恢复下方停靠。
 
@@ -43,6 +43,7 @@ node tools/atlas-batch-layers-demo/verify-core.cjs
 node tools/atlas-batch-layers-demo/verify-actual.cjs
 node tools/atlas-batch-layers-demo/verify-docks.cjs
 node tools/atlas-batch-layers-demo/verify-focus-motion.cjs
+node tools/atlas-batch-layers-demo/verify-focus-exit.cjs
 node tools/atlas-batch-layers-demo/verify-editor-layout.cjs
 ```
 

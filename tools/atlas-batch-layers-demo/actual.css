@@ -19,3 +19,4 @@
 #canvasArea[data-demo-view-moving=true] .hotspot-actions{visibility:hidden!important}
 @media(prefers-reduced-motion:reduce){#demoFocusVeil .focus-piece,#canvasArea #annotationLayer .hotspot,#canvasArea #annotationLayer .hotspot .mask-fill{transition-duration:0ms}}
 /* 编辑器默认居中停靠在选区下方，参数内部滚动。 */#atlasLocalPanel.demo-region-editor{width:var(--demo-editor-width,320px)!important;max-width:var(--demo-editor-width,320px)!important;max-height:var(--demo-editor-max-height,360px)!important}
+/* 退出聚焦与返回镜头共用580ms贝塞尔缓动。 */#atlasLocalPanel.demo-region-editor{opacity:1;transform:translateY(0);transition:opacity 580ms cubic-bezier(.22,1,.36,1),transform 580ms cubic-bezier(.22,1,.36,1)}#atlasLocalPanel.demo-region-editor.demo-focus-exiting{opacity:0;transform:translateY(8px);pointer-events:none}@media(prefers-reduced-motion:reduce){#atlasLocalPanel.demo-region-editor{transition-duration:0ms}}

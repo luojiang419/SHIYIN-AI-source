@@ -40,10 +40,10 @@
   const maskView=document.createElement('canvas');maskView.id='demoMaskView';maskView.className='atlas-demo-canvas atlas-demo-mask';art.append(maskView);
   const focusVeil=document.createElement('div');focusVeil.id='demoFocusVeil';focusVeil.setAttribute('aria-hidden','true');focusVeil.innerHTML='<i class="focus-piece"></i><i class="focus-piece"></i><i class="focus-piece"></i><i class="focus-piece"></i>';area.append(focusVeil);
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
-  let focusActive=false,focusRect=null,viewMotion=null,viewFrame=0,focusPointer=null;
+  let focusActive=false,focusRect=null,viewMotion=null,viewFrame=0,focusPointer=null,focusExiting=false,focusExitTimer=0,blankPointer=null;
   function bezierEase(progress){if(progress<=0||progress>=1)return progress;let lo=0,hi=1;for(let n=0;n<16;n++){const t=(lo+hi)/2,x=3*(1-t)*(1-t)*t*.22+3*(1-t)*t*t*.36+t*t*t;if(x<progress)lo=t;else hi=t;}return 1-(1-(lo+hi)/2)**3;}
   function updateFocusAperture(){
-    const slot=slots[state.selected];if(!focusActive||!slot)return;
+    const slot=slots[state.selected];if((!focusActive&&!focusExiting)||!slot)return;
     const bounds=area.getBoundingClientRect(),board=art.getBoundingClientRect(),scale=board.width/canvas.width;
     const target={left:board.left-bounds.left+slot.x*scale-8,top:board.top-bounds.top+slot.y*scale-8,right:board.left-bounds.left+(slot.x+slot.w)*scale+8,bottom:board.top-bounds.top+(slot.y+slot.h)*scale+8};
     if(viewMotion?.holeFrom){const t=viewMotion.progress;for(const key of Object.keys(target))target[key]=viewMotion.holeFrom[key]+(target[key]-viewMotion.holeFrom[key])*t;}
@@ -62,25 +62,34 @@
   };
   const originalSyncSlotPosition=syncSlotPosition;syncSlotPosition=function(index){originalSyncSlotPosition(index);updateFocusAperture();placeEditorBelow();};
   function stopViewMotion(){cancelAnimationFrame(viewFrame);viewFrame=0;const moving=!!viewMotion;viewMotion=null;area.dataset.demoViewMoving='false';if(moving){originalApplyView();updateFocusAperture();}}
-  function clearVisualFocus(){stopViewMotion();focusActive=false;area.classList.remove('demo-focus-active');}
-  function enableVisualFocus(){focusActive=true;area.classList.add('demo-focus-active');updateFocusAperture();}
-  function animateView(target){
-    const holeFrom=focusRect?{...focusRect}:null;stopViewMotion();enableVisualFocus();
+  function cancelFocusExit(){clearTimeout(focusExitTimer);focusExiting=false;editor.classList.remove('demo-focus-exiting');}
+  function clearVisualFocus(){cancelFocusExit();stopViewMotion();focusActive=false;area.classList.remove('demo-focus-active');}
+  function enableVisualFocus(){cancelFocusExit();focusActive=true;area.classList.add('demo-focus-active');updateFocusAperture();}
+  function animateView(target,{focusing=true}={}){
+    const holeFrom=focusRect?{...focusRect}:null;stopViewMotion();if(focusing){cancelFocusExit();enableVisualFocus();}else{focusExiting=true;focusActive=false;area.classList.remove('demo-focus-active');}
     const from={zoom:state.zoom,panX:state.panX,panY:state.panY},duration=reducedMotion.matches?0:580,start=performance.now();
     const motion={holeFrom,progress:0};viewMotion=motion;area.dataset.demoViewMoving='true';
     const tick=now=>{if(viewMotion!==motion)return;const t=duration?Math.min(1,(now-start)/duration):1,ease=bezierEase(t);motion.progress=ease;for(const k of ['zoom','panX','panY'])state[k]=from[k]+(target[k]-from[k])*ease;applyView();if(t<1)viewFrame=requestAnimationFrame(tick);else{stopViewMotion();updateFocusAperture();}};
     if(duration)viewFrame=requestAnimationFrame(tick);else tick(start);
   }
+  function exitVisualFocus(){
+    if(!focusActive)return;stopViewMotion();const previous={width:state.fitWidth*state.zoom,panX:state.panX,panY:state.panY};
+    fitView(false);state.zoom=previous.width/state.fitWidth;state.panX=previous.panX;state.panY=previous.panY;applyView();animateView({zoom:1,panX:0,panY:0},{focusing:false});
+    if(!editor.hidden)editor.classList.add('demo-focus-exiting');
+    focusExitTimer=setTimeout(()=>{if(!focusExiting)return;focusExiting=false;window.atlasLocalEditor?.close();editor.classList.remove('demo-focus-exiting');},reducedMotion.matches?0:580);
+  }
   // 替换演示中的原入口，防止原卡片先瞬移、后开始缓动；原始脚本文件仍原样提供。
   focusSlotFromCard=function(index){const slot=slots[index];if(!slot)return;if(state.cutMode)setCutMode(false);if(state.clean||art.classList.contains('clean')){state.clean=false;art.classList.remove('clean');q('#cleanBtn').classList.remove('active');q('#canvasNote').style.display='block';}if(!state.showLabels){state.showLabels=true;q('#labelBtn').classList.add('active');}select(index,false);fitSlotFromCard(index);};
   area.addEventListener('wheel',e=>{if(!e.target.closest('.atlas-layers-dock,.atlas-queue-dock,.atlas-queue-preview'))stopViewMotion();},true);
-  document.addEventListener('pointerdown',e=>{const hot=e.target.closest('.hotspot');if(hot&&!e.target.closest('button,.resize-handle')){focusPointer={index:Number(hot.dataset.index),x:e.clientX,y:e.clientY,moved:false};enableVisualFocus();}else focusPointer=null;if(e.target.closest('#canvasArea')&&!e.target.closest('.atlas-layers-dock,.atlas-queue-dock,.atlas-queue-preview'))stopViewMotion();},true);
+  document.addEventListener('pointerdown',e=>{const hot=e.target.closest('.hotspot');if(hot&&!e.target.closest('button,.resize-handle')){focusPointer={index:Number(hot.dataset.index),x:e.clientX,y:e.clientY,moved:false};enableVisualFocus();}else focusPointer=null;if(!focusExiting&&e.target.closest('#canvasArea')&&!e.target.closest('.atlas-layers-dock,.atlas-queue-dock,.atlas-queue-preview'))stopViewMotion();},true);
   document.addEventListener('pointermove',e=>{if(focusPointer&&Math.hypot(e.clientX-focusPointer.x,e.clientY-focusPointer.y)>4)focusPointer.moved=true;},true);
   // 原画布在pointerup重建标定节点，不能依赖旧节点之后还会发出click。
   document.addEventListener('pointerup',()=>{const point=focusPointer;focusPointer=null;if(point&&!point.moved)requestAnimationFrame(()=>fitSlotFromCard(point.index));},true);
   document.addEventListener('pointercancel',()=>{focusPointer=null;},true);
   area.addEventListener('keydown',e=>{const hot=e.target.closest('.hotspot');if(hot&&e.target===hot&&['Enter',' '].includes(e.key))fitSlotFromCard(Number(hot.dataset.index));});
-  q('#fitViewBtn').addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();const previous={width:state.fitWidth*state.zoom,panX:state.panX,panY:state.panY};clearVisualFocus();fitView(false);const target={zoom:1,panX:0,panY:0};state.zoom=previous.width/state.fitWidth;state.panX=previous.panX;state.panY=previous.panY;applyView();animateView(target);focusActive=false;area.classList.remove('demo-focus-active');},true);
+  q('#fitViewBtn').addEventListener('click',e=>{if(!focusActive)return;e.preventDefault();e.stopImmediatePropagation();exitVisualFocus();},true);
+  // window捕获先于原队列的document捕获，避免Escape被旧面板截断。
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&focusActive){e.preventDefault();exitVisualFocus();}},true);
   for(const id of ['cleanBtn','cutBtn','layoutLeftBtn','layoutBottomBtn','demoInspectorToggle','demoInspectorClose'])q('#'+id).addEventListener('click',clearVisualFocus,true);
   const banner=document.createElement('span');banner.className='atlas-demo-tag';banner.innerHTML='<button id="demoOpenControls">当前真实页面 · 分组图层演示</button>';
   q('.flowbar .actions').prepend(banner);
@@ -181,7 +190,11 @@
   for(const type of ['pointerleave','focusout'])queueDock.addEventListener(type,e=>{if(queueClickOpen||queuePinned())e.stopImmediatePropagation();},true);
   new MutationObserver(()=>{if(!queueDock.classList.contains('open'))queueClickOpen=false;}).observe(queueDock,{attributes:true,attributeFilter:['class']});
   // 点击可操作控件和面板内容不属于空白点击，避免打断编辑。
-  document.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('#demoLayersDock,.atlas-queue-dock,.atlas-queue-preview,.modal,#atlasLocalPanel,button,a,input,select,textarea,label,summary,[role="button"],[contenteditable="true"],.slot-card,.hotspot'))return;clearTimeout(closeTimer);ds.clickOpen=false;close();queueClickOpen=false;if(!queuePinned()){queueDock.classList.remove('open');queueHandle.setAttribute('aria-expanded','false');}},true);
+  const isBlankTarget=target=>!target.closest('#demoLayersDock,.atlas-queue-dock,.atlas-queue-preview,.modal,#atlasLocalPanel,button,a,input,select,textarea,label,summary,[role="button"],[contenteditable="true"],.slot-card,.hotspot');
+  document.addEventListener('pointerdown',e=>{blankPointer=e.button===0&&isBlankTarget(e.target)?{x:e.clientX,y:e.clientY,moved:false}:null;if(!blankPointer)return;clearTimeout(closeTimer);ds.clickOpen=false;close();queueClickOpen=false;if(!queuePinned()){queueDock.classList.remove('open');queueHandle.setAttribute('aria-expanded','false');}},true);
+  document.addEventListener('pointermove',e=>{if(blankPointer&&Math.hypot(e.clientX-blankPointer.x,e.clientY-blankPointer.y)>4){blankPointer.moved=true;if(focusExiting&&viewMotion&&state.panning){state.panStart.panX=state.panX;state.panStart.panY=state.panY;stopViewMotion();}}},true);
+  document.addEventListener('click',e=>{const point=blankPointer;blankPointer=null;if(point&&!point.moved&&isBlankTarget(e.target))exitVisualFocus();});
+  document.addEventListener('pointercancel',()=>{blankPointer=null;},true);
   q('#demoPin').onclick=()=>{ds.pinned=!ds.pinned;dock.classList.toggle('pinned',ds.pinned);q('#demoPin').setAttribute('aria-pressed',String(ds.pinned));q('#demoPin').textContent=ds.pinned?'已固定 ◉':'固定 ♧';if(ds.pinned)open();};
   q('#demoOpenControls').onclick=()=>{ds.clickOpen=true;open();q('#demoControls').open=true;};q('#demoGenerate').onclick=()=>generate();q('#demoCancel').onclick=cancel;q('#demoApplyAll').onclick=()=>apply(ds.layers);
   q('#demoHideAll').onclick=()=>{const visible=ds.layers.some(l=>l.visible);for(const l of ds.layers)l.visible=!visible;q('#demoHideAll').textContent=visible?'全部显示':'全部隐藏';compose();renderLayers();};

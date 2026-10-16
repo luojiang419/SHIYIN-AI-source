@@ -40,7 +40,7 @@ const output=path.resolve(__dirname,'../../.codex-artifacts/atlas-batch-layers-d
     await page.locator('#fitViewBtn').click();await settle();assert.equal(await page.evaluate(()=>state.zoom),1);assert.equal(await page.locator('#canvasArea').evaluate(el=>el.classList.contains('demo-focus-active')),false);assert.equal(await page.locator('#demoFocusVeil .focus-piece').first().evaluate(el=>getComputedStyle(el).opacity),'0');
     assert.equal(await page.locator('#demoComposite').evaluate(c=>c.toDataURL()),originalPixels);
     // 真实画布会在pointerup重建节点，普通点击仍应启动缓动。
-    await page.locator('#atlasLocalClose').click();
+    await page.locator('#atlasLocalPanel').waitFor({state:'hidden'});
     await page.locator('.hotspot').nth(6).click();await page.waitForFunction(()=>document.querySelector('#canvasArea').dataset.demoViewMoving==='true');await settle();assert.equal(await page.evaluate(()=>state.selected),6);
     // 系统偏好减少动态效果时，镜头与淡化立即完成。
     await page.emulateMedia({reducedMotion:'reduce'});await card(6).click();await settle();assert.equal(await page.locator('#demoFocusVeil .focus-piece').first().evaluate(el=>getComputedStyle(el).transitionDuration),'0s');

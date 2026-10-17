@@ -1,0 +1,517 @@
+<style>
+#sy-settings-demo{--sy-bg:light-dark(#f7f1e6,#1d1b19);--sy-panel:light-dark(#fffcf7,#27231f);--sy-control:light-dark(#f3ece2,#312b25);--sy-ink:light-dark(#332d28,#f2e8db);--sy-soft:light-dark(#786d60,#bcb0a1);--sy-line:light-dark(#e7ded1,#443c33);--sy-accent:light-dark(#946032,#dcac78);--sy-active:light-dark(#ede0cc,#443423);--sy-on:light-dark(#ffffff,#282018);--sy-green:light-dark(#307252,#9ed0af);--sy-red:light-dark(#b43e32,#ffa292);color:var(--sy-ink);font:14px/1.55 Inter,"Microsoft YaHei",system-ui,sans-serif}
+#sy-settings-demo *{box-sizing:border-box}
+#sy-settings-demo [hidden]{display:none!important}
+#sy-settings-demo button,#sy-settings-demo input,#sy-settings-demo select{font:inherit;color:inherit}
+#sy-settings-demo button{cursor:inherit}
+#sy-settings-demo button:focus-visible,#sy-settings-demo input:focus-visible,#sy-settings-demo select:focus-visible,#sy-settings-demo summary:focus-visible{outline:2px solid var(--sy-accent);outline-offset:3px}
+#sy-settings-demo .sy-window{background:var(--sy-bg);min-height:830px;border:1px solid var(--sy-line);border-radius:16px;overflow:clip;position:relative}
+#sy-settings-demo .sy-chrome{display:flex;align-items:center;gap:12px;padding:14px 26px;border-bottom:1px solid var(--sy-line);font-size:12px;color:var(--sy-soft);background:var(--sy-panel)}
+#sy-settings-demo .sy-brand{font-weight:600;letter-spacing:1px;color:var(--sy-ink)}
+#sy-settings-demo .sy-mark{display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--sy-accent);color:var(--sy-on);font-weight:600}
+#sy-settings-demo .sy-preview{margin-left:auto;font-size:11px;border:1px solid var(--sy-line);border-radius:20px;padding:3px 9px}
+#sy-settings-demo .sy-header{padding:26px 30px 22px}
+#sy-settings-demo .sy-headerline{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+#sy-settings-demo h1{font-size:26px;font-weight:600;letter-spacing:-1px;margin:0 0 5px}
+#sy-settings-demo .sy-subtitle{margin:0;color:var(--sy-soft);font-size:12px}
+#sy-settings-demo .sy-save-state{display:flex;align-items:center;gap:5px;color:var(--sy-green);font-size:11px;padding-top:8px;flex-shrink:0}
+#sy-settings-demo .sy-searchbox{display:flex;align-items:center;gap:10px;border:1px solid var(--sy-line);border-radius:11px;background:var(--sy-panel);padding:0 13px;margin-top:20px;box-shadow:0 2px 6px #00000003}
+#sy-settings-demo .sy-searchbox:focus-within{border-color:var(--sy-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--sy-accent) 10%,transparent)}
+#sy-settings-demo .sy-searchbox input{border:0;outline:0!important;background:transparent;width:100%;height:46px;min-width:0;font-size:13px}
+#sy-settings-demo .sy-searchbox svg{flex-shrink:0;color:var(--sy-soft)}
+#sy-settings-demo .sy-searchbox kbd{white-space:nowrap;font:11px/1.4 system-ui;color:var(--sy-soft);background:var(--sy-control);padding:3px 6px;border-radius:4px}
+#sy-settings-demo .sy-search-clear{border:0;background:transparent;padding:4px;display:flex;color:var(--sy-soft)}
+#sy-settings-demo .sy-body{display:grid;grid-template-columns:190px minmax(0,1fr);gap:30px;padding:0 30px 28px}
+#sy-settings-demo .sy-nav{border-right:1px solid var(--sy-line);padding-right:17px;display:flex;flex-direction:column;gap:4px;align-self:start}
+#sy-settings-demo .sy-nav-caption{font-size:10px;letter-spacing:1.5px;color:var(--sy-soft);padding:15px 12px 9px}
+#sy-settings-demo .sy-nav button{display:flex;align-items:center;gap:9px;text-align:left;border:0;background:transparent;padding:11px 12px;border-radius:8px;width:100%;font-size:12px;color:var(--sy-soft)}
+#sy-settings-demo .sy-nav button:hover{background:var(--sy-control);color:var(--sy-ink)}
+#sy-settings-demo .sy-nav button[aria-current=page]{background:var(--sy-active);color:var(--sy-accent);font-weight:600}
+#sy-settings-demo .sy-count{margin-left:auto;font-size:10px;opacity:.7;font-variant-numeric:tabular-nums}
+#sy-settings-demo .sy-nav-note{margin:20px 10px 0;font-size:11px;color:var(--sy-soft);line-height:1.8}
+#sy-settings-demo .sy-content{min-width:0;padding-top:8px}
+#sy-settings-demo .sy-content-heading{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+#sy-settings-demo h2{font-size:18px;font-weight:600;margin:0}
+#sy-settings-demo .sy-flag{border:1px solid var(--sy-line);border-radius:5px;padding:1px 6px;font-size:10px;color:var(--sy-soft)}
+#sy-settings-demo .sy-content-desc{font-size:12px;color:var(--sy-soft);margin:0 0 20px}
+#sy-settings-demo .sy-section{background:var(--sy-panel);border:1px solid var(--sy-line);border-radius:12px;margin:0 0 14px;overflow:clip}
+#sy-settings-demo .sy-section-title{font-size:11px;color:var(--sy-soft);padding:12px 17px 0;display:flex;align-items:center;gap:6px}
+#sy-settings-demo .sy-row{padding:17px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 20px;align-items:center;border-bottom:1px solid var(--sy-line);scroll-margin:20px}
+#sy-settings-demo .sy-row:last-child{border-bottom:0}
+#sy-settings-demo .sy-label{font-size:13px;font-weight:500;display:block}
+#sy-settings-demo .sy-hint{display:block;font-size:11px;color:var(--sy-soft);margin-top:4px;line-height:1.7;max-width:440px}
+#sy-settings-demo .sy-breadcrumb{display:flex;gap:5px;align-items:center;color:var(--sy-soft);font-size:10px;margin-bottom:7px}
+#sy-settings-demo .sy-select{border:1px solid var(--sy-line);border-radius:7px;padding:7px 26px 7px 10px;background:var(--sy-control);font-size:12px;max-width:225px;min-width:142px}
+#sy-settings-demo .sy-switch{appearance:none;width:36px;height:21px;border-radius:20px;background:color-mix(in srgb,var(--sy-soft) 30%,var(--sy-panel));position:relative;margin:0;transition:background .15s;flex-shrink:0}
+#sy-settings-demo .sy-switch:before{content:"";position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:50%;background:var(--sy-on);box-shadow:0 1px 3px #0002;transition:transform .15s}
+#sy-settings-demo .sy-switch:checked{background:var(--sy-accent)}
+#sy-settings-demo .sy-switch:checked:before{transform:translateX(15px)}
+#sy-settings-demo .sy-detail{grid-column:1/-1;min-width:0}
+#sy-settings-demo .sy-field{display:block;font-size:11px;color:var(--sy-soft);margin:10px 0 6px}
+#sy-settings-demo .sy-path{display:flex;align-items:center;gap:7px;min-width:0}
+#sy-settings-demo .sy-input{border:1px solid var(--sy-line);border-radius:7px;background:var(--sy-control);padding:9px 10px;font-size:12px;width:100%;min-width:0}
+#sy-settings-demo .sy-btn{border:1px solid var(--sy-line);border-radius:7px;background:var(--sy-panel);padding:7px 11px;white-space:nowrap;font-size:11px;display:inline-flex;align-items:center;justify-content:center;gap:5px}
+#sy-settings-demo .sy-btn:hover{border-color:var(--sy-accent);color:var(--sy-accent)}
+#sy-settings-demo .sy-primary{background:var(--sy-accent);border-color:var(--sy-accent);color:var(--sy-on)}
+#sy-settings-demo .sy-primary:hover{color:var(--sy-on)}
+#sy-settings-demo .sy-link{background:transparent;border:0;padding:0;color:var(--sy-accent);font-size:11px;display:inline-flex;align-items:center;gap:4px}
+#sy-settings-demo .sy-row .sy-link{margin-top:7px}
+#sy-settings-demo .sy-range{display:grid;grid-template-columns:minmax(0,1fr) 110px;align-items:center;gap:24px;margin-top:8px}
+#sy-settings-demo .sy-range input{accent-color:var(--sy-accent);width:100%;margin:8px 0}
+#sy-settings-demo .sy-range-label{display:flex;justify-content:space-between;color:var(--sy-soft);font-size:10px}
+#sy-settings-demo .sy-gap-preview{height:82px;display:grid;place-content:center;background:var(--sy-control);border-radius:8px}
+#sy-settings-demo .sy-node-grid{display:grid;grid-template-columns:repeat(2,25px);gap:var(--node-gap,6px)}
+#sy-settings-demo .sy-node-grid span{height:18px;border:1px solid var(--sy-line);background:var(--sy-panel);border-radius:4px}
+#sy-settings-demo output{font-size:12px;font-weight:600;color:var(--sy-accent);font-variant-numeric:tabular-nums}
+#sy-settings-demo .sy-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+#sy-settings-demo .sy-notice{font-size:11px;color:var(--sy-soft);padding:10px 13px;background:var(--sy-control);border-radius:7px;margin-top:10px}
+#sy-settings-demo .sy-shortcut-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:13px}
+#sy-settings-demo .sy-shortcut-toolbar .sy-select{min-width:140px}
+#sy-settings-demo .sy-shortcut-toolbar .sy-btn{margin-left:auto}
+#sy-settings-demo .sy-key{min-width:123px;background:var(--sy-control);font-size:11px;font-family:ui-monospace,monospace}
+#sy-settings-demo .sy-key.recording{border-color:var(--sy-accent);color:var(--sy-accent)}
+#sy-settings-demo .sy-key-actions{display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+#sy-settings-demo .sy-key-actions .sy-link{margin:0;padding:4px;font-size:10px}
+#sy-settings-demo mark{background:var(--sy-active);color:var(--sy-accent);border-radius:2px;padding:0 1px}
+#sy-settings-demo .sy-empty{text-align:center;padding:58px 12px;color:var(--sy-soft);font-size:12px}
+#sy-settings-demo .sy-empty h3{font-size:15px;color:var(--sy-ink);font-weight:500;margin:12px 0 6px}
+#sy-settings-demo .sy-pagination{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;color:var(--sy-soft);margin:15px 0 0}
+#sy-settings-demo .sy-pagination div{display:flex;align-items:center;gap:6px}
+#sy-settings-demo button:disabled{opacity:.4}
+#sy-settings-demo .sy-footer{padding:13px 30px;border-top:1px solid var(--sy-line);display:flex;justify-content:space-between;gap:10px;font-size:10px;color:var(--sy-soft);background:var(--sy-panel)}
+#sy-settings-demo .sy-feedback{color:var(--sy-green);min-height:18px;flex:1}
+#sy-settings-demo .sy-error{color:var(--sy-red)}
+#sy-settings-demo .sy-tabs .sy-body{display:block}
+#sy-settings-demo .sy-tabs .sy-nav{border-right:0;border-bottom:1px solid var(--sy-line);padding:0 0 12px;flex-direction:row;flex-wrap:wrap;gap:5px;margin-bottom:22px}
+#sy-settings-demo .sy-tabs .sy-nav button{width:auto;padding:8px 10px;font-size:11px;gap:6px}
+#sy-settings-demo .sy-tabs .sy-nav-caption,#sy-settings-demo .sy-tabs .sy-nav-note{display:none}
+#sy-settings-demo .sy-tabs .sy-count{margin-left:5px}
+#sy-settings-demo .sy-highlight{outline:2px solid var(--sy-accent);outline-offset:-2px;background:var(--sy-active)}
+#sy-settings-demo .sy-dialog-layer{position:absolute;inset:0;background:#0006;z-index:5;display:grid;place-items:start center;padding:140px 20px 30px}
+#sy-settings-demo .sy-dialog{width:min(440px,100%);background:var(--sy-panel);border:1px solid var(--sy-line);border-radius:14px;padding:24px;box-shadow:0 18px 80px #0003;position:sticky;top:30px}
+#sy-settings-demo .sy-dialog h3{font-size:17px;font-weight:600;margin:0 0 9px}
+#sy-settings-demo .sy-dialog p{color:var(--sy-soft);font-size:12px;margin:0 0 14px}
+#sy-settings-demo .sy-dialog .sy-actions{justify-content:flex-end;margin-top:18px}
+#sy-settings-demo .sy-file{display:flex;justify-content:space-between;font-size:11px;padding:9px 0;border-bottom:1px solid var(--sy-line);gap:8px;overflow-wrap:anywhere}
+#sy-settings-demo .sy-stat-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+#sy-settings-demo .sy-stat-pair div{background:var(--sy-control);padding:12px;border-radius:8px;font-size:11px;color:var(--sy-soft)}
+#sy-settings-demo .sy-stat-pair strong{display:block;font-size:19px;font-weight:500;color:var(--sy-ink);margin-top:3px}
+@media(max-width:760px){#sy-settings-demo .sy-body{grid-template-columns:157px minmax(0,1fr);gap:18px;padding:0 18px 22px}#sy-settings-demo .sy-header{padding:22px 18px}#sy-settings-demo .sy-nav{padding-right:10px}#sy-settings-demo .sy-nav button{padding:10px 8px;font-size:11px}#sy-settings-demo .sy-row{grid-template-columns:minmax(0,1fr);gap:10px}#sy-settings-demo .sy-row>.sy-switch{grid-column:1;justify-self:start}#sy-settings-demo .sy-select{width:100%;max-width:none}#sy-settings-demo .sy-key-actions{justify-content:start}}
+@media(max-width:540px){#sy-settings-demo .sy-window{border-radius:10px;min-height:900px}#sy-settings-demo .sy-chrome{padding:12px 16px;gap:8px}#sy-settings-demo .sy-chrome .sy-crumb{display:none}#sy-settings-demo .sy-header{padding:20px 15px}#sy-settings-demo h1{font-size:23px}#sy-settings-demo .sy-headerline{display:block}#sy-settings-demo .sy-save-state{padding-top:8px}#sy-settings-demo .sy-body{display:block;padding:0 15px 20px}#sy-settings-demo .sy-nav{display:grid;grid-template-columns:1fr 1fr;border:0;gap:4px;margin-bottom:18px;padding:0}#sy-settings-demo .sy-nav-caption,#sy-settings-demo .sy-nav-note{display:none}#sy-settings-demo .sy-nav button{padding:9px 8px}#sy-settings-demo .sy-tabs .sy-nav{display:grid;grid-template-columns:1fr 1fr}#sy-settings-demo .sy-tabs .sy-nav button{width:100%}#sy-settings-demo .sy-row{padding:15px}#sy-settings-demo .sy-searchbox kbd{display:none}#sy-settings-demo .sy-path{flex-wrap:wrap}#sy-settings-demo .sy-path .sy-input{flex-basis:100%}#sy-settings-demo .sy-footer{padding:12px 15px;flex-wrap:wrap}#sy-settings-demo .sy-range{gap:14px;grid-template-columns:minmax(0,1fr) 85px}#sy-settings-demo .sy-dialog-layer{padding-top:180px}}
+@media(prefers-reduced-motion:reduce){#sy-settings-demo *{transition:none!important;scroll-behavior:auto!important}}
+</style>
+<div id="sy-settings-demo">
+  <div class="viz-carousel" aria-label="设置页面布局方案" data-previous-label="上一方案" data-next-label="下一方案">
+    <section data-variant="侧栏分类 · 推荐" aria-label="侧栏分类设置方案"><div class="sy-window" data-layout="sidebar"></div></section>
+    <section data-variant="顶部标签 · 紧凑" aria-label="顶部标签设置方案" hidden><div class="sy-window sy-tabs" data-layout="tabs"></div></section>
+  </div>
+</div>
+<script>
+(function(global){
+    'use strict';
+
+    const actions = [
+        {id:'canvas.run', category:'画布操作', name:'运行选中节点', context:'canvas', defaultBinding:'Ctrl+Enter'},
+        {id:'canvas.runCascade', category:'画布操作', name:'一键运行工作流', context:'canvas', defaultBinding:'Ctrl+Shift+Enter'},
+        {id:'canvas.undo', category:'画布操作', name:'撤销', context:'canvas', defaultBinding:'Ctrl+Z'},
+        {id:'canvas.redo', category:'画布操作', name:'恢复', context:'canvas', defaultBinding:'Ctrl+Shift+Z'},
+        {id:'canvas.copy', category:'画布操作', name:'复制选中节点', context:'canvas', defaultBinding:'Ctrl+C'},
+        {id:'canvas.paste', category:'画布操作', name:'粘贴节点', context:'canvas', defaultBinding:'Ctrl+V'},
+        {id:'canvas.delete', category:'画布操作', name:'删除选中节点', context:'canvas', defaultBinding:'Delete'},
+        {id:'canvas.selectAll', category:'画布操作', name:'全选节点', context:'canvas', defaultBinding:'Ctrl+A'},
+        {id:'canvas.clearSelection', category:'画布操作', name:'取消选择', context:'canvas', defaultBinding:'Escape'},
+        {id:'canvas.group', category:'画布操作', name:'编组选中节点', context:'canvas', defaultBinding:'Ctrl+G'},
+        {id:'canvas.ungroup', category:'画布操作', name:'解散选中分组', context:'canvas', defaultBinding:'Ctrl+Shift+G'},
+        {id:'canvas.arrange', category:'画布操作', name:'整理选中节点', context:'canvas', defaultBinding:'Ctrl+Shift+A'},
+        {id:'canvas.createMenu', category:'画布操作', name:'打开节点创建菜单', context:'canvas', defaultBinding:'N'},
+        {id:'canvas.toolSelect', category:'画布操作', name:'切换到选择工具', context:'canvas', defaultBinding:'V'},
+        {id:'canvas.toolPan', category:'画布操作', name:'切换到移动工具', context:'canvas', defaultBinding:'H'},
+        {id:'canvas.temporaryControlTool', category:'画布操作', name:'按住 Ctrl 临时反转工具', context:'canvas', defaultBinding:'Ctrl', hold:true},
+        {id:'canvas.temporaryTool', category:'画布操作', name:'临时反转选择/移动工具', context:'canvas', defaultBinding:'Space', hold:true},
+        {id:'canvas.temporarySelect', category:'画布操作', name:'临时切换到选择工具', context:'canvas', defaultBinding:'R', hold:true},
+        {id:'canvas.fitAll', category:'视图与面板', name:'适应全部节点', context:'canvas', defaultBinding:'F'},
+        {id:'canvas.overview', category:'视图与面板', name:'缩小画布视图', context:'canvas', defaultBinding:'Z'},
+        {id:'canvas.toggleAssets', category:'视图与面板', name:'打开/关闭素材库', context:'canvas', defaultBinding:'A'},
+        {id:'canvas.toggleLogs', category:'视图与面板', name:'打开/关闭日志', context:'canvas', defaultBinding:''},
+        {id:'canvas.toggleShortcuts', category:'视图与面板', name:'打开/关闭快捷键说明', context:'canvas', defaultBinding:'Ctrl+/'},
+        {id:'canvas.toggleWorkflow', category:'视图与面板', name:'打开/关闭工作流导入导出', context:'canvas', defaultBinding:''},
+        {id:'canvas.promptPresets', category:'视图与面板', name:'打开提示词预设', context:'canvas', defaultBinding:''},
+        {id:'canvas.promptTemplates', category:'视图与面板', name:'打开提示词模板库', context:'canvas', defaultBinding:''},
+
+        {id:'create.image', category:'创建节点', name:'创建图片节点', context:'canvas', defaultBinding:''},
+        {id:'create.group', category:'创建节点', name:'创建智能分组节点', context:'canvas', defaultBinding:''},
+        {id:'create.prompt', category:'创建节点', name:'创建提示词节点', context:'canvas', defaultBinding:''},
+        {id:'create.h3Video', category:'创建节点', name:'创建 MiniMax H3 视频节点', context:'canvas', defaultBinding:''},
+        {id:'create.panorama', category:'创建节点', name:'创建 720° 取景器节点', context:'canvas', defaultBinding:''},
+        {id:'create.dwpose', category:'创建节点', name:'创建动作提取节点', context:'canvas', defaultBinding:''},
+        {id:'create.poseReplicate', category:'创建节点', name:'创建一键复刻节点', context:'canvas', defaultBinding:''},
+        {id:'create.multiView', category:'创建节点', name:'创建三视图节点', context:'canvas', defaultBinding:''},
+        {id:'create.batch', category:'创建节点', name:'创建批量处理节点', context:'canvas', defaultBinding:''},
+
+        {id:'selected.preview', category:'选中节点功能', name:'预览选中素材', context:'canvas', defaultBinding:'Enter'},
+        {id:'selected.download', category:'选中节点功能', name:'下载选中素材/分组', context:'canvas', defaultBinding:''},
+        {id:'selected.duplicateMedia', category:'选中节点功能', name:'将选中素材复制到画布', context:'canvas', defaultBinding:''},
+        {id:'selected.crop', category:'选中节点功能', name:'裁剪选中图片', context:'canvas', defaultBinding:''},
+        {id:'selected.outpaint', category:'选中节点功能', name:'扩图选中图片', context:'canvas', defaultBinding:''},
+        {id:'selected.mask', category:'选中节点功能', name:'遮罩编辑选中图片', context:'canvas', defaultBinding:''},
+        {id:'selected.brush', category:'选中节点功能', name:'画笔编辑选中图片', context:'canvas', defaultBinding:''},
+        {id:'selected.grid', category:'选中节点功能', name:'宫格切分/拼接选中素材', context:'canvas', defaultBinding:''},
+        {id:'selected.multiView', category:'选中节点功能', name:'从选中图片创建三视图', context:'canvas', defaultBinding:''},
+        {id:'selected.batch', category:'选中节点功能', name:'批量处理选中图片/分组', context:'canvas', defaultBinding:''},
+        {id:'selected.arrangeGroup', category:'选中节点功能', name:'整理选中分组内容', context:'canvas', defaultBinding:''},
+
+        {id:'atlas.manualSelect', category:'重构视界', name:'手动框选', context:'atlas', defaultBinding:''},
+        {id:'atlas.toggleMask', category:'重构视界', name:'显示遮罩', context:'atlas', defaultBinding:''},
+        {id:'atlas.toggleLabels', category:'重构视界', name:'显示编号', context:'atlas', defaultBinding:''},
+        {id:'atlas.toggleOutput', category:'重构视界', name:'输出视图', context:'atlas', defaultBinding:''},
+        {id:'atlas.recognize', category:'重构视界', name:'AI 识别', context:'atlas', defaultBinding:''},
+
+        {id:'editor.previous', category:'预览与编辑', name:'上一张/上一帧', context:'editor', defaultBinding:'ArrowLeft'},
+        {id:'editor.next', category:'预览与编辑', name:'下一张/下一帧', context:'editor', defaultBinding:'ArrowRight'},
+        {id:'editor.close', category:'预览与编辑', name:'关闭预览或编辑器', context:'editor', defaultBinding:'Escape'},
+        {id:'editor.apply', category:'预览与编辑', name:'应用当前编辑', context:'editor', defaultBinding:'Ctrl+Enter'},
+        {id:'editor.download', category:'预览与编辑', name:'下载当前素材', context:'editor', defaultBinding:''},
+        {id:'editor.downloadAll', category:'预览与编辑', name:'下载当前分组全部素材', context:'editor', defaultBinding:''},
+        {id:'editor.compare', category:'预览与编辑', name:'切换原图对比', context:'editor', defaultBinding:''},
+        {id:'editor.panorama', category:'预览与编辑', name:'切换 360° 全景预览', context:'editor', defaultBinding:''},
+        {id:'editor.exportPanorama', category:'预览与编辑', name:'导出全景当前画面', context:'editor', defaultBinding:''},
+        {id:'editor.undoDrawing', category:'预览与编辑', name:'撤销绘制', context:'editor', defaultBinding:'Ctrl+Z'},
+        {id:'editor.redoDrawing', category:'预览与编辑', name:'恢复绘制', context:'editor', defaultBinding:'Ctrl+Shift+Z'},
+        {id:'editor.clearDrawing', category:'预览与编辑', name:'清空绘制', context:'editor', defaultBinding:''},
+        {id:'editor.videoFirstFrame', category:'预览与编辑', name:'导出视频首帧', context:'editor', defaultBinding:''},
+        {id:'editor.videoCurrentFrame', category:'预览与编辑', name:'导出视频当前帧', context:'editor', defaultBinding:''},
+        {id:'editor.videoLastFrame', category:'预览与编辑', name:'导出视频尾帧', context:'editor', defaultBinding:''}
+    ];
+
+    const byId = new Map(actions.map(action => [action.id, Object.freeze({...action})]));
+    const modifierOrder = ['Ctrl', 'Alt', 'Shift', 'Meta'];
+    const modifierAliases = new Map([
+        ['control', 'Ctrl'], ['ctrl', 'Ctrl'], ['alt', 'Alt'], ['option', 'Alt'],
+        ['shift', 'Shift'], ['meta', 'Meta'], ['cmd', 'Meta'], ['command', 'Meta'], ['win', 'Meta']
+    ]);
+    const keyAliases = new Map([
+        [' ', 'Space'], ['spacebar', 'Space'], ['space', 'Space'], ['esc', 'Escape'],
+        ['del', 'Delete'], ['return', 'Enter'], ['arrowup', 'ArrowUp'], ['arrowdown', 'ArrowDown'],
+        ['arrowleft', 'ArrowLeft'], ['arrowright', 'ArrowRight'], ['plus', 'Plus'], ['minus', 'Minus'],
+        ['slash', '/'], ['backslash', '\\'], ['comma', ','], ['period', '.']
+    ]);
+    const reserved = new Set(['Alt+F4', 'Ctrl+Alt+Delete', 'Ctrl+Shift+Escape']);
+
+    function normalizeKey(value){
+        const raw = String(value || '').trim();
+        const alias = keyAliases.get(raw.toLowerCase());
+        if(alias) return alias;
+        if(/^key[a-z]$/i.test(raw)) return raw.slice(3).toUpperCase();
+        if(/^digit[0-9]$/i.test(raw)) return raw.slice(5);
+        if(/^f(?:[1-9]|1[0-9]|2[0-4])$/i.test(raw)) return raw.toUpperCase();
+        if(raw.length === 1) return raw.toUpperCase();
+        return raw ? raw[0].toUpperCase() + raw.slice(1) : '';
+    }
+
+    function canonicalize(binding){
+        const raw = String(binding || '').trim();
+        if(!raw) return '';
+        const parts = raw.split('+').map(part => part.trim()).filter(Boolean);
+        const modifiers = new Set();
+        let key = '';
+        parts.forEach(part => {
+            const modifier = modifierAliases.get(part.toLowerCase());
+            if(modifier) modifiers.add(modifier);
+            else key = normalizeKey(part);
+        });
+        if(!key) return modifiers.size === 1 ? modifierOrder.find(item => modifiers.has(item)) || '' : '';
+        return [...modifierOrder.filter(item => modifiers.has(item)), key].join('+');
+    }
+
+    function keyFromEvent(event){
+        const code = String(event?.code || '');
+        if(/^Key[A-Z]$/.test(code)) return code.slice(3);
+        if(/^Digit[0-9]$/.test(code)) return code.slice(5);
+        if(/^Numpad[0-9]$/.test(code)) return code.slice(6);
+        const codeMap = {
+            Space:'Space', Escape:'Escape', Enter:'Enter', NumpadEnter:'Enter', Tab:'Tab',
+            Backspace:'Backspace', Delete:'Delete', Insert:'Insert', Home:'Home', End:'End',
+            PageUp:'PageUp', PageDown:'PageDown', ArrowUp:'ArrowUp', ArrowDown:'ArrowDown',
+            ArrowLeft:'ArrowLeft', ArrowRight:'ArrowRight', Slash:'/', NumpadDivide:'/',
+            Backslash:'\\', Minus:'Minus', NumpadSubtract:'Minus', Equal:'Plus', NumpadAdd:'Plus',
+            Comma:',', Period:'.', NumpadDecimal:'.', Semicolon:';', Quote:"'", Backquote:'`',
+            BracketLeft:'[', BracketRight:']'
+        };
+        if(codeMap[code]) return codeMap[code];
+        if(/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+        return normalizeKey(event?.key);
+    }
+
+    function fromEvent(event, options={}){
+        const modifierCode = String(event?.code || '').replace(/(?:Left|Right)$/, '');
+        if(['Control', 'Alt', 'Shift', 'Meta'].includes(modifierCode)){
+            return options.allowModifierOnly ? (modifierCode === 'Control' ? 'Ctrl' : modifierCode) : '';
+        }
+        const key = keyFromEvent(event);
+        if(!key || ['Control', 'Shift', 'Alt', 'Meta'].includes(key)) return '';
+        const parts = [];
+        if(event.ctrlKey) parts.push('Ctrl');
+        if(event.altKey) parts.push('Alt');
+        if(event.shiftKey) parts.push('Shift');
+        if(event.metaKey) parts.push('Meta');
+        parts.push(key);
+        return canonicalize(parts.join('+'));
+    }
+
+    function validate(binding, options={}){
+        const canonical = canonicalize(binding);
+        if(!canonical) return {ok:false, binding:'', error:'请按下一个非修饰键'};
+        if(modifierOrder.includes(canonical) && !options.allowModifierOnly) return {ok:false, binding:canonical, error:'请同时按下一个普通按键'};
+        if(canonical.includes('Meta+')) return {ok:false, binding:canonical, error:'Windows 系统键组合不可用'};
+        if(reserved.has(canonical)) return {ok:false, binding:canonical, error:'该组合键由系统保留'};
+        return {ok:true, binding:canonical, error:''};
+    }
+
+    function sanitizeOverrides(value){
+        if(!value || typeof value !== 'object' || Array.isArray(value)) return {};
+        const result = {};
+        for(const [id, binding] of Object.entries(value)){
+            if(!byId.has(id) || typeof binding !== 'string') continue;
+            const raw = binding.trim();
+            result[id] = raw ? canonicalize(raw) : '';
+        }
+        return result;
+    }
+
+    function resolvedBindings(overrides={}){
+        const clean = sanitizeOverrides(overrides);
+        const result = {};
+        actions.forEach(action => {
+            result[action.id] = Object.prototype.hasOwnProperty.call(clean, action.id)
+                ? clean[action.id]
+                : canonicalize(action.defaultBinding);
+        });
+        return result;
+    }
+
+    function conflicts(overrides={}, actionId, binding){
+        const target = byId.get(actionId);
+        const canonical = canonicalize(binding);
+        if(!target || !canonical) return [];
+        const resolved = resolvedBindings(overrides);
+        return actions.filter(action => action.id !== actionId && action.context === target.context && resolved[action.id] === canonical);
+    }
+
+    function findAction(event, context, overrides={}, options={}){
+        const binding = fromEvent(event, {allowModifierOnly:Boolean(options.hold)});
+        if(!binding) return null;
+        const resolved = resolvedBindings(overrides);
+        return actions.find(action => action.context === context
+            && Boolean(action.hold) === Boolean(options.hold)
+            && resolved[action.id] === binding) || null;
+    }
+
+    global.ShortcutActions = Object.freeze({
+        actions:Object.freeze(actions.map(action => Object.freeze({...action}))),
+        get:id => byId.get(id) || null,
+        canonicalize,
+        fromEvent,
+        validate,
+        sanitizeOverrides,
+        resolvedBindings,
+        conflicts,
+        findAction,
+        storageKey:'shiyin_shortcut_bindings_v1',
+        channelName:'shiyin-shortcuts'
+    });
+})(window);
+
+</script>
+<script>
+(() => {
+  const root = document.getElementById('sy-settings-demo');
+  const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const icon = name => `<i data-lucide="${name}" aria-hidden="true"></i>`;
+  const categories = [
+    {id:'common',name:'常用设置',icon:'star',desc:'把最常调整的设置放在手边。'},
+    {id:'general',name:'通用设置',icon:'monitor',desc:'控制窗口关闭后的运行方式。'},
+    {id:'canvas',name:'画布与生成',icon:'workflow',desc:'调整生成偏好和节点整理效果。'},
+    {id:'save',name:'保存与下载',icon:'folder-down',desc:'分别管理生成输出、批量换款与快捷下载。'},
+    {id:'models',name:'模型与组件',icon:'box',desc:'选择深度处理方式，管理外部视频增强组件。'},
+    {id:'keys',name:'快捷键',icon:'keyboard',desc:'点击按键区域录入组合键；同一使用场景内检查冲突。'},
+    {id:'updates',name:'更新与网络',icon:'refresh-cw',desc:'管理更新策略、网络连接与组件下载源。'},
+    {id:'storage',name:'存储维护',icon:'hard-drive',desc:'查看媒体占用，先预览再清理内部孤立文件。'}
+  ];
+  const settings = [
+    {id:'close',cat:'general',group:'窗口行为',title:'关闭软件行为',desc:'关闭窗口后继续在托盘运行，或完全退出软件。',type:'select',options:['最小化到托盘','退出软件'],value:'最小化到托盘',tags:'后台 关闭窗口 退出 window'},
+    {id:'prompt',cat:'canvas',group:'图片生成',title:'生成前自动优化提示词',desc:'普通图片生成节点提交前，先调用 AI 助手优化提示词。',type:'toggle',value:false,tags:'图片生成节点 提示词 优化 AI prompt'},
+    {id:'spacing',cat:'canvas',group:'自动整理间距',title:'选中节点整理间距',desc:'横向与纵向使用相同间距，下次“选中整理”时生效。',type:'range',value:56,max:240,tags:'布局 整理 画布 水平 垂直 spacing'},
+    {id:'groupSpacing',cat:'canvas',group:'自动整理间距',title:'组内节点整理间距',desc:'单独控制分组内部节点的排列距离。',type:'range',value:28,max:240,tags:'布局 整理 分组 间距'},
+    {id:'output',cat:'save',group:'生成输出',title:'生成图片保存位置',desc:'图片生成结果的默认保存目录。',type:'path',value:'E:\\时颖作品\\生成图片',tags:'路径 文件夹 输出 生成图片 output directory'},
+    {id:'batchOutput',cat:'save',group:'生成输出',title:'批量换款保存',desc:'为批量换款结果单独指定保存目录。',type:'path',value:'E:\\时颖作品\\批量换款',tags:'路径 文件夹 输出 换装'},
+    {id:'quickSave',cat:'save',group:'快捷保存',title:'下载保存方式',desc:'手动选择每次下载的位置，或静默保存到指定目录。',type:'select',options:['手动保存','静默保存'],value:'手动保存',tags:'快捷保存 下载 弹窗 自动下载 silent'},
+    {id:'depthMode',cat:'models',group:'深度图处理模式',title:'深度图工作模式',desc:'人物模式只提取人物；专业模式提取完整画面的相对深度。',type:'select',options:['人物模式','专业模式'],value:'人物模式',tags:'深度视频 调参 depth person'},
+    {id:'depthModel',cat:'models',group:'深度图处理模式',title:'深度模型选择',desc:'同时应用于深度图、深度视频和一键复刻。',type:'select',options:['自动（按显存选择）','大模型（质量优先）','小模型（速度优先）'],value:'自动（按显存选择）',tags:'显卡 显存 8GB 模型 质量 速度 深度'},
+    {id:'topaz',cat:'models',group:'Topaz 高清放大',title:'Topaz Video AI 安装目录',desc:'选择本机组件位置，检查可用模型、程序版本与数字签名。',type:'path',value:'C:\\Program Files\\Topaz Labs LLC\\Topaz Video AI',tags:'视频 高清 放大 插件 检测 topaz ffmpeg'},
+    {id:'policy',cat:'updates',group:'软件更新',title:'更新策略',desc:'选择自动检查并下载、仅手动检查，或关闭更新。',type:'select',options:['自动检查并下载','仅手动检查','关闭更新'],value:'自动检查并下载',tags:'自动更新 版本 升级 热更新'},
+    {id:'network',cat:'updates',group:'软件更新',title:'更新网络',desc:'按网络环境选择自动检测代理、手动代理或直连。',type:'select',options:['自动检测代理','手动代理','直连'],value:'自动检测代理',tags:'网络 proxy 代理 连接'},
+    {id:'proxy',cat:'updates',group:'软件更新',title:'手动代理地址',desc:'切换为手动代理时使用此地址。',type:'url',value:'http://127.0.0.1:7890',tags:'网络 proxy 代理 端口 7890',depends:'network'},
+    {id:'lan',cat:'updates',group:'局域网更新',title:'优先使用局域网更新',desc:'连接独立分发中心获取热更新，关闭后使用公网更新源。',type:'toggle',value:true,tags:'局域网 公网 github 更新源'},
+    {id:'lanUrl',cat:'updates',group:'局域网更新',title:'局域网更新地址',desc:'用于获取软件热更新的独立分发中心地址。',type:'url',value:'http://192.168.0.24:3011',tags:'局域网 更新源 分发 下载 地址 IP',depends:'lan'},
+    {id:'componentUrl',cat:'updates',group:'组件下载',title:'分发中心下载地址',desc:'组件优先使用此地址；局域网下载失败后可切换公网源。',type:'url',value:'http://192.168.0.24:3011',tags:'组件 深度图 深度视频 局域网 分发中心 模型 下载 源'},
+    {id:'storage',cat:'storage',group:'存储维护',title:'媒体索引与孤立文件',desc:'仅处理内部 input/output 文件；先检查引用，再预览清理候选。',type:'storage',tags:'缓存 空间 占用 清理 孤立文件 索引 媒体 磁盘'}
+  ];
+  const shortcutAPI = window.ShortcutActions;
+  const shortcuts = shortcutAPI.actions.map(a => ({id:'key:'+a.id,action:a,cat:'keys',group:a.category,title:a.name,desc:a.context==='atlas'?'重构视界':a.context==='editor'?'预览与编辑器':'无限画布',type:'key',value:a.defaultBinding,tags:`快捷键 keyboard shortcut ${a.id} ${a.defaultBinding}`}));
+  const all = [...settings,...shortcuts];
+  const byId = Object.fromEntries(all.map(s => [s.id,s]));
+  const common = ['close','quickSave','prompt','spacing'];
+  const stored = window.openai?.widgetState;
+  const state = {values:Object.fromEntries(all.filter(s=>s.value!==undefined).map(s=>[s.id,s.value])),quickDir:'E:\\时颖作品\\快捷保存',category:'common',query:'',keyCategory:'全部功能',page:1,expanded:{},focusReveal:'',scanned:false,previewed:false,cleaned:false};
+  function restore(saved){
+    const data=saved?.privateContent;
+    if(!data||data.version!==1)return;
+    if(data.values)for(const [id,v] of Object.entries(data.values)){const item=byId[id];if(!item)continue;if(item.type==='toggle'&&typeof v==='boolean'||item.type==='range'&&Number.isFinite(v)&&v>=0&&v<=item.max||['path','url','key'].includes(item.type)&&typeof v==='string'||item.type==='select'&&item.options.includes(v))state.values[id]=v;}
+    if(categories.some(c=>c.id===data.category))state.category=data.category;
+    if(typeof data.quickDir==='string')state.quickDir=data.quickDir;
+  }
+  restore(stored);
+  const windows=[...root.querySelectorAll('.sy-window')];
+  let recording=null,dialogReturn=null,composing=false;
+  const design={density:'舒适',corners:12};
+  function applyDesign(){root.querySelectorAll('.sy-row').forEach(r=>r.style.padding=design.density==='紧凑'?'12px 16px':'17px');root.querySelectorAll('.sy-section').forEach(r=>r.style.borderRadius=design.corners+'px');}
+  const metadata={common:'常用入口',general:'窗口',canvas:'生成与排列',save:'输出与下载',models:'深度与视频',keys:'全部功能',updates:'连接与升级',storage:'文件与空间'};
+  const keyword = () => state.query.trim().toLocaleLowerCase();
+  function hit(text){
+    const str=String(text),q=keyword();if(!q)return escape(str);
+    const i=str.toLocaleLowerCase().indexOf(q);return i<0?escape(str):escape(str.slice(0,i))+'<mark>'+escape(str.slice(i,i+q.length))+'</mark>'+escape(str.slice(i+q.length));
+  }
+  function categoryOf(id){return categories.find(c=>c.id===id);}
+  function persist(){
+    const snapshot={modelContent:{layout:'侧栏分类或顶部标签',category:categoryOf(state.category).name,lastSearch:state.query},privateContent:{version:1,values:state.values,category:state.category,quickDir:state.quickDir}};
+    try{window.openai?.setWidgetState?.(snapshot)?.catch(()=>{});}catch{}
+  }
+  function notify(text,error=false){windows.forEach(w=>{const f=w.querySelector('.sy-feedback');f.textContent=text;f.classList.toggle('sy-error',error);w.querySelector('.sy-save-state').innerHTML=icon(error?'circle-alert':'check')+(error?'请检查输入':'已保留在演示中');});icons();}
+  function icons(){globalThis.lucide?.createIcons({attrs:{width:16,height:16}});}
+  function change(id,value){state.values[id]=value;persist();render();notify('已修改「'+byId[id].title+'」');}
+  function matches(s){const cat=categoryOf(s.cat);return `${s.title} ${s.desc} ${s.group} ${cat.name} ${s.tags||''} ${state.values[s.id]||''}`.toLocaleLowerCase().includes(keyword());}
+  function visible(s){if(s.id===state.focusReveal)return true;if(s.id==='proxy')return state.values.network==='手动代理';if(s.id==='lanUrl')return state.values.lan;return true;}
+  function selection(s){return `<select class="sy-select cursor-interaction" aria-label="${escape(s.title)}" data-setting="${s.id}">${s.options.map(o=>`<option${state.values[s.id]===o?' selected':''}>${escape(o)}</option>`).join('')}</select>`;}
+  function pathControls(s){return `<div class="sy-path"><input class="sy-input" aria-label="${escape(s.title)}" value="${escape(state.values[s.id])}" data-path="${s.id}" spellcheck="false"><button class="sy-btn cursor-interaction" data-choose="${s.id}">${icon('folder')}选择目录</button><button class="sy-btn cursor-interaction" data-reset="${s.id}">默认</button></div><span class="sy-hint">示例目录，可直接编辑并按 Enter 保存。</span>`;}
+  function row(s,search=false){
+    const value=state.values[s.id],path=`${categoryOf(s.cat).name} / ${s.group}`;
+    let control='',detail='';
+    if(s.type==='toggle')control=`<input class="sy-switch cursor-interaction" type="checkbox" role="switch" aria-label="${escape(s.title)}" data-setting="${s.id}"${value?' checked':''}>`;
+    if(s.type==='select')control=selection(s);
+    if(s.type==='range'){
+      control=`<output data-output="${s.id}">${value} px</output>`;
+      detail=`<div class="sy-range"><div><input type="range" min="0" max="${s.max}" value="${value}" aria-label="${escape(s.title)}" data-setting="${s.id}"><div class="sy-range-label"><span>紧凑 · 0 px</span><span>宽松 · 240 px</span></div><button class="sy-link cursor-interaction" data-reset="${s.id}">恢复默认 ${s.value} px</button></div><div class="sy-gap-preview" aria-label="节点间距实时预览"><div class="sy-node-grid" data-grid="${s.id}" style="--node-gap:${value/5}px"><span></span><span></span><span></span><span></span></div></div></div>`;
+    }
+    if(s.type==='path'){
+      control=`<button class="sy-link cursor-interaction" data-expand="${s.id}" aria-expanded="${!!state.expanded[s.id]}">${state.expanded[s.id]?'收起':'管理目录'}${icon(state.expanded[s.id]?'chevron-up':'chevron-down')}</button>`;
+      detail=state.expanded[s.id]?pathControls(s):`<span class="sy-hint" style="overflow-wrap:anywhere;margin-top:0">${hit(value)}</span>`;
+      if(s.id==='topaz'&&state.expanded[s.id])detail+=`<div class="sy-actions"><button class="sy-btn cursor-interaction" data-action="detect">重新检测</button><button class="sy-btn cursor-interaction" data-reset="topaz">自动检测</button></div>`;
+    }
+    if(s.type==='url'){
+      detail=`<div class="sy-path"><input class="sy-input" type="url" aria-label="${escape(s.title)}" value="${escape(value)}" data-url="${s.id}" spellcheck="false"><button class="sy-btn cursor-interaction" data-url-save="${s.id}">保存地址</button></div>`;
+      if(search&&s.id==='proxy'&&!visible(s))detail+=`<div class="sy-notice">当前为${escape(state.values.network)}。<button class="sy-link cursor-interaction" data-enable-proxy>切换到手动代理</button></div>`;
+      if(search&&s.id==='lanUrl'&&!visible(s))detail+=`<div class="sy-notice">当前未开启局域网更新。<button class="sy-link cursor-interaction" data-enable-lan>开启局域网更新</button></div>`;
+    }
+    if(s.id==='quickSave'&&value==='静默保存')detail=`<label class="sy-field">静默保存目录</label><div class="sy-path"><input class="sy-input" aria-label="静默保存目录" value="${escape(state.quickDir)}" data-quickdir><button class="sy-btn cursor-interaction" data-choose="quickDir">${icon('folder')}选择目录</button></div><span class="sy-hint">同名文件自动编号，后续下载不再重复弹窗。</span>`;
+    if(s.id==='depthModel')detail=`<details><summary class="sy-link cursor-interaction">模型自动选择规则</summary><span class="sy-hint">自动档在 NVIDIA 显存达到 8GB 时使用大模型，否则使用小模型；不随热更新重新下载固定模型。</span></details>`;
+    if(s.id==='depthMode')detail=`<button class="sy-link cursor-interaction" data-action="tuner">深度图参数调整 ${icon('arrow-up-right')}</button>`;
+    if(s.type==='key')control=`<div class="sy-key-actions"><button class="sy-btn sy-key cursor-interaction ${recording===s.id?'recording':''}" data-key="${s.id}" aria-label="修改${escape(s.title)}快捷键">${recording===s.id?'请按组合键…':escape(value||'未分配')}</button><button class="sy-link cursor-interaction" data-reset="${s.id}" aria-label="恢复${escape(s.title)}默认快捷键">恢复</button><button class="sy-link cursor-interaction" data-key-clear="${s.id}" aria-label="清空${escape(s.title)}快捷键">清空</button></div>`;
+    if(s.type==='storage')detail=`<div class="sy-stat-pair"><div>媒体索引 · 示例<strong>1.26 GB</strong>128 个内部文件</div><div>孤立内部文件 · 示例<strong>${state.cleaned?'0 MB':state.previewed?'36 MB':'待扫描'}</strong>${state.cleaned?'已清理演示候选':state.previewed?'3 个候选文件':'先预览再清理'}</div></div><div class="sy-actions"><button class="sy-btn cursor-interaction" data-action="refresh">刷新汇总</button><button class="sy-btn cursor-interaction" data-action="scan">扫描引用</button><button class="sy-btn cursor-interaction" data-action="preview">预览孤立文件</button><button class="sy-btn cursor-interaction" data-action="cleanup"${!state.previewed||state.cleaned?' disabled':''}>清理孤立文件</button></div>${state.previewed&&!state.cleaned?'<div class="sy-notice">演示候选：output/orphan-01.png、output/orphan-02.png、input/temp-01.png</div>':''}`;
+    return `<div class="sy-row" data-row="${s.id}"><div>${search?`<div class="sy-breadcrumb">${hit(path)}</div>`:''}<span class="sy-label">${hit(s.title)}</span><span class="sy-hint">${hit(s.desc)}</span>${search?`<button class="sy-link cursor-interaction" data-locate="${s.id}">前往${escape(categoryOf(s.cat).name)} ${icon('arrow-up-right')}</button>`:''}</div>${control}${detail?`<div class="sy-detail">${detail}</div>`:''}</div>`;
+  }
+  function grouped(items,search){
+    if(search)return `<div class="sy-section">${items.map(s=>row(s,true)).join('')}</div>`;
+    const groups=new Map();items.forEach(s=>{if(!groups.has(s.group))groups.set(s.group,[]);groups.get(s.group).push(s);});
+    return [...groups].map(([g,list])=>`<section class="sy-section" aria-label="${escape(g)}"><div class="sy-section-title">${escape(g)}</div>${list.map(s=>row(s)).join('')}</section>`).join('');
+  }
+  function render(){
+    const searching=!!keyword(),cat=categoryOf(state.category);
+    let items=searching?all.filter(matches):state.category==='common'?common.map(id=>byId[id]):all.filter(s=>s.cat===state.category&&visible(s));
+    if(!searching&&state.category==='keys'&&state.keyCategory!=='全部功能')items=items.filter(s=>s.group===state.keyCategory);
+    const total=items.length,size=searching?8:state.category==='keys'?8:100;
+    const pages=Math.max(1,Math.ceil(total/size));state.page=Math.min(state.page,pages);items=items.slice((state.page-1)*size,state.page*size);
+    const nav=categories.map(c=>`<button class="cursor-interaction" data-category="${c.id}"${state.category===c.id&&!searching?' aria-current="page"':''}>${icon(c.icon)}<span>${c.name}</span>${c.id==='common'?'':`<span class="sy-count">${searching?all.filter(s=>s.cat===c.id&&matches(s)).length:all.filter(s=>s.cat===c.id).length}</span>`}</button>`).join('');
+    const keyToolbar=!searching&&state.category==='keys'?`<div class="sy-shortcut-toolbar"><select class="sy-select cursor-interaction" data-key-category aria-label="快捷键功能分类">${['全部功能',...new Set(shortcuts.map(s=>s.group))].map(g=>`<option${state.keyCategory===g?' selected':''}>${g}</option>`).join('')}</select><span class="sy-hint" style="margin:0">${total} 项功能</span><button class="sy-btn cursor-interaction" data-action="resetKeys">全部恢复默认</button></div>`:'';
+    const pagination=pages>1?`<div class="sy-pagination"><span>${(state.page-1)*size+1}–${Math.min(state.page*size,total)} / ${total} 项</span><div><button class="sy-btn cursor-interaction" data-page="-1"${state.page===1?' disabled':''}>上一页</button><span>${state.page} / ${pages}</span><button class="sy-btn cursor-interaction" data-page="1"${state.page===pages?' disabled':''}>下一页</button></div></div>`:'';
+    windows.forEach(w=>{
+      const focused=w.contains(document.activeElement)&&document.activeElement.matches('[data-search]');const start=focused?document.activeElement.selectionStart:null;
+      w.innerHTML=`<div class="sy-chrome"><span class="sy-mark">颖</span><span class="sy-brand">时颖 AI</span><span class="sy-crumb">/</span><span class="sy-crumb">软件设置</span><span class="sy-preview">交互预览</span></div><header class="sy-header"><div class="sy-headerline"><div><h1>软件设置</h1><p class="sy-subtitle">按用途分类，让每一项设置都更容易找到。</p></div><span class="sy-save-state">${icon('check')}修改仅保留在演示中</span></div><div class="sy-searchbox">${icon('search')}<input type="search" data-search aria-label="搜索全部设置" placeholder="搜索全部设置、功能或快捷键…" value="${escape(state.query)}" autocomplete="off">${state.query?`<button class="sy-search-clear cursor-interaction" data-clear aria-label="清除搜索">${icon('x')}</button>`:'<kbd>Ctrl K</kbd>'}</div></header><div class="sy-body"><nav class="sy-nav" aria-label="设置分类"><span class="sy-nav-caption">偏好与配置</span>${nav}<p class="sy-nav-note">所有设置均已按用途归类<br>也可以直接搜索功能名称</p></nav><main class="sy-content"><div class="sy-content-heading"><h2>${searching?'搜索结果':cat.name}</h2>${searching?`<span class="sy-flag">${total} 项匹配</span>`:state.category==='common'?'<span class="sy-flag">快捷入口</span>':''}</div><p class="sy-content-desc">${searching?'搜索全部分类 · 可直接修改，也可前往所属分类':cat.desc}</p>${keyToolbar}${items.length?grouped(items,searching):`<div class="sy-empty">${icon('search-x')}<h3>没有找到“${escape(state.query)}”</h3><p>试试功能名称，例如“保存”“深度”或“代理”。</p><button class="sy-btn cursor-interaction" data-clear>清除搜索</button></div>`}${!searching&&state.category==='common'?`<div class="sy-actions"><button class="sy-btn cursor-interaction" data-category="save">${icon('folder')}管理保存目录</button><button class="sy-btn cursor-interaction" data-category="keys">${icon('keyboard')}配置快捷键</button><button class="sy-btn cursor-interaction" data-category="updates">${icon('refresh-cw')}更新与网络</button></div>`:''}${!searching&&state.category==='updates'?'<div class="sy-actions"><button class="sy-btn sy-primary cursor-interaction" data-action="checkUpdate">检查更新</button></div>':''}${pagination}</main></div><footer class="sy-footer"><span class="sy-feedback" role="status" aria-live="polite"></span><span>演示数据 · 不影响实际配置</span></footer><div class="sy-dialog-layer" hidden></div>`;
+      if(focused){const input=w.querySelector('[data-search]');input.focus();try{input.setSelectionRange(start,start);}catch{}}
+    });applyDesign();icons();
+  }
+  function navigate(category){state.category=category;state.query='';state.page=1;state.focusReveal='';recording=null;render();persist();}
+  function modal(w,title,description,content,onConfirm,confirmLabel='确认'){
+    const layer=w.querySelector('.sy-dialog-layer');dialogReturn=document.activeElement;
+    layer.hidden=false;layer.innerHTML=`<div class="sy-dialog" role="dialog" aria-modal="true" aria-label="${escape(title)}"><h3>${escape(title)}</h3><p>${escape(description)}</p>${content}<div class="sy-dialog-error sy-hint sy-error" role="alert"></div><div class="sy-actions"><button class="sy-btn cursor-interaction" data-cancel>取消</button><button class="sy-btn sy-primary cursor-interaction" data-confirm>${escape(confirmLabel)}</button></div></div>`;
+    layer.querySelector('[data-cancel]').onclick=()=>{layer.hidden=true;dialogReturn?.focus();};
+    layer.querySelector('[data-confirm]').onclick=()=>{if(onConfirm(layer)===false)return;layer.hidden=true;dialogReturn?.focus();};
+    layer.querySelector('input,button')?.focus();
+  }
+  function choose(w,id){
+    const current=id==='quickDir'?state.quickDir:state.values[id];
+    modal(w,'选择保存目录','在演示中输入目录，确认后即可查看设置效果。',`<label class="sy-field" for="sy-path-${w.dataset.layout}">目录路径</label><input class="sy-input" id="sy-path-${w.dataset.layout}" value="${escape(current)}" aria-label="目录路径" data-dialog-path>`,layer=>{
+      const v=layer.querySelector('input').value.trim();if(!v){layer.querySelector('.sy-dialog-error').textContent='请输入目录路径。';return false;}
+      if(id==='quickDir')state.quickDir=v;else state.values[id]=v;
+      persist();render();notify('演示目录已更新');
+    },'使用此目录');
+  }
+  root.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b||!root.contains(b)||b.disabled)return;
+    const w=b.closest('.sy-window');if(!w)return;
+    if(b.dataset.category){navigate(b.dataset.category);return;}
+    if(b.hasAttribute('data-clear')){state.query='';state.page=1;render();w.querySelector('[data-search]').focus();persist();return;}
+    if(b.dataset.expand){state.expanded[b.dataset.expand]=!state.expanded[b.dataset.expand];render();return;}
+    if(b.dataset.choose){choose(w,b.dataset.choose);return;}
+    if(b.dataset.reset){const s=byId[b.dataset.reset];change(s.id,s.value);return;}
+    if(b.dataset.urlSave){const id=b.dataset.urlSave,input=w.querySelector(`[data-url="${id}"]`);try{const url=new URL(input.value);if(!['http:','https:'].includes(url.protocol))throw Error();change(id,input.value.trim());}catch{notify('请输入有效的 HTTP 或 HTTPS 地址',true);input.focus();}return;}
+    if(b.hasAttribute('data-enable-proxy')){change('network','手动代理');return;}
+    if(b.hasAttribute('data-enable-lan')){change('lan',true);return;}
+    if(b.dataset.locate){const s=byId[b.dataset.locate];state.category=s.cat;state.query='';state.page=1;state.focusReveal=s.id;if(s.type==='key'){state.keyCategory=s.group;state.page=Math.floor(shortcuts.filter(x=>x.group===s.group).findIndex(x=>x.id===s.id)/8)+1;}render();const target=w.querySelector(`[data-row="${s.id}"]`);target?.classList.add('sy-highlight');target?.scrollIntoView({block:'nearest',behavior:'smooth'});persist();return;}
+    if(b.dataset.page){state.page+=Number(b.dataset.page);render();return;}
+    if(b.dataset.key){recording=recording===b.dataset.key?null:b.dataset.key;render();w.querySelector(`[data-key="${b.dataset.key}"]`)?.focus();return;}
+    if(b.dataset.keyClear){change(b.dataset.keyClear,'');return;}
+    const action=b.dataset.action;if(!action)return;
+    if(action==='resetKeys'){modal(w,'恢复全部默认快捷键','恢复全部 '+shortcuts.length+' 项功能在此演示中的按键分配。','',()=>{shortcuts.forEach(s=>state.values[s.id]=s.value);recording=null;persist();render();notify('演示快捷键已恢复默认');},'恢复默认');return;}
+    if(action==='cleanup'){modal(w,'清理孤立文件','将清除演示列表中的 3 个孤立内部文件，共 36 MB。实际文件不会被操作。','',()=>{state.cleaned=true;render();notify('已清理 3 个演示候选文件');},'确认清理');return;}
+    if(action==='preview'){state.previewed=true;state.cleaned=false;render();notify('预览完成：3 个示例候选，请检查后再清理');return;}
+    if(action==='scan'){state.scanned=true;notify('演示扫描完成：125 个文件被引用，3 个候选待预览');return;}
+    if(action==='refresh'){notify('演示汇总已刷新');return;}
+    const info={detect:['组件检测','演示检测结果，未检查实际安装。','<div class="sy-file"><span>运行状态</span><span>可用 · 示例</span></div><div class="sy-file"><span>可用模型</span><span>4 个 · 示例</span></div><div class="sy-file"><span>程序版本</span><span>示例版本</span></div><div class="sy-file"><span>安全校验</span><span>通过 · 示例</span></div>'],checkUpdate:['检查更新','演示更新检查结果，未连接分发中心。','<div class="sy-notice">当前选择：'+escape(state.values.policy)+'<br>网络方式：'+escape(state.values.network)+'<br>更新来源：'+escape(state.values.lan?state.values.lanUrl:'公网更新源')+'</div>'],tuner:['深度图参数调整','正式页面会打开现有调参工具，并沿用当前工作模式。','<div class="sy-notice">当前工作模式：'+escape(state.values.depthMode)+'<br>模型选择：'+escape(state.values.depthModel)+'</div>']}[action];
+    if(info)modal(w,...info,()=>{},'知道了');
+  });
+  root.addEventListener('compositionstart',()=>{composing=true;});
+  root.addEventListener('compositionend',e=>{composing=false;if(e.target.hasAttribute('data-search')){state.query=e.target.value;state.page=1;recording=null;render();persist();}});
+  root.addEventListener('input',e=>{
+    const t=e.target;
+    if(t.hasAttribute('data-search')){if(composing||e.isComposing)return;state.query=t.value;state.page=1;recording=null;render();return;}
+    if(t.type==='range'&&t.dataset.setting){const s=byId[t.dataset.setting],value=Number(t.value);state.values[s.id]=value;windows.forEach(w=>{w.querySelector(`[data-output="${s.id}"]`)?.replaceChildren(document.createTextNode(value+' px'));w.querySelector(`[data-grid="${s.id}"]`)?.style.setProperty('--node-gap',value/5+'px');const other=w.querySelector(`input[data-setting="${s.id}"]`);if(other&&other!==t)other.value=value;});}
+  });
+  root.addEventListener('change',e=>{
+    const t=e.target;
+    if(t.dataset.setting){change(t.dataset.setting,t.type==='checkbox'?t.checked:t.type==='range'?Number(t.value):t.value);return;}
+    if(t.hasAttribute('data-key-category')){state.keyCategory=t.value;state.page=1;render();return;}
+    if(t.dataset.path){if(!t.value.trim()){notify('目录不能为空',true);return;}change(t.dataset.path,t.value.trim());return;}
+    if(t.hasAttribute('data-quickdir')){if(!t.value.trim()){notify('目录不能为空',true);return;}state.quickDir=t.value.trim();persist();render();notify('静默保存目录已更新');}
+  });
+  root.addEventListener('keydown',e=>{
+    const w=e.target.closest('.sy-window');if(!w)return;
+    const layer=w.querySelector('.sy-dialog-layer');
+    if(layer&&!layer.hidden){if(e.key==='Escape'){e.preventDefault();layer.querySelector('[data-cancel]').click();}if(e.key==='Tab'){const elements=[...layer.querySelectorAll('input,button')];const first=elements[0],last=elements.at(-1);if(e.shiftKey&&e.target===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&e.target===last){e.preventDefault();first.focus();}}return;}
+    if(recording){
+      e.preventDefault();e.stopPropagation();if(e.key==='Escape'){recording=null;render();return;}if(e.repeat||e.isComposing)return;
+      const id=recording,item=byId[id],binding=shortcutAPI.fromEvent(e,{allowModifierOnly:Boolean(item.action.hold)});if(!binding)return;
+      const check=shortcutAPI.validate(binding,{allowModifierOnly:Boolean(item.action.hold)});if(!check.ok){notify(check.error||'此按键不可用',true);return;}
+      const conflict=shortcuts.find(s=>s.id!==id&&s.action.context===item.action.context&&!!s.action.hold===!!item.action.hold&&state.values[s.id]===binding);
+      if(conflict){notify('快捷键冲突：已用于「'+conflict.title+'」，请重新录入',true);return;}
+      recording=null;change(id,binding);return;
+    }
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();w.querySelector('[data-search]').focus();}
+    if(e.key==='Escape'&&e.target.hasAttribute('data-search')){state.query='';state.page=1;render();persist();}
+    if(e.key==='Enter'&&e.target.matches('[data-path],[data-quickdir]'))e.target.blur();
+    if(e.key==='Enter'&&e.target.dataset.url)w.querySelector(`[data-url-save="${e.target.dataset.url}"]`).click();
+  });
+  window.addEventListener('openai:set_globals',event=>{if(event.detail?.globals?.widgetState){restore(event.detail.globals.widgetState);render();}});
+  render();
+  if(globalThis.Tweak){const tweak=new Tweak({container:root,onChange:applyDesign});tweak.addSelect(design,'density',{label:'设置行密度',options:['舒适','紧凑']});tweak.addSlider(design,'corners',{label:'分组圆角',min:0,max:18,unit:'px'});}
+})();
+</script>

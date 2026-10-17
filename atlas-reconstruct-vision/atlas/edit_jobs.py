@@ -557,6 +557,9 @@ def group_alignment(original: Image.Image, candidate: Image.Image, mask: Image.I
                 return {
                     "check": "protected_feature_geometry",
                     "matches": int(inliers.sum()),
+                    "inlier_ratio": round(float(inliers.mean()), 4),
+                    "feature_span": np.ptp(src[inliers.ravel() > 0], axis=0).tolist(),
+                    "matrix": matrix.tolist(),
                     "max_drift_px": round(drift, 3),
                     "tolerance_px": round(max(2.0, max(a.shape) * 0.005), 3),
                     "passed": drift <= max(2.0, max(a.shape) * 0.005),

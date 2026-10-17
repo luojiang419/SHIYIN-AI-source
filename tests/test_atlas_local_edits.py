@@ -236,9 +236,97 @@ class LocalEditsTests(unittest.TestCase):
             result=self.poll('candidates',pending['id'])
         self.assertEqual(result['status'],'failed')
         self.assertEqual(result['failure_stage'],'alignment')
+        self.assertTrue(result['preview_url'])
+        self.assertTrue(result['can_realign'])
         self.assertTrue((local.asset(self.identifier,'candidates',result['id'])/'color.png').is_file())
         self.request('/apply',{'candidate_id':result['id'],'expected_revision':state['revision']},status=409)
         np.testing.assert_array_equal(before,np.asarray(self.exported(state['revision'])))
+
+    def shifted_candidate(self, offset=5):
+        import cv2
+        self.original = Image.fromarray(np.random.default_rng(17).integers(0,256,(540,680,3),dtype=np.uint8))
+        self.original.save(jobs.folder('documents',self.identifier)/'original.png')
+        document=self.document.model_dump(mode='json')
+        document.update(width=680,height=540,slots=[{'slot_id':'SLOT_01','name':'目标','bbox':[180,140,280,240]}])
+        write_json(jobs.folder('documents',self.identifier)/'document.json',document)
+        def generate(_prompt, images, _aspect, output, _settings=None):
+            self.calls.append('generate')
+            output.mkdir(parents=True)
+            source=Image.open(images[0]).convert('RGB')
+            guide=Image.open(images[1]).convert('L')
+            candidate=Image.composite(Image.new('RGB',source.size,'#6c8f42'),source,guide)
+            shifted=cv2.warpAffine(np.asarray(candidate),np.float32([[1,0,offset],[0,1,0]]),source.size)
+            path=output/'generated.png';Image.fromarray(shifted).save(path)
+            return path
+        ai_provider.configure_runtime(generate=generate)
+        draft=self.draft()
+        mask=self.poll('masks',self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})['id'])
+        pending=self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id']})
+        result=self.poll('candidates',pending['id'])
+        self.assertEqual(result['failure_stage'],'alignment',result)
+        return result
+
+    def test_realign_existing_result_without_generation_or_automatic_application(self):
+        failed=self.shifted_candidate()
+        before=local.asset(self.identifier,'candidates',failed['id'])
+        # 兼容旧记录没有context和预览的情况，读预览不改变失败状态。
+        snapshot=jobs.read(before/'status.json');snapshot.pop('context',None)
+        write_json(before/'status.json',snapshot);(before/'preview.png').unlink()
+        old_status=(before/'status.json').read_bytes();old_color=(before/'color.png').read_bytes()
+        response=self.client.get(self.base+'/candidates/'+failed['id']+'/review')
+        self.assertEqual(response.status_code,200,response.text[:100])
+        self.assertEqual(Image.open(io.BytesIO(response.content)).size,self.original.size)
+        with (patch.object(ai_provider,'generate',side_effect=AssertionError('不应生图')),
+              patch.object(local.local_masks,'segment',side_effect=AssertionError('不应识别'))):
+            pending=self.request('/candidates/'+failed['id']+'/realign')
+            fixed=self.poll('candidates',pending['id'])
+            self.assertEqual(fixed['status'],'succeeded',fixed)
+            repeated=self.request('/candidates/'+failed['id']+'/realign')
+        self.assertEqual(repeated['id'],fixed['id'])
+        self.assertEqual(fixed['additional_generation_calls'],0)
+        self.assertLess(fixed['alignment']['max_drift_px'],1)
+        self.assertFalse(fixed['can_realign'])
+        self.assertEqual(self.request('',method='GET')['active'],{})
+        self.assertEqual((before/'status.json').read_bytes(),old_status)
+        self.assertEqual((before/'color.png').read_bytes(),old_color)
+        self.assertEqual(len(self.calls),1)
+        document=jobs.read(jobs.folder('documents',self.identifier)/'document.json')
+        moved=json.loads(json.dumps(document));moved['slots'][0]['bbox'][0]+=1
+        write_json(jobs.folder('documents',self.identifier)/'document.json',moved)
+        self.assertTrue(self.request('/candidates/'+fixed['id'],method='GET')['stale'])
+        self.request('/apply',{'candidate_id':fixed['id'],'expected_revision':0},status=409)
+        write_json(jobs.folder('documents',self.identifier)/'document.json',document)
+        state=self.apply(fixed,0)
+        self.assertEqual(state['qa']['changed_outside'],0)
+        result=np.asarray(self.exported(state['revision']))
+        mask=np.asarray(Image.open(local.asset(self.identifier,'candidates',fixed['id'])/'mask.png'))>0
+        np.testing.assert_array_equal(result[~mask],np.asarray(self.original)[~mask])
+
+    def test_realign_rejects_large_drift(self):
+        failed=self.shifted_candidate(offset=14)
+        fixed=self.poll('candidates',self.request('/candidates/'+failed['id']+'/realign')['id'])
+        self.assertEqual(fixed['status'],'failed',fixed)
+        self.assertIn('安全校正',fixed['error'])
+        self.request('/apply',{'candidate_id':fixed['id'],'expected_revision':0},status=409)
+        self.assertEqual(self.request('',method='GET')['active'],{})
+
+    def test_realign_rejects_insufficient_features(self):
+        source=Image.new('RGB',(200,200),'white')
+        mask=Image.new('L',source.size,0)
+        with self.assertRaisesRegex(ValueError,'背景特征不足'):
+            local.realign_color(source,source,mask)
+
+    def test_realign_preserves_missing_edge_and_rejects_substantial_crop(self):
+        import cv2
+        source=Image.fromarray(np.random.default_rng(91).integers(0,256,(800,800,3),dtype=np.uint8))
+        color=Image.fromarray(cv2.warpAffine(np.asarray(source),np.float32([[1,0,0],[0,1,-3]]),source.size))
+        mask=Image.new('L',source.size,0);ImageDraw.Draw(mask).rectangle((100,1,600,700),fill=255)
+        corrected,coverage,details=local.realign_color(source,color,mask)
+        self.assertGreater(details['preserved_edge_pixels'],0)
+        np.testing.assert_array_equal(np.asarray(corrected)[~coverage],np.asarray(source)[~coverage])
+        short=Image.new('L',source.size,0);ImageDraw.Draw(short).rectangle((100,1,600,100),fill=255)
+        with self.assertRaisesRegex(ValueError,'边缘缺少有效图片'):
+            local.realign_color(source,color,short)
 
     def test_multi_reference_order_and_no_automatic_application(self):
         ids=[]

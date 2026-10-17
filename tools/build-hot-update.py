@@ -91,12 +91,13 @@ def backend_supports_atlas_routes(executable):
         bridge = archive.extract('canvas_core.atlas.shiyin_bridge')
         jobs = archive.extract('canvas_core.atlas.edit_jobs')
         layers = archive.extract('canvas_core.atlas.layer_edits')
-        return atlas_layers_available(main_module, bridge, jobs, layers)
+        local = archive.extract('canvas_core.atlas.local_edits')
+        return atlas_layers_available(main_module, bridge, jobs, layers, local)
     except (OSError, AttributeError, KeyError, ValueError):
         return False
 
 
-def atlas_layers_available(main_module, bridge, jobs, layers):
+def atlas_layers_available(main_module, bridge, jobs, layers, local=None):
     factory = next((value for value in bridge.co_consts if isinstance(value, types.CodeType) and value.co_name == 'create_router'), None)
     return (
         any({'create_atlas_router', 'atlas_router', 'generate_atlas_provider_image'}.issubset(layer.co_names)
@@ -105,6 +106,7 @@ def atlas_layers_available(main_module, bridge, jobs, layers):
         and factory is not None and {'image_readiness', 'generate_image'}.issubset(factory.co_varnames)
         and {'upload_document', 'run_group', 'cancel_job', 'version_library_get', 'version_library_update'}.issubset(jobs.co_names)
         and {'update_layers', 'apply_many', 'upload_mask', 'import_result', 'ingest_job', 'preview_patch', 'delete_layer', 'activation_layers'}.issubset(layers.co_names)
+        and local is not None and {'review_candidate', 'realign_candidate', 'realign_worker', 'realign_color'}.issubset(local.co_names)
     )
 
 
@@ -214,7 +216,7 @@ def main():
         except (OSError, ValueError, KeyError) as error:
             raise ValueError('指定后端缺失或冻结归档损坏') from error
         if not backend_supports_atlas_routes(backend/'canvas-backend.exe'):
-            raise ValueError('指定后端缺少重构视界六参考并发与持久图层接口')
+            raise ValueError('指定后端缺少重构视界图层或局部位置校正接口')
         if not backend_supports_try_on_depth(backend/'canvas-backend.exe'):
             raise ValueError('指定后端缺少自由换衣深度生成辅助函数')
     if sum((args.bootstrap, args.updater_only, args.web_only)) > 1:
@@ -233,7 +235,7 @@ def main():
             if not backend_supports_current_topaz_models(backend/'canvas-backend.exe'):
                 raise RuntimeError('热更新后端仍缺少 Topaz Video 新版模型目录检测，请清理 PyInstaller 缓存后重建')
             if not backend_supports_atlas_routes(backend/'canvas-backend.exe'):
-                raise RuntimeError('热更新后端仍缺少重构视界六参考并发与持久图层接口，请检查 PyInstaller 构建输入')
+                raise RuntimeError('热更新后端仍缺少重构视界图层或局部位置校正接口，请检查 PyInstaller 构建输入')
             if not backend_supports_try_on_depth(backend/'canvas-backend.exe'):
                 raise RuntimeError('热更新后端缺少自由换衣深度生成辅助函数，请检查 PyInstaller 构建输入')
     snapshot=ROOT/'dist/hot-update'/args.version

@@ -67,14 +67,17 @@ def test_atlas_guard_rejects_old_upload_only_sidecar():
 def test_atlas_guard_accepts_current_sources_and_requires_mounted_layer_router():
     main = compile('create_atlas_router = None\natlas_router = None\ngenerate_atlas_provider_image = None', 'main.py', 'exec')
     modules = [compile((ROOT/'canvas_core/atlas'/name).read_text(encoding='utf-8'), name, 'exec')
-               for name in ['shiyin_bridge.py','edit_jobs.py','layer_edits.py']]
+               for name in ['shiyin_bridge.py','edit_jobs.py','layer_edits.py','local_edits.py']]
     assert BUILD_HOT_UPDATE.atlas_layers_available(main, *modules)
     old_layers = compile('\n'.join(name+' = None' for name in modules[2].co_names if name.isidentifier() and name!='preview_patch'), 'old_layers.py', 'exec')
-    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, modules[0], modules[1], old_layers)
+    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, modules[0], modules[1], old_layers, modules[3])
     old_jobs = compile('\n'.join(name+' = None' for name in modules[1].co_names if name.isidentifier() and name!='version_library_update'), 'old_jobs.py', 'exec')
-    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, modules[0], old_jobs, modules[2])
+    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, modules[0], old_jobs, modules[2], modules[3])
     old_layers = compile('\n'.join(name+' = None' for name in modules[2].co_names if name.isidentifier() and name!='delete_layer'), 'old_layers.py', 'exec')
-    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, modules[0], modules[1], old_layers)
+    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, modules[0], modules[1], old_layers, modules[3])
+    old_local = compile('\n'.join(name+' = None' for name in modules[3].co_names if name.isidentifier() and name!='realign_candidate'), 'old_local.py', 'exec')
+    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, modules[0], modules[1], modules[2], old_local)
+    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, *modules[:3])
     old_main = compile('create_atlas_router = None\natlas_router = None', 'main.py', 'exec')
     assert not BUILD_HOT_UPDATE.atlas_layers_available(old_main, *modules)
     modules[0] = compile('create_router = None', 'bridge.py', 'exec')

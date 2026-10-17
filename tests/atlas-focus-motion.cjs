@@ -24,7 +24,7 @@ const output=path.resolve(__dirname,'../.codex-artifacts/atlas-batch-layers-form
     assert.ok(middle.opacity>0&&middle.opacity<1);assert.match(middle.filter,/blur/);
     await settle();const finalZoom=await page.evaluate(()=>state.zoom);assert.notEqual(middle.zoom,finalZoom);
     const styles=await page.evaluate(()=>({active:getComputedStyle(document.querySelector('.hotspot.active')).opacity,other:getComputedStyle(document.querySelector('.hotspot:not(.active)')).opacity,mask:getComputedStyle(document.querySelector('.hotspot.active .mask-fill')).opacity,pieces:document.querySelectorAll('#atlasFocusVeil .focus-piece').length}));
-    assert.equal(styles.active,'1');assert.equal(styles.other,'0.14');assert.equal(styles.mask,'0');assert.equal(styles.pieces,4);
+    assert.equal(styles.active,'1');assert.equal(styles.other,'0.14');assert.equal(styles.mask,'0');assert.equal(styles.pieces,8);
     await page.screenshot({path:path.join(output,'focus-motion-05.png')});
     await page.locator('#atlasFocusVeil').evaluate(el=>el.style.visibility='hidden');
     await page.screenshot({path:path.join(output,'focus-motion-unfiltered.png')});

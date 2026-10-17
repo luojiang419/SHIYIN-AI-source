@@ -45,3 +45,8 @@
 .atlas-edit-layer .eye svg{display:block;width:18px;height:18px}.atlas-edit-layer .eye[aria-pressed=false]{opacity:.45}.atlas-edit-layer .layer-delete{width:22px;height:26px;padding:0;border-color:transparent;background:transparent;font-size:17px}.atlas-edit-layer .layer-delete:hover{border-color:var(--sy-line-strong);background:var(--sy-control)}.atlas-layer-actions{flex-wrap:wrap}.atlas-layer-actions button{white-space:nowrap}.atlas-layer-actions #atlasShowComposite{flex-basis:100%;order:1}
 /* 编号内移，四个角只保留缩放控制点；编号不拦截拖动。 */
 #annotationLayer .hotspot .badge{left:10px;top:10px;z-index:3;pointer-events:none}
+/* 标定轮廓、遮罩填色和聚焦开口共用圆角，控制点保持在原来的四角。 */
+#canvasArea{--atlas-slot-radius:12px}
+#annotationLayer .hotspot{border-radius:var(--atlas-slot-radius)}
+#annotationLayer .hotspot-outline rect{rx:var(--atlas-slot-radius);ry:var(--atlas-slot-radius)}
+#annotationLayer .hotspot .mask-fill{border-radius:inherit}

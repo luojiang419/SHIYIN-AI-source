@@ -42,7 +42,7 @@
     const centerY=top+(height-(slot.h*scale+reserve))/2+slot.h*scale/2;
     animateView({zoom:scale*canvas.width/state.fitWidth,panX:left+width/2-(bounds.left+bounds.width/2)-(slot.x+slot.w/2-canvas.width/2)*scale,panY:centerY-(bounds.top+bounds.height/2)-(slot.y+slot.h/2-canvas.height/2)*scale});
   }
-  const focusVeil=document.createElement('div');focusVeil.id='atlasFocusVeil';focusVeil.setAttribute('aria-hidden','true');focusVeil.innerHTML='<i class="focus-piece"></i><i class="focus-piece"></i><i class="focus-piece"></i><i class="focus-piece"></i>';area.append(focusVeil);
+  const focusVeil=document.createElement('div');focusVeil.id='atlasFocusVeil';focusVeil.setAttribute('aria-hidden','true');focusVeil.innerHTML='<i class="focus-piece"></i>'.repeat(8);area.append(focusVeil);
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
   let focusActive=false,focusRect=null,viewMotion=null,viewFrame=0,focusPointer=null,focusExiting=false,focusExitTimer=0,blankPointer=null;
   function bezierEase(progress){if(progress<=0||progress>=1)return progress;let lo=0,hi=1;for(let n=0;n<16;n++){const t=(lo+hi)/2,x=3*(1-t)*(1-t)*t*.22+3*(1-t)*t*t*.36+t*t*t;if(x<progress)lo=t;else hi=t;}return 1-(1-(lo+hi)/2)**3;}
@@ -53,9 +53,13 @@
     if(viewMotion?.holeFrom){const t=viewMotion.progress;for(const key of Object.keys(target))target[key]=viewMotion.holeFrom[key]+(target[key]-viewMotion.holeFrom[key])*t;}
     const clamp=(v,max)=>Math.max(0,Math.min(max,v));target.left=clamp(target.left,bounds.width);target.right=clamp(target.right,bounds.width);target.top=clamp(target.top,bounds.height);target.bottom=clamp(target.bottom,bounds.height);
     focusRect=target;const {left,top,right,bottom}=target;
-    // 四块独立背景滤镜保留中间真实空洞，避免浏览器把镂空区域也参与模糊。
-    const pieces=[[0,0,bounds.width,top],[0,bottom,bounds.width,bounds.height-bottom],[0,top,left,bottom-top],[right,top,bounds.width-right,bottom-top]];
-    [...focusVeil.children].forEach((piece,index)=>{const [x,y,w,h]=pieces[index];piece.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;});
+    // 四边保留真实空洞，四角单独裁切，避免整层背景滤镜模糊选中图像。
+    const radius=Math.min((parseFloat(getComputedStyle(area).getPropertyValue('--atlas-slot-radius'))||12)+8,(right-left)/2,(bottom-top)/2);
+    const pieces=[[0,0,bounds.width,top],[0,bottom,bounds.width,bounds.height-bottom],[0,top,left,bottom-top],[right,top,bounds.width-right,bottom-top],
+      [left,top,radius,radius],[right-radius,top,radius,radius],[left,bottom-radius,radius,radius],[right-radius,bottom-radius,radius,radius]];
+    const r=radius,clips=[`M0 0H${r}A${r} ${r} 0 0 0 0 ${r}Z`,`M0 0H${r}V${r}A${r} ${r} 0 0 0 0 0Z`,
+      `M0 0A${r} ${r} 0 0 0 ${r} ${r}H0Z`,`M${r} 0V${r}H0A${r} ${r} 0 0 0 ${r} 0Z`];
+    [...focusVeil.children].forEach((piece,index)=>{const [x,y,w,h]=pieces[index];piece.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px;clip-path:${index<4?'none':`path('${clips[index-4]}')`}`;});
   }
   const originalApplyView=applyView;applyView=function(){
     if(viewMotion){

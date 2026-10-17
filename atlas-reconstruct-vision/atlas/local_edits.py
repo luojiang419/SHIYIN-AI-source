@@ -44,6 +44,7 @@ class MaskRequest(BaseModel):
 
 class GenerateRequest(MaskRequest):
     mask_id: str = Field(pattern=r"^[a-f0-9]{12}$")
+    auto_apply: bool = False
 
 
 class ApplyRequest(BaseModel):
@@ -279,6 +280,9 @@ def commit_active(identifier, state, active, history=True, layers=None, force=Fa
     next_state = copy.deepcopy(state)
     next_state["schema"] = 2
     next_state["active"] = active
+    for sid in state["active"].keys() | active.keys():
+        if state["active"].get(sid) != active.get(sid):
+            next_state.get("generation_tokens", {}).pop(sid, None)
     if layers is not None:
         next_state.update(layers=layers, layered=True)
     next_state["revision"] += 1
@@ -505,7 +509,11 @@ def generate(identifier: str, payload: GenerateRequest):
         out = asset(identifier, "candidates", cid)
         out.mkdir(parents=True)
         snapshot = copy.deepcopy(snapshot)
-        snapshot.update(id=cid, mask_id=payload.mask_id, generation=generation, status="queued", created_at=time.time())
+        snapshot.update(id=cid, mask_id=payload.mask_id, generation=generation, status="queued", created_at=time.time(),
+                        auto_apply=payload.auto_apply, activation_anchor=state["active"].get(payload.slot_id))
+        if payload.auto_apply:
+            state.setdefault("generation_tokens", {})[payload.slot_id] = cid
+            store(identifier, state)
         write_json(out / "status.json", snapshot)
         jobs.ACTIVE.add(job_key(out))
         jobs.POOL.submit(copy_context().run, generation_worker, identifier, cid)
@@ -563,7 +571,54 @@ def generation_worker(identifier, cid):
     finally:
         with jobs.LOCK:
             write_json(out / "status.json", snapshot)
-            jobs.ACTIVE.discard(job_key(out))
+            try:
+                if snapshot["status"] == "succeeded" and snapshot.get("auto_apply"):
+                    activate_generated(identifier, [cid], cid)
+            except Exception:
+                snapshot.update(activation_state="failed", activation_message="图片已生成，显示保存未完成，可在版本中重新选择此结果。")
+                write_json(out / "status.json", snapshot)
+            finally:
+                jobs.ACTIVE.discard(job_key(out))
+
+
+def activate_generated(identifier, candidate_ids, token):
+    """同账号/文档锁内自动显示新结果；过期或较旧请求只保留版本。"""
+    from .layer_edits import activation_layers
+    state = read_state(identifier)
+    ready = []
+    for cid in candidate_ids:
+        out = asset(identifier, "candidates", cid)
+        item = status_at(out)
+        if item["status"] != "succeeded":
+            continue
+        if state.get("generation_tokens", {}).get(item["slot_id"]) != token or state["active"].get(item["slot_id"]) != item.get("activation_anchor"):
+            item.update(activation_state="superseded", activation_message="结果已保留到历史，当前画面采用更新的操作。")
+        else:
+            try:
+                validate_snapshot(identifier, item, state)
+                ready.append(item)
+                continue
+            except HTTPException as error:
+                item.update(activation_state="stale", activation_message=str(error.detail))
+        write_json(out / "status.json", item)
+    if not ready:
+        return
+    settings = activation_layers(state, ready)
+    for item in ready:
+        sid = item["slot_id"]
+        if state.get("layers", {}).get(sid, {}).get("bbox") == list(item["bbox"]):
+            settings[sid]["visible"] = state["layers"][sid].get("visible", True)
+    try:
+        commit_active(identifier, state, {**state["active"], **{item["slot_id"]: item["id"] for item in ready}},
+                      layers=settings, force=not state.get("layered"))
+        for item in ready:
+            item["activation_state"] = "displayed"
+    except Exception:
+        # 显示失败不抹掉已生成图片，也不将请求误报为生图失败。
+        for item in ready:
+            item.update(activation_state="failed", activation_message="图片已生成，显示保存未完成，可在版本中重新选择此结果。")
+    for item in ready:
+        write_json(asset(identifier, "candidates", item["id"]) / "status.json", item)
 
 
 def candidate_context(snapshot, source):

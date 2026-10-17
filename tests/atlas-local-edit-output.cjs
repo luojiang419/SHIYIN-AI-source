@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '..');
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     let draft = {}, revision = 0, maskStatus = 'running', candidate = null, complete = false, candidateCalls = 0, applyCalls = 0, active = {};
-    const state = () => ({ revision: applyCalls, active, candidates: candidate ? [candidate] : [], drafts: { SLOT_01: draft }, masks: {}, output_url: '/pixel.svg' });
+    const state = () => ({ revision: complete ? 1 : 0, active, candidates: candidate ? [candidate] : [], drafts: { SLOT_01: draft }, masks: {}, output_url: '/pixel.svg' });
     await page.route('http://atlas.test/**', async route => {
       const req = route.request(), url = new URL(req.url()), json = value => route.fulfill({ json: value });
       if (['/local-edit.js', '/local-edit.css', '/queue.js'].includes(url.pathname)) return route.fulfill({ path: path.join(root, 'static/atlas', url.pathname.slice(1)) });
@@ -17,12 +17,12 @@ const root = path.resolve(__dirname, '..');
       if (url.pathname.endsWith('/drafts/SLOT_01')) { draft = { ...req.postDataJSON(), revision: ++revision }; return json(draft); }
       if (url.pathname.includes('/masks')) return json({ id: 'aabbcc112233', draft_revision: revision, status: maskStatus, target: 'region', bbox: [0, 0, 2, 2], protected_boxes: [], mask_url: '/pixel.svg' });
       if (url.pathname.endsWith('/candidates') && req.method() === 'POST') {
-        candidateCalls++;
+        candidateCalls++;assert.equal(req.postDataJSON().auto_apply,true);
         candidate = { id: '112233aabbcc', slot_id: 'SLOT_01', source_id: 'source', created_at: Date.now() / 1000, status: 'running', draft: { ...draft } };
         return json(candidate);
       }
       if (url.pathname.endsWith('/candidates/112233aabbcc')) {
-        if (complete) Object.assign(candidate, { status: 'succeeded', preview_url: '/pixel.svg' });
+        if (complete) {Object.assign(candidate, { status: 'succeeded', preview_url: '/pixel.svg',auto_apply:true,activation_state:'displayed' });active={SLOT_01:candidate.id};}
         return json(candidate);
       }
       if (url.pathname.endsWith('/apply')) { applyCalls++; active = { SLOT_01: req.postDataJSON().candidate_id }; return json(state()); }
@@ -34,27 +34,29 @@ const root = path.resolve(__dirname, '..');
     await page.evaluate(() => window.atlasLocalEditor.open('SLOT_01', 350, 100));
     await page.locator('#atlasLocalPrompt').fill('裤子改成白色');
     await page.locator('#atlasLocalGenerate').click();
-    await page.waitForFunction(() => document.querySelector('.atlas-queue-preview-copy small').textContent.includes('识别修改范围'));
+    await page.waitForFunction(() => [...document.querySelectorAll('.atlas-queue-job small')].some(el=>el.textContent.includes('识别修改范围')));
     maskStatus = 'succeeded';
     await page.locator('[data-job-id="local-aabbcc112233-112233aabbcc"]').waitFor({ state: 'attached' });
-    await page.waitForFunction(() => document.querySelector('.atlas-queue-preview-copy small').textContent.includes('生成中'));
+    await page.waitForFunction(() => [...document.querySelectorAll('.atlas-queue-job small')].some(el=>el.textContent.includes('生成中')));
     complete = true;
-    await page.waitForFunction(() => document.querySelector('.atlas-queue-preview-copy small').textContent.includes('待应用'));
-    assert.deepEqual(active, {});
+    await page.waitForFunction(() => [...document.querySelectorAll('.atlas-queue-job small')].some(el=>el.textContent.includes('已显示')));
+    assert.deepEqual(active, { SLOT_01: '112233aabbcc' });
+    assert.equal(await page.locator('.atlas-queue-preview.show').count(),0);
     assert.equal(candidateCalls, 1);
     await page.locator('#atlasLocalClose').click();
-    await page.locator('.atlas-queue-details').click();
+    await page.locator('#atlasQueueDock').hover();
+    await page.locator('.atlas-queue-compare').click();
     await page.locator('#atlasLocalCompare[open]').waitFor();
-    await page.locator('#atlasLocalCompare [data-apply]').click();
-    assert.equal(applyCalls, 1);
+    assert.equal(await page.locator('#atlasLocalCompare [data-apply]').isVisible(),false);
+    assert.equal(applyCalls, 0);
     assert.deepEqual(active, { SLOT_01: '112233aabbcc' });
     await page.reload();
     await page.evaluate(() => window.AtlasGenerationQueue.refresh());
     const row = page.locator('[data-job-id="local-aabbcc112233-112233aabbcc"]');
     await row.waitFor({ state: 'attached' });
-    assert.match(await row.textContent(), /已应用/);
+    assert.match(await row.textContent(), /已显示/);
     assert.equal(candidateCalls, 1);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ status: 'passed', maskProgress: true, generationProgress: true, autoPreview: true, explicitApplyOnly: true, reloadRecovery: true, candidateCalls, applyCalls, pageErrors: errors }));
+    console.log(JSON.stringify({ status: 'passed', maskProgress: true, generationProgress: true, noAutomaticDialog: true, automaticDisplay: true, compareOnClick: true, reloadRecovery: true, candidateCalls, applyCalls, pageErrors: errors }));
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

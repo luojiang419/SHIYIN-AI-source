@@ -59,6 +59,7 @@ class PrepareRequest(BaseModel):
     model: str = ""
     resolution: Literal["2K", "4K"] = "2K"
     adaptive_resolution: bool = False
+    auto_apply: bool = False
 
 
 class RetryRequest(BaseModel):

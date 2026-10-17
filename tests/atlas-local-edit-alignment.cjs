@@ -30,7 +30,7 @@ const root = path.resolve(__dirname, '..');
     await open();
     const apply = page.locator('#atlasLocalCompare [data-apply]');
     assert.equal(await apply.isEnabled(), true);
-    assert.match(await page.locator('[data-result-status]').innerText(), /位置与原图存在差异.*正常查看、下载和应用/);
+    assert.match(await page.locator('[data-result-status]').innerText(), /位置与原图存在差异.*正常查看、下载并切换显示/);
     assert.doesNotMatch(await page.locator('[data-result-status]').innerText(), /禁止应用|校验未通过/);
     assert.equal(await page.locator('[data-candidate]').getAttribute('src'), '/generated.svg');
     assert.equal(await page.locator('[data-download]').getAttribute('href'), '/generated.svg');
@@ -42,7 +42,7 @@ const root = path.resolve(__dirname, '..');
     assert.equal(applyCalls, 1);
     assert.deepEqual(active, { SLOT_01: '112233aabbcc' });
     await page.reload();await open();
-    assert.match(await page.locator('[data-result-status]').innerText(), /已应用/);
+    assert.match(await page.locator('[data-result-status]').innerText(), /正在显示此版本/);
     assert.equal(generationCalls, 0);assert.equal(correctionCalls, 0);assert.deepEqual(errors, []);
     console.log(JSON.stringify({ status: 'passed', generationCalls, correctionCalls, applyCalls,
       actualGeneratedPreview: true, informationalAlignmentOnly: true, explicitApplyOnly: true, reloadRecovery: true, pageErrors: errors }));

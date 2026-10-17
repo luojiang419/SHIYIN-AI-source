@@ -110,7 +110,7 @@ const root = path.resolve(__dirname, '..');
     await page.waitForFunction(() => !document.querySelector('#atlasLocalGenerate').disabled);
     assert.equal(candidateCalls, before);
     assert.match(await page.locator('#atlasLocalNotice').textContent(), /标定.*尚未提交生图/);
-    assert.match(await page.locator('.atlas-queue-preview-copy small').textContent(), /尚未提交生图/);
+    assert.match(await page.locator('[data-job-id="local-'+id+'-prepare-'+sid+'"] small').textContent(), /尚未提交生图/);
     // 刷新后恢复有效手绘蒙版，改框时要求明确重新预览，避免静默扩大手绘范围。
     await page.locator('#atlasLocalPreviewMask').click();
     await page.locator('#atlasLocalMask').waitFor(); assert.equal(maskCalls, 10);
@@ -131,8 +131,8 @@ const root = path.resolve(__dirname, '..');
     await page.locator('#atlasLocalGenerate').click();
     await page.waitForFunction(() => !document.querySelector('#atlasLocalGenerate').disabled);
     assert.equal(uncertainSubmissions,1);
-    assert.match(await page.locator('.atlas-queue-preview-copy small').textContent(), /提交状态待确认/);
-    assert.doesNotMatch(await page.locator('.atlas-queue-preview-copy small').textContent(), /尚未提交生图/);
+    assert.match(await page.locator('[data-job-id="local-'+id+'-prepare-'+sid+'"] small').textContent(), /提交状态待确认/);
+    assert.doesNotMatch(await page.locator('[data-job-id="local-'+id+'-prepare-'+sid+'"] small').textContent(), /尚未提交生图/);
     // 同一套队列 UI 分别展示接口异常与已返回图片的漂移校验失败。
     await page.locator('#atlasLocalClose').click();
     await page.evaluate(() => window.AtlasGenerationQueue.setLocal([

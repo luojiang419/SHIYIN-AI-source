@@ -45,6 +45,9 @@
   preview.id = 'atlasQueuePreview';
   preview.innerHTML = '<div class="atlas-queue-preview-card"><div class="atlas-queue-preview-image"><img alt="任务预览"><i class="atlas-queue-spinner" hidden></i></div><div class="atlas-queue-preview-meta"><div class="atlas-queue-preview-copy"><b></b><small></small></div><button class="atlas-queue-details" type="button">任务详情</button><button class="atlas-queue-close" type="button" aria-label="关闭快速预览">×</button></div></div>';
   area.append(preview, dock);
+  const compareButton=document.createElement('button');compareButton.type='button';compareButton.className='atlas-queue-action atlas-queue-compare';compareButton.textContent='对比';compareButton.setAttribute('aria-label','对比生成版本与原图');compareButton.disabled=true;dock.querySelector('.atlas-queue-head b').after(compareButton);
+  function compareTarget(){const valid=job=>job&&!!job.output_url&&!job.preparing&&['succeeded','partial'].includes(job.status)&&!hiddenIds.has(job.job_id);if(selectedId)return valid(lookup(selectedId))?lookup(selectedId):null;const doc=window.atlasLocalHost?.getDocument();return visibleJobs().find(job=>valid(job)&&(!doc?.document_id||(job.local_document_id||job.document_id)===doc.document_id||!!doc.source_image_id&&job.source_image_id===doc.source_image_id));}
+  compareButton.onclick=()=>{const job=compareTarget();if(job)document.dispatchEvent(new CustomEvent(job.local_edit?'atlas-local-open-result':'atlas-version-compare',{detail:{job}}));};
   const clearButton = document.createElement('button');
   clearButton.type = 'button'; clearButton.className = 'atlas-queue-action atlas-queue-clear'; clearButton.textContent = '清空版本';
   dock.querySelector('.atlas-queue-head b').after(clearButton);
@@ -111,7 +114,7 @@
       if (job.failure_stage === 'alignment') return '图片已返回，可查看结果';
       if (job.failure_stage === 'provider') return job.status === 'unknown' ? '接口状态待确认' : '图片接口失败';
     }
-    if (job.local_edit && job.status === 'succeeded') return job.applied ? '已应用' : job.stale ? '候选已过期，可查看' : '候选已生成，待应用';
+    if (job.local_edit && job.status === 'succeeded') return job.applied ? '已显示' : job.stale ? '历史版本 · 范围已变化' : job.auto_apply ? '已保留到版本历史' : '历史版本';
     return ({succeeded:'已生成', partial:'部分完成', failed:'生成失败', unknown:'状态待确认'})[job.status] || '待处理';
   }
   function visibleJobs() {
@@ -177,6 +180,7 @@
       row.append(button,remove); list.append(row);
     }
     if (selectedId) renderPreview();
+    compareButton.disabled=!compareTarget();
   }
   function updateTimes() {
     for (const button of list.querySelectorAll('.atlas-queue-job')) {
@@ -269,6 +273,7 @@
     show(id) { if (!lookup(id)) return; selectedId = id; open(); render(); renderPreview(); },
   };
   render();
+  document.addEventListener('atlas-document-changed',()=>{selectedId=null;preview.classList.remove('show');render();});
   refresh();
   setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 5000);
   setInterval(updateTimes, 1000);

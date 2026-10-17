@@ -6,7 +6,7 @@ const path=require('node:path');
   try{
     const page=await browser.newPage({viewport:{width:1920,height:1080}}),errors=[];
     page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
-    await page.goto('http://127.0.0.1:8950/');await page.waitForFunction(()=>window.AtlasLayers?.snapshot().configs.length===9);
+    await page.goto(process.env.ATLAS_TEST_URL||'http://127.0.0.1:8950/');await page.waitForFunction(()=>window.AtlasLayers?.snapshot().configs.length===9);
     await page.waitForTimeout(200);
     const panel=page.locator('#atlasLocalPanel'),area=page.locator('#canvasArea');
     const camera=()=>page.evaluate(()=>[state.zoom,state.panX,state.panY]);

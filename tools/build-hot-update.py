@@ -104,10 +104,10 @@ def atlas_layers_available(main_module, bridge, jobs, layers, local=None):
             for layer in frozen_main_layers(main_module))
         and {'create_router', 'layers_router'}.issubset(bridge.co_names)
         and factory is not None and {'image_readiness', 'generate_image'}.issubset(factory.co_varnames)
-        and {'upload_document', 'run_group', 'cancel_job', 'version_library_get', 'version_library_update'}.issubset(jobs.co_names)
+        and {'upload_document', 'run_group', 'cancel_job', 'version_library_get', 'version_library_update', 'reserve_automatic_activation'}.issubset(jobs.co_names)
         and {'update_layers', 'apply_many', 'upload_mask', 'import_result', 'ingest_job', 'preview_patch', 'delete_layer', 'activation_layers'}.issubset(layers.co_names)
         and 'alignment_diagnostic' in jobs.co_names
-        and local is not None and {'review_candidate', 'restore_alignment_candidate', 'ALIGNMENT_POLICY'}.issubset(local.co_names)
+        and local is not None and {'review_candidate', 'restore_alignment_candidate', 'ALIGNMENT_POLICY', 'activate_generated'}.issubset(local.co_names)
     )
 
 

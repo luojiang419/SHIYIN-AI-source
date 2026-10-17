@@ -78,8 +78,8 @@ const fs=require('node:fs/promises');
     assert.deepEqual(job.groups.map(g=>g.slot_ids.length),[6,1]);assert.deepEqual(job.groups[0].reference_images.map(ref=>ref.slot_id),['SLOT_01']);
     assert.deepEqual(calls,{masks:0,candidates:0,prepare:1,run:1});
     const candidates=await page.evaluate(()=>atlasLocalEditor.getState().candidates);
-    assert.ok(candidates.every(c=>c.draft.prompt.includes('第'+Number(c.slot_id.slice(5))+'处颜色')));assert.deepEqual(await page.evaluate(()=>atlasLocalEditor.getState().active),{});
+    assert.ok(candidates.every(c=>c.draft.prompt.includes('第'+Number(c.slot_id.slice(5))+'处颜色')));assert.equal(Object.keys(await page.evaluate(()=>atlasLocalEditor.getState().active)).length,7);
     assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);
-    console.log(JSON.stringify({status:'passed',saveDoesNotGenerate:true,sevenLayersGroups:[6,1],referencesAndParametersPersist:true,retryKeepsInput:true,deletedDraftExcluded:true,saveToRightOfGenerate:true,compact,reloadRecovery:true,candidateRequiresApply:true,calls,pageErrors:errors,apiFailures:failures}));
+    console.log(JSON.stringify({status:'passed',saveDoesNotGenerate:true,sevenLayersGroups:[6,1],referencesAndParametersPersist:true,retryKeepsInput:true,deletedDraftExcluded:true,saveToRightOfGenerate:true,compact,reloadRecovery:true,automaticDisplay:true,calls,pageErrors:errors,apiFailures:failures}));
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

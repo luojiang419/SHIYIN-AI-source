@@ -403,6 +403,8 @@ def prepare_job(request: PrepareRequest):
             "provider": ai_provider.capabilities(),
             "document_id": document.document_id,
             "concurrency": request.concurrency,
+            "auto_apply": request.auto_apply,
+            "activation_anchors": {sid: local_state["active"].get(sid) for sid in refs},
             "slot_snapshots": {s.slot_id: {"signature": signature(s), "draft_revision": local_state["drafts"].get(s.slot_id, {}).get("revision", 0)} for s in document.slots if s.slot_id in refs},
         }
         # 草稿内容按准备时冻结；之后的输入不会悄悄改变已提交的请求。
@@ -845,11 +847,23 @@ def start_job(identifier: str):
         cap = ai_provider.capabilities()
         if not cap["configured"] or not cap["generator_available"]:
             raise HTTPException(400, "生成服务尚未配置完整")
+        reserve_automatic_activation(job, [sid for group in job["groups"] for sid in group["slot_ids"]])
         job.update(status="running", run_token=uuid.uuid4().hex, started_at=time.time())
         write_json(out / "job.json", job)
         ACTIVE.add("job:" + identifier)
         POOL.submit(copy_context().run, run_worker, identifier, [g["group_id"] for g in job["groups"]])
         return public_job(job)
+
+
+def reserve_automatic_activation(job, slot_ids):
+    # 只有真正提交生成才更新当前意图，单纯准备/下载提交包不能影响在途结果。
+    if not job.get("auto_apply") or not job.get("document_id"):
+        return
+    from . import local_edits as local
+    state = local.read_state(job["document_id"])
+    job.setdefault("activation_anchors", {}).update({sid: state["active"].get(sid) for sid in slot_ids})
+    state.setdefault("generation_tokens", {}).update({sid: job["job_id"] for sid in slot_ids})
+    local.store(job["document_id"], state)
 
 
 @router.post("/jobs/{identifier}/retry")
@@ -874,6 +888,7 @@ def retry_job(identifier: str, request: RetryRequest):
                     409,
                     "此前请求状态未知；请核对服务端记录，再明确接受重试可能重复计费",
                 )
+        reserve_automatic_activation(job, [sid for gid in selected for sid in groups[gid]["slot_ids"]])
         job.update(status="running", run_token=uuid.uuid4().hex)
         write_json(out / "job.json", job)
         ACTIVE.add("job:" + identifier)

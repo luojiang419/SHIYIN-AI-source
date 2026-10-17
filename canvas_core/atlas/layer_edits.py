@@ -205,7 +205,7 @@ def upload_mask(identifier: str, sid: str, image: UploadFile = File(...), expect
 
 
 @router.post("/documents/{identifier}/local/layers/{sid}/import")
-def import_result(identifier: str, sid: str, image: UploadFile = File(...), expected_revision: int = Form(...)):
+def import_result(identifier: str, sid: str, image: UploadFile = File(...), expected_revision: int = Form(...), auto_apply: bool = Form(False)):
     picture = read_image(image)
     with jobs.LOCK:
         state = local.read_state(identifier);local.check_revision(state, expected_revision)
@@ -219,6 +219,10 @@ def import_result(identifier: str, sid: str, image: UploadFile = File(...), expe
         alpha.paste(picture.getchannel("A"), (x,y))
         alpha = ImageChops.multiply(alpha, region_mask(document, [slot]))
         candidate = create_candidate(identifier, sid, picture.convert("RGB"), alpha, [x,y,w,h], state, manual=True)
+        if auto_apply:
+            item = local.status_at(local.asset(identifier, "candidates", candidate))
+            local.commit_active(identifier, state, {**state["active"], sid: candidate}, layers=activation_layers(state, [item]))
+            state = local.read_state(identifier)
         return local.public_job(identifier, "candidates", candidate, state)
 
 
@@ -244,6 +248,7 @@ def ingest_job(out, job):
     submission = jobs.read(out / "submission.json")
     frozen = EditDocument.model_validate(submission["document"])
     state = local.read_state(identifier)
+    generated = []
     for group in job["groups"]:
         if group["status"] != "succeeded" or group.get("layer_candidates"):
             continue
@@ -262,6 +267,15 @@ def ingest_job(out, job):
             cid = create_candidate(identifier, sid, color, mask, list(slot.bbox), state,
                 alignment=group.get("alignment"), alignment_warning=group.get("alignment_warning", ""),
                 content_warning=group.get("content_warning", ""), alignment_policy="display-generated-v1",
+                auto_apply=job.get("auto_apply", False), activation_anchor=job.get("activation_anchors", {}).get(sid),
                 batch_snapshot=job["slot_snapshots"][sid], slot_signature=job["slot_snapshots"][sid]["signature"],
                 batch_job_id=job["job_id"], draft={"prompt": submission.get("local_drafts", {}).get(sid, {}).get("prompt", ""), "source_mode": "original", "feather": 0})
             group["layer_candidates"].append(cid)
+            generated.append(cid)
+    if generated and job.get("auto_apply"):
+        local.activate_generated(identifier, generated, job["job_id"])
+        for group in job["groups"]:
+            if any(cid in generated for cid in group.get("layer_candidates", [])):
+                results = [local.status_at(local.asset(identifier, "candidates", cid)) for cid in group["layer_candidates"]]
+                group["auto_displayed"] = sum(item.get("activation_state") == "displayed" for item in results)
+                group["auto_retained"] = len(results) - group["auto_displayed"]

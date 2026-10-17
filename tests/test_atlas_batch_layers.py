@@ -26,10 +26,10 @@ class BatchLayerTests(fixture.LocalEditsTests):
             time.sleep(.02)
         super().tearDown()
 
-    def upload(self, sid, color):
+    def upload(self, sid, color, auto_apply=False):
         slot=next(s for s in self.document.slots if s.slot_id==sid)
         data=io.BytesIO();Image.new('RGBA',slot.bbox[2:],color).save(data,format='PNG')
-        response=self.client.post(self.base+'/layers/'+sid+'/import',files={'image':('result.png',data.getvalue(),'image/png')},data={'expected_revision':self.request('',method='GET')['revision']})
+        response=self.client.post(self.base+'/layers/'+sid+'/import',files={'image':('result.png',data.getvalue(),'image/png')},data={'expected_revision':self.request('',method='GET')['revision'],'auto_apply':str(auto_apply).lower()})
         self.assertEqual(response.status_code,200,response.text)
         return response.json()
 
@@ -107,14 +107,59 @@ class BatchLayerTests(fixture.LocalEditsTests):
             time.sleep(.01)
         self.fail('分组未完成')
 
-    def prepare_batch(self, count=24, multi=False, mode='quick'):
+    def prepare_batch(self, count=24, multi=False, mode='quick', auto_apply=False):
         self.document.slots=[EditSlot(slot_id=f'SLOT_{i+1:02d}',name=f'Area {i+1}',bbox=(2+i%4*23,2+i//4*11,18,8),z_index=i) for i in range(count)]
         write_json(jobs.folder('documents',self.identifier)/'document.json',self.document.model_dump(mode='json'))
         ref='112233aabbcc';path=jobs.folder('references',ref);path.mkdir(parents=True,exist_ok=True);self.original.save(path/'reference.png')
         bindings={s.slot_id:([ref]*6 if multi and i==0 else ref) for i,s in enumerate(self.document.slots)}
-        response=self.client.post('/api/atlas/jobs/prepare',json={'document_id':self.identifier,'version':1,'mode':mode,'bindings':bindings})
+        response=self.client.post('/api/atlas/jobs/prepare',json={'document_id':self.identifier,'version':1,'mode':mode,'bindings':bindings,'auto_apply':auto_apply})
         self.assertEqual(response.status_code,200,response.text)
         return response.json()
+
+    def test_grouped_results_display_automatically_and_remain_undoable(self):
+        job=self.prepare_batch(count=7,auto_apply=True)
+        self.client.post('/api/atlas/jobs/'+job['job_id']+'/run').raise_for_status()
+        result=self.poll_batch(job['job_id']);self.assertEqual(result['status'],'succeeded',result)
+        state=self.request('',method='GET');self.assertEqual(len(state['active']),7)
+        self.assertTrue(all(c['activation_state']=='displayed' for c in state['candidates']))
+        state=self.request('/history/undo',{'expected_revision':state['revision']})
+        self.assertGreater(len(state['active']),0);self.assertLess(len(state['active']),7)
+        state=self.request('/history/redo',{'expected_revision':state['revision']})
+        self.assertEqual(len(state['active']),7);self.assertEqual(state['qa']['changed_outside'],0)
+
+    def test_imported_result_can_display_without_a_second_apply_request(self):
+        result=self.upload('SLOT_01','red',auto_apply=True)
+        state=self.request('',method='GET')
+        self.assertEqual(state['active']['SLOT_01'],result['id'])
+        self.assertEqual(self.exported(state['revision']).getpixel((12,15)),(255,0,0))
+        state=self.request('/history/undo',{'expected_revision':state['revision']})
+        self.assertEqual(state['active'],{})
+
+    def test_generated_result_preserves_hidden_layer_opacity_and_shape(self):
+        self.request('/layers',{'expected_revision':0,'layers':[{'slot_id':'SLOT_01','visible':False,'opacity':41,'mask_kind':'ellipse'}]},'PUT')
+        candidate=self.candidate(auto_apply=True)
+        state=self.request('',method='GET')
+        self.assertEqual(state['active']['SLOT_01'],candidate['id'])
+        self.assertEqual(state['layers']['SLOT_01']['opacity'],41)
+        self.assertEqual(state['layers']['SLOT_01']['mask_kind'],'ellipse')
+        self.assertFalse(state['layers']['SLOT_01']['visible'])
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])),np.asarray(self.original))
+
+    def test_cancelled_group_never_automatically_displays_late_results(self):
+        entered=threading.Event();release=threading.Event();generate=ai_provider._runtime['generate']
+        def delayed(*args,**kwargs):entered.set();release.wait(5);return generate(*args,**kwargs)
+        ai_provider.configure_runtime(generate=delayed)
+        job=self.prepare_batch(count=7,auto_apply=True)
+        self.client.post('/api/atlas/jobs/'+job['job_id']+'/run').raise_for_status()
+        try:
+            self.assertTrue(entered.wait(5))
+            self.client.post('/api/atlas/jobs/'+job['job_id']+'/cancel').raise_for_status()
+        finally:release.set()
+        deadline=time.monotonic()+5
+        while 'job:'+job['job_id'] in jobs.ACTIVE and time.monotonic()<deadline:time.sleep(.01)
+        self.assertNotIn('job:'+job['job_id'],jobs.ACTIVE)
+        self.assertEqual(self.request('',method='GET')['active'],{})
+        self.assertEqual(self.request('',method='GET')['candidates'],[])
 
     def test_precise_groups_display_generated_images_despite_alignment_differences(self):
         job=self.prepare_batch(count=2,mode='precise')

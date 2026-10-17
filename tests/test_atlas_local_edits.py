@@ -3,6 +3,7 @@ import io
 import json
 import tempfile
 import time
+import threading
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -76,13 +77,13 @@ class LocalEditsTests(unittest.TestCase):
             time.sleep(.01)
         self.fail('后台任务未在测试时间内结束')
 
-    def candidate(self,sid='SLOT_01',draft=None,mask=None):
+    def candidate(self,sid='SLOT_01',draft=None,mask=None,auto_apply=False):
         draft=draft or self.draft(sid)
         if mask is None:
             pending=self.request('/masks',{'slot_id':sid,'draft_revision':draft['revision']})
             mask=self.poll('masks',pending['id'])
             self.assertEqual(mask['status'],'succeeded',mask)
-        pending=self.request('/candidates',{'slot_id':sid,'draft_revision':draft['revision'],'mask_id':mask['id']})
+        pending=self.request('/candidates',{'slot_id':sid,'draft_revision':draft['revision'],'mask_id':mask['id'],'auto_apply':auto_apply})
         result=self.poll('candidates',pending['id'])
         self.assertEqual(result['status'],'succeeded',result)
         return result
@@ -113,6 +114,103 @@ class LocalEditsTests(unittest.TestCase):
         self.assertEqual(reloaded['active'],state['active'])
         self.assertEqual(reloaded['qa']['changed_outside'],0)
         np.testing.assert_array_equal(np.asarray(Image.open(jobs.folder('documents',self.identifier)/'original.png')),np.asarray(self.original))
+
+    def test_automatic_display_replaces_result_and_supports_pixel_exact_undo_redo(self):
+        one=self.candidate(auto_apply=True)
+        state=self.request('',method='GET');first=np.asarray(self.exported(state['revision']))
+        self.assertEqual(state['active'],{'SLOT_01':one['id']})
+        self.assertEqual(one['activation_state'],'displayed')
+        original_generate=ai_provider._runtime['generate']
+        def red(prompt,images,aspect,output,settings=None):
+            path=original_generate(prompt,images,aspect,output,settings)
+            picture=Image.open(path).convert('RGB');guide=Image.open(images[1]).convert('L')
+            Image.composite(Image.new('RGB',picture.size,'red'),picture,guide).save(path)
+            return path
+        ai_provider.configure_runtime(generate=red)
+        two=self.candidate(draft=self.draft(revision=1,prompt='改成红色'),auto_apply=True)
+        state=self.request('',method='GET');second=np.asarray(self.exported(state['revision']))
+        self.assertEqual(state['active']['SLOT_01'],two['id'])
+        self.assertFalse(np.array_equal(first,second))
+        state=self.request('/history/undo',{'expected_revision':state['revision']})
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])),first)
+        state=self.request('/history/redo',{'expected_revision':state['revision']})
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])),second)
+        self.assertEqual(len(self.calls),2)
+
+    def test_concurrent_automatic_regions_merge_without_revision_conflicts(self):
+        requests=[]
+        for sid in ['SLOT_01','SLOT_02']:
+            draft=self.draft(sid)
+            mask=self.poll('masks',self.request('/masks',{'slot_id':sid,'draft_revision':draft['revision']})['id'])
+            requests.append({'slot_id':sid,'draft_revision':draft['revision'],'mask_id':mask['id'],'auto_apply':True})
+        barrier=threading.Barrier(2);generate=ai_provider._runtime['generate']
+        def concurrent(*args,**kwargs):barrier.wait(timeout=5);return generate(*args,**kwargs)
+        ai_provider.configure_runtime(generate=concurrent)
+        ids=[self.request('/candidates',body)['id'] for body in requests]
+        results=[self.poll('candidates',cid) for cid in ids]
+        self.assertTrue(all(c['activation_state']=='displayed' for c in results),results)
+        state=self.request('',method='GET')
+        self.assertEqual(len(state['active']),2)
+        self.assertEqual(state['qa']['changed_outside'],0)
+
+    def test_preparing_group_package_does_not_interrupt_automatic_display(self):
+        entered=threading.Event();release=threading.Event();generate=ai_provider._runtime['generate']
+        def delayed(*args,**kwargs):entered.set();release.wait(5);return generate(*args,**kwargs)
+        ai_provider.configure_runtime(generate=delayed)
+        draft=self.draft();mask=self.poll('masks',self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})['id'])
+        pending=self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id'],'auto_apply':True})
+        try:
+            self.assertTrue(entered.wait(5))
+            response=self.client.post('/api/atlas/jobs/prepare',json={'document_id':self.identifier,'version':1,'mode':'quick',
+                'bindings':{'SLOT_01':[]},'auto_apply':True})
+            self.assertEqual(response.status_code,200,response.text)
+        finally:release.set()
+        result=self.poll('candidates',pending['id'])
+        self.assertEqual(result['activation_state'],'displayed',result)
+        self.assertEqual(self.request('',method='GET')['active']['SLOT_01'],pending['id'])
+
+    def test_submitted_newer_group_prevents_older_local_result_from_taking_over(self):
+        entered=threading.Event();release=threading.Event();generate=ai_provider._runtime['generate']
+        def delayed(*args,**kwargs):entered.set();release.wait(5);return generate(*args,**kwargs)
+        ai_provider.configure_runtime(generate=delayed,capabilities=lambda:{'configured':True,'generator_available':True,'generation_model':'test-model'})
+        draft=self.draft();mask=self.poll('masks',self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})['id'])
+        pending=self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id'],'auto_apply':True})
+        try:
+            self.assertTrue(entered.wait(5))
+            response=self.client.post('/api/atlas/jobs/prepare',json={'document_id':self.identifier,'version':1,'mode':'quick',
+                'bindings':{'SLOT_01':[]},'auto_apply':True})
+            self.assertEqual(response.status_code,200,response.text)
+            job=response.json();self.client.post('/api/atlas/jobs/'+job['job_id']+'/run').raise_for_status()
+        finally:release.set()
+        result=self.poll('candidates',pending['id'])
+        self.assertEqual(result['activation_state'],'superseded',result)
+        for _ in range(200):
+            status=self.client.get('/api/atlas/jobs/'+job['job_id']).raise_for_status().json()
+            if status['status'] not in ('prepared','running'):break
+            time.sleep(.01)
+        self.assertEqual(status['status'],'succeeded',status)
+        self.assertNotEqual(self.request('',method='GET')['active']['SLOT_01'],pending['id'])
+
+    def test_automatic_display_does_not_override_changed_geometry(self):
+        generate=ai_provider._runtime['generate']
+        def moved(*args,**kwargs):
+            path=generate(*args,**kwargs)
+            document=self.document.model_dump(mode='json');document['slots'][0]['bbox'][0]+=1
+            write_json(jobs.folder('documents',self.identifier)/'document.json',document)
+            return path
+        ai_provider.configure_runtime(generate=moved)
+        result=self.candidate(auto_apply=True)
+        self.assertEqual(result['activation_state'],'stale')
+        self.assertTrue(result['stale']);self.assertEqual(self.request('',method='GET')['active'],{})
+
+    def test_automatic_display_failure_keeps_generated_version_without_retry(self):
+        with patch.object(local,'compose',side_effect=OSError('测试合成写入失败')):
+            result=self.candidate(auto_apply=True)
+        self.assertEqual(result['status'],'succeeded')
+        self.assertEqual(result['activation_state'],'failed')
+        self.assertTrue(result['preview_url']);self.assertEqual(len(self.calls),1)
+        self.assertEqual(self.request('',method='GET')['active'],{})
+        self.assertEqual(self.apply(result,0)['active']['SLOT_01'],result['id'])
 
     def test_failed_locator_preserves_draft_and_can_recover_without_generating(self):
         draft=self.draft(prompt='裤子改成白色',target='auto')
@@ -344,7 +442,7 @@ class LocalEditsTests(unittest.TestCase):
         draft=self.draft(revision=1,prompt='再修改一次')
         mask_job=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
         mask=self.poll('masks',mask_job['id'])
-        pending=self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id']})
+        pending=self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id'],'auto_apply':True})
         result=self.poll('candidates',pending['id'])
         self.assertEqual(result['status'],'unknown')
         self.assertEqual(result['failure_stage'],'provider')

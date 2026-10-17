@@ -6,7 +6,7 @@ const output=path.resolve(__dirname,'../.codex-artifacts/atlas-batch-layers-form
   const browser=await chromium.launch({headless:true});
   try{
     const page=await browser.newPage({viewport:{width:1920,height:1080}}),errors=[];page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
-    await page.goto('http://127.0.0.1:8950/');await page.waitForFunction(()=>window.AtlasLayers?.snapshot().configs.length===9);
+    await page.goto(process.env.ATLAS_TEST_URL||'http://127.0.0.1:8950/');await page.waitForFunction(()=>window.AtlasLayers?.snapshot().configs.length===9);
     const check=async index=>{
       if(await page.locator('#atlasSlotsHandle').getAttribute('aria-expanded')!=='true')await page.locator('#atlasSlotsHandle').click();await page.locator('.slot-card').nth(index).locator('.slot-copy').click();await page.locator('#atlasLocalPanel').waitFor({state:'visible'});
       await page.waitForFunction(index=>{

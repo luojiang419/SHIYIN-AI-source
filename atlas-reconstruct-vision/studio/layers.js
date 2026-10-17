@@ -6,7 +6,7 @@
   const area=q('#canvasArea'),art=q('#artboard');
   const preview=window.createAtlasLayerPreview?.(art);
   const dock=document.createElement('div');dock.id='atlasLayersDock';dock.className='atlas-layers-dock';
-  dock.innerHTML=`<button class="atlas-layers-handle" id="atlasLayersHandle" aria-label="图层" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></svg><small>图层</small><b id="atlasLayerCount">0</b></button><section class="atlas-layers-panel" aria-label="图层面板"><header><b>图层</b></header><div class="atlas-edit-controls"><details id="atlasControls"><summary>分组生成参数</summary><label>并发请求 <select id="atlasConcurrency"><option>4</option><option>3</option><option>2</option><option>1</option></select></label><p>每组最多六框、六张替换参考图；各组从同一原图生成，完成后审阅并应用。</p></details><div id="atlasPlan"></div><p id="atlasLayerNotice" role="status"></p><div class="atlas-row"><button id="atlasGenerate">分组生成</button><button id="atlasCancel" hidden>取消生成</button><button id="atlasExport">导出 PNG</button></div></div><div class="atlas-layer-actions"><button id="atlasApplyAll">应用全部候选</button><button id="atlasShowComposite">查看全部效果</button><button id="atlasHideAll">全部隐藏</button></div><div class="atlas-edit-mask-tools"><button id="atlasMaskToggle">预览蒙版</button><button id="atlasEllipse">椭圆</button><button id="atlasRectangle">矩形</button><button id="atlasBrush" aria-pressed="false">画笔减选</button><button id="atlasImportMask">导入蒙版</button><button id="atlasImportResult">导入结果</button></div><div class="atlas-layer-list" id="atlasLayers"></div><div class="atlas-layer-base"><b>▧ 原始底图 · 锁定</b><span id="atlasPixelQA">蒙版外 0 px</span></div><div class="atlas-layer-foot">上方图层覆盖下方 · 每框独立蒙版<br>图层及蒙版自动保存 · 候选明确应用</div></section>`;
+  dock.innerHTML=`<button class="atlas-layers-handle" id="atlasLayersHandle" aria-label="图层" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></svg><small>图层</small><b id="atlasLayerCount">0</b></button><section class="atlas-layers-panel" aria-label="图层面板"><header><b>图层</b></header><div class="atlas-edit-controls"><details id="atlasControls"><summary>分组生成参数</summary><label>并发请求 <select id="atlasConcurrency"><option>4</option><option>3</option><option>2</option><option>1</option></select></label><p>每组最多六框、六张替换参考图；各组从同一原图生成，完成后直接显示，可随时撤销。</p></details><div id="atlasPlan"></div><p id="atlasLayerNotice" role="status"></p><div class="atlas-row"><button id="atlasGenerate">分组生成</button><button id="atlasCancel" hidden>取消生成</button><button id="atlasExport">导出 PNG</button></div></div><div class="atlas-layer-actions"><button id="atlasLayerUndo" title="撤销上次修改">撤销</button><button id="atlasLayerRedo" title="重做上次修改">重做</button><button id="atlasShowComposite">查看全部效果</button><button id="atlasHideAll">全部隐藏</button></div><div class="atlas-edit-mask-tools"><button id="atlasMaskToggle">预览蒙版</button><button id="atlasEllipse">椭圆</button><button id="atlasRectangle">矩形</button><button id="atlasBrush" aria-pressed="false">画笔减选</button><button id="atlasImportMask">导入蒙版</button><button id="atlasImportResult">导入结果</button></div><div class="atlas-layer-list" id="atlasLayers"></div><div class="atlas-layer-base"><b>▧ 原始底图 · 锁定</b><span id="atlasPixelQA">蒙版外 0 px</span></div><div class="atlas-layer-foot">上方图层覆盖下方 · 每框独立蒙版<br>图层及蒙版自动保存 · 生成后直接显示</div></section>`;
   area.append(dock);
   for(const type of ['pointerdown','wheel'])dock.addEventListener(type,e=>e.stopPropagation());
   const upload=document.createElement('input');upload.type='file';upload.accept='image/png,image/jpeg,image/webp';upload.hidden=true;dock.append(upload);
@@ -18,7 +18,6 @@
   let sliderDrag=false,sliderDirty=false;
   const latest=sid=>(local?.candidates||[]).find(c=>c.slot_id===sid&&c.status==='succeeded'&&!c.stale);
   const eyeIcon=visible=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>${visible?'':'<path d="m3 3 18 18"/>'}</svg>`;
-  const actionable=sid=>{const c=latest(sid);return c&&local.active?.[sid]!==c.id?c:null;};
   function layerCopy(c){
     const candidate=latest(c.slot_id),active=local?.active?.[c.slot_id];
     const result=(local?.candidates||[]).find(item=>item.id===active)||candidate;
@@ -30,14 +29,14 @@
       ?'分组生成'+(prompt&&!prompt.startsWith('分组生成 · ')?' · '+prompt:'')
       :result?'局部编辑'+(prompt?' · '+prompt:''):'等待编辑';
     const chars=Array.from(operation),brief=chars.length>36?chars.slice(0,36).join('')+'…':operation;
-    const status=waiting?(active?'已应用 · 新修改待分组生成':'修改已保存，待分组生成'):candidate&&candidate.id!==active?(active?'已叠加 · 新候选待应用':'候选已生成，待应用'):active?'已应用':'尚未生成结果';
-    return {result,operation,brief,status:c.visible?status:'已隐藏 · '+status};
+    const status=waiting?(active?'已显示 · 新修改待分组生成':'修改已保存，待分组生成'):candidate&&candidate.id!==active?(active?'已显示 · 新版本已保存':'版本已保存'):active?'已显示':'尚未生成结果';
+    return {result,operation,brief,status:c.visible?status:'已隐藏 · '+status.replace('已显示','结果已更新')};
   }
   async function api(id,path,method='GET',body){
     const options={method,signal:AbortSignal.timeout(45000)};
     if(body instanceof FormData)options.body=body;else if(body!==undefined){options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(body);}
     const response=await fetch('/api/atlas/documents/'+id+'/local'+path,options),data=await response.json();
-    if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:JSON.stringify(data.detail));return data;
+    if(!response.ok){const error=Error(typeof data.detail==='string'?data.detail:JSON.stringify(data.detail));error.status=response.status;throw error;}return data;
   }
   function sync(){
     const id=host.getDocument()?.document_id;if(!id)return;
@@ -54,7 +53,7 @@
   function accept(id,value){editor.acceptState(id,value);if(id===documentId)local=value;}
   function saveConfig(){
     const id=documentId,layers=configs.map(c=>({slot_id:c.slot_id,visible:c.visible,opacity:c.opacity,mask_kind:c.mask_kind,mask_id:c.mask_id}));if(pendingDocument!==id){pendingDocument=id;pending=0;}pending++;
-    const result=enqueue(async id=>{try{const value=await api(id,'/layers','PUT',{expected_revision:editor.getState(id).revision,layers});accept(id,value);}catch(error){await editor.reload(id);throw error;}});
+    const result=enqueue(async id=>{try{let value;try{value=await api(id,'/layers','PUT',{expected_revision:editor.getState(id).revision,layers});}catch(error){if(error.status!==409)throw error;await editor.reload(id);value=await api(id,'/layers','PUT',{expected_revision:editor.getState(id).revision,layers});}accept(id,value);}catch(error){await editor.reload(id);throw error;}});
     result.then(()=>{if(pendingDocument===id)pending--;sync();},()=>{if(pendingDocument===id)pending--;sync();});
     return result;
   }
@@ -65,20 +64,18 @@
       const slot=slots.find(s=>'SLOT_'+s.id===c.slot_id);if(!slot)return '';
       const copy=layerCopy(c),active=local?.active?.[c.slot_id],title=slot.id+' · '+copy.operation;
       const thumbnail=copy.result?.thumbnail_url||copy.result?.preview_url;
-      return `<article class="atlas-edit-layer${c.slot_id===selected?' selected':''}" data-id="${c.slot_id}" tabindex="0" aria-label="${escape('图层 '+title)}"><div class="layer-row"><button class="eye" data-action="eye" title="${c.visible?'隐藏':'显示'}这次修改" aria-label="${c.visible?'隐藏':'显示'}图层 ${slot.id}" aria-pressed="${c.visible}">${eyeIcon(c.visible)}</button><span class="layer-thumb">${thumbnail?`<img src="${escape(thumbnail)}" alt="区域 ${slot.id}">`:'<span class="layer-number">'+slot.id+'</span>'}${copy.result?'<i class="layer-done" aria-hidden="true">✓</i>':''}</span><div class="layer-copy"><b title="${escape(title)}">${slot.id} · ${escape(copy.brief)}</b><small title="${escape(copy.status)}">${escape(copy.status)}</small></div><button class="layer-delete" data-action="delete" title="删除标定及这层效果，可撤销" aria-label="删除标定 ${slot.id}">×</button></div>${c.slot_id===selected?`<div class="layer-edit"><button data-action="up" aria-label="上移图层" ${configs.indexOf(c)===configs.length-1?'disabled':''}>↑</button><button data-action="down" aria-label="下移图层" ${configs.indexOf(c)===0?'disabled':''}>↓</button><input type="range" min="0" max="100" value="${c.opacity}" aria-label="图层透明度"><output>${c.opacity}%</output><button data-action="apply" ${actionable(c.slot_id)?'':'disabled'}>应用</button><button data-action="revert" ${active?'':'disabled'} aria-label="清除此处图层结果">清除效果</button></div>`:''}</article>`;
+      return `<article class="atlas-edit-layer${c.slot_id===selected?' selected':''}" data-id="${c.slot_id}" tabindex="0" aria-label="${escape('图层 '+title)}"><div class="layer-row"><button class="eye" data-action="eye" title="${c.visible?'隐藏':'显示'}这次修改" aria-label="${c.visible?'隐藏':'显示'}图层 ${slot.id}" aria-pressed="${c.visible}">${eyeIcon(c.visible)}</button><span class="layer-thumb">${thumbnail?`<img src="${escape(thumbnail)}" alt="区域 ${slot.id}">`:'<span class="layer-number">'+slot.id+'</span>'}${copy.result?'<i class="layer-done" aria-hidden="true">✓</i>':''}</span><div class="layer-copy"><b title="${escape(title)}">${slot.id} · ${escape(copy.brief)}</b><small title="${escape(copy.status)}">${escape(copy.status)}</small></div><button class="layer-delete" data-action="delete" title="删除标定及这层效果，可撤销" aria-label="删除标定 ${slot.id}">×</button></div>${c.slot_id===selected?`<div class="layer-edit"><button data-action="up" aria-label="上移图层" ${configs.indexOf(c)===configs.length-1?'disabled':''}>↑</button><button data-action="down" aria-label="下移图层" ${configs.indexOf(c)===0?'disabled':''}>↓</button><input type="range" min="0" max="100" value="${c.opacity}" aria-label="图层透明度"><output>${c.opacity}%</output><button data-action="revert" ${active?'':'disabled'} aria-label="清除此处图层结果">清除效果</button></div>`:''}</article>`;
     }).join('');
-    list.scrollTop=scroll;q('#atlasApplyAll').disabled=!configs.some(c=>actionable(c.slot_id));q('#atlasGenerate').disabled=batchRunning;q('#atlasCancel').hidden=!batchRunning;
+    list.scrollTop=scroll;q('#atlasLayerUndo').disabled=!local?.can_undo;q('#atlasLayerRedo').disabled=!local?.can_redo;q('#atlasGenerate').disabled=batchRunning;q('#atlasCancel').hidden=!batchRunning;
     q('#atlasHideAll').textContent=configs.some(c=>c.visible)?'全部隐藏':'全部显示';
     q('#atlasPixelQA').textContent=`蒙版外 ${local?.qa?.changed_outside||0} px`;
     const groups=[];let current=[],refs=0;for(const s of slots){const sid='SLOT_'+s.id,d=local?.drafts?.[sid],count=d?.references?.length||(state.files[slots.indexOf(s)]?1:0);if(!count&&!d?.prompt?.trim())continue;if(current.length&&(current.length===6||refs+count>6)){groups.push({ids:current,refs});current=[];refs=0;}current.push(s.id);refs+=count;}if(current.length)groups.push({ids:current,refs});
     q('#atlasPlan').innerHTML=groups.length?`<b>${groups.reduce((n,g)=>n+g.ids.length,0)} 个图层 · ${groups.length} 次请求（最多6层/组）</b>`+groups.map((g,i)=>`<span>请求 ${i+1}：${g.ids.join(' / ')} <small>· ${g.refs} 参考</small></span>`).join(''):'先保存图层修改或上传替换参考图，再分组生成';
   }
-  async function applyCandidates(ids){await enqueue(async id=>{const value=await api(id,'/layers/apply','POST',{expected_revision:editor.getState().revision,candidate_ids:ids});accept(id,value);window.AtlasWorkspace?.showComposite(false);note('已叠加显示选定图层；可用左侧小眼睛切换效果。');});}
   q('#atlasLayers').addEventListener('click',e=>{const item=e.target.closest('article');if(!item)return;const c=config(item.dataset.id),action=e.target.closest('[data-action]')?.dataset.action;if(!c)return;
     if(!action&&!e.target.closest('input,button')){const index=slots.findIndex(s=>'SLOT_'+s.id===c.slot_id);if(index>=0){focusSlotFromCard(index);const box=art.querySelector('.hotspot.active')?.getBoundingClientRect()||art.getBoundingClientRect();editor.open(c.slot_id,box.left+box.width/2,box.bottom).catch(fail);}return;}
     if(action==='eye'){c.visible=!c.visible;render();saveConfig();}
     if(action==='up'||action==='down'){const i=configs.indexOf(c),j=i+(action==='up'?1:-1);if(j<0||j>=configs.length)return;[configs[i],configs[j]]=[configs[j],configs[i]];render();saveConfig();}
-    if(action==='apply'){const candidate=actionable(c.slot_id);if(candidate)applyCandidates([candidate.id]).catch(()=>{});}
     if(action==='delete')enqueue(()=>host.deleteSlot(c.slot_id)).catch(()=>{});
     if(action==='revert')enqueue(async id=>accept(id,await api(id,'/revert/'+c.slot_id,'POST',{expected_revision:editor.getState().revision}))).catch(()=>{});
   });
@@ -89,7 +86,7 @@
   window.addEventListener('blur',finishSlider);
   q('#atlasLayers').addEventListener('input',e=>{if(!e.target.matches('input[type=range]'))return;const c=config(e.target.closest('article').dataset.id);if(!c)return;c.opacity=Number(e.target.value);sliderDirty=true;e.target.nextElementSibling.textContent=c.opacity+'%';preview?.paint(configs);});
   q('#atlasLayers').addEventListener('change',e=>{if(e.target.matches('input[type=range]'))finishSlider();});
-  q('#atlasApplyAll').onclick=()=>{const ids=configs.map(c=>actionable(c.slot_id)?.id).filter(Boolean);if(ids.length)applyCandidates(ids).catch(()=>{});};
+  q('#atlasLayerUndo').onclick=()=>editor.undo();q('#atlasLayerRedo').onclick=()=>editor.redo();
   q('#atlasShowComposite').onclick=()=>window.AtlasWorkspace?.showComposite();
   q('#atlasHideAll').onclick=()=>{const visible=configs.some(c=>c.visible);configs.forEach(c=>c.visible=!visible);q('#atlasHideAll').textContent=visible?'全部显示':'全部隐藏';render();saveConfig();};
   q('#atlasGenerate').onclick=async()=>{const id=documentId;try{await chain;if(documentId!==id)throw Error('设计图已切换，请在对应设计图生成');await host.runBatch({concurrency:Number(q('#atlasConcurrency').value)});}catch(error){fail(error);}};
@@ -121,7 +118,7 @@
   area.addEventListener('pointerup',endPaint,true);area.addEventListener('pointercancel',endPaint,true);
   q('#atlasImportMask').onclick=()=>{importKind='mask';importSlot=selected;importDocument=documentId;upload.accept='image/png';upload.click();};
   q('#atlasImportResult').onclick=()=>{importKind='import';importSlot=selected;importDocument=documentId;upload.accept='image/png,image/jpeg,image/webp';upload.click();};
-  upload.onchange=()=>{const file=upload.files[0],kind=importKind,sid=importSlot,idAtStart=importDocument;upload.value='';if(!file||!sid)return;enqueue(async id=>{const body=new FormData();body.append('image',file);body.append('expected_revision',editor.getState().revision);const value=await api(id,'/layers/'+sid+'/'+kind,'POST',body);if(kind==='mask')accept(id,value);else await editor.reload(id);note(kind==='mask'?'蒙版已保存，保护区始终优先。':'结果已导入候选，请审阅后应用。');},idAtStart).catch(()=>{});};
+  upload.onchange=()=>{const file=upload.files[0],kind=importKind,sid=importSlot,idAtStart=importDocument;upload.value='';if(!file||!sid)return;enqueue(async id=>{const body=new FormData();body.append('image',file);body.append('expected_revision',editor.getState().revision);if(kind==='import')body.append('auto_apply','true');const value=await api(id,'/layers/'+sid+'/'+kind,'POST',body);if(kind==='mask')accept(id,value);else await editor.reload(id);note(kind==='mask'?'蒙版已保存，保护区始终优先。':'结果已导入并显示，可继续编辑或撤销。');},idAtStart).catch(()=>{});};
   document.addEventListener('atlas-local-updated',sync);document.addEventListener('slot-selected',()=>{stopBrush();sync();});document.addEventListener('atlas-document-changed',()=>{stopBrush();maskVisible=false;maskCanvas.hidden=true;rawMask=null;maskEpoch++;sync();});
   document.addEventListener('atlas-batch-status',e=>{batchRunning=!!e.detail.running;note(e.detail.message||'');sync();});
   const ready=setInterval(()=>{if(editor.getState()){clearInterval(ready);sync();}},100);

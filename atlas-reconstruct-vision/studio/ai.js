@@ -363,7 +363,7 @@
       message(`切换设计图失败：${error.message}`);
     }finally{tabsBusy=false;renderTabs();}
   }
-  function setDocument(data,clearFiles=true,runtime=null){
+  function setDocument(data,clearFiles=true,runtime=null,preserveEditor=false){
     doc=data;canvas.width=doc.width;canvas.height=doc.height;
     localStorage.setItem('atlas-ai-document',doc.document_id);
     $('#artboard').style.display='';
@@ -379,7 +379,7 @@
     setCompareCanvas(doc.width,doc.height);
     $('#artboard > img').src=doc.base_url;
     build();policyToUI();fitView(false);rememberTab(data);window.atlasHistory?.activate(doc.document_id);
-    document.dispatchEvent(new Event('atlas-document-changed'));
+    document.dispatchEvent(new CustomEvent('atlas-document-changed',{detail:{preserveEditor}}));
     $('#canvasNote').textContent=slots.length?'参考图仅绑定内容，生成后查看原位设计效果':'请点击 AI 识别，或手动框选创建槽位';
   }
   function policyToUI(){
@@ -409,9 +409,9 @@
   function save(){
     readPolicy();
     const identifier=doc.document_id;
-    const payloadSlots=slots.map(s=>({slot_id:'SLOT_'+s.id,name:s.name,kind:s.ai?.kind||s.meta||'scene',bbox:[s.x,s.y,s.w,s.h],z_index:s.z,style:s.ai?.style||'保持原位设计效果',pose:s.ai?.pose||'reference',background:s.ai?.background||'template_design',protected_boxes:s.ai?.protected_boxes||[],confidence:s.ai?.confidence??1}));
     saveChain=saveChain.catch(()=>{}).then(async()=>{
       if(doc?.document_id!==identifier)throw Error('设计图已切换，请在对应设计图继续操作');
+      const payloadSlots=slots.map(s=>({slot_id:'SLOT_'+s.id,name:s.name,kind:s.ai?.kind||s.meta||'scene',bbox:[s.x,s.y,s.w,s.h],z_index:s.z,style:s.ai?.style||'保持原位设计效果',pose:s.ai?.pose||'reference',background:s.ai?.background||'template_design',protected_boxes:s.ai?.protected_boxes||[],confidence:s.ai?.confidence??1}));
       const saved=await api('/documents/'+doc.document_id,json('PUT',{document_id:doc.document_id,name:doc.name,version:doc.version,width:doc.width,height:doc.height,slots:payloadSlots,reviewed:true,reference_bindings:Object.fromEntries(Object.entries(state.files).filter(([i,f])=>slots[Number(i)]&&uploaded.has(f)).map(([i,f])=>["SLOT_"+slots[Number(i)].id,uploaded.get(f).reference_id]))}));
       if(doc?.document_id!==identifier)return saved;
       doc=saved;localStorage.setItem('atlas-ai-document',doc.document_id);
@@ -424,8 +424,12 @@
     if(!slots[i]||deletingSlot)return;
     const sid='SLOT_'+slots[i].id,identifier=doc.document_id;deletingSlot=true;
     try{await window.atlasLocalEditor.flushAll();await persistCurrentTab();if(doc?.document_id!==identifier)throw Error('设计图已切换');
-      const value=await api('/documents/'+identifier+'/local/layers/'+sid+'/delete',json('POST',{expected_revision:window.atlasLocalEditor.getState()?.revision||0,expected_document_version:doc.version}));
-      window.atlasLocalEditor.acceptState(identifier,value);message(sid+' 已删除，对应效果已移除；可撤销恢复。');
+      saveChain=saveChain.catch(()=>{}).then(async()=>{
+        if(doc?.document_id!==identifier)throw Error('设计图已切换');
+        const value=await api('/documents/'+identifier+'/local/layers/'+sid+'/delete',json('POST',{expected_revision:window.atlasLocalEditor.getState()?.revision||0,expected_document_version:doc.version}));
+        window.atlasLocalEditor.acceptState(identifier,value);message(sid+' 已删除，对应效果已移除；可撤销恢复。');
+      });
+      await saveChain;
     }catch(error){message('删除标定失败：'+error.message);throw error;}finally{deletingSlot=false;}
   }
   document.addEventListener('slot-delete',e=>deleteSlot(e.detail.index).catch(()=>{}));
@@ -444,7 +448,7 @@
     const files={},urls={},selectedSid=slots[state.selected]?'SLOT_'+slots[state.selected].id:'';
     data.slots.forEach((slot,index)=>{const item=retainedSlotFiles.get(data.document_id+':'+slot.slot_id);if(item&&uploaded.get(item.file)?.reference_id===data.reference_bindings?.[slot.slot_id]){files[index]=item.file;urls[index]=oldUrls.get(slot.slot_id)||URL.createObjectURL(item.file);}});
     const selected=Math.max(0,data.slots.findIndex(slot=>slot.slot_id===selectedSid));
-    for(const url of oldUrls.values())if(url&&!Object.values(urls).includes(url))URL.revokeObjectURL(url);setDocument(data,false,{files,urls,selected});cacheCurrent();
+    for(const url of oldUrls.values())if(url&&!Object.values(urls).includes(url))URL.revokeObjectURL(url);setDocument(data,false,{files,urls,selected},true);cacheCurrent();
     documentHydration=hydrateReferences(data).then(cacheCurrent);
   }
   document.addEventListener('atlas-slot-created',async()=>{policyToUI();try{await persistCurrentTab();}catch(error){message(`标定框保存失败：${error.message}`);}});
@@ -544,6 +548,7 @@
     }
     $('#retryFailed').hidden=!job.groups.some(g=>['failed','unknown','prepared'].includes(g.status))||['running','prepared'].includes(job.status);
   }
+  document.addEventListener('atlas-version-compare',event=>{const item=event.detail.job;showJob({...item,job_id:item.parent_job_id||item.job_id,result_download_url:item.output_url},'dialog');});
   document.addEventListener('atlas-queue-open-job',async event=>{try{const item=event.detail.job;showJob(item.parent_job_id?await api('/jobs/'+item.parent_job_id):item,'dialog');}catch(error){message(error.message);}});
   async function reviewJob(identifier){
     const presentation=document.body.classList.contains('review-mode')?'review':'dialog';
@@ -567,7 +572,7 @@
     await save();
     return api('/jobs/prepare',json('POST',{document_id:doc.document_id,version:doc.version,
       mode:generation.mode,bindings,provider_id:generation.providerId,model:generation.model,
-      resolution:generation.resolution,adaptive_resolution:generation.adaptiveResolution,concurrency:options.concurrency||4}));
+      resolution:generation.resolution,adaptive_resolution:generation.adaptiveResolution,concurrency:options.concurrency||4,auto_apply:true}));
   }
   function activateReviewStep(){const steps=$$('.flow-step');steps.forEach((step,index)=>{step.classList.toggle('active',index===4);step.classList.toggle('done',index<4);});$('#artboard').classList.add('clean');$('#canvasNote').style.display='none';}
   async function monitor(identifier,presentation='review'){
@@ -583,9 +588,10 @@
           const job=await api('/jobs/'+identifier);
           window.AtlasGenerationQueue?.upsert(job);
           started=(job.started_at||job.created_at)*1000||started;
+          if(job.document_id===doc?.document_id)await window.atlasLocalEditor?.reload();
           if(terminal.has(job.status)){
             if(job.document_id){
-              const text=job.status==='cancelled'?'已取消采用后续结果；在途请求可能已计费。':['succeeded','partial'].includes(job.status)?'分组候选已生成，请在图层中审阅并应用。':'生成未完成，请到生成版本查看失败组。';
+              const text=job.status==='cancelled'?'已取消采用后续结果；在途请求可能已计费。':['succeeded','partial'].includes(job.status)?(job.groups.some(g=>g.auto_retained>0)?'生成完成；较早或范围已变化的结果已保留到生成版本，当前画面保持最新操作。':'分组结果已显示，可继续编辑或撤销；历史版本可在生成版本中对比。'):'生成未完成，请到生成版本查看失败组。';
               if(job.document_id===doc?.document_id)await window.atlasLocalEditor?.reload();
               generationNotice.textContent=text;document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{running:false,message:text}}));break;
             }

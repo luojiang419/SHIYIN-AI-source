@@ -154,7 +154,7 @@
     state.showLabels=true;$('#annotationLayer').style.display='block';$('#labelBtn').classList.add('active');
     requestAnimationFrame(()=>{
       fitView(false);
-      if(index===0){$('#scanBtn').focus({preventScroll:true});message('上传原设计后可点击 AI 识别，或手动切割补充元素');}
+      if(index===0){$('#scanBtn').focus({preventScroll:true});message('上传原设计后可点击 AI 识别，或手动框选补充元素');}
       if(index===1){$('.coord-section').open=true;$('#coordX').focus({preventScroll:true});message('选择标定框，拖动或修改坐标调整元素范围');}
       if(index===2){$('#slotList').scrollIntoView({block:'nearest'});message(`已建立 ${slots.length} 个槽位，可选择编号检查对应元素`);}
       if(index===3){const empty=slots.findIndex((_,i)=>!state.files[i]);if(empty>=0)select(empty);$('#dropzone').setAttribute('tabindex','0');$('#dropzone').focus({preventScroll:true});message('选择槽位并添加参考素材，完成后点击立即生成');}
@@ -380,7 +380,7 @@
     $('#artboard > img').src=doc.base_url;
     build();policyToUI();fitView(false);rememberTab(data);window.atlasHistory?.activate(doc.document_id);
     document.dispatchEvent(new Event('atlas-document-changed'));
-    $('#canvasNote').textContent=slots.length?'参考图仅绑定内容，生成后查看原位设计效果':'请点击 AI 识别，或手动切割创建槽位';
+    $('#canvasNote').textContent=slots.length?'参考图仅绑定内容，生成后查看原位设计效果':'请点击 AI 识别，或手动框选创建槽位';
   }
   function policyToUI(){
     const s=slots[state.selected];
@@ -440,7 +440,7 @@
     for(const url of oldUrls.values())if(url&&!Object.values(urls).includes(url))URL.revokeObjectURL(url);setDocument(data,false,{files,urls,selected});cacheCurrent();
     documentHydration=hydrateReferences(data).then(cacheCurrent);
   }
-  $('#bindCutBtn').addEventListener('click',async()=>{policyToUI();try{await persistCurrentTab();}catch(error){message(`标定框保存失败：${error.message}`);}});
+  document.addEventListener('atlas-slot-created',async()=>{policyToUI();try{await persistCurrentTab();}catch(error){message(`标定框保存失败：${error.message}`);}});
 
   async function uploadDesignFiles(files){
     const images=Array.from(files||[]).filter(supportedImage);

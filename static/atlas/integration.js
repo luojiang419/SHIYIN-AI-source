@@ -61,7 +61,7 @@
   }
 
   ['coordX','coordY','coordW','coordH','anchorSelect','fitSelect'].forEach(id=>document.getElementById(id)?.addEventListener('change',queueSync));
-  document.getElementById('bindCutBtn')?.addEventListener('click',()=>setTimeout(queueSync,0));
+  document.addEventListener('atlas-slot-created',queueSync);
   document.getElementById('rebuildBtn')?.addEventListener('click',()=>loadRealTemplate(true).catch(error=>toast(error.message)));
   document.getElementById('scanBtn')?.addEventListener('click',()=>setTimeout(()=>loadRealTemplate(false).catch(error=>toast(error.message)),2200));
 

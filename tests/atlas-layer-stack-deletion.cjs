@@ -54,7 +54,7 @@ const path=require('node:path'),fs=require('node:fs/promises');
   // 删除最后一个框后，新框不复用其编号；撤销删除仍保留后来创建的框。
   await page.locator('#atlasShowComposite').click();await page.locator('#cutBtn').click();const r=await page.locator('#artboard').boundingBox();
   await page.mouse.move(r.x+r.width*.65,r.y+r.height*.65);await page.mouse.down();await page.mouse.move(r.x+r.width*.8,r.y+r.height*.8,{steps:4});await page.mouse.up();
-  await page.locator('#confirmCutBtn').click();assert.equal(await page.locator('#cutNewId').innerText(),'04');await page.locator('#bindCutBtn').click();
+  await page.locator('#confirmCutBtn').click();assert.equal(await page.locator('#cutModal').count(),0);
   await page.waitForFunction(()=>slots.some(s=>s.id==='04'));await page.evaluate(()=>atlasLocalHost.saveDocument());
   await page.locator('#undoBtn').click();await page.waitForFunction(()=>slots.some(s=>s.id==='03')&&slots.some(s=>s.id==='04'));
   await page.locator('#atlasLayersHandle').click();await page.waitForFunction(()=>document.querySelector('#atlasSharedSidebar').dataset.moving!=='true');

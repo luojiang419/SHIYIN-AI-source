@@ -17,14 +17,42 @@ const path=require('node:path');
       if(route.request().method()==='PUT')await new Promise(resolve=>setTimeout(resolve,950));
       await route.continue();
     });
-    async function addBox(){
+    async function addBox(method='click',guardChecks=false){
+      const before=await page.evaluate(()=>slots.length);
       await page.locator('#cutBtn').click();
+      if(guardChecks){await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>slots.length),before);assert.equal(await page.evaluate(()=>state.cutMode),true);}
       const r=await page.locator('#artboard').boundingBox();
+      if(guardChecks){
+        await page.mouse.move(r.x+r.width*.2,r.y+r.height*.2);await page.mouse.down();await page.mouse.move(r.x+r.width*.2+2,r.y+r.height*.2+2);await page.mouse.up();
+        await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>slots.length),before);assert.equal(await page.locator('#confirmCutBtn').isDisabled(),true);
+        await page.locator('#resetCutBtn').click();
+      }
       await page.mouse.move(r.x+r.width*.2,r.y+r.height*.2);await page.mouse.down();
       await page.mouse.move(r.x+r.width*.55,r.y+r.height*.55,{steps:5});await page.mouse.up();
-      await page.locator('#confirmCutBtn').click();await page.locator('#bindCutBtn').click();
+      if(guardChecks){
+        await page.evaluate(()=>{
+          document.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true}));
+          document.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true}));
+          const field=document.createElement('textarea');field.id='testTyping';document.body.append(field);field.focus();
+        });
+        await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>slots.length),before);
+        await page.evaluate(()=>{document.querySelector('#testTyping').remove();});
+      }
+      const expected=await page.evaluate(()=>({...state.draftCut}));
+      if(method==='enter')await page.keyboard.press('Enter');else await page.locator('#confirmCutBtn').click();
+      assert.equal(await page.evaluate(()=>slots.length),before+1);
+      assert.equal(await page.locator('#cutModal').count(),0);
+      const created=await page.evaluate(()=>({...slots.at(-1)}));
+      assert.deepEqual([created.x,created.y,created.w,created.h],[expected.x,expected.y,expected.w,expected.h]);
+      assert.match(created.name,/^手动框选元素 /);
+      assert.equal(await page.locator('.slot-card').count(),before+1);
+      assert.equal(await page.evaluate(()=>state.cutMode),false);
+      await page.evaluate(()=>document.querySelector('#confirmCutBtn').click());
+      assert.equal(await page.evaluate(()=>slots.length),before+1,'重复确认不能重复创建');
     }
-    await addBox();
+    assert.match(await page.locator('#cutBtn').innerText(),/手动框选/);
+    assert.equal(await page.locator('#confirmCutBtn').innerText(),'确定');
+    await addBox('enter',true);
     await page.evaluate(()=>atlasLocalEditor.open('SLOT_01',500,250));
     const draftSaved=page.waitForResponse(response=>response.url().endsWith('/local/drafts/SLOT_01')&&response.request().method()==='PUT');
     await page.locator('#atlasLocalPrompt').fill('保留五官，调整背景颜色');
@@ -48,14 +76,17 @@ const path=require('node:path');
     await page.waitForFunction(()=>atlasLocalHost?.getSlots().length===2&&atlasLocalEditor?.getState()?.layers?.SLOT_02?.visible===false);
     assert.equal(await page.evaluate(()=>atlasLocalEditor.getState().drafts.SLOT_01.prompt),'保留五官，调整背景颜色');
     const autoSaved=page.waitForResponse(response=>response.request().method()==='PUT'&&/\/api\/atlas\/documents\/[^/]+$/.test(new URL(response.url()).pathname));
-    await addBox();assert.equal((await autoSaved).status(),200);
+    await addBox('enter');assert.equal((await autoSaved).status(),200);
     await page.reload();await page.waitForFunction(()=>atlasLocalHost?.getSlots().length===3);
+    const artifact=path.resolve('.codex-artifacts/atlas-manual-selection');require('node:fs').mkdirSync(artifact,{recursive:true});
+    await page.locator('#atlasSlotsHandle').click();await page.waitForFunction(()=>document.querySelector('#atlasSharedSidebar').dataset.moving!=='true');
+    await page.screenshot({path:path.join(artifact,'slots-after-confirm.png')});
     // 真正不存在的框仍由后端拒绝；不得通过放宽校验掩盖同步错误。
     const id=await page.evaluate(()=>atlasLocalHost.getDocument().document_id);
     const missing=await page.request.put(new URL('/api/atlas/documents/'+id+'/local/drafts/SLOT_99',page.url()).href,{data:{prompt:'不存在的标定',expected_revision:0}});
     assert.equal(missing.status(),409);
     assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);
-    console.log(JSON.stringify({status:'passed',newBoxDraft:true,slowDocumentSave:true,newBoxLayerVisibility:true,autoSavedWithoutEditing:true,persistedAfterReload:true,missingSlotRejected:true,pageErrors:errors,apiFailures:failures}));
+    console.log(JSON.stringify({status:'passed',enterAndClickCreateDirectly:true,noConfirmationDialog:true,emptyAndTinyRegionsRejected:true,typingAndImeIgnored:true,noDuplicateCreate:true,newBoxDraft:true,slowDocumentSave:true,newBoxLayerVisibility:true,autoSavedWithoutEditing:true,persistedAfterReload:true,missingSlotRejected:true,pageErrors:errors,apiFailures:failures}));
   }catch(error){console.error(error);console.error(JSON.stringify({pageErrors:errors,apiFailures:failures}));process.exitCode=1;}
   finally{await browser.close();}
 })();

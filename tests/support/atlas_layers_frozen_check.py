@@ -110,7 +110,12 @@ def main():
             assert client.put(base+'/layers',json={'expected_revision':0,'layers':settings}).status_code==409
             with lock:mode['phase']='retry'
             retry=prepare(7);client.post('/api/atlas/jobs/'+retry['job_id']+'/run').raise_for_status();retry=poll(retry['job_id']);assert retry['status']=='partial',retry
-            client.post('/api/atlas/jobs/'+retry['job_id']+'/retry',json={'group_ids':['group-02']}).raise_for_status();retry=poll(retry['job_id']);assert retry['status']=='succeeded' and [g['attempt'] for g in retry['groups']]==[1,2]
+            # HTTP 503不能证明上游未接单；必须先明确确认未知结果，不能盲目重试。
+            assert retry['groups'][1]['status']=='unknown' and 'HTTP 503' in retry['groups'][1]['error']
+            calls_before=len(calls)
+            assert client.post('/api/atlas/jobs/'+retry['job_id']+'/retry',json={'group_ids':['group-02']}).status_code==409
+            assert len(calls)==calls_before
+            client.post('/api/atlas/jobs/'+retry['job_id']+'/retry',json={'group_ids':['group-02'],'acknowledge_uncertain':True}).raise_for_status();retry=poll(retry['job_id']);assert retry['status']=='succeeded' and [g['attempt'] for g in retry['groups']]==[1,2]
             candidates=len(state()['candidates'])
             with lock:mode['phase']='cancel'
             cancelled=prepare(7);client.post('/api/atlas/jobs/'+cancelled['job_id']+'/run').raise_for_status();assert entered.wait(5)
@@ -178,6 +183,7 @@ def main():
                           version_delete_keeps_active_export=True,version_account_isolation=True)
             report.update(overlap_single_apply=True,annotation_delete_undo_redo=True,delete_preserves_other_layer=True,
                           mask_hole_reveals_lower_layer=True,opacity_composite_pixel=[127,0,128],delete_undo_restores_export=True)
+            report.update(http_503_status_preserved=True,uncertain_retry_requires_acknowledgement=True,no_request_before_acknowledgement=True)
             (out/'result.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');print(json.dumps(report,ensure_ascii=False))
     except Exception as error:
         (out/'failure.json').write_text(json.dumps({'error':str(error),'model_calls':calls},ensure_ascii=False,indent=2),encoding='utf-8')

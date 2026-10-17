@@ -221,14 +221,14 @@
     $('#generationUsePreference').checked=settings.usePreference;
     $('#generationMode').value=settings.mode;
     const providerSelect=$('#generationProvider');
-    providerSelect.replaceChildren(...options.map(item=>new Option(item.name+(item.configured?'':'（未配置密钥）'),item.id)));
+    providerSelect.replaceChildren(...options.map(item=>{const option=new Option(item.name+(item.configured?'':`（${item.unavailable_reason||'未配置密钥'}）`),item.id);option.disabled=item.configured===false;return option;}));
     providerSelect.value=settings.providerId;
     fillGenerationModels(settings.model);
     $('#generationResolution').value=settings.resolution;
     $('#generationAdaptive').checked=settings.adaptiveResolution;
-    $('#generationSettingsStatus').textContent=!options.length?'没有支持 2K/4K 参考图生成的图片平台。请先在 API 设置中配置 Gemini 图片模型。'
-      :settings.preferredUnavailable?'个人偏好的图片平台不支持当前功能或未配置密钥，已选用可用的 Gemini 平台。'
-      :'画幅比例由原图和槽位决定；模型、分辨率会保存到任务并用于实际生成。';
+    $('#generationSettingsStatus').textContent=!options.length?'没有配置图片模型。请先在 API 设置中添加图片平台和模型。'
+      :settings.preferredUnavailable?'个人偏好的图片平台当前不可用，已选用可用的图片平台。'
+      :'画幅比例由原图和槽位决定；模型、分辨率会保存到任务并用于实际生成，请选择支持参考图编辑的图片模型。';
     $('#generationSave').disabled=!options.length;
     $('#generationPrepare').disabled=!options.length||!doc;
     updateGenerationHint();
@@ -532,7 +532,7 @@
     if(!doc)throw new Error('原设计尚未载入');
     await loadGenerationSettings();
     const generation=effectiveGenerationSettings();
-    if(!generation.providerId)throw new Error('没有可用的 Gemini 图片平台，请先在 API 设置中配置');
+    if(!generation.providerId)throw new Error('没有可用的图片平台，请先在 API 设置中配置');
     const bindings={};
     for(const [index,file] of Object.entries(state.files)){
       const s=slots[Number(index)];if(!s)continue;

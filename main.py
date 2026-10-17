@@ -457,12 +457,45 @@ app.include_router(kling_web_router)
 # Atlas 代码由 G:\app\A+\scripts\sync-to-shiyin-ai.ps1 同步；宿主只提供账户与 provider 上下文。
 from canvas_core.atlas.shiyin_bridge import create_router as create_atlas_router
 from canvas_core.atlas import edit_jobs as atlas_edit_jobs
+
+
+def generate_atlas_provider_image(prompt, images, aspect, resolution, settings):
+    """Atlas在线程池中复用宿主图片通道，保持参考顺序和明确的平台选择。"""
+    async def generate():
+        provider = get_api_provider_exact(settings["provider_id"])
+        readiness = image_generation_readiness(provider)
+        if not readiness["ready"]:
+            raise HTTPException(400, "所选图片平台不可用：" + readiness["reason"])
+        if settings["model"] not in provider.get("image_models", []):
+            raise HTTPException(400, "所选图片模型不可用，请刷新生成参数")
+        references = []
+        for image in images:
+            url = media_url_from_path(str(image))
+            if not url:
+                raise HTTPException(400, "局部生成参考图不在当前账号素材目录")
+            references.append({"url": url, "kind": "image", "name": image.name})
+        width, height = (int(value) for value in aspect.split(":"))
+        edge = 4096 if resolution == "4K" else 2048
+        scale = edge / max(width, height)
+        size = f"{max(16, round(width * scale / 16) * 16)}x{max(16, round(height * scale / 16) * 16)}"
+        result, _raw = await generate_ai_image(prompt, size, "", settings["model"], references, provider["id"],
+                                             allow_edit_endpoint_fallback=False, semantic_mask=True)
+        url = await save_ai_image_to_output(result, prefix="atlas_")
+        path = output_file_from_url(url)
+        if not path:
+            raise HTTPException(502, "所选图片平台未返回可读取的生成图片")
+        return Path(path).read_bytes()
+    return asyncio.run(generate())
+
+
 atlas_router = create_atlas_router(
     data_root=lambda: ACCOUNT_STORAGE.current_layout().media_generated / "atlas",
     provider=lambda provider_id: get_api_provider_exact(provider_id),
     provider_key=lambda provider_id: provider_env_key_value(provider_id),
     providers=lambda: load_api_providers(),
     image_protocol=lambda provider, model: effective_protocol(provider, model),
+    image_readiness=lambda provider: image_generation_readiness(provider),
+    generate_image=generate_atlas_provider_image,
 )
 app.include_router(atlas_router)
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageChops
@@ -18,8 +18,14 @@ app=FastAPI(title='Atlas 正式代码集成验收（测试模型）')
 DATA=ROOT/'.codex-artifacts/atlas-batch-layers-formal/data'
 DATA.mkdir(parents=True,exist_ok=True)
 provider={'id':'test-provider','name':'集成测试模型（不计费）','image_models':['test-image-model'],'enabled':True}
-app.include_router(create_router(data_root=lambda:DATA,provider=lambda pid:provider if pid==provider['id'] else {},
-    provider_key=lambda pid:'test-only' if pid==provider['id'] else '',providers=lambda:[provider],image_protocol=lambda p,m:'gemini'))
+import json
+providers=json.loads(os.environ['ATLAS_TEST_PROVIDERS']) if os.environ.get('ATLAS_TEST_PROVIDERS') else [provider]
+def readiness(p):
+    reason='平台已禁用' if p.get('enabled') is False else '未配置 API Key' if p.get('test_unconfigured') else ''
+    return {'ready':not reason,'reason':reason}
+app.include_router(create_router(data_root=lambda:DATA,provider=lambda pid:next((p for p in providers if p['id']==pid),{}),
+    provider_key=lambda pid:'test-only' if any(p['id']==pid for p in providers) else '',providers=lambda:providers,
+    image_protocol=lambda p,m:p.get('protocol','gemini'),image_readiness=readiness))
 
 
 def generate(prompt,images,aspect,output,settings):
@@ -40,7 +46,9 @@ def generate(prompt,images,aspect,output,settings):
 ai_provider.configure_runtime(generate=generate,analyze=lambda *a,**kw:{})
 preferences={}
 @app.api_route('/api/personal-preferences',methods=['GET','PUT'])
-async def prefs():return preferences
+async def prefs(request:Request):
+    if request.method=='PUT':preferences.update(await request.json())
+    return preferences
 @app.get('/reference.jpg')
 def reference():return FileResponse(ROOT/'atlas-reconstruct-vision/atlas-architecture-package/reference.jpg')
 app.mount('/',StaticFiles(directory=Path(os.environ.get('ATLAS_TEST_WEB_ROOT',ROOT/'static/atlas')),html=True),name='formal-atlas')

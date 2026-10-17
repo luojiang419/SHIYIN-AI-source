@@ -28,6 +28,8 @@ def create_router(
     provider_key: Callable[[str], str],
     providers: Callable[[], list[dict]],
     image_protocol: Callable[[dict, str], str],
+    image_readiness: Callable[[dict], dict] | None = None,
+    generate_image: Callable | None = None,
 ) -> APIRouter:
     """创建挂载到 SHIYIN AI 的 Atlas 路由。"""
 
@@ -42,18 +44,23 @@ def create_router(
     def generation_options() -> list[dict]:
         options = []
         for value in providers():
-            if value.get("enabled") is False:
-                continue
-            models = [model for model in value.get("image_models") or [] if image_protocol(value, model) == "gemini"]
+            models = list(dict.fromkeys(value.get("image_models") or []))
             if models:
+                readiness = image_readiness(value) if image_readiness else {
+                    "ready": value.get("enabled") is not False and bool(provider_key(value["id"]).strip()),
+                    "reason": "平台已禁用" if value.get("enabled") is False else "未配置 API Key",
+                }
                 options.append({"id": value["id"], "name": value.get("name") or value["id"],
-                                "models": models, "configured": bool(provider_key(value["id"]))})
+                                "models": models, "configured": bool(readiness["ready"]),
+                                "unavailable_reason": "" if readiness["ready"] else readiness["reason"]})
         return options
 
     def validate_generation_settings(provider_id: str, model: str) -> dict:
         chosen = next((item for item in generation_options() if item["id"] == provider_id), None)
         if not chosen:
-            raise HTTPException(400, "所选图片平台不支持重构视界所需的 2K/4K 参考图生成")
+            raise HTTPException(400, "所选图片平台不存在或未配置图片模型，请刷新生成参数")
+        if not chosen["configured"]:
+            raise HTTPException(400, "所选图片平台不可用：" + chosen["unavailable_reason"])
         selected_model = model or chosen["models"][0]
         if selected_model not in chosen["models"]:
             raise HTTPException(400, "所选图片模型不可用，请刷新生成参数")
@@ -61,7 +68,8 @@ def create_router(
 
     def capabilities() -> dict:
         options = generation_options()
-        preferred = next((item for item in options if item["id"] == "shiying"), options[0] if options else None)
+        ready = [item for item in options if item["configured"]]
+        preferred = next((item for item in ready if item["id"] == "shiying"), ready[0] if ready else options[0] if options else None)
         return {
             "configured": any(item["configured"] for item in options),
             "generator_available": any(item["configured"] for item in options),
@@ -75,6 +83,7 @@ def create_router(
             "max_group_slots": 6,
             "max_concurrency": 4,
             "automatic_retries": 0,
+            "all_image_providers": generate_image is not None,
         }
 
     def endpoint(value: dict, model: str) -> str:
@@ -87,16 +96,30 @@ def create_router(
     def request_image(prompt: str, images: list[Path], aspect: str, resolution: str, settings: dict) -> bytes:
         selection = validate_generation_settings(settings.get("provider_id", "shiying"), settings.get("model", ""))
         value = current_provider(selection["provider_id"])
-        key = provider_key(selection["provider_id"]).strip()
-        if not key:
-            raise ai_provider.ProviderError("请先在 API 设置中配置所选图片平台的密钥")
         model = selection["model"]
+        if image_protocol(value, model) != "gemini":
+            if generate_image is None:
+                raise ai_provider.ProviderError("当前宿主尚未接入所选图片平台的生成通道，请更新后重试")
+            try:
+                return generate_image(prompt, images, aspect, resolution, {**settings, **selection})
+            except (httpx.TimeoutException, TimeoutError) as error:
+                raise ai_provider.ProviderError("图片服务响应超时，结果状态未知；请先核对任务记录，未自动重试", uncertain=True) from error
+            except HTTPException as error:
+                raise ai_provider.ProviderError(str(error.detail), uncertain=error.status_code >= 500 or error.status_code == 408) from error
+            except httpx.HTTPStatusError as error:
+                code = error.response.status_code
+                raise ai_provider.ProviderError(f"所选图片平台请求失败（HTTP {code}），未自动重试", uncertain=code >= 500 or code == 408) from error
+            except httpx.HTTPError as error:
+                raise ai_provider.ProviderError("所选图片平台连接中断，结果状态未知；未自动重试", uncertain=True) from error
+        key = provider_key(selection["provider_id"]).strip()
+        if not key and image_readiness is None:
+            raise ai_provider.ProviderError("请先在 API 设置中配置所选图片平台的密钥")
         parts = [{"text": prompt}]
         for image in images:
             parts.append({"inlineData": {"mimeType": "image/png", "data": base64.b64encode(image.read_bytes()).decode("ascii")}})
         body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseModalities": ["TEXT", "IMAGE"], "imageConfig": {"aspectRatio": aspect, "imageSize": resolution}}}
         try:
-            response = httpx.post(endpoint(value, model), headers={"Authorization": f"Bearer {key}"}, json=body, timeout=330)
+            response = httpx.post(endpoint(value, model), headers={"Authorization": f"Bearer {key}"} if key else {}, json=body, timeout=330)
             response.raise_for_status()
             payload = response.json()
             for candidate in payload.get("candidates", []):

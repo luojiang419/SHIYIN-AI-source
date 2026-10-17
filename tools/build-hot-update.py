@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+import types
 import urllib.request
 import zipfile
 import zlib
@@ -96,10 +97,12 @@ def backend_supports_atlas_routes(executable):
 
 
 def atlas_layers_available(main_module, bridge, jobs, layers):
+    factory = next((value for value in bridge.co_consts if isinstance(value, types.CodeType) and value.co_name == 'create_router'), None)
     return (
-        any('create_atlas_router' in layer.co_names and 'atlas_router' in layer.co_names
+        any({'create_atlas_router', 'atlas_router', 'generate_atlas_provider_image'}.issubset(layer.co_names)
             for layer in frozen_main_layers(main_module))
         and {'create_router', 'layers_router'}.issubset(bridge.co_names)
+        and factory is not None and {'image_readiness', 'generate_image'}.issubset(factory.co_varnames)
         and {'upload_document', 'run_group', 'cancel_job', 'version_library_get', 'version_library_update'}.issubset(jobs.co_names)
         and {'update_layers', 'apply_many', 'upload_mask', 'import_result', 'ingest_job', 'preview_patch'}.issubset(layers.co_names)
     )

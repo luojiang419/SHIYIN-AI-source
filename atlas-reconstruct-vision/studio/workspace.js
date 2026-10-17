@@ -28,13 +28,13 @@
   new ResizeObserver(reflowEditor).observe(editor);new MutationObserver(reflowEditor).observe(editor,{attributes:true,attributeFilter:['hidden'],childList:true,subtree:true,characterData:true});
   const workspace=q('#workspace'),inspector=q('.inspector');inspector.id='atlasInspector';
   const sidebar=document.createElement('aside');sidebar.id='atlasSharedSidebar';sidebar.className='panel';sidebar.setAttribute('aria-label','编辑工具侧栏');sidebar.innerHTML='<section id="atlasSidebarBody" hidden><header id="atlasSidebarHeader"><b id="atlasSidebarTitle"></b><div><button id="atlasSidebarPin" class="icon-btn" type="button" aria-label="固定侧栏" aria-pressed="false" title="固定侧栏">固定 ♧</button></div></header><div id="atlasSidebarContent"></div></section><nav id="atlasSidebarRail" aria-label="右侧工具"></nav>';workspace.append(sidebar);workspace.classList.add('atlas-shared-sidebar');
-  const sidebarBody=q('#atlasSidebarBody'),sidebarContent=q('#atlasSidebarContent'),sidebarRail=q('#atlasSidebarRail');let sidebarView=null;
+  const sidebarBody=q('#atlasSidebarBody'),sidebarContent=q('#atlasSidebarContent'),sidebarRail=q('#atlasSidebarRail');let sidebarView=null,sidebarManuallyCollapsed=false;
   const slotPanel=q('.slot-panel');slotPanel.id='atlasSlotsPane';sidebarContent.append(slotPanel,inspector);slotPanel.hidden=true;inspector.hidden=true;
   const slotsToggle=document.createElement('button');slotsToggle.id='atlasSlotsHandle';slotsToggle.className='atlas-layers-handle';slotsToggle.type='button';slotsToggle.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg><small>槽位</small><b id="atlasSlotsCount">0</b>';sidebarRail.append(slotsToggle);
   const inspectorToggle=document.createElement('button');inspectorToggle.id='atlasInspectorToggle';inspectorToggle.className='atlas-layers-handle atlas-inspector-handle';inspectorToggle.type='button';inspectorToggle.setAttribute('aria-controls',inspector.id);inspectorToggle.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6"/></svg><small>标定<br>属性</small>';sidebarRail.append(inspectorToggle);
   inspectorToggle.addEventListener('pointerdown',e=>e.stopPropagation());inspectorToggle.addEventListener('wheel',e=>e.stopPropagation());
   const inspectorClose=document.createElement('button');inspectorClose.id='atlasInspectorClose';inspectorClose.className='icon-btn';inspectorClose.type='button';inspectorClose.textContent='收起 ›';inspectorClose.setAttribute('aria-label','收起右侧面板');q('#atlasSidebarHeader>div').append(inspectorClose);
-  inspectorToggle.onclick=()=>setSidebar('properties',{toggle:true});inspectorClose.onclick=()=>{const button=sidebarButtons[sidebarView];setSidebar(null);button?.focus();};
+  inspectorToggle.onclick=()=>setSidebar('properties',{manual:true});inspectorClose.onclick=()=>{const button=sidebarButtons[sidebarView];setSidebar(null,{manual:true});button?.focus();};
   for(const button of [inspectorToggle,inspectorClose])button.addEventListener('keydown',e=>{if(e.code==='Space')e.stopPropagation();});
   function fitSlotFromCard(index){
     const slot=slots[index];if(!slot||!state.fitWidth||!slot.w||!slot.h)return;
@@ -95,7 +95,7 @@
   area.addEventListener('keydown',e=>{const hot=e.target.closest('.hotspot');if(hot&&e.target===hot&&['Enter',' '].includes(e.key))fitSlotFromCard(Number(hot.dataset.index));});
   q('#fitViewBtn').addEventListener('click',e=>{if(!focusActive)return;e.preventDefault();e.stopImmediatePropagation();exitVisualFocus();},true);
   // window捕获先于原队列的document捕获，避免Escape被旧面板截断。
-  window.addEventListener('keydown',e=>{if(e.key!=='Escape'||area.classList.contains('atlas-version-mode'))return;if(focusActive){e.preventDefault();exitVisualFocus();}if(sidebarView&&!document.querySelector('.modal.show,dialog[open],.atlas-queue-preview.show')){e.preventDefault();e.stopImmediatePropagation();if(!ds.pinned)setSidebar(null);}},true);
+  window.addEventListener('keydown',e=>{if(e.key!=='Escape'||area.classList.contains('atlas-version-mode'))return;if(focusActive){e.preventDefault();exitVisualFocus();}if(sidebarView&&!document.querySelector('.modal.show,dialog[open],.atlas-queue-preview.show')){e.preventDefault();e.stopImmediatePropagation();}},true);
   for(const id of ['cleanBtn','cutBtn','layoutLeftBtn','layoutBottomBtn'])q('#'+id).addEventListener('click',clearVisualFocus,true);
   const dock=q('#atlasLayersDock');sidebarContent.append(dock);
   function open(){setSidebar('layers');}
@@ -115,7 +115,7 @@
   new MutationObserver(updateSlotCount).observe(q('#slotList'),{childList:true,subtree:true,attributes:true,attributeFilter:['class']});updateSlotCount();
   for(const [view,button] of Object.entries(sidebarButtons)){
     button.title=sidebarTitles[view];button.setAttribute('aria-controls',sidebarPanes[view].id);button.setAttribute('aria-label',sidebarTitles[view]);
-    button.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();setSidebar(view,{toggle:true});},true);
+    button.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();setSidebar(view,{manual:true});},true);
     button.addEventListener('keydown',e=>{if(e.code==='Space')e.stopPropagation();if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;e.preventDefault();const buttons=Object.values(sidebarButtons),index=buttons.indexOf(button),next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length;buttons[next].focus();});
   }
   for(const type of ['pointerenter','pointerleave','focusin','focusout'])queueDock.addEventListener(type,e=>e.stopImmediatePropagation(),true);
@@ -125,8 +125,11 @@
     const tick=now=>{if(sidebarMotion!==motion)return;const t=duration?Math.min(1,(now-start)/duration):1;workspace.style.setProperty('--atlas-sidebar-width',(from+(target-from)*bezierEase(t))+'px');applyView();if(t<1){sidebarFrame=requestAnimationFrame(tick);return;}sidebarMotion=null;sidebar.dataset.moving='false';workspace.style.removeProperty('--atlas-sidebar-width');if(!sidebarView){sidebarBody.hidden=true;for(const pane of Object.values(sidebarPanes)){pane.hidden=true;pane.classList.remove('open');}}if(!focusExiting&&!area.classList.contains('atlas-version-mode')){if(focusActive)fitSlotFromCard(state.selected);else fitView(false);}};
     if(duration)sidebarFrame=requestAnimationFrame(tick);else tick(start);
   }
-  function setSidebar(view,{toggle=false}={}){
-    if(toggle&&sidebarView===view)view=null;const previous=sidebarView,resized=!!previous!==!!view,wasHidden=sidebarBody.hidden,bodyStyle=getComputedStyle(sidebarBody),opacity=wasHidden?'0':bodyStyle.opacity,transform=wasHidden?'translateX(14px)':bodyStyle.transform;
+  function setSidebar(view,{manual=false}={}){
+    // 收起只响应明确操作；任务刷新和流程联动不能覆盖用户手动收起的选择。
+    if(manual)sidebarManuallyCollapsed=!view;
+    else if(view&&(sidebarManuallyCollapsed||ds.pinned&&sidebarView&&view!==sidebarView))return;
+    const previous=sidebarView,resized=!!previous!==!!view,wasHidden=sidebarBody.hidden,bodyStyle=getComputedStyle(sidebarBody),opacity=wasHidden?'0':bodyStyle.opacity,transform=wasHidden?'translateX(14px)':bodyStyle.transform;
     // 在切换布局目标前保留当前宽度，反向点击也能从当前帧接续。
     if(resized)workspace.style.setProperty('--atlas-sidebar-width',sidebar.getBoundingClientRect().width+'px');sidebarView=view;
     if(view!=='queue'&&queuePreview.classList.contains('show'))queuePreview.querySelector('.atlas-queue-close').click();
@@ -137,14 +140,14 @@
     if(resized){sidebarFade?.cancel();sidebarFade=sidebarBody.animate([{opacity,transform},{opacity:view?1:0,transform:view?'translateX(0)':'translateX(14px)'}],{duration:reducedMotion.matches?0:580,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'});sidebarBody.style.pointerEvents=view?'':'none';animateSidebar();}
     else if(view&&previous!==view){sidebarContentFade?.cancel();sidebarContentFade=sidebarContent.animate([{opacity:0,transform:'translateX(10px)'},{opacity:1,transform:'translateX(0)'}],{duration:reducedMotion.matches?0:360,easing:'cubic-bezier(.22,1,.36,1)'});}
   }
-  const nativeQueueShow=window.AtlasGenerationQueue.show;window.AtlasGenerationQueue.show=function(...args){nativeQueueShow.apply(this,args);if(queuePreview.classList.contains('show'))setSidebar('queue');};
-  setSidebar(null);
+  const nativeQueueShow=window.AtlasGenerationQueue.show;window.AtlasGenerationQueue.show=function(...args){nativeQueueShow.apply(this,args);if(queuePreview.classList.contains('show')){setSidebar('queue');if(sidebarView!=='queue'){queueDock.classList.remove('open');queueHandle.setAttribute('aria-expanded','false');}}};
+  setSidebar('layers');
   window.AtlasVersionViewer.create({area,preview:queuePreview,list:queueDock.querySelector('.atlas-queue-list'),beforeOpen:stopViewMotion});
   // 点击可操作控件和面板内容不属于空白点击，避免打断编辑。
   const isBlankTarget=target=>!target.closest('#atlasSharedSidebar,.modal,#atlasLocalPanel,button,a,input,select,textarea,label,summary,[role="button"],[contenteditable="true"],.slot-card,.hotspot');
   document.addEventListener('pointerdown',e=>{blankPointer=e.button===0&&isBlankTarget(e.target)?{x:e.clientX,y:e.clientY,moved:false}:null;},true);
   document.addEventListener('pointermove',e=>{if(blankPointer&&Math.hypot(e.clientX-blankPointer.x,e.clientY-blankPointer.y)>4){blankPointer.moved=true;if(focusExiting&&viewMotion&&state.panning){state.panStart.panX=state.panX;state.panStart.panY=state.panY;stopViewMotion();}}},true);
-  document.addEventListener('click',e=>{const point=blankPointer;blankPointer=null;if(point&&!point.moved&&!ds.paint&&!state.cutMode&&isBlankTarget(e.target)){if(!ds.pinned)setSidebar(null);exitVisualFocus();}});
+  document.addEventListener('click',e=>{const point=blankPointer;blankPointer=null;if(point&&!point.moved&&!ds.paint&&!state.cutMode&&isBlankTarget(e.target)){exitVisualFocus();}});
   document.addEventListener('pointercancel',()=>{blankPointer=null;},true);
   q('#atlasSidebarPin').onclick=()=>{ds.pinned=!ds.pinned;q('#atlasSidebarPin').setAttribute('aria-pressed',String(ds.pinned));q('#atlasSidebarPin').textContent=ds.pinned?'已固定 ◉':'固定 ♧';q('#atlasSidebarPin').title=ds.pinned?'取消固定侧栏':'固定侧栏';q('#atlasSidebarPin').setAttribute('aria-label',q('#atlasSidebarPin').title);};
   document.addEventListener('atlas-document-changed',()=>{editorManual=false;editorSlot='';clearVisualFocus();});

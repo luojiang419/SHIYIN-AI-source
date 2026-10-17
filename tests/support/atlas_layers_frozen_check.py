@@ -135,6 +135,39 @@ def main():
             assert state()['active']==active_before['active']
             assert client.get(state()['export_url']).raise_for_status().content==export_before
             assert client.post(versions,json={'action':'undo'}).raise_for_status().json()['hidden']==[]
+            # 单框应用也须支持相交蒙版；删除标定与活动层一起撤销/重做。
+            stack_doc=client.post('/api/atlas/documents',files={'image':('stack.png',image.getvalue(),'image/png')}).raise_for_status().json()
+            stack_doc.update(reviewed=True,slots=[{'slot_id':'SLOT_01','name':'upper','bbox':[10,10,30,30]},
+                {'slot_id':'SLOT_02','name':'lower','bbox':[5,5,45,45]},{'slot_id':'SLOT_03','name':'empty','bbox':[60,5,10,10]}])
+            stack_doc=client.put('/api/atlas/documents/'+stack_doc['document_id'],json=stack_doc).raise_for_status().json()
+            stack_base='/api/atlas/documents/'+stack_doc['document_id']+'/local'
+            stack=client.get(stack_base).raise_for_status().json()
+            for sid,color,edge in [('SLOT_02','red',45),('SLOT_01','blue',30)]:
+                stream=io.BytesIO();Image.new('RGB',(edge,edge),color).save(stream,format='PNG')
+                item=client.post(stack_base+'/layers/'+sid+'/import',files={'image':('patch.png',stream.getvalue(),'image/png')},
+                    data={'expected_revision':stack['revision']}).raise_for_status().json()
+                stack=client.post(stack_base+'/apply',json={'candidate_id':item['id'],'expected_revision':stack['revision']}).raise_for_status().json()
+            assert set(stack['active'])=={'SLOT_01','SLOT_02'} and stack['layered']
+            pixel=lambda value,xy:Image.open(io.BytesIO(client.get(value['export_url']).raise_for_status().content)).convert('RGB').getpixel(xy)
+            assert pixel(stack,(25,25))==(0,0,255)
+            stream=io.BytesIO();hole=Image.new('L',(30,30),255);hole.putpixel((15,15),0);hole.save(stream,format='PNG')
+            stack=client.post(stack_base+'/layers/SLOT_01/mask',files={'image':('mask.png',stream.getvalue(),'image/png')},data={'expected_revision':stack['revision']}).raise_for_status().json()
+            stack=client.put(stack_base+'/layers',json={'expected_revision':stack['revision'],'layers':[{'slot_id':'SLOT_02'},
+                {'slot_id':'SLOT_01','opacity':50,'mask_kind':'painted','mask_id':stack['layers']['SLOT_01']['mask_id']},{'slot_id':'SLOT_03'}]}).raise_for_status().json()
+            assert pixel(stack,(25,25))==(255,0,0) and pixel(stack,(16,16))==(127,0,128)
+            stack_export=client.get(stack['export_url']).raise_for_status().content
+            def remove_slot(sid,value,document):
+                return client.post(stack_base+'/layers/'+sid+'/delete',json={'expected_revision':value['revision'],'expected_document_version':document['version']}).raise_for_status().json()
+            stack=remove_slot('SLOT_03',stack,stack_doc);assert len(stack['document']['slots'])==2
+            stack=client.post(stack_base+'/history/undo',json={'expected_revision':stack['revision']}).raise_for_status().json()
+            assert len(stack['document']['slots'])==3
+            stack=remove_slot('SLOT_01',stack,stack['document']);assert set(stack['active'])=={'SLOT_02'} and pixel(stack,(16,16))==(255,0,0)
+            stack=client.post(stack_base+'/history/undo',json={'expected_revision':stack['revision']}).raise_for_status().json()
+            assert stack['layers']['SLOT_01']['opacity']==50 and stack['layers']['SLOT_01']['mask_id']
+            assert client.get(stack['export_url']).raise_for_status().content==stack_export
+            stack=client.post(stack_base+'/history/redo',json={'expected_revision':stack['revision']}).raise_for_status().json()
+            assert set(stack['active'])=={'SLOT_02'}
+            assert client.post(stack_base+'/layers/SLOT_02/delete',json={'expected_revision':stack['revision'],'expected_document_version':999}).status_code==409
             with httpx.Client(base_url=client.base_url,trust_env=False,timeout=20) as other:
                 other.post('/api/account/register',json={'account':'other'+secrets.token_hex(3),'password':secrets.token_urlsafe(20)}).raise_for_status()
                 assert other.get('/api/atlas/documents/'+did).status_code==404
@@ -143,6 +176,8 @@ def main():
             report.update(save_does_not_generate=True,batch_prompt_snapshot=True,preview_patches=24,preview_cache_reused=True,preview_mask_hole=True)
             report.update(version_delete_group_and_local=True,version_clear_all=9,version_undo_persisted=True,
                           version_delete_keeps_active_export=True,version_account_isolation=True)
+            report.update(overlap_single_apply=True,annotation_delete_undo_redo=True,delete_preserves_other_layer=True,
+                          mask_hole_reveals_lower_layer=True,opacity_composite_pixel=[127,0,128],delete_undo_restores_export=True)
             (out/'result.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');print(json.dumps(report,ensure_ascii=False))
     except Exception as error:
         (out/'failure.json').write_text(json.dumps({'error':str(error),'model_calls':calls},ensure_ascii=False,indent=2),encoding='utf-8')

@@ -68,6 +68,8 @@
 #sy-settings-demo .sy-shortcut-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:13px}
 #sy-settings-demo .sy-shortcut-toolbar .sy-select{min-width:140px}
 #sy-settings-demo .sy-shortcut-toolbar .sy-btn{margin-left:auto}
+#sy-settings-demo .sy-shortcut-toolbar .sy-key-search{flex-basis:100%;margin:0}
+#sy-settings-demo .sy-key-search input{height:42px;font-size:12px}
 #sy-settings-demo .sy-key{min-width:123px;background:var(--sy-control);font-size:11px;font-family:ui-monospace,monospace}
 #sy-settings-demo .sy-key.recording{border-color:var(--sy-accent);color:var(--sy-accent)}
 #sy-settings-demo .sy-key-actions{display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
@@ -362,13 +364,15 @@
   const byId = Object.fromEntries(all.map(s => [s.id,s]));
   const common = ['close','quickSave','prompt','spacing'];
   const stored = window.openai?.widgetState;
-  const state = {values:Object.fromEntries(all.filter(s=>s.value!==undefined).map(s=>[s.id,s.value])),quickDir:'E:\\时颖作品\\快捷保存',category:'common',query:'',keyCategory:'全部功能',page:1,expanded:{},focusReveal:'',scanned:false,previewed:false,cleaned:false};
+  const state = {values:Object.fromEntries(all.filter(s=>s.value!==undefined).map(s=>[s.id,s.value])),quickDir:'E:\\时颖作品\\快捷保存',category:'keys',query:'',keyQuery:'',keyCategory:'全部功能',page:1,expanded:{},focusReveal:'',scanned:false,previewed:false,cleaned:false};
   function restore(saved){
     const data=saved?.privateContent;
     if(!data||data.version!==1)return;
     if(data.values)for(const [id,v] of Object.entries(data.values)){const item=byId[id];if(!item)continue;if(item.type==='toggle'&&typeof v==='boolean'||item.type==='range'&&Number.isFinite(v)&&v>=0&&v<=item.max||['path','url','key'].includes(item.type)&&typeof v==='string'||item.type==='select'&&item.options.includes(v))state.values[id]=v;}
     if(categories.some(c=>c.id===data.category))state.category=data.category;
     if(typeof data.quickDir==='string')state.quickDir=data.quickDir;
+    if(typeof data.keyQuery==='string')state.keyQuery=data.keyQuery;
+    if(['全部功能',...new Set(shortcuts.map(s=>s.group))].includes(data.keyCategory))state.keyCategory=data.keyCategory;
   }
   restore(stored);
   const windows=[...root.querySelectorAll('.sy-window')];
@@ -378,12 +382,12 @@
   const metadata={common:'常用入口',general:'窗口',canvas:'生成与排列',save:'输出与下载',models:'深度与视频',keys:'全部功能',updates:'连接与升级',storage:'文件与空间'};
   const keyword = () => state.query.trim().toLocaleLowerCase();
   function hit(text){
-    const str=String(text),q=keyword();if(!q)return escape(str);
+    const str=String(text),q=keyword()||(state.category==='keys'?state.keyQuery.trim().toLocaleLowerCase():'');if(!q)return escape(str);
     const i=str.toLocaleLowerCase().indexOf(q);return i<0?escape(str):escape(str.slice(0,i))+'<mark>'+escape(str.slice(i,i+q.length))+'</mark>'+escape(str.slice(i+q.length));
   }
   function categoryOf(id){return categories.find(c=>c.id===id);}
   function persist(){
-    const snapshot={modelContent:{layout:'侧栏分类或顶部标签',category:categoryOf(state.category).name,lastSearch:state.query},privateContent:{version:1,values:state.values,category:state.category,quickDir:state.quickDir}};
+    const snapshot={modelContent:{layout:'侧栏分类或顶部标签',category:categoryOf(state.category).name,lastSearch:state.query,shortcutSearch:state.keyQuery,shortcutCategory:state.keyCategory},privateContent:{version:1,values:state.values,category:state.category,quickDir:state.quickDir,keyQuery:state.keyQuery,keyCategory:state.keyCategory}};
     try{window.openai?.setWidgetState?.(snapshot)?.catch(()=>{});}catch{}
   }
   function notify(text,error=false){windows.forEach(w=>{const f=w.querySelector('.sy-feedback');f.textContent=text;f.classList.toggle('sy-error',error);w.querySelector('.sy-save-state').innerHTML=icon(error?'circle-alert':'check')+(error?'请检查输入':'已保留在演示中');});icons();}
@@ -415,7 +419,7 @@
     if(s.id==='quickSave'&&value==='静默保存')detail=`<label class="sy-field">静默保存目录</label><div class="sy-path"><input class="sy-input" aria-label="静默保存目录" value="${escape(state.quickDir)}" data-quickdir><button class="sy-btn cursor-interaction" data-choose="quickDir">${icon('folder')}选择目录</button></div><span class="sy-hint">同名文件自动编号，后续下载不再重复弹窗。</span>`;
     if(s.id==='depthModel')detail=`<details><summary class="sy-link cursor-interaction">模型自动选择规则</summary><span class="sy-hint">自动档在 NVIDIA 显存达到 8GB 时使用大模型，否则使用小模型；不随热更新重新下载固定模型。</span></details>`;
     if(s.id==='depthMode')detail=`<button class="sy-link cursor-interaction" data-action="tuner">深度图参数调整 ${icon('arrow-up-right')}</button>`;
-    if(s.type==='key')control=`<div class="sy-key-actions"><button class="sy-btn sy-key cursor-interaction ${recording===s.id?'recording':''}" data-key="${s.id}" aria-label="修改${escape(s.title)}快捷键">${recording===s.id?'请按组合键…':escape(value||'未分配')}</button><button class="sy-link cursor-interaction" data-reset="${s.id}" aria-label="恢复${escape(s.title)}默认快捷键">恢复</button><button class="sy-link cursor-interaction" data-key-clear="${s.id}" aria-label="清空${escape(s.title)}快捷键">清空</button></div>`;
+    if(s.type==='key')control=`<div class="sy-key-actions"><button class="sy-btn sy-key cursor-interaction ${recording===s.id?'recording':''}" data-key="${s.id}" aria-label="修改${escape(s.title)}快捷键">${recording===s.id?'请按组合键…':hit(value||'未分配')}</button><button class="sy-link cursor-interaction" data-reset="${s.id}" aria-label="恢复${escape(s.title)}默认快捷键">恢复</button><button class="sy-link cursor-interaction" data-key-clear="${s.id}" aria-label="清空${escape(s.title)}快捷键">清空</button></div>`;
     if(s.type==='storage')detail=`<div class="sy-stat-pair"><div>媒体索引 · 示例<strong>1.26 GB</strong>128 个内部文件</div><div>孤立内部文件 · 示例<strong>${state.cleaned?'0 MB':state.previewed?'36 MB':'待扫描'}</strong>${state.cleaned?'已清理演示候选':state.previewed?'3 个候选文件':'先预览再清理'}</div></div><div class="sy-actions"><button class="sy-btn cursor-interaction" data-action="refresh">刷新汇总</button><button class="sy-btn cursor-interaction" data-action="scan">扫描引用</button><button class="sy-btn cursor-interaction" data-action="preview">预览孤立文件</button><button class="sy-btn cursor-interaction" data-action="cleanup"${!state.previewed||state.cleaned?' disabled':''}>清理孤立文件</button></div>${state.previewed&&!state.cleaned?'<div class="sy-notice">演示候选：output/orphan-01.png、output/orphan-02.png、input/temp-01.png</div>':''}`;
     return `<div class="sy-row" data-row="${s.id}"><div>${search?`<div class="sy-breadcrumb">${hit(path)}</div>`:''}<span class="sy-label">${hit(s.title)}</span><span class="sy-hint">${hit(s.desc)}</span>${search?`<button class="sy-link cursor-interaction" data-locate="${s.id}">前往${escape(categoryOf(s.cat).name)} ${icon('arrow-up-right')}</button>`:''}</div>${control}${detail?`<div class="sy-detail">${detail}</div>`:''}</div>`;
   }
@@ -428,15 +432,18 @@
     const searching=!!keyword(),cat=categoryOf(state.category);
     let items=searching?all.filter(matches):state.category==='common'?common.map(id=>byId[id]):all.filter(s=>s.cat===state.category&&visible(s));
     if(!searching&&state.category==='keys'&&state.keyCategory!=='全部功能')items=items.filter(s=>s.group===state.keyCategory);
+    const keyFiltering=!searching&&state.category==='keys'&&!!state.keyQuery.trim();
+    if(keyFiltering){const q=state.keyQuery.trim().toLocaleLowerCase();items=items.filter(s=>`${s.title} ${s.desc} ${s.group} ${s.action.id} ${state.values[s.id]||'未分配'}`.toLocaleLowerCase().includes(q));}
     const total=items.length,size=searching?8:state.category==='keys'?8:100;
     const pages=Math.max(1,Math.ceil(total/size));state.page=Math.min(state.page,pages);items=items.slice((state.page-1)*size,state.page*size);
     const nav=categories.map(c=>`<button class="cursor-interaction" data-category="${c.id}"${state.category===c.id&&!searching?' aria-current="page"':''}>${icon(c.icon)}<span>${c.name}</span>${c.id==='common'?'':`<span class="sy-count">${searching?all.filter(s=>s.cat===c.id&&matches(s)).length:all.filter(s=>s.cat===c.id).length}</span>`}</button>`).join('');
-    const keyToolbar=!searching&&state.category==='keys'?`<div class="sy-shortcut-toolbar"><select class="sy-select cursor-interaction" data-key-category aria-label="快捷键功能分类">${['全部功能',...new Set(shortcuts.map(s=>s.group))].map(g=>`<option${state.keyCategory===g?' selected':''}>${g}</option>`).join('')}</select><span class="sy-hint" style="margin:0">${total} 项功能</span><button class="sy-btn cursor-interaction" data-action="resetKeys">全部恢复默认</button></div>`:'';
+    const keyToolbar=!searching&&state.category==='keys'?`<div class="sy-shortcut-toolbar"><div class="sy-searchbox sy-key-search">${icon('search')}<input type="search" data-key-search aria-label="搜索快捷操作" placeholder="搜索快捷操作或组合键，如：撤销、Ctrl+Z" value="${escape(state.keyQuery)}" autocomplete="off">${state.keyQuery?`<button class="sy-search-clear cursor-interaction" data-key-search-clear aria-label="清除快捷操作搜索">${icon('x')}</button>`:''}</div><select class="sy-select cursor-interaction" data-key-category aria-label="快捷键功能分类">${['全部功能',...new Set(shortcuts.map(s=>s.group))].map(g=>`<option${state.keyCategory===g?' selected':''}>${g}</option>`).join('')}</select><span class="sy-hint" style="margin:0" role="status" aria-live="polite">${keyFiltering?'匹配 '+total+' / '+shortcuts.length+' 项功能':total+' 项功能'}</span><button class="sy-btn cursor-interaction" data-action="resetKeys">全部恢复默认</button></div>`:'';
+    const emptyState=keyFiltering?`<div class="sy-empty">${icon('search-x')}<h3>没有找到“${escape(state.keyQuery)}”</h3><p>${state.keyCategory==='全部功能'?'试试操作名称、功能分类或组合键。':'当前仅搜索「'+escape(state.keyCategory)+'」，可切换全部功能继续查找。'}</p><button class="sy-btn cursor-interaction" data-key-search-clear>清除快捷操作搜索</button>${state.keyCategory!=='全部功能'?' <button class="sy-btn cursor-interaction" data-key-all>搜索全部功能</button>':''}</div>`:`<div class="sy-empty">${icon('search-x')}<h3>没有找到“${escape(state.query)}”</h3><p>试试功能名称，例如“保存”“深度”或“代理”。</p><button class="sy-btn cursor-interaction" data-clear>清除搜索</button></div>`;
     const pagination=pages>1?`<div class="sy-pagination"><span>${(state.page-1)*size+1}–${Math.min(state.page*size,total)} / ${total} 项</span><div><button class="sy-btn cursor-interaction" data-page="-1"${state.page===1?' disabled':''}>上一页</button><span>${state.page} / ${pages}</span><button class="sy-btn cursor-interaction" data-page="1"${state.page===pages?' disabled':''}>下一页</button></div></div>`:'';
     windows.forEach(w=>{
-      const focused=w.contains(document.activeElement)&&document.activeElement.matches('[data-search]');const start=focused?document.activeElement.selectionStart:null;
-      w.innerHTML=`<div class="sy-chrome"><span class="sy-mark">颖</span><span class="sy-brand">时颖 AI</span><span class="sy-crumb">/</span><span class="sy-crumb">软件设置</span><span class="sy-preview">交互预览</span></div><header class="sy-header"><div class="sy-headerline"><div><h1>软件设置</h1><p class="sy-subtitle">按用途分类，让每一项设置都更容易找到。</p></div><span class="sy-save-state">${icon('check')}修改仅保留在演示中</span></div><div class="sy-searchbox">${icon('search')}<input type="search" data-search aria-label="搜索全部设置" placeholder="搜索全部设置、功能或快捷键…" value="${escape(state.query)}" autocomplete="off">${state.query?`<button class="sy-search-clear cursor-interaction" data-clear aria-label="清除搜索">${icon('x')}</button>`:'<kbd>Ctrl K</kbd>'}</div></header><div class="sy-body"><nav class="sy-nav" aria-label="设置分类"><span class="sy-nav-caption">偏好与配置</span>${nav}<p class="sy-nav-note">所有设置均已按用途归类<br>也可以直接搜索功能名称</p></nav><main class="sy-content"><div class="sy-content-heading"><h2>${searching?'搜索结果':cat.name}</h2>${searching?`<span class="sy-flag">${total} 项匹配</span>`:state.category==='common'?'<span class="sy-flag">快捷入口</span>':''}</div><p class="sy-content-desc">${searching?'搜索全部分类 · 可直接修改，也可前往所属分类':cat.desc}</p>${keyToolbar}${items.length?grouped(items,searching):`<div class="sy-empty">${icon('search-x')}<h3>没有找到“${escape(state.query)}”</h3><p>试试功能名称，例如“保存”“深度”或“代理”。</p><button class="sy-btn cursor-interaction" data-clear>清除搜索</button></div>`}${!searching&&state.category==='common'?`<div class="sy-actions"><button class="sy-btn cursor-interaction" data-category="save">${icon('folder')}管理保存目录</button><button class="sy-btn cursor-interaction" data-category="keys">${icon('keyboard')}配置快捷键</button><button class="sy-btn cursor-interaction" data-category="updates">${icon('refresh-cw')}更新与网络</button></div>`:''}${!searching&&state.category==='updates'?'<div class="sy-actions"><button class="sy-btn sy-primary cursor-interaction" data-action="checkUpdate">检查更新</button></div>':''}${pagination}</main></div><footer class="sy-footer"><span class="sy-feedback" role="status" aria-live="polite"></span><span>演示数据 · 不影响实际配置</span></footer><div class="sy-dialog-layer" hidden></div>`;
-      if(focused){const input=w.querySelector('[data-search]');input.focus();try{input.setSelectionRange(start,start);}catch{}}
+      const focused=w.contains(document.activeElement)&&document.activeElement.matches('[data-search],[data-key-search]');const focusSelector=focused&&document.activeElement.hasAttribute('data-key-search')?'[data-key-search]':'[data-search]';const start=focused?document.activeElement.selectionStart:null;
+      w.innerHTML=`<div class="sy-chrome"><span class="sy-mark">颖</span><span class="sy-brand">时颖 AI</span><span class="sy-crumb">/</span><span class="sy-crumb">软件设置</span><span class="sy-preview">交互预览</span></div><header class="sy-header"><div class="sy-headerline"><div><h1>软件设置</h1><p class="sy-subtitle">按用途分类，让每一项设置都更容易找到。</p></div><span class="sy-save-state">${icon('check')}修改仅保留在演示中</span></div><div class="sy-searchbox">${icon('search')}<input type="search" data-search aria-label="搜索全部设置" placeholder="搜索全部设置、功能或快捷键…" value="${escape(state.query)}" autocomplete="off">${state.query?`<button class="sy-search-clear cursor-interaction" data-clear aria-label="清除搜索">${icon('x')}</button>`:'<kbd>Ctrl K</kbd>'}</div></header><div class="sy-body"><nav class="sy-nav" aria-label="设置分类"><span class="sy-nav-caption">偏好与配置</span>${nav}<p class="sy-nav-note">所有设置均已按用途归类<br>也可以直接搜索功能名称</p></nav><main class="sy-content"><div class="sy-content-heading"><h2>${searching?'搜索结果':cat.name}</h2>${searching?`<span class="sy-flag">${total} 项匹配</span>`:state.category==='common'?'<span class="sy-flag">快捷入口</span>':''}</div><p class="sy-content-desc">${searching?'搜索全部分类 · 可直接修改，也可前往所属分类':cat.desc}</p>${keyToolbar}${items.length?grouped(items,searching):emptyState}${!searching&&state.category==='common'?`<div class="sy-actions"><button class="sy-btn cursor-interaction" data-category="save">${icon('folder')}管理保存目录</button><button class="sy-btn cursor-interaction" data-category="keys">${icon('keyboard')}配置快捷键</button><button class="sy-btn cursor-interaction" data-category="updates">${icon('refresh-cw')}更新与网络</button></div>`:''}${!searching&&state.category==='updates'?'<div class="sy-actions"><button class="sy-btn sy-primary cursor-interaction" data-action="checkUpdate">检查更新</button></div>':''}${pagination}</main></div><footer class="sy-footer"><span class="sy-feedback" role="status" aria-live="polite"></span><span>演示数据 · 不影响实际配置</span></footer><div class="sy-dialog-layer" hidden></div>`;
+      if(focused){const input=w.querySelector(focusSelector);input?.focus();try{input?.setSelectionRange(start,start);}catch{}}
     });applyDesign();icons();
   }
   function navigate(category){state.category=category;state.query='';state.page=1;state.focusReveal='';recording=null;render();persist();}
@@ -460,13 +467,15 @@
     const w=b.closest('.sy-window');if(!w)return;
     if(b.dataset.category){navigate(b.dataset.category);return;}
     if(b.hasAttribute('data-clear')){state.query='';state.page=1;render();w.querySelector('[data-search]').focus();persist();return;}
+    if(b.hasAttribute('data-key-search-clear')){state.keyQuery='';state.page=1;recording=null;render();w.querySelector('[data-key-search]').focus();persist();return;}
+    if(b.hasAttribute('data-key-all')){state.keyCategory='全部功能';state.page=1;render();persist();return;}
     if(b.dataset.expand){state.expanded[b.dataset.expand]=!state.expanded[b.dataset.expand];render();return;}
     if(b.dataset.choose){choose(w,b.dataset.choose);return;}
     if(b.dataset.reset){const s=byId[b.dataset.reset];change(s.id,s.value);return;}
     if(b.dataset.urlSave){const id=b.dataset.urlSave,input=w.querySelector(`[data-url="${id}"]`);try{const url=new URL(input.value);if(!['http:','https:'].includes(url.protocol))throw Error();change(id,input.value.trim());}catch{notify('请输入有效的 HTTP 或 HTTPS 地址',true);input.focus();}return;}
     if(b.hasAttribute('data-enable-proxy')){change('network','手动代理');return;}
     if(b.hasAttribute('data-enable-lan')){change('lan',true);return;}
-    if(b.dataset.locate){const s=byId[b.dataset.locate];state.category=s.cat;state.query='';state.page=1;state.focusReveal=s.id;if(s.type==='key'){state.keyCategory=s.group;state.page=Math.floor(shortcuts.filter(x=>x.group===s.group).findIndex(x=>x.id===s.id)/8)+1;}render();const target=w.querySelector(`[data-row="${s.id}"]`);target?.classList.add('sy-highlight');target?.scrollIntoView({block:'nearest',behavior:'smooth'});persist();return;}
+    if(b.dataset.locate){const s=byId[b.dataset.locate];state.category=s.cat;state.query='';state.page=1;state.focusReveal=s.id;if(s.type==='key'){state.keyQuery='';state.keyCategory=s.group;state.page=Math.floor(shortcuts.filter(x=>x.group===s.group).findIndex(x=>x.id===s.id)/8)+1;}render();const target=w.querySelector(`[data-row="${s.id}"]`);target?.classList.add('sy-highlight');target?.scrollIntoView({block:'nearest',behavior:'smooth'});persist();return;}
     if(b.dataset.page){state.page+=Number(b.dataset.page);render();return;}
     if(b.dataset.key){recording=recording===b.dataset.key?null:b.dataset.key;render();w.querySelector(`[data-key="${b.dataset.key}"]`)?.focus();return;}
     if(b.dataset.keyClear){change(b.dataset.keyClear,'');return;}
@@ -480,16 +489,17 @@
     if(info)modal(w,...info,()=>{},'知道了');
   });
   root.addEventListener('compositionstart',()=>{composing=true;});
-  root.addEventListener('compositionend',e=>{composing=false;if(e.target.hasAttribute('data-search')){state.query=e.target.value;state.page=1;recording=null;render();persist();}});
+  function updateSearch(t){if(t.hasAttribute('data-key-search'))state.keyQuery=t.value;else state.query=t.value;state.page=1;recording=null;render();persist();}
+  root.addEventListener('compositionend',e=>{composing=false;if(e.target.matches('[data-search],[data-key-search]')){updateSearch(e.target);persist();}});
   root.addEventListener('input',e=>{
     const t=e.target;
-    if(t.hasAttribute('data-search')){if(composing||e.isComposing)return;state.query=t.value;state.page=1;recording=null;render();return;}
+    if(t.matches('[data-search],[data-key-search]')){if(composing||e.isComposing)return;updateSearch(t);return;}
     if(t.type==='range'&&t.dataset.setting){const s=byId[t.dataset.setting],value=Number(t.value);state.values[s.id]=value;windows.forEach(w=>{w.querySelector(`[data-output="${s.id}"]`)?.replaceChildren(document.createTextNode(value+' px'));w.querySelector(`[data-grid="${s.id}"]`)?.style.setProperty('--node-gap',value/5+'px');const other=w.querySelector(`input[data-setting="${s.id}"]`);if(other&&other!==t)other.value=value;});}
   });
   root.addEventListener('change',e=>{
     const t=e.target;
     if(t.dataset.setting){change(t.dataset.setting,t.type==='checkbox'?t.checked:t.type==='range'?Number(t.value):t.value);return;}
-    if(t.hasAttribute('data-key-category')){state.keyCategory=t.value;state.page=1;render();return;}
+    if(t.hasAttribute('data-key-category')){state.keyCategory=t.value;state.page=1;recording=null;render();persist();return;}
     if(t.dataset.path){if(!t.value.trim()){notify('目录不能为空',true);return;}change(t.dataset.path,t.value.trim());return;}
     if(t.hasAttribute('data-quickdir')){if(!t.value.trim()){notify('目录不能为空',true);return;}state.quickDir=t.value.trim();persist();render();notify('静默保存目录已更新');}
   });
@@ -507,6 +517,7 @@
     }
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();w.querySelector('[data-search]').focus();}
     if(e.key==='Escape'&&e.target.hasAttribute('data-search')){state.query='';state.page=1;render();persist();}
+    if(e.key==='Escape'&&e.target.hasAttribute('data-key-search')){state.keyQuery='';state.page=1;render();w.querySelector('[data-key-search]').focus();persist();}
     if(e.key==='Enter'&&e.target.matches('[data-path],[data-quickdir]'))e.target.blur();
     if(e.key==='Enter'&&e.target.dataset.url)w.querySelector(`[data-url-save="${e.target.dataset.url}"]`).click();
   });

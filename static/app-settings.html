@@ -24,18 +24,44 @@
     <script src="/static/js/focus-guard.js?v=2026.08.02.ime-focus.1"></script>
     <script src="/static/js/i18n.js?v=2026.07.26.close-prompt.1"></script>
     <link rel="stylesheet" href="/static/css/theme.css?v=2026.07.23.app-settings.2">
-    <link rel="stylesheet" href="/static/css/app-settings.css?v=2026.09.14.person-depth-lan.1">
+    <link rel="stylesheet" href="/static/css/app-settings.css?v=2026.10.17.navigation.1">
     <link rel="stylesheet" href="/static/css/studio-unified.css?v=2026.08.02.ivory-surfaces.1">
+    <link rel="stylesheet" href="/static/css/app-settings-navigation.css?v=2026.10.17.1">
 </head>
 <body>
     <main class="app-settings-page">
         <header class="app-settings-header">
-            <span>GENERAL</span>
             <h1 data-i18n="appSettings.title">软件设置</h1>
-            <p data-i18n="appSettings.description">管理桌面软件的运行、关闭与生成图片保存位置。</p>
+            <p>按用途分类，让每一项设置都更容易找到。</p>
+            <div class="app-settings-search">
+                <i data-lucide="search" aria-hidden="true"></i>
+                <input id="settingsSearch" type="search" aria-label="搜索全部设置" placeholder="搜索全部设置、功能或快捷键…" autocomplete="off">
+                <button id="clearSettingsSearch" type="button" aria-label="清除设置搜索" hidden>清除</button>
+                <kbd>Ctrl K</kbd>
+            </div>
         </header>
+        <div class="app-settings-layout">
+            <nav id="settingsNavigation" class="app-settings-navigation" aria-label="设置分类">
+                <span class="app-settings-nav-caption">偏好与配置</span>
+                <button type="button" data-settings-category="common" aria-current="page"><i data-lucide="star" aria-hidden="true"></i><span>常用设置</span></button>
+                <button type="button" data-settings-category="general"><i data-lucide="monitor" aria-hidden="true"></i><span>通用设置</span><small></small></button>
+                <button type="button" data-settings-category="canvas"><i data-lucide="workflow" aria-hidden="true"></i><span>画布与生成</span><small></small></button>
+                <button type="button" data-settings-category="save"><i data-lucide="folder-down" aria-hidden="true"></i><span>保存与下载</span><small></small></button>
+                <button type="button" data-settings-category="models"><i data-lucide="box" aria-hidden="true"></i><span>模型与组件</span><small></small></button>
+                <button type="button" data-settings-category="keys"><i data-lucide="keyboard" aria-hidden="true"></i><span>快捷键</span><small></small></button>
+                <button type="button" data-settings-category="updates"><i data-lucide="refresh-cw" aria-hidden="true"></i><span>更新与网络</span><small></small></button>
+                <button type="button" data-settings-category="storage"><i data-lucide="hard-drive" aria-hidden="true"></i><span>存储维护</span><small></small></button>
+                <p>所有设置均已按用途归类<br>也可以直接搜索功能名称</p>
+            </nav>
+            <div class="app-settings-content">
+                <div class="app-settings-view-heading">
+                    <div><h2 id="settingsCategoryTitle">常用设置</h2><p id="settingsCategoryDescription">把最常调整的设置放在手边。</p></div>
+                    <button id="checkDesktopUpdate" type="button" hidden>检查更新</button>
+                </div>
+                <p id="settingsSearchSummary" role="status" aria-live="polite" hidden></p>
+                <div id="settingsCards">
 
-        <section class="app-settings-card" aria-labelledby="closeBehaviorTitle">
+        <section class="app-settings-card" data-category="general" data-common="1" data-keywords="窗口 后台 托盘 退出 window" aria-labelledby="closeBehaviorTitle">
             <div class="app-settings-card-heading">
                 <div>
                     <span>WINDOW</span>
@@ -64,7 +90,7 @@
             <p id="closeBehaviorNote" class="app-settings-note" data-i18n="appSettings.appliesImmediately">修改后立即生效，并会在下次启动时保留。</p>
         </section>
 
-        <section class="app-settings-card" aria-labelledby="imagePromptOptimizationTitle">
+        <section class="app-settings-card" data-category="canvas" data-common="3" data-keywords="AI 图片生成 prompt 优化" aria-labelledby="imagePromptOptimizationTitle">
             <div class="app-settings-card-heading">
                 <div><span>IMAGE GENERATOR</span><h2 id="imagePromptOptimizationTitle">图片生成节点提示词优化</h2></div>
                 <strong id="imagePromptOptimizationStatus" role="status" aria-live="polite"></strong>
@@ -76,7 +102,7 @@
             <p id="imagePromptOptimizationHint" class="app-settings-note">默认关闭，直接使用原始提示词。开启后，普通图片生成节点会先调用 AI 助手优化提示词。修改后自动保存，对后续提交生效；Lookbook、分镜合成、批量处理等专用节点保持原有行为。</p>
         </section>
 
-        <section class="app-settings-card" aria-labelledby="arrangeSpacingTitle">
+        <section class="app-settings-card" data-category="canvas" data-common="4" data-keywords="布局 水平 垂直 排列 分组 spacing" aria-labelledby="arrangeSpacingTitle">
             <div class="app-settings-card-heading">
                 <div>
                     <span>CANVAS LAYOUT</span>
@@ -104,6 +130,7 @@
                 </figure>
             </div>
             <p id="arrangeSpacingHint" class="app-settings-note">横向和纵向使用相同间距。松开滑块后自动保存，下次“选中整理”时生效，适用于普通和智能无限画布。</p>
+            <div class="app-settings-group-arrange">
             <div class="app-settings-arrange-label app-settings-arrange-subheading"><span>组内节点整理</span><strong id="groupArrangeSpacingStatus" role="status"></strong></div>
             <div class="app-settings-arrange-layout">
                 <div class="app-settings-arrange-control">
@@ -125,9 +152,10 @@
                 </figure>
             </div>
             <p id="groupArrangeSpacingHint" class="app-settings-note">横向和纵向使用相同间距。松开滑块后自动保存，下次“整理组内节点”时生效，适用于普通和智能无限画布。</p>
+            </div>
         </section>
 
-        <section class="app-settings-card" aria-labelledby="generatedOutputTitle">
+        <section class="app-settings-card" data-category="save" data-keywords="路径 文件夹 输出 保存 图片 output directory" aria-labelledby="generatedOutputTitle">
             <div class="app-settings-card-heading">
                 <div>
                     <span>OUTPUT</span>
@@ -146,7 +174,7 @@
             <p class="app-settings-note" data-i18n="appSettings.generatedOutputNaming">生成成功后自动保存副本，文件名格式为 SHIYIN-000001-YYYYMMDD。</p>
         </section>
 
-        <section class="app-settings-card" aria-labelledby="batchOutfitOutputTitle">
+        <section class="app-settings-card" data-category="save" data-keywords="路径 文件夹 换装 批量输出" aria-labelledby="batchOutfitOutputTitle">
             <div class="app-settings-card-heading">
                 <div>
                     <span>BATCH OUTFIT</span>
@@ -165,7 +193,7 @@
             <p class="app-settings-note" data-i18n="appSettings.batchOutfitOutputHint">批量换款生成成功后，会在此目录下按款号名称自动创建子文件夹并归档图片。</p>
         </section>
 
-        <section class="app-settings-card" aria-labelledby="quickSaveTitle">
+        <section class="app-settings-card" data-category="save" data-common="2" data-keywords="下载 自动下载 静默保存 手动保存 弹窗" aria-labelledby="quickSaveTitle">
             <div class="app-settings-card-heading">
                 <div>
                     <span>DOWNLOAD</span>
@@ -193,7 +221,7 @@
             <p id="quickSaveHint" class="app-settings-note">手动保存会继续显示系统保存窗口。</p>
         </section>
 
-        <section class="app-settings-card" aria-labelledby="depthMapModeTitle">
+        <section class="app-settings-card" data-category="models" data-keywords="深度视频 一键复刻 显卡 显存 8GB 调参 depth" aria-labelledby="depthMapModeTitle">
             <div class="app-settings-card-heading">
                 <div>
                     <span>DEPTH MAP</span>
@@ -221,7 +249,7 @@
             <p class="app-settings-note">模型选择同时应用于深度图、深度视频和一键复刻。自动档在 NVIDIA 显存达到 8GB 时使用大模型，否则使用小模型。</p>
         </section>
 
-        <section class="app-settings-card" aria-labelledby="personDepthLanTitle">
+        <section class="app-settings-card" data-category="updates" data-keywords="组件 模型 深度图 深度视频 下载源 IP 地址 分发" aria-labelledby="personDepthLanTitle">
             <div class="app-settings-card-heading">
                 <div><p class="eyebrow">局域网分发</p><h2 id="personDepthLanTitle">局域网更新与组件下载</h2></div>
                 <span id="personDepthLanStatus" class="app-settings-inline-status" role="status"></span>
@@ -234,7 +262,7 @@
             <p id="personDepthLanHint" class="app-settings-note">组件先使用此地址；局域网下载失败后可切换公网下载源。</p>
         </section>
 
-        <section class="app-settings-card app-settings-shortcuts-card" aria-labelledby="shortcutSettingsTitle">
+        <section class="app-settings-card app-settings-shortcuts-card" data-category="keys" data-keywords="快捷键 快捷操作 keyboard shortcut" aria-labelledby="shortcutSettingsTitle">
             <div class="app-settings-card-heading">
                 <div>
                     <span>KEYBOARD</span>
@@ -244,8 +272,8 @@
             </div>
             <div class="app-settings-shortcut-toolbar">
                 <label class="app-settings-shortcut-search">
-                    <span>搜索功能</span>
-                    <input id="shortcutSearch" type="search" placeholder="输入节点或功能名称" autocomplete="off">
+                    <span>搜索快捷操作</span>
+                    <div class="app-settings-shortcut-search-field"><input id="shortcutSearch" type="search" placeholder="搜索快捷操作或组合键，如：撤销、Ctrl+Z" autocomplete="off"><button id="clearShortcutSearch" type="button" aria-label="清除快捷操作搜索" hidden>清除</button></div>
                 </label>
                 <label>
                     <span>功能分类</span>
@@ -261,10 +289,14 @@
             </div>
             <div id="shortcutConflict" class="app-settings-shortcut-conflict" role="alert" hidden></div>
             <div id="shortcutList" class="app-settings-shortcut-list" aria-live="polite"></div>
+            <div id="shortcutPagination" class="app-settings-shortcut-pagination" hidden>
+                <span id="shortcutPageSummary"></span>
+                <div><button id="shortcutPreviousPage" type="button">上一页</button><span id="shortcutPageNumber"></span><button id="shortcutNextPage" type="button">下一页</button></div>
+            </div>
             <p class="app-settings-note">快捷键会立即保存。可使用单键或 Ctrl / Shift / Alt 组合键；输入文字时不会触发画布命令。</p>
         </section>
 
-        <section class="app-settings-card" aria-labelledby="topazVideoTitle">
+        <section class="app-settings-card" data-category="models" data-keywords="视频 高清 放大 插件 topaz ffmpeg 安装 检测" aria-labelledby="topazVideoTitle">
             <div class="app-settings-card-heading">
                 <div>
                     <span>TOPAZ VIDEO AI</span>
@@ -272,6 +304,8 @@
                 </div>
                 <strong id="topazStatus" role="status"></strong>
             </div>
+            <details id="topazDetails" open>
+            <summary>安装目录与组件检测<span class="app-settings-details-collapse">收起</span><span class="app-settings-details-expand">展开</span></summary>
             <div class="app-settings-output-control">
                 <label for="topazInstallDir">Topaz Video AI 安装目录</label>
                 <div class="app-settings-output-row topaz-directory-row">
@@ -288,9 +322,10 @@
                 <div><span>安全校验</span><b id="topazSignature">--</b></div>
             </div>
             <p id="topazInstallHint" class="app-settings-note">只调用 Topaz 自带且数字签名有效的 ffmpeg / ffprobe；不会调用已被修改的主程序。</p>
+            </details>
         </section>
 
-        <section class="app-settings-card" aria-labelledby="storageMaintenanceTitle">
+        <section class="app-settings-card" data-category="storage" data-keywords="缓存 空间 占用 清理 文件 索引 磁盘 媒体" aria-labelledby="storageMaintenanceTitle">
             <div class="app-settings-card-heading">
                 <div>
                     <span>STORAGE</span>
@@ -320,7 +355,7 @@
             <p class="app-settings-note">清理默认只处理内部 input/output 文件，用户上传素材不会自动删除；建议先预览候选项。</p>
         </section>
 
-        <section class="app-settings-card" aria-labelledby="updateSettingsTitle">
+        <section class="app-settings-card" data-category="updates" data-keywords="检查更新 热更新 版本 升级 网络 proxy 代理 端口 公网 github release" aria-labelledby="updateSettingsTitle">
             <div class="app-settings-card-heading">
                 <div>
                     <span>UPDATE</span>
@@ -353,12 +388,18 @@
                 <label class="app-settings-update-proxy">局域网更新地址
                     <input id="updateLanUrl" type="url" value="http://192.168.0.24:3011" spellcheck="false">
                 </label>
-                <button id="checkDesktopUpdate" type="button">检查更新</button>
             </div>
             <p class="app-settings-note">软件热更新从局域网分发中心获取；关闭局域网更新后使用 GitHub Release。组件下载失败时会尝试公网源。</p>
         </section>
+                </div>
+                <div id="settingsEmpty" class="app-settings-empty" hidden><h3>没有找到匹配的设置</h3><p>试试“保存”“深度”或“代理”等功能名称。</p><button id="resetSettingsSearch" type="button">清除搜索</button></div>
+                <div id="settingsCommonLinks" class="app-settings-common-links"><button type="button" data-settings-open="save">管理保存目录</button><button type="button" data-settings-open="keys">配置快捷键</button><button type="button" data-settings-open="updates">更新与网络</button></div>
+            </div>
+        </div>
     </main>
     <script src="/static/js/shortcut-actions.js?v=2026.08.23.shortcuts-runtime.2&atlas-toolbar=20261017"></script>
-    <script src="/static/js/app-settings.js?v=2026.09.14.lan-hot-update.1&state=2026.09.10.1"></script>
+    <script src="/static/js/app-settings.js?v=2026.10.17.navigation.1&state=2026.09.10.1"></script>
+    <script src="/static/vendor/js/lucide.js"></script>
+    <script src="/static/js/app-settings-navigation.js?v=2026.10.17.1"></script>
 </body>
 </html>

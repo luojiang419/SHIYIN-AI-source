@@ -22,6 +22,7 @@ const {chromium}=require('playwright');
   const atlas=await context.newPage();await atlas.goto(base+'/');
   await atlas.waitForFunction(()=>window.atlasLocalHost?.getDocument()&&document.getElementById('scanBtn').disabled===false);
   const config=await context.newPage();await config.goto(base+'/static/app-settings.html');
+  await config.locator('[data-settings-category="keys"]').click();
   await config.locator('#shortcutCategory').selectOption('重构视界');
   assert.equal(await config.locator('[data-shortcut-record]').count(),5);
   const ids=['atlas.manualSelect','atlas.toggleMask','atlas.toggleLabels','atlas.toggleOutput','atlas.recognize'];

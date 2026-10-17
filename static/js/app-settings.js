@@ -87,6 +87,10 @@
     let shortcutRecordingId = '';
     let shortcutSaveSequence = 0;
     let shortcutStatusTimer = null;
+    let shortcutPage = 1;
+    let shortcutGlobalQuery = '';
+    let shortcutComposing = false;
+    const shortcutPageSize = 8;
     let personDepthLanStatusPending = false;
 
     const t = key => window.StudioI18n?.t?.(key) || key;
@@ -186,51 +190,97 @@
         });
     }
 
+    function shortcutMatches(action,query,resolved){
+        if(!query) return true;
+        const context = action.context === 'atlas' ? '重构视界' : action.context === 'editor' ? '预览与编辑器' : '无限画布';
+        const text = `${action.name} ${action.id} ${action.category} ${context} 快捷键 快捷操作 keyboard shortcut ${resolved[action.id] || '未分配'}`;
+        return text.toLocaleLowerCase().replace(/\s+/g,'').includes(query.toLocaleLowerCase().replace(/\s+/g,''));
+    }
+
+    function highlightShortcutText(element,text,query){
+        const index = query ? text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase()) : -1;
+        if(index < 0){ element.textContent = text; return; }
+        const mark = document.createElement('mark');
+        mark.textContent = text.slice(index,index + query.length);
+        element.append(document.createTextNode(text.slice(0,index)),mark,document.createTextNode(text.slice(index + query.length)));
+    }
+
+    function shortcutRenderComplete(matches){
+        document.dispatchEvent(new CustomEvent('app-settings-shortcuts-rendered',{detail:{matches}}));
+    }
+
     function renderShortcutSettings(){
         if(!shortcutList || !window.ShortcutActions) return;
         populateShortcutCategories();
-        const query = String(shortcutSearch?.value || '').trim().toLowerCase();
-        const category = shortcutCategory?.value || '';
+        const query = shortcutGlobalQuery || String(shortcutSearch?.value || '').trim().toLocaleLowerCase();
+        const category = shortcutGlobalQuery ? '' : shortcutCategory?.value || '';
         const resolved = window.ShortcutActions.resolvedBindings(shortcutOverrides);
         const visible = window.ShortcutActions.actions.filter(action => {
             if(category && action.category !== category) return false;
-            if(!query) return true;
-            return `${action.name} ${action.id} ${action.category}`.toLowerCase().includes(query);
+            return shortcutMatches(action,query,resolved);
         });
         const customized = Object.keys(shortcutOverrides).length;
         const disabled = Object.values(resolved).filter(binding => !binding).length;
-        if(shortcutSummary) shortcutSummary.textContent = `${window.ShortcutActions.actions.length} 项功能 · ${customized} 项自定义 · ${disabled} 项未分配`;
+        if(shortcutSummary) shortcutSummary.textContent = `${query || category ? '匹配 ' + visible.length + ' / ' : ''}${window.ShortcutActions.actions.length} 项功能 · ${customized} 项自定义 · ${disabled} 项未分配`;
+        const pages = Math.max(1,Math.ceil(visible.length / shortcutPageSize));
+        shortcutPage = Math.min(shortcutPage,pages);
+        const pageItems = visible.slice((shortcutPage - 1) * shortcutPageSize,shortcutPage * shortcutPageSize);
+        document.getElementById('clearShortcutSearch').hidden = !shortcutSearch.value;
+        document.querySelector('.app-settings-shortcut-toolbar').hidden = Boolean(shortcutGlobalQuery);
+        document.getElementById('shortcutPagination').hidden = pages <= 1;
+        document.getElementById('shortcutPageSummary').textContent = `${(shortcutPage - 1) * shortcutPageSize + 1}–${Math.min(shortcutPage * shortcutPageSize,visible.length)} / ${visible.length} 项`;
+        document.getElementById('shortcutPageNumber').textContent = `${shortcutPage} / ${pages}`;
+        document.getElementById('shortcutPreviousPage').disabled = shortcutPage === 1;
+        document.getElementById('shortcutNextPage').disabled = shortcutPage === pages;
         shortcutList.replaceChildren();
         if(!visible.length){
             const empty = document.createElement('div');
             empty.className = 'app-settings-shortcut-empty';
-            empty.textContent = '没有符合条件的快捷键';
+            const message = document.createElement('div');
+            message.textContent = category ? `在“${category}”中没有符合条件的快捷键` : '没有符合条件的快捷键';
+            empty.append(message);
+            const clear = document.createElement('button');
+            clear.type = 'button'; clear.textContent = '清除搜索';
+            clear.addEventListener('click',() => {
+                if(shortcutGlobalQuery) document.getElementById('clearSettingsSearch').click();
+                else { shortcutSearch.value = ''; shortcutPage = 1; renderShortcutSettings(); shortcutSearch.focus(); }
+            });
+            empty.append(clear);
+            if(category){
+                const all = document.createElement('button');
+                all.type = 'button'; all.textContent = '搜索全部功能';
+                all.addEventListener('click',() => { shortcutCategory.value = ''; shortcutPage = 1; renderShortcutSettings(); });
+                empty.append(all);
+            }
             shortcutList.appendChild(empty);
+            shortcutRenderComplete(0);
             return;
         }
-        const categories = [...new Set(visible.map(action => action.category))];
+        const categories = [...new Set(pageItems.map(action => action.category))];
         categories.forEach(groupName => {
             const group = document.createElement('section');
             group.className = 'app-settings-shortcut-group';
             const heading = document.createElement('h3');
             heading.textContent = `${groupName} · ${visible.filter(action => action.category === groupName).length}`;
             group.appendChild(heading);
-            visible.filter(action => action.category === groupName).forEach(action => {
+            pageItems.filter(action => action.category === groupName).forEach(action => {
                 const row = document.createElement('div');
                 row.className = 'app-settings-shortcut-row';
                 row.dataset.actionId = action.id;
                 const copy = document.createElement('div');
                 copy.className = 'app-settings-shortcut-copy';
                 const name = document.createElement('b');
-                name.textContent = action.name;
+                highlightShortcutText(name,action.name,query);
                 const id = document.createElement('small');
-                id.textContent = action.id;
+                highlightShortcutText(id,action.id,query);
                 copy.append(name, id);
                 const binding = document.createElement('button');
                 binding.type = 'button';
                 binding.className = 'app-settings-shortcut-binding';
                 binding.dataset.shortcutRecord = action.id;
+                binding.setAttribute('aria-label',`修改${action.name}快捷键`);
                 renderShortcutBinding(binding, resolved[action.id], shortcutRecordingId === action.id);
+                binding.classList.toggle('search-match',Boolean(query) && String(resolved[action.id] || '').toLocaleLowerCase().includes(query));
                 const clear = document.createElement('button');
                 clear.type = 'button';
                 clear.className = 'app-settings-shortcut-icon-btn';
@@ -252,6 +302,7 @@
             });
             shortcutList.appendChild(group);
         });
+        shortcutRenderComplete(visible.length);
     }
 
     function broadcastShortcutSettings(){
@@ -386,6 +437,7 @@
         updateLanUrl.disabled = !updateLanEnabled.checked;
         updateManualProxy.disabled = updateNetworkMode.value !== 'manualProxy';
         checkDesktopUpdate.disabled = updatePolicy.value === 'disabled';
+        document.dispatchEvent(new CustomEvent('app-settings-updates-applied'));
     }
 
     async function loadUpdateSettings(){
@@ -949,8 +1001,19 @@
     chooseTopazInstall?.addEventListener('click', chooseTopazDirectory);
     resetTopazInstall?.addEventListener('click', resetTopazDirectory);
     checkTopazInstall?.addEventListener('click', checkTopazCapabilities);
-    shortcutSearch?.addEventListener('input', renderShortcutSettings);
-    shortcutCategory?.addEventListener('change', renderShortcutSettings);
+    function filterShortcuts(){
+        shortcutPage = 1; shortcutRecordingId = ''; showShortcutConflict(''); renderShortcutSettings(); pageSession?.checkpoint();
+    }
+    shortcutSearch?.addEventListener('compositionstart',() => { shortcutComposing = true; });
+    shortcutSearch?.addEventListener('compositionend',() => { shortcutComposing = false; filterShortcuts(); });
+    shortcutSearch?.addEventListener('input',event => { if(!shortcutComposing && !event.isComposing) filterShortcuts(); });
+    shortcutSearch?.addEventListener('keydown',event => {
+        if(event.key === 'Escape' && !event.isComposing){ event.preventDefault(); shortcutSearch.value = ''; filterShortcuts(); }
+    });
+    shortcutCategory?.addEventListener('change',filterShortcuts);
+    document.getElementById('clearShortcutSearch')?.addEventListener('click',() => { shortcutSearch.value = ''; filterShortcuts(); shortcutSearch.focus(); });
+    document.getElementById('shortcutPreviousPage')?.addEventListener('click',() => { shortcutPage = Math.max(1,shortcutPage - 1); shortcutRecordingId = ''; renderShortcutSettings(); pageSession?.checkpoint(); });
+    document.getElementById('shortcutNextPage')?.addEventListener('click',() => { shortcutPage++; shortcutRecordingId = ''; renderShortcutSettings(); pageSession?.checkpoint(); });
     shortcutList?.addEventListener('click', event => {
         const record = event.target.closest('[data-shortcut-record]');
         if(record){
@@ -979,26 +1042,38 @@
         if(confirm('确认将所有快捷键恢复为默认设置？')) saveShortcutSettings({}, '已全部恢复默认');
     });
     window.addEventListener('keydown', event => {
-        if(!shortcutRecordingId || !window.ShortcutActions || event.repeat) return;
+        if(!shortcutRecordingId || !window.ShortcutActions || event.repeat || event.isComposing) return;
         event.preventDefault();
         event.stopImmediatePropagation();
+        if(event.key === 'Escape'){ shortcutRecordingId = ''; showShortcutConflict(''); showShortcutStatus('已取消录制'); renderShortcutSettings(); return; }
         const action = window.ShortcutActions.get(shortcutRecordingId);
         const binding = window.ShortcutActions.fromEvent(event, {allowModifierOnly:Boolean(action?.hold)});
         if(!binding){ showShortcutConflict('请同时或依次按下修饰键与一个普通按键。'); return; }
         setShortcutBinding(shortcutRecordingId, binding);
     }, true);
+    window.AppSettingsShortcuts = {
+        matchCount:query => {
+            const resolved = window.ShortcutActions.resolvedBindings(shortcutOverrides);
+            return window.ShortcutActions.actions.filter(action => shortcutMatches(action,query,resolved)).length;
+        },
+        setGlobalQuery:query => { if(shortcutGlobalQuery !== query){ shortcutGlobalQuery = query; shortcutPage = 1; shortcutRecordingId = ''; renderShortcutSettings(); } },
+        cancelRecording:() => { if(shortcutRecordingId){ shortcutRecordingId = ''; showShortcutConflict(''); renderShortcutSettings(); } },
+        search:query => { shortcutSearch.value = query; shortcutCategory.value = ''; filterShortcuts(); },
+    };
     window.addEventListener('message', event => {
         if(event.origin && event.origin !== location.origin) return;
         if(event.data?.type === 'studio-language') window.StudioI18n?.set?.(event.data.lang,{sync:false});
     });
     document.addEventListener('DOMContentLoaded', async () => {
         pageSession?.watch(()=>({data:pageSettings,pending:pageSettingsPending,search:shortcutSearch?.value || '',category:shortcutCategory?.value || '',
-            scroll:[...document.querySelectorAll('main,.settings-content')].map(el=>el.scrollTop)}));
+            shortcutPage,navigation:window.AppSettingsNavigation?.capture(),scroll:[...document.querySelectorAll('main,.settings-content')].map(el=>el.scrollTop)}));
         await pageSession?.restore(saved=>{
             if(saved.data){pageSettings=saved.data;pageSettingsPending=Boolean(saved.pending);applyPageSettings(pageSettings);}
             if(shortcutSearch)shortcutSearch.value=saved.search || '';
             if(shortcutCategory)shortcutCategory.value=saved.category || '';
+            shortcutPage = Number.isInteger(saved.shortcutPage) && saved.shortcutPage > 0 ? saved.shortcutPage : 1;
             renderShortcutSettings();
+            window.AppSettingsNavigation?.restore(saved.navigation);
             document.querySelectorAll('main,.settings-content').forEach((el,index)=>{el.scrollTop=saved.scroll?.[index] || 0;});
         });
         if(pageSettingsPending) void saveSettings(pageSettings).catch(error=>showStatus(error.message,true));

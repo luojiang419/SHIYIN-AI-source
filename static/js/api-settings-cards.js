@@ -1,5 +1,7 @@
 // 分类默认独立保存，卡片显示顺序不参与默认选择。
 let apiCategory = 'image';
+let apiCardClickTimer = null;
+let apiEditorCategory = 'all';
 let apiDefaultSaveChain = Promise.resolve();
 
 async function setCardDefault(id){
@@ -81,6 +83,10 @@ renderEditor = function(){
     apiOriginalRenderEditor();
     Object.keys(item).forEach(key=>delete item[key]);
     Object.assign(item,original);
+    settingsContent.dataset.modelScope = apiEditorCategory;
+    if(apiEditorCategory !== 'all'){
+        apiById('modelsDesc').textContent = `拉取并选择${{image:'图片',video:'视频',chat:'AI 助手'}[apiEditorCategory]}模型。`;
+    }
     renderProviderList();
 };
 syncEditor = function(){
@@ -96,12 +102,14 @@ scheduleProviderAutoSave = function(delay){
 };
 selectProvider = function(id){
     if(!providers.some(item=>item.id===id)) return;
+    clearTimeout(apiCardClickTimer);
     selectedId=id; apiEditorOpen=true; recommendInlineOpen=false;
+    apiEditorCategory=apiCategory;
     document.body.classList.add('api-editor-open');
     settingsContent.setAttribute('role','dialog');settingsContent.setAttribute('aria-modal','true');
     settingsContent.setAttribute('aria-label','编辑 API 配置');
     syncRecommendView();renderEditor();settingsContent.scrollTop=0;
-    requestAnimationFrame(()=>nameInput?.focus());
+    nameInput?.focus();
 };
 addProvider = function(){
     let id='custom-api', index=2;
@@ -129,12 +137,16 @@ async function saveProviderEditor(){
     } finally {apiExplicitSave=false;}
 }
 deleteProvider = async function(){
-    const item=provider();if(!item||isFixedProvider(item))return;
+    const item=provider();if(!item)return;
     if(!confirm(`删除“${item.name||item.id}”配置？所有分类中的此配置都会移除。`))return;
+    clearTimeout(apiCardClickTimer);
+    clearTimeout(providerAutoSaveTimer);providerAutoSaveTimer=null;
     try{
+        await providerSaveChain;
         const data=await apiRequest(`/api/providers/cards/${encodeURIComponent(item.id)}`,{method:'DELETE'});
         apiDefaultProviderIds=data.default_provider_ids||{};
         apiEditorOpen=false;document.body.classList.remove('api-editor-open');apiPageDirty=false;
+        if(apiNewProviderId===item.id)apiNewProviderId='';
         providers=providers.filter(p=>p.id!==item.id);saveProviderOrder();renderProviderList();apiPageSession?.checkpoint();broadcastStudioApiChange();
     }catch(error){setStatus(error.message);}
 };
@@ -231,7 +243,8 @@ async function confirmApiBackup(){
             if(!apiBackupReady)throw Error('请先预览备份');
             const data=await apiRequest('/api/providers/backup/import',{method:'POST',body:apiBackupForm()});
             clearTimeout(providerAutoSaveTimer);apiPageDirty=false;apiNewProviderId='';
-            providers=(data.providers||[]).filter(p=>p.id!==LINKFOX_PROVIDER_ID);providers.push(LINKFOX_PROVIDER);
+            providers=(data.providers||[]).filter(p=>p.id!==LINKFOX_PROVIDER_ID);
+            if(!(data.removed_provider_ids||[]).includes(LINKFOX_PROVIDER_ID))providers.push(LINKFOX_PROVIDER);
             apiDefaultProviderIds=data.default_provider_ids||{};
             saveProviderOrder();await loadLinkfoxConfig();renderProviderList();apiPageSession?.checkpoint();broadcastStudioApiChange();
             apiById('apiBackupMessage').textContent=`已恢复 ${data.total} 项配置。导入前备份：${data.rollback_backup}（使用本次备份密码）。`;
@@ -251,10 +264,25 @@ async function confirmApiBackup(){
 document.addEventListener('DOMContentLoaded',()=>{
     document.body.classList.add('api-cards-page');
     document.querySelector('.page-head .sub').textContent='按用途管理 API 配置、模型和密钥。旧配置可直接编辑，无需重新添加。';
-    document.querySelectorAll('[data-api-category]').forEach(button=>button.addEventListener('click',()=>{apiCategory=button.dataset.apiCategory;renderProviderList();}));
+    document.querySelector('.provider-order-hint').textContent='单击卡片设为当前分类的默认 API；双击卡片或点击编辑按钮修改配置。所有配置均可编辑、删除。';
+    document.querySelectorAll('[data-api-category]').forEach(button=>button.addEventListener('click',()=>{clearTimeout(apiCardClickTimer);apiCategory=button.dataset.apiCategory;renderProviderList();}));
     apiById('apiCatalogSearch').addEventListener('input',renderProviderList);
     providerList.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)&&event.target.matches('[data-config-id]')){event.preventDefault();void setCardDefault(event.target.dataset.configId);}});
-    providerList.addEventListener('click',event=>{const action=event.target.closest('[data-card-action]'),card=event.target.closest('[data-config-id]');if(!card)return;event.stopPropagation();if(!action){void setCardDefault(card.dataset.configId);return;}if(action.dataset.cardAction==='edit')selectProvider(card.dataset.configId);else{selectedId=card.dataset.configId;deleteProvider();}});
+    providerList.addEventListener('click',event=>{
+        const action=event.target.closest('[data-card-action]'),card=event.target.closest('[data-config-id]');
+        if(!card)return;
+        event.stopPropagation();clearTimeout(apiCardClickTimer);
+        if(action){
+            if(action.dataset.cardAction==='edit')selectProvider(card.dataset.configId);
+            else{selectedId=card.dataset.configId;void deleteProvider();}
+        }else if(event.detail===0){void setCardDefault(card.dataset.configId);}
+        else if(event.detail===1){apiCardClickTimer=setTimeout(()=>void setCardDefault(card.dataset.configId),400);}
+    });
+    providerList.addEventListener('dblclick',event=>{
+        const card=event.target.closest('[data-config-id]');
+        if(!card||event.target.closest('[data-card-action]'))return;
+        event.preventDefault();selectProvider(card.dataset.configId);
+    });
     document.querySelectorAll('[data-api-backup-tab]').forEach(button=>button.addEventListener('click',()=>{if(!apiBackupBusy)openApiBackup(button.dataset.apiBackupTab);}));
     ['apiBackupFile','apiBackupPassword'].forEach(id=>apiById(id).addEventListener('input',()=>{apiBackupReady=false;apiById('apiBackupPreview').hidden=true;if(apiBackupMode==='import')apiById('apiBackupConfirmBtn').disabled=true;}));
     document.addEventListener('keydown',event=>{if(event.key==='Escape'){if(!apiById('apiBackupOverlay').hidden)closeApiBackup();else if(!document.querySelector('.picker-overlay[style*="flex"],.rh-workflow-editor-overlay.open'))closeProviderEditor();}});

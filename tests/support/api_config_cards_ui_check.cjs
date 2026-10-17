@@ -9,8 +9,10 @@ let providers=[
  {id:'legacy-custom',name:'旧版自定义配置',base_url:'https://api.example.invalid/v1',protocol:'openai',has_key:true,key_preview:'••••1234',image_models:['image-model'],video_models:['video-model'],chat_models:['chat-model'],unknown_field:42},
  {id:'empty-old',name:'尚未选模型的旧配置',base_url:'https://empty.example.invalid',protocol:'openai',image_models:[],video_models:[],chat_models:[]},
  {id:'runninghub',name:'RunningHub',protocol:'runninghub',base_url:'https://www.runninghub.cn',image_models:[],video_models:[],chat_models:[],rh_apps:[],rh_workflows:[]},
- {id:'modelscope',name:'ModelScope',protocol:'openai',image_models:['test-image'],video_models:[],chat_models:[],ms_loras:[]}
+ {id:'modelscope',name:'ModelScope',protocol:'openai',image_models:['test-image'],video_models:[],chat_models:[],ms_loras:[]},
+ {id:'grsai',name:'GRSAI API',protocol:'openai',image_models:['grsai-image'],video_models:[],chat_models:[]}
 ];
+let removedIds=[];
 let writes=0;
 let defaultIds={},defaultWrites=0,failDefault=false;
 const server=http.createServer((req,res)=>{
@@ -19,7 +21,7 @@ const server=http.createServer((req,res)=>{
  let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{
  res.setHeader('Content-Type','application/json');
  let value={};
- if(url.pathname==='/api/providers')value={providers,default_provider_ids:defaultIds};
+ if(url.pathname==='/api/providers')value={providers,default_provider_ids:defaultIds,removed_provider_ids:removedIds};
  else if(url.pathname==='/api/providers/defaults'){
  const entry=JSON.parse(body);defaultWrites++;
  if(failDefault){failDefault=false;res.statusCode=500;return res.end(JSON.stringify({detail:'模拟保存失败'}));}
@@ -30,7 +32,7 @@ const server=http.createServer((req,res)=>{
  else if(url.pathname==='/api/account/me')value={account:{is_admin:true,role:'admin'}};
  else if(url.pathname.startsWith('/api/providers/cards/')){
  const id=decodeURIComponent(url.pathname.split('/').pop());writes++;
- if(req.method==='DELETE'){providers=providers.filter(p=>p.id!==id);defaultIds=Object.fromEntries(Object.entries(defaultIds).filter(([,target])=>target!==id));value={default_provider_ids:defaultIds};}
+ if(req.method==='DELETE'){removedIds.push(id);providers=providers.filter(p=>p.id!==id);defaultIds=Object.fromEntries(Object.entries(defaultIds).filter(([,target])=>target!==id));value={default_provider_ids:defaultIds};}
  else{const entry=JSON.parse(body),index=providers.findIndex(p=>p.id===id);if(index<0)providers.push(entry);else providers[index]={...providers[index],...entry};value={provider:providers.find(p=>p.id===id)};}
  }else if(url.pathname==='/api/providers/backup/preview')value={total:4,added:1,updated:3,retained:1,has_secrets:true,model_counts:{image:2,video:1,chat:1}};
  else if(url.pathname==='/api/providers/backup/import')value={total:4,rollback_backup:'before-import-test.backup',providers,default_provider_ids:defaultIds};
@@ -52,7 +54,8 @@ const server=http.createServer((req,res)=>{
  await page.goto(`http://127.0.0.1:${server.address().port}/static/api-settings.html`);
  await page.locator('[data-config-id="legacy-custom"]').waitFor();
  await page.locator('[data-api-category="all"]').click();
- assert.equal(await page.locator('[data-config-id]').count(),5);
+ assert.equal(await page.locator('[data-config-id]').count(),6);
+ assert.equal(await page.locator('[data-card-action="delete"]').count(),6,'内置和虚拟卡片也必须有删除入口');
  assert.equal(writes,0,'首次加载不能重写旧配置');
  assert.equal(await page.locator('#settingsContent').isVisible(),false);
  await page.screenshot({path:path.join(output,'cards-dark.png'),fullPage:true});
@@ -84,7 +87,7 @@ const server=http.createServer((req,res)=>{
  assert.equal(await page.locator('[data-config-id="legacy-custom"]').getAttribute('aria-pressed'),'true');
  await page.locator('[data-api-category="chat"]').click();
  await page.locator('[data-config-id="legacy-custom"]').click();
- await page.waitForFunction(()=>apiDefaultSaveChain.then(()=>true));
+ await page.waitForFunction(()=>apiDefaultProviderIds.chat==='legacy-custom');
  assert.equal(defaultIds.chat,'legacy-custom');
  await page.reload();
  await page.locator('[data-config-id="legacy-custom"].is-default').waitFor();
@@ -92,6 +95,10 @@ const server=http.createServer((req,res)=>{
  await page.screenshot({path:path.join(output,'default-image-dark.png'),fullPage:true});
  await page.locator('[data-api-category="all"]').click();
  const beforeEdit=defaultWrites;
+ await page.locator('[data-config-id="legacy-custom"]').dblclick();
+ await page.locator('#settingsContent').waitFor({state:'visible'});
+ assert.equal(defaultWrites,beforeEdit,'双击编辑不能触发默认切换');
+ await page.getByRole('button',{name:'关闭配置详情'}).click();
  await page.locator('[data-config-id="legacy-custom"]').hover();
  await page.locator('[data-config-id="legacy-custom"] [data-card-action="edit"]').click();
  assert.equal(defaultWrites,beforeEdit,'编辑按钮不能切换默认');
@@ -99,6 +106,29 @@ const server=http.createServer((req,res)=>{
  await page.getByRole('button',{name:'保存并关闭',exact:true}).click();
  await page.waitForFunction(()=>!document.body.classList.contains('api-editor-open'));
  assert.equal(providers[0].unknown_field,42);assert.deepEqual(providers[0].video_models,['video-model']);
+ // 按类别添加时只呈现相应用途，取消不会落库。
+ for(const kind of ['image','video','chat']){
+ await page.locator(`[data-api-category="${kind}"]`).click();
+ await page.locator('.api-add-card').click();
+ for(const other of ['image','video','chat'])assert.equal(await page.locator(`.api-${other}-model-block`).isVisible(),other===kind);
+ if(kind!=='image')assert.equal(await page.locator('.image-request-mode-wrap').isVisible(),false);
+ await page.screenshot({path:path.join(output,`add-${kind}-dark.png`)});
+ await page.getByRole('button',{name:'关闭配置详情'}).click();
+ }
+ // 图片分类中编辑混合配置，不应丢失隐藏的聊天和视频模型。
+ await page.locator('[data-api-category="image"]').click();
+ await page.locator('[data-config-id="legacy-custom"]').dblclick();
+ await page.evaluate(()=>{lastFetchedAll=['image-model','alternate-image','chat-model','video-model'];lastFetchedSuggestion={image:new Set(['alternate-image'])};openModelPicker();});
+ assert.equal(await page.locator('.picker-row').count(),2);
+ assert.equal(await page.locator('.picker-cat-tab[data-cat="chat"]').isVisible(),false);
+ await page.locator('.picker-row').filter({hasText:'image-model'}).click();
+ await page.locator('.picker-row').filter({hasText:'alternate-image'}).click();
+ await page.getByRole('button',{name:'应用到模型列表',exact:true}).click();
+ await page.getByRole('button',{name:'保存并关闭',exact:true}).click();
+ await page.waitForFunction(()=>!document.body.classList.contains('api-editor-open'));
+ assert.deepEqual(providers[0].video_models,['video-model']);assert.deepEqual(providers[0].chat_models,['chat-model']);
+ assert.deepEqual(providers[0].image_models,['alternate-image']);
+ await page.locator('[data-api-category="all"]').click();
  await page.locator('.api-add-card').click();
  await page.locator('#nameInput').fill('新增图片配置');
  await page.locator('#baseInput').fill('https://new.example.invalid/v1');
@@ -106,7 +136,7 @@ const server=http.createServer((req,res)=>{
  await page.locator('#imageModelList input').last().fill('new-image');
  await page.getByRole('button',{name:'保存并关闭',exact:true}).click();
  await page.waitForFunction(()=>!document.body.classList.contains('api-editor-open'));
- assert(providers.some(p=>p.name==='新增图片配置'&&p.image_models.includes('new-image')));
+ assert(providers.some(p=>p.name==='新增图片配置'&&p.image_models.includes('new-image')),JSON.stringify(providers.map(p=>({id:p.id,name:p.name,image_models:p.image_models}))));
  await page.locator('[data-config-id="legacy-custom"]').hover();
  await page.locator('[data-config-id="legacy-custom"] [data-card-action="edit"]').click();
  await page.screenshot({path:path.join(output,'editor-dark.png')});
@@ -132,6 +162,13 @@ const server=http.createServer((req,res)=>{
  }
  await page.setViewportSize({width:800,height:800});
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.locator('[data-api-category="all"]').click();
+ for(const id of ['grsai','modelscope','runninghub','linkfox']){
+ await page.locator(`[data-config-id="${id}"] [data-card-action="delete"]`).click();
+ await page.waitForFunction(id=>!document.querySelector(`[data-config-id="${id}"]`),id);
+ }
+ await page.reload();await page.locator('.api-add-card').waitFor();
+ for(const id of ['grsai','modelscope','runninghub','linkfox'])assert.equal(await page.locator(`[data-config-id="${id}"]`).count(),0);
  assert.deepEqual(errors,[]);
  fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({passed:true,writes,defaultWrites,defaultIds,errors},null,2));
  console.log(JSON.stringify({passed:true,writes,output}));

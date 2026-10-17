@@ -86,6 +86,30 @@ class ApiBackupIntegrationTests(unittest.TestCase):
         self.assertTrue(self.providers[0]['unknown_field']['retained'])
         self.assertEqual(self.secrets['API_PROVIDER_CUSTOM_OLD_KEY'],'saved-secret')
 
+    def test_builtin_and_virtual_cards_can_be_deleted_and_stay_removed(self):
+        ids = ['grsai','modelscope','runninghub','volcengine','lingjing','codex','ecommerce-vision','local-vision']
+        self.providers = [{'id': pid, 'name': pid, 'image_models':['image-a']} for pid in ids]
+        self.default_ids = {'image':'grsai','video':'linkfox','chat':'codex'}
+        for pid in [*ids, 'linkfox']:
+            result = self.main.delete_api_card(pid, None)
+            self.assertEqual(result['deleted'], pid)
+            self.assertIn(pid, self.removed_ids)
+            self.assertNotIn(pid, self.default_ids.values())
+        self.assertEqual(self.providers, [])
+        self.assertEqual(self.default_ids, {})
+        # 默认预置合并也必须遵守删除记录，不能在刷新或重启后恢复卡片。
+        self.assertFalse(any(p['id'] in ids for p in self.main.merge_default_api_providers([])))
+        self.assertIn('linkfox', asyncio.run(self.main.api_providers())['removed_provider_ids'])
+        with self.assertRaises(self.main.HTTPException):
+            self.main.get_api_provider('linkfox', kind='video')
+
+    def test_saving_deleted_builtin_card_explicitly_restores_it(self):
+        self.providers.append({'id':'grsai','name':'Grsai API','protocol':'openai','image_models':['old-image']})
+        self.main.delete_api_card('grsai', None)
+        self.main.save_api_card('grsai', self.main.ApiProviderPayload(id='grsai', name='重新添加'), None)
+        self.assertNotIn('grsai', self.removed_ids)
+        self.assertTrue(any(p['id']=='grsai' for p in self.providers))
+
     def test_defaults_are_independent_persisted_and_do_not_reorder_cards(self):
         original=copy.deepcopy(self.providers)
         result=self.main.set_api_default_provider(self.main.ApiDefaultProviderRequest(provider_id='custom-old',categories=['image']),None)

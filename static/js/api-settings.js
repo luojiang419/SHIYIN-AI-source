@@ -338,9 +338,7 @@ function saveProviderOrder(){
     catch(error) { console.warn('保存平台排序失败', error); }
 }
 function isFixedProvider(itemOrId){
-    const id = typeof itemOrId === 'string' ? itemOrId : itemOrId?.id;
-    // 即梦 CLI 不再是固定平台：可删除、可排序，未添加则不存在。
-    return id === LINKFOX_PROVIDER_ID || id === 'modelscope' || id === 'runninghub' || id === 'volcengine' || id === 'grsai' || id === 'lingjing' || id === 'codex' || id === ECOMMERCE_VISION_PROVIDER_ID || isVisionProviderId(id);
+    return false;
 }
 function unique(values){
     const seen = new Set();
@@ -2467,7 +2465,7 @@ function renderEditor(){
         clearVerifyResult();
         renderProviderList();
         const deleteBtn = document.getElementById('deleteBtn');
-        if(deleteBtn) deleteBtn.style.display = 'none';
+        if(deleteBtn) deleteBtn.style.display = 'inline-flex';
         renderProviderOnboarding(null);
         return;
     }
@@ -3199,7 +3197,9 @@ function closeModelPicker(){ document.getElementById('modelPickerOverlay').style
 function renderModelPicker(){
     const filter = (document.getElementById('pickerFilter')?.value || '').toLowerCase();
     const currentTab = document.querySelector('.picker-cat-tab.active')?.dataset.cat || 'all';
-    const ids = Object.keys(pickerState.category).sort();
+    const scope = settingsContent.dataset.modelScope || 'all';
+    document.getElementById('modelPickerOverlay').dataset.modelScope = scope;
+    const ids = Object.keys(pickerState.category).filter(id => scope === 'all' || pickerState.category[id] === scope).sort();
     // 各分类总数 / 已选数
     const totals = { all: ids.length, image:0, chat:0, video:0 };
     const selecteds = { all:0, image:0, chat:0, video:0 };
@@ -3266,9 +3266,10 @@ function applyModelPicker(){
         else if(cat === 'video') video.push(id);
         else chat.push(id);
     });
-    item.image_models = image;
-    item.chat_models = chat;
-    item.video_models = video;
+    const scope = settingsContent.dataset.modelScope || 'all';
+    if(scope === 'all' || scope === 'image') item.image_models = image;
+    if(scope === 'all' || scope === 'chat') item.chat_models = chat;
+    if(scope === 'all' || scope === 'video') item.video_models = video;
     renderModels('image'); renderModels('chat'); renderModels('video');
     renderMsLoras();
     setStatus(`已应用 · 生图 ${image.length} / LLM ${chat.length} / 视频 ${video.length}`);
@@ -3637,7 +3638,7 @@ async function loadProviders(){
         if(!valid() || apiPageDirty) return;
         providers = (data.providers || []).filter(item => item.id !== LINKFOX_PROVIDER_ID);
         apiDefaultProviderIds = data.default_provider_ids || {};
-        providers.push(LINKFOX_PROVIDER);
+        if(!(data.removed_provider_ids || []).includes(LINKFOX_PROVIDER_ID)) providers.push(LINKFOX_PROVIDER);
         restoreProviderOrder();
         if(!providers.some(item=>item.id===selectedId)) selectedId = sortedProviders()[0]?.id || '';
         renderEditor();

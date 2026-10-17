@@ -42,6 +42,13 @@ body.api-editor-open.show-recommend-mode #recommendContent {display:flex!importa
 body.api-cards-page #settingsContent>.content-head,body.api-cards-page #recommendContent>.content-head {position:sticky;top:0;z-index:4;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;flex-shrink:0;padding:22px 0!important;background:var(--panel)!important;}
 body.api-cards-page #settingsContent .block {background:var(--panel)!important;border:0!important;box-shadow:none!important;padding:14px 0!important;flex-shrink:0;}
 body.api-cards-page #settingsContent .model-grid {display:grid!important;grid-template-columns:1fr!important;gap:14px!important;}
+/* 分类仅控制可见字段，保留旧配置的其他模型与协议数据。 */
+#settingsContent[data-model-scope="image"] :is(.api-chat-model-block,.api-video-model-block),
+#settingsContent[data-model-scope="video"] :is(.api-image-model-block,.api-chat-model-block,.image-request-mode-wrap,.image-edit-route-wrap,#msLoraBlock),
+#settingsContent[data-model-scope="chat"] :is(.api-image-model-block,.api-video-model-block,.image-request-mode-wrap,.image-edit-route-wrap,#msLoraBlock) {display:none!important;}
+#modelPickerOverlay[data-model-scope="image"] :is([data-cat="chat"],[data-cat="video"],#sumChat,#sumVideo),
+#modelPickerOverlay[data-model-scope="video"] :is([data-cat="image"],[data-cat="chat"],#sumImage,#sumChat),
+#modelPickerOverlay[data-model-scope="chat"] :is([data-cat="image"],[data-cat="video"],#sumImage,#sumVideo) {display:none!important;}
 .api-editor-footer {position:sticky;bottom:-18px;margin-top:auto;display:flex;gap:15px;align-items:center;justify-content:space-between;background:var(--panel);padding:18px 0;border-top:1px solid var(--line);z-index:3;flex-shrink:0;}
 .api-editor-footer>span {font-size:12px;color:var(--muted);}
 .api-backup-overlay {position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:150;display:flex;align-items:center;justify-content:center;padding:24px;}

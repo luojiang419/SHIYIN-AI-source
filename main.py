@@ -2677,7 +2677,7 @@ def runtime_api_providers() -> List[Dict[str, Any]]:
         for provider in load_api_providers()
         if provider.get("enabled", True) or provider["id"] in selected_ids
     ]
-    if defaults.get("video") == "linkfox" and not any(p["id"] == "linkfox" for p in items):
+    if defaults.get("video") == "linkfox" and "linkfox" not in api_card_removal_ids() and not any(p["id"] == "linkfox" for p in items):
         items.append(linkfox_default_api_provider())
     return items
 
@@ -2700,6 +2700,8 @@ def get_primary_provider_id(providers=None):
 def get_api_provider(provider_id="comfly", kind=""):
     providers = load_api_providers()
     target = (provider_id or "").strip().lower()
+    if target == "linkfox" and target in api_card_removal_ids():
+        raise HTTPException(status_code=400, detail="LinkFox 配置已删除，请先重新添加")
     if target == "linkfox" and kind == "video" and not any(p["id"] == target for p in providers):
         return linkfox_default_api_provider()
     # 兼容旧的 "comfly" 硬编码：若 comfly 不存在或未指定，回退到首选 provider
@@ -16653,7 +16655,8 @@ async def ai_models():
 
 @app.get("/api/providers")
 async def api_providers():
-    return {"providers": public_api_providers(), "default_provider_ids": api_default_provider_ids()}
+    return {"providers": public_api_providers(), "default_provider_ids": api_default_provider_ids(),
+            "removed_provider_ids": api_card_removal_ids()}
 
 
 class ApiBackupRequest(BaseModel):
@@ -16870,6 +16873,7 @@ def apply_api_backup_locked(incoming, password):
             "removed": summary["retained"] if restore_mode == "replace" else 0,
             "rollback_backup": rollback_path.name,
             "default_provider_ids": api_default_provider_ids(),
+            "removed_provider_ids": api_card_removal_ids(),
             "providers": public_api_providers()}
 
 
@@ -16918,14 +16922,9 @@ def save_api_card(provider_id: str, payload: ApiProviderPayload, request: Reques
 @app.delete("/api/providers/cards/{provider_id}")
 def delete_api_card(provider_id: str, request: Request):
     require_admin(request)
-    fixed = {"linkfox","modelscope","runninghub","volcengine","grsai","lingjing","codex","ecommerce-vision","local-vision"}
-    if provider_id in fixed:
-        raise HTTPException(status_code=400, detail="系统固定配置不能删除")
     with GLOBAL_CONFIG_LOCK:
         items = api_backup_providers()
         remaining = [item for item in items if item.get("id") != provider_id]
-        if not remaining:
-            raise HTTPException(status_code=400, detail="至少保留一个配置")
         save_api_providers(remaining)
         defaults = {kind: target for kind, target in api_default_provider_ids().items() if target != provider_id}
         ADMIN_DATABASE.save_setting("api_default_providers", defaults)
@@ -16960,7 +16959,7 @@ def set_api_default_provider(payload: ApiDefaultProviderRequest, request: Reques
         raise HTTPException(status_code=400, detail="请选择图片、视频或 AI 助手分类")
     with GLOBAL_CONFIG_LOCK:
         item = next((p for p in load_api_providers() if p["id"] == payload.provider_id), None)
-        if payload.provider_id == "linkfox":
+        if payload.provider_id == "linkfox" and "linkfox" not in api_card_removal_ids():
             item = linkfox_default_api_provider()
         if not item or not item.get("enabled", True):
             raise HTTPException(status_code=400, detail="配置不存在或已停用，请先编辑配置")
@@ -25588,6 +25587,7 @@ def save_linkfox_config(payload: LinkFoxConfigPayload):
     elif payload.api_key is not None and payload.api_key.strip():
         updates.update({"LINKFOX_AGENT_API_KEY": payload.api_key.strip(), "LINKFOXAGENT_API_KEY": ""})
     update_env_values(updates)
+    clear_api_card_removal(["linkfox"])
     return linkfox_config_response()
 
 

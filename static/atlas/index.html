@@ -80,7 +80,7 @@
     #canvasNote{display:none!important}
 </style>
   <link rel="stylesheet" href="local-edit.css?v=atlas-alignment-20261017">
-  <link rel="stylesheet" href="workspace.css?v=atlas-layers-v1">
+  <link rel="stylesheet" href="workspace.css?v=atlas-label-corners-20261017">
   <link rel="stylesheet" href="sidebar.css?v=atlas-immersive-20261017">
   <link rel="stylesheet" href="versions.css?v=atlas-layers-v1">
   <link rel="stylesheet" href="library-motion.css?v=atlas-layers-v1">
@@ -141,6 +141,12 @@
     const area=$('#canvasArea').getBoundingClientRect(),padding=8;
     $$('#annotationLayer .hotspot').forEach(hot=>{
       const box=hot.getBoundingClientRect(),menu=hot.querySelector('.hotspot-actions');
+      const badge=hot.querySelector('.badge');
+      if(badge){
+        // 小框容不下编号时放到框外，缩小画布或拖动角点也不遮挡任何控制点。
+        const inside=box.width>=badge.offsetWidth+20&&box.height>=badge.offsetHeight+20;
+        badge.style.top=inside?'10px':`${box.bottom+10+badge.offsetHeight<=area.bottom-padding?box.height+10:-badge.offsetHeight-10}px`;
+      }
       if(!menu)return;
       const width=menu.offsetWidth,height=menu.offsetHeight;
       const visible=box.right>area.left&&box.left<area.right&&box.bottom>area.top&&box.top<area.bottom;

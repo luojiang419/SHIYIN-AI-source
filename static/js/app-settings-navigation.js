@@ -149,6 +149,7 @@
         search.value = '';
         composing = false;
         refresh();
+        document.querySelector('.app-settings-scroll').scrollTop = 0;
         checkpoint();
     }
     navigation.addEventListener('click',event => {

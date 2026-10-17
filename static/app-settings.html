@@ -26,7 +26,7 @@
     <link rel="stylesheet" href="/static/css/theme.css?v=2026.07.23.app-settings.2">
     <link rel="stylesheet" href="/static/css/app-settings.css?v=2026.10.17.navigation.1">
     <link rel="stylesheet" href="/static/css/studio-unified.css?v=2026.08.02.ivory-surfaces.1">
-    <link rel="stylesheet" href="/static/css/app-settings-navigation.css?v=2026.10.17.3">
+    <link rel="stylesheet" href="/static/css/app-settings-navigation.css?v=2026.10.17.4">
 </head>
 <body>
     <main class="app-settings-page">
@@ -58,6 +58,7 @@
                     <div><h2 id="settingsCategoryTitle">常用设置</h2><p id="settingsCategoryDescription">把最常调整的设置放在手边。</p></div>
                     <button id="checkDesktopUpdate" type="button" hidden>检查更新</button>
                 </div>
+                <div class="settings-content app-settings-scroll" role="region" aria-labelledby="settingsCategoryTitle" tabindex="0">
                 <p id="settingsSearchSummary" role="status" aria-live="polite" hidden></p>
                 <div id="settingsCards">
 
@@ -394,12 +395,13 @@
                 </div>
                 <div id="settingsEmpty" class="app-settings-empty" hidden><h3>没有找到匹配的设置</h3><p>试试“保存”“深度”或“代理”等功能名称。</p><button id="resetSettingsSearch" type="button">清除搜索</button></div>
                 <div id="settingsCommonLinks" class="app-settings-common-links"><button type="button" data-settings-open="save">管理保存目录</button><button type="button" data-settings-open="keys">配置快捷键</button><button type="button" data-settings-open="updates">更新与网络</button></div>
+                </div>
             </div>
         </div>
     </main>
     <script src="/static/js/shortcut-actions.js?v=2026.08.23.shortcuts-runtime.2&atlas-toolbar=20261017"></script>
     <script src="/static/js/app-settings.js?v=2026.10.17.navigation.1&state=2026.09.10.1"></script>
     <script src="/static/vendor/js/lucide.js"></script>
-    <script src="/static/js/app-settings-navigation.js?v=2026.10.17.1"></script>
+    <script src="/static/js/app-settings-navigation.js?v=2026.10.17.2"></script>
 </body>
 </html>

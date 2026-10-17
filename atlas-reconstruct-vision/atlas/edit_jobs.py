@@ -718,6 +718,63 @@ def jobs_list(include_trashed: bool = False, source_image_id: str | None = None)
                 and (source_image_id is None or job["source_image_id"] == source_image_id)]
 
 
+def version_library_state():
+    path = data_root() / "version-library.json"
+    return read(path) if path.exists() else {"hidden": [], "undo": []}
+
+
+def version_library_public(value):
+    return {"hidden": value["hidden"], "can_undo": bool(value["undo"]),
+            "undo_count": len(value["undo"][-1]) if value["undo"] else 0}
+
+
+@router.get("/versions")
+def version_library_get():
+    with LOCK:
+        return version_library_public(version_library_state())
+
+
+@router.post("/versions")
+def version_library_update(payload: dict):
+    """只清理版本列表；补丁、生成文件和画面历史保留，撤回跨刷新有效。"""
+    with LOCK:
+        action = payload.get("action")
+        if action not in {"delete", "clear", "undo"}:
+            raise HTTPException(400, "无效版本操作")
+        value = version_library_state()
+        hidden = set(value["hidden"])
+        if action == "undo":
+            if value["undo"]:
+                hidden.difference_update(value["undo"].pop())
+        else:
+            available = set()
+            for path in (data_root() / "jobs").glob("*/job.json"):
+                job = read(path)
+                if job.get("trashed_at") or job.get("status") == "prepared":
+                    continue
+                if job.get("document_id") and job.get("slot_snapshots") and job.get("groups"):
+                    available.update(job["job_id"] + "--" + group["group_id"] for group in job["groups"]
+                                     if group.get("status") != "prepared" or job.get("status") == "running")
+                else:
+                    available.add(job["job_id"])
+            for path in (data_root() / "documents").glob("*/local/candidates/*/status.json"):
+                candidate = read(path)
+                if not candidate.get("batch_job_id"):
+                    available.add("local-" + path.parents[3].name + "-" + candidate["id"])
+            ids = payload.get("version_ids", [])
+            if not isinstance(ids, list) or any(not isinstance(item, str) for item in ids):
+                raise HTTPException(400, "版本列表格式无效")
+            removed = sorted((available if action == "clear" else available.intersection(ids)) - hidden)
+            if removed:
+                hidden.update(removed)
+                value["undo"].append(removed)
+                value["undo"] = value["undo"][-50:]
+        value["hidden"] = sorted(hidden)
+        data_root().mkdir(parents=True, exist_ok=True)
+        write_json(data_root() / "version-library.json", value)
+        return version_library_public(value)
+
+
 @router.patch("/jobs/{identifier}/library")
 def update_job_library(identifier: str, payload: dict):
     with LOCK:

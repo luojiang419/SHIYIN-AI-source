@@ -267,6 +267,45 @@ class LocalEditsTests(unittest.TestCase):
         changed.save(jobs.folder('documents',self.identifier)/'original.png')
         self.request('',method='GET',status=409)
 
+    def test_version_delete_undo_survives_reload_and_keeps_active_pixels(self):
+        candidate=self.candidate();state=self.apply(candidate,0)
+        before=np.asarray(self.exported(state['revision']))
+        vid='local-'+self.identifier+'-'+candidate['id']
+        endpoint='/api/atlas/versions'
+        deleted=self.client.post(endpoint,json={'action':'delete','version_ids':[vid]}).json()
+        self.assertEqual(deleted['hidden'],[vid]);self.assertTrue(deleted['can_undo'])
+        self.assertEqual(self.client.get(endpoint).json(),deleted)
+        self.assertEqual(self.request('',method='GET')['active'],state['active'])
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])),before)
+        restored=self.client.post(endpoint,json={'action':'undo'}).json()
+        self.assertEqual(restored['hidden'],[]);self.assertFalse(restored['can_undo'])
+        self.assertTrue((local.asset(self.identifier,'candidates',candidate['id'])/'preview.png').exists())
+
+    def test_clear_versions_covers_all_groups_and_more_than_one_page(self):
+        endpoint='/api/atlas/versions'
+        # 不生成图片的记录夹具，覆盖超过前端240项上限、单组删除与账号隔离。
+        for i in range(245):
+            cid=f'{i:012x}';path=local.asset(self.identifier,'candidates',cid);path.mkdir(parents=True)
+            write_json(path/'status.json',{'id':cid,'status':'failed'})
+        jid='abcdef123456';path=jobs.folder('jobs',jid);path.mkdir(parents=True)
+        write_json(path/'job.json',{'job_id':jid,'document_id':self.identifier,'slot_snapshots':{'SLOT_01':{}},
+                                 'status':'running','groups':[{'group_id':'group-01','status':'succeeded'},
+                                                            {'group_id':'group-02','status':'prepared'}]})
+        first=jid+'--group-01';second=jid+'--group-02'
+        deleted=self.client.post(endpoint,json={'action':'delete','version_ids':[first]}).json()
+        self.assertEqual(deleted['hidden'],[first])
+        cleared=self.client.post(endpoint,json={'action':'clear'}).json()
+        self.assertEqual(len(cleared['hidden']),247);self.assertIn(second,cleared['hidden'])
+        self.assertEqual(cleared['undo_count'],246)
+        unchanged=self.client.post(endpoint,json={'action':'clear'}).json()
+        self.assertEqual(unchanged,cleared,'空清理不应覆盖撤回记录')
+        restored=self.client.post(endpoint,json={'action':'undo'}).json()
+        self.assertEqual(restored['hidden'],[first])
+        with patch.dict(jobs._runtime,{'data_root':lambda:self.root/'other-account'}):
+            self.assertEqual(self.client.get(endpoint).json()['hidden'],[])
+        self.assertEqual(self.client.post(endpoint,json={'action':'undo'}).json()['hidden'],[])
+        self.assertEqual(self.client.post(endpoint,json={'action':'delete','version_ids':[{}]}).status_code,400)
+
 
 if __name__=='__main__':
     unittest.main()

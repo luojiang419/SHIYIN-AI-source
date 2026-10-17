@@ -23,7 +23,9 @@
     .atlas-queue-job:hover,.atlas-queue-job:focus-visible,.atlas-queue-job.selected{border-color:var(--sy-line-strong);background:var(--sy-control);outline:0}
     .atlas-queue-thumb{position:relative;width:42px;height:50px;display:grid;place-items:center;overflow:hidden;border-radius:6px;background:var(--sy-control)}.atlas-queue-thumb img{width:100%;height:100%;object-fit:cover}.atlas-queue-thumb .atlas-queue-spinner{position:absolute;width:20px;height:20px;border:2px solid color-mix(in srgb,var(--sy-text) 22%,transparent);border-top-color:var(--sy-text);border-radius:50%;animation:atlas-queue-spin .9s linear infinite}.atlas-queue-thumb .atlas-queue-done{position:absolute;right:3px;bottom:3px;width:15px;height:15px;display:grid;place-items:center;border-radius:50%;background:var(--sy-accent);color:var(--sy-accent-text);font:900 10px/1 system-ui}
     .atlas-queue-job-copy{min-width:0}.atlas-queue-job-copy b,.atlas-queue-job-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.atlas-queue-job-copy b{font-size:11px}.atlas-queue-job-copy small{margin-top:4px;color:var(--sy-muted);font-size:10px}.atlas-queue-time{font-variant-numeric:tabular-nums;color:var(--sy-text)}
-    .atlas-queue-footer{padding:0 10px 9px;color:var(--sy-muted);font-size:10px}.atlas-queue-error{padding:0 10px 9px;color:var(--sy-muted);font-size:10px}
+    .atlas-queue-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 10px 9px;color:var(--sy-muted);font-size:10px}.atlas-queue-error{padding:0 10px 9px;color:var(--sy-muted);font-size:10px}
+    .atlas-queue-action{flex-shrink:0;padding:5px 7px;border:1px solid var(--sy-line-strong);border-radius:6px;background:var(--sy-control);color:var(--sy-text);cursor:pointer;font:inherit;font-size:10px;white-space:nowrap}.atlas-queue-action:disabled{opacity:.45;cursor:default}.atlas-queue-action:focus-visible{outline:2px solid var(--sy-accent);outline-offset:1px}
+    .atlas-queue-row{display:flex;align-items:center;min-width:0;gap:2px}.atlas-queue-row .atlas-queue-job{flex:1;width:0}.atlas-queue-delete{width:26px;height:28px;padding:5px;background:transparent;border-color:transparent}.atlas-queue-delete:hover{border-color:var(--sy-line-strong);background:var(--sy-control)}.atlas-queue-delete svg{display:block;width:14px;height:14px}
     .atlas-queue-preview{position:absolute;z-index:12;inset:14px 52px 14px 14px;display:none;place-items:center;padding:14px;border:1px solid var(--sy-line-strong);border-radius:12px;background:color-mix(in srgb,var(--sy-stage) 88%,transparent);backdrop-filter:blur(7px)}.atlas-queue-preview.show{display:grid}
     .atlas-queue-preview-card{width:min(100%,390px);max-height:100%;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--sy-line-strong);border-radius:12px;background:var(--sy-panel);box-shadow:0 18px 44px var(--sy-shadow)}
     .atlas-queue-preview-image{position:relative;min-height:150px;max-height:min(52vh,460px);display:grid;place-items:center;overflow:hidden;background:var(--sy-control)}.atlas-queue-preview-image img{display:block;max-width:100%;max-height:min(52vh,460px);object-fit:contain}.atlas-queue-preview-image [hidden]{display:none!important}.atlas-queue-preview-image .atlas-queue-spinner{position:absolute;width:40px;height:40px;border:3px solid color-mix(in srgb,var(--sy-text) 22%,transparent);border-top-color:var(--sy-text);border-radius:50%;animation:atlas-queue-spin .9s linear infinite}.atlas-queue-preview-meta{display:flex;align-items:center;gap:8px;padding:11px}.atlas-queue-preview-copy{min-width:0;flex:1}.atlas-queue-preview-copy b,.atlas-queue-preview-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.atlas-queue-preview-copy b{font-size:12px}.atlas-queue-preview-copy small{font-size:11px;color:var(--sy-muted)}.atlas-queue-preview-meta button{border:1px solid var(--sy-line-strong);border-radius:6px;background:var(--sy-control);color:var(--sy-text);cursor:pointer}.atlas-queue-details{height:29px;padding:0 8px;font-size:11px}.atlas-queue-close{width:29px;height:29px;font-size:17px}
@@ -43,6 +45,12 @@
   preview.id = 'atlasQueuePreview';
   preview.innerHTML = '<div class="atlas-queue-preview-card"><div class="atlas-queue-preview-image"><img alt="任务预览"><i class="atlas-queue-spinner" hidden></i></div><div class="atlas-queue-preview-meta"><div class="atlas-queue-preview-copy"><b></b><small></small></div><button class="atlas-queue-details" type="button">任务详情</button><button class="atlas-queue-close" type="button" aria-label="关闭快速预览">×</button></div></div>';
   area.append(preview, dock);
+  const clearButton = document.createElement('button');
+  clearButton.type = 'button'; clearButton.className = 'atlas-queue-action atlas-queue-clear'; clearButton.textContent = '清空版本';
+  dock.querySelector('.atlas-queue-head b').after(clearButton);
+  const footer = dock.querySelector('.atlas-queue-footer');
+  footer.innerHTML = '<span role="status">点击任务快速查看</span><button class="atlas-queue-action atlas-queue-undo" type="button" hidden>撤回删除</button>';
+  const undoButton = footer.querySelector('button'), operationNote = footer.querySelector('span');
   for (const overlay of [dock, preview]) {
     overlay.addEventListener('pointerdown', event => event.stopPropagation());
     overlay.addEventListener('wheel', event => event.stopPropagation());
@@ -65,6 +73,22 @@
   let closeTimer = null;
   let fetching = false;
   let lastSignature = '';
+  let library = {hidden:[],can_undo:false,undo_count:0}, libraryReady = false, mutating = false, libraryEpoch = 0;
+  let hiddenIds = new Set();
+
+  function acceptLibrary(value) { library=value; hiddenIds=new Set(value.hidden); libraryReady=true; }
+  async function editLibrary(action, versionIds=[]) {
+    if (mutating || !libraryReady) return;
+    mutating=true; libraryEpoch++; render();
+    try {
+      const response=await fetch('/api/atlas/versions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,version_ids:versionIds}),signal:AbortSignal.timeout(12000)});
+      const value=await response.json();
+      if(!response.ok)throw Error(value.detail||'版本操作失败');
+      acceptLibrary(value); errorNote.hidden=true;
+      operationNote.textContent=action==='undo'?'已撤回删除':action==='clear'?'已清空版本，可撤回':'已删除版本，可撤回';
+    } catch(error) { errorNote.textContent=error.message+'，请刷新后核对并重试'; errorNote.hidden=false; }
+    finally { mutating=false; render(); }
+  }
 
   function isRunning(job) { return ['queued','running'].includes(job.status); }
   function isFinished(job) { return job.status === 'succeeded' || job.status === 'partial'; }
@@ -85,16 +109,16 @@
     return ({succeeded:'已生成', partial:'部分完成', failed:'生成失败', unknown:'状态待确认'})[job.status] || '待处理';
   }
   function visibleJobs() {
-    return [...jobs.values(), ...localJobs.values()].filter(job => !job.trashed_at && job.status !== 'prepared')
-      .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0)).slice(0, 240);
+    return [...jobs.values(), ...localJobs.values()].filter(job => !job.trashed_at && job.status !== 'prepared' && !hiddenIds.has(job.job_id))
+      .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
   }
   function signature() {
-    return JSON.stringify(visibleJobs().map(job => [job.job_id, job.status, job.output_url, job.original_url, job.annotated_url, job.trashed_at, job.created_at, job.applied, job.stale, job.error, job.phase, (job.groups || []).map(group => group.slot_ids)]));
+    return JSON.stringify([libraryReady,library.can_undo,library.undo_count,visibleJobs().map(job => [job.job_id, job.status, job.output_url, job.original_url, job.annotated_url, job.trashed_at, job.created_at, job.applied, job.stale, job.error, job.phase, (job.groups || []).map(group => group.slot_ids)])]);
   }
   function lookup(id) { return localJobs.get(id) || jobs.get(id); }
   function renderPreview() {
     const job = lookup(selectedId);
-    if (!job || job.trashed_at || job.status === 'prepared') { preview.classList.remove('show'); selectedId = null; return; }
+    if (!job || job.trashed_at || job.status === 'prepared' || hiddenIds.has(job.job_id)) { preview.classList.remove('show'); selectedId = null; return; }
     previewTitle.textContent = title(job);
     previewStatus.textContent = status(job);
     if (job.error) previewStatus.textContent += ' · ' + job.error;
@@ -108,6 +132,9 @@
   }
   function render() {
     const visible = visibleJobs();
+    clearButton.disabled=mutating||!libraryReady||!visible.some(job=>!job.preparing);
+    undoButton.hidden=!library.can_undo; undoButton.disabled=mutating||!libraryReady;
+    undoButton.title=`撤回上次删除的 ${library.undo_count} 个版本`;
     lastSignature = signature();
     count.textContent = handleCount.textContent = String(visible.length);
     const runningCount = visible.filter(isRunning).length;
@@ -136,7 +163,12 @@
       if (isRunning(job)) state.classList.add('atlas-queue-time');
       copy.append(name, state); button.append(thumb, copy);
       button.addEventListener('click', () => { selectedId = job.job_id; render(); renderPreview(); });
-      list.append(button);
+      const row=document.createElement('div'); row.className='atlas-queue-row';
+      const remove=document.createElement('button'); remove.type='button'; remove.className='atlas-queue-action atlas-queue-delete';
+      remove.title=job.preparing?'正在准备生成':'删除版本'; remove.setAttribute('aria-label','删除版本：'+title(job)); remove.disabled=mutating||!libraryReady||!!job.preparing;
+      remove.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>';
+      remove.addEventListener('click',event=>{event.stopPropagation();editLibrary('delete',[job.job_id]);});
+      row.append(button,remove); list.append(row);
     }
     if (selectedId) renderPreview();
   }
@@ -166,12 +198,17 @@
   async function refresh() {
     if (fetching) return;
     fetching = true;
+    const epoch=libraryEpoch;
     try {
-      const [response, local] = await Promise.all([
+      const [response, local, libraryResponse] = await Promise.all([
         fetch('/api/atlas/jobs', {signal: AbortSignal.timeout(12000)}),
         window.atlasLocalEditor?.queueJobs() || Promise.resolve(null),
+        fetch('/api/atlas/versions', {signal: AbortSignal.timeout(12000)}),
       ]);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!libraryResponse.ok) throw new Error(`版本列表 HTTP ${libraryResponse.status}`);
+      const savedLibrary=await libraryResponse.json();
+      if(epoch===libraryEpoch&&!mutating)acceptLibrary(savedLibrary);
       const records = await response.json();
       if (!Array.isArray(records)) throw new Error('任务列表格式无效');
       jobs.clear();
@@ -204,6 +241,8 @@
   dock.addEventListener('focusout', event => { if (!dock.contains(event.relatedTarget)) close(); });
   handle.addEventListener('click', () => dock.classList.contains('open') && !pinned ? close() : open());
   pin.addEventListener('click', () => setPinned(!pinned));
+  clearButton.addEventListener('click',()=>editLibrary('clear'));
+  undoButton.addEventListener('click',()=>editLibrary('undo'));
   preview.querySelector('.atlas-queue-close').addEventListener('click', () => { preview.classList.remove('show'); selectedId = null; render(); });
   preview.querySelector('.atlas-queue-details').addEventListener('click', () => {
     const job = lookup(selectedId);

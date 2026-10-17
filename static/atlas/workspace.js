@@ -100,6 +100,7 @@
   const dock=q('#atlasLayersDock');sidebarContent.append(dock);
   function open(){setSidebar('layers');}
   const queueDock=q('.atlas-queue-dock'),queueHandle=q('.atlas-queue-handle'),queuePreview=q('.atlas-queue-preview');
+  const clearVersions=queueDock.querySelector('.atlas-queue-clear');clearVersions.hidden=true;q('#atlasSidebarHeader>div').prepend(clearVersions);
   queueHandle.classList.add('atlas-layers-handle');queueHandle.querySelector('.atlas-queue-symbol').innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="14" rx="2"/><path d="M16 17v4H4V7h4M11 7h6M11 10h6M11 13h4"/></svg>';
   const versionLabel=document.createElement('small');versionLabel.innerHTML='生成<br>版本';queueHandle.querySelector('.atlas-queue-symbol').after(versionLabel);
   queueDock.setAttribute('aria-label','生成版本面板');queueDock.querySelector('.atlas-queue-head b').textContent='生成版本';
@@ -129,6 +130,7 @@
     // 在切换布局目标前保留当前宽度，反向点击也能从当前帧接续。
     if(resized)workspace.style.setProperty('--atlas-sidebar-width',sidebar.getBoundingClientRect().width+'px');sidebarView=view;
     if(view!=='queue'&&queuePreview.classList.contains('show'))queuePreview.querySelector('.atlas-queue-close').click();
+    clearVersions.hidden=view!=='queue';
     sidebar.dataset.view=view||'';workspace.classList.toggle('atlas-sidebar-open',!!view);if(view)sidebarBody.hidden=false;
     for(const [key,pane] of Object.entries(sidebarPanes)){if(view||wasHidden){pane.hidden=key!==view;pane.classList.toggle('open',key===view);}const button=sidebarButtons[key];button.setAttribute('aria-expanded',String(key===view));button.setAttribute('aria-pressed',String(key===view));}
     if(view)q('#atlasSidebarTitle').textContent=sidebarTitles[view];

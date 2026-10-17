@@ -100,7 +100,7 @@ def atlas_layers_available(main_module, bridge, jobs, layers):
         any('create_atlas_router' in layer.co_names and 'atlas_router' in layer.co_names
             for layer in frozen_main_layers(main_module))
         and {'create_router', 'layers_router'}.issubset(bridge.co_names)
-        and {'upload_document', 'run_group', 'cancel_job'}.issubset(jobs.co_names)
+        and {'upload_document', 'run_group', 'cancel_job', 'version_library_get', 'version_library_update'}.issubset(jobs.co_names)
         and {'update_layers', 'apply_many', 'upload_mask', 'import_result', 'ingest_job', 'preview_patch'}.issubset(layers.co_names)
     )
 

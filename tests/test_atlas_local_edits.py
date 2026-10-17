@@ -225,22 +225,26 @@ class LocalEditsTests(unittest.TestCase):
                 self.candidate(draft=draft,mask=mask)
                 self.assertEqual(len(self.calls),before+1)
 
-    def test_alignment_failure_is_distinct_and_preserves_active_pixels(self):
+    def test_alignment_difference_is_information_and_does_not_change_active_pixels(self):
         ready=self.candidate();state=self.apply(ready,0)
         before=np.asarray(self.exported(state['revision']))
         draft=self.draft(revision=1,prompt='戴着墨镜')
         pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
         mask=self.poll('masks',pending['id'])
-        with patch.object(jobs,'group_alignment',return_value={'passed':False,'max_drift_px':5,'tolerance_px':3}):
+        with patch.object(jobs,'group_alignment',return_value={'passed':False,'max_drift_px':50,'tolerance_px':3}):
             pending=self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id']})
             result=self.poll('candidates',pending['id'])
-        self.assertEqual(result['status'],'failed')
-        self.assertEqual(result['failure_stage'],'alignment')
+        self.assertEqual(result['status'],'succeeded',result)
+        self.assertTrue(result['alignment_warning'])
         self.assertTrue(result['preview_url'])
-        self.assertTrue(result['can_realign'])
-        self.assertTrue((local.asset(self.identifier,'candidates',result['id'])/'color.png').is_file())
-        self.request('/apply',{'candidate_id':result['id'],'expected_revision':state['revision']},status=409)
+        self.assertNotIn('failure_stage',result)
+        self.assertFalse(result['can_realign'])
+        self.assertEqual(result['alignment_policy'],'display-generated-v1')
+        self.assertEqual(self.request('',method='GET')['active'],state['active'])
         np.testing.assert_array_equal(before,np.asarray(self.exported(state['revision'])))
+        state=self.apply(result,state['revision'])
+        self.assertEqual(state['active']['SLOT_01'],result['id'])
+        self.assertEqual(state['qa']['changed_outside'],0)
 
     def shifted_candidate(self, offset=5):
         import cv2
@@ -263,70 +267,62 @@ class LocalEditsTests(unittest.TestCase):
         mask=self.poll('masks',self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})['id'])
         pending=self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id']})
         result=self.poll('candidates',pending['id'])
-        self.assertEqual(result['failure_stage'],'alignment',result)
+        self.assertEqual(result['status'],'succeeded',result)
         return result
 
-    def test_realign_existing_result_without_generation_or_automatic_application(self):
-        failed=self.shifted_candidate()
-        before=local.asset(self.identifier,'candidates',failed['id'])
-        # 兼容旧记录没有context和预览的情况，读预览不改变失败状态。
-        snapshot=jobs.read(before/'status.json');snapshot.pop('context',None)
-        write_json(before/'status.json',snapshot);(before/'preview.png').unlink()
-        old_status=(before/'status.json').read_bytes();old_color=(before/'color.png').read_bytes()
-        response=self.client.get(self.base+'/candidates/'+failed['id']+'/review')
-        self.assertEqual(response.status_code,200,response.text[:100])
-        self.assertEqual(Image.open(io.BytesIO(response.content)).size,self.original.size)
+    def test_legacy_alignment_failure_restores_existing_result_without_models(self):
+        result=self.shifted_candidate()
+        out=local.asset(self.identifier,'candidates',result['id'])
+        snapshot=jobs.read(out/'status.json')
+        snapshot.update(status='failed',failure_stage='alignment',error='旧版位置校验失败')
+        snapshot.pop('context',None);snapshot.pop('alignment_policy',None)
+        write_json(out/'status.json',snapshot);(out/'preview.png').unlink()
+        old_color=(out/'color.png').read_bytes()
         with (patch.object(ai_provider,'generate',side_effect=AssertionError('不应生图')),
               patch.object(local.local_masks,'segment',side_effect=AssertionError('不应识别'))):
-            pending=self.request('/candidates/'+failed['id']+'/realign')
-            fixed=self.poll('candidates',pending['id'])
-            self.assertEqual(fixed['status'],'succeeded',fixed)
-            repeated=self.request('/candidates/'+failed['id']+'/realign')
-        self.assertEqual(repeated['id'],fixed['id'])
-        self.assertEqual(fixed['additional_generation_calls'],0)
-        self.assertLess(fixed['alignment']['max_drift_px'],1)
-        self.assertFalse(fixed['can_realign'])
+            restored=self.request('/candidates/'+result['id'],method='GET')
+        self.assertEqual(restored['status'],'succeeded',restored)
+        self.assertEqual(restored['previous_alignment_failure']['error'],'旧版位置校验失败')
+        self.assertEqual((out/'color.png').read_bytes(),old_color)
+        self.assertTrue((out/'preview.png').is_file())
         self.assertEqual(self.request('',method='GET')['active'],{})
-        self.assertEqual((before/'status.json').read_bytes(),old_status)
-        self.assertEqual((before/'color.png').read_bytes(),old_color)
         self.assertEqual(len(self.calls),1)
-        document=jobs.read(jobs.folder('documents',self.identifier)/'document.json')
-        moved=json.loads(json.dumps(document));moved['slots'][0]['bbox'][0]+=1
-        write_json(jobs.folder('documents',self.identifier)/'document.json',moved)
-        self.assertTrue(self.request('/candidates/'+fixed['id'],method='GET')['stale'])
-        self.request('/apply',{'candidate_id':fixed['id'],'expected_revision':0},status=409)
-        write_json(jobs.folder('documents',self.identifier)/'document.json',document)
-        state=self.apply(fixed,0)
+        # 预览恢复不放宽实际改框/改草稿的过期合同。
+        path=jobs.folder('documents',self.identifier)/'document.json';document=jobs.read(path)
+        moved=json.loads(json.dumps(document));moved['slots'][0]['bbox'][0]+=1;write_json(path,moved)
+        self.assertTrue(self.request('/candidates/'+result['id'],method='GET')['stale'])
+        self.request('/apply',{'candidate_id':result['id'],'expected_revision':0},status=409)
+        write_json(path,document)
+        state=self.apply(restored,0)
         self.assertEqual(state['qa']['changed_outside'],0)
-        result=np.asarray(self.exported(state['revision']))
-        mask=np.asarray(Image.open(local.asset(self.identifier,'candidates',fixed['id'])/'mask.png'))>0
-        np.testing.assert_array_equal(result[~mask],np.asarray(self.original)[~mask])
 
-    def test_realign_rejects_large_drift(self):
-        failed=self.shifted_candidate(offset=14)
-        fixed=self.poll('candidates',self.request('/candidates/'+failed['id']+'/realign')['id'])
-        self.assertEqual(fixed['status'],'failed',fixed)
-        self.assertIn('安全校正',fixed['error'])
-        self.request('/apply',{'candidate_id':fixed['id'],'expected_revision':0},status=409)
+    def test_large_generated_drift_is_displayed_and_can_be_applied(self):
+        result=self.shifted_candidate(offset=14)
+        self.assertFalse(result['alignment']['passed'])
+        self.assertTrue(result['alignment_warning'])
+        self.assertFalse(result['can_realign'])
+        self.assertEqual(len(self.calls),1)
         self.assertEqual(self.request('',method='GET')['active'],{})
+        state=self.apply(result,0)
+        self.assertEqual(state['active']['SLOT_01'],result['id'])
+        self.assertEqual(state['qa']['changed_outside'],0)
+        # 未自动扭曲生成图：保存的颜色直接来自服务商返回。
+        out=local.asset(self.identifier,'candidates',result['id'])
+        self.assertFalse((out/'unaligned-color.png').exists())
 
-    def test_realign_rejects_insufficient_features(self):
-        source=Image.new('RGB',(200,200),'white')
-        mask=Image.new('L',source.size,0)
-        with self.assertRaisesRegex(ValueError,'背景特征不足'):
-            local.realign_color(source,source,mask)
+    def test_alignment_detector_error_does_not_hide_generated_image(self):
+        with patch.object(jobs,'group_alignment',side_effect=RuntimeError('测试特征检测异常')):
+            result=self.candidate()
+        self.assertEqual(result['alignment']['check'],'unavailable')
+        self.assertTrue(result['alignment_warning'])
+        self.assertEqual(self.apply(result,0)['active']['SLOT_01'],result['id'])
 
-    def test_realign_preserves_missing_edge_and_rejects_substantial_crop(self):
-        import cv2
-        source=Image.fromarray(np.random.default_rng(91).integers(0,256,(800,800,3),dtype=np.uint8))
-        color=Image.fromarray(cv2.warpAffine(np.asarray(source),np.float32([[1,0,0],[0,1,-3]]),source.size))
-        mask=Image.new('L',source.size,0);ImageDraw.Draw(mask).rectangle((100,1,600,700),fill=255)
-        corrected,coverage,details=local.realign_color(source,color,mask)
-        self.assertGreater(details['preserved_edge_pixels'],0)
-        np.testing.assert_array_equal(np.asarray(corrected)[~coverage],np.asarray(source)[~coverage])
-        short=Image.new('L',source.size,0);ImageDraw.Draw(short).rectangle((100,1,600,100),fill=255)
-        with self.assertRaisesRegex(ValueError,'边缘缺少有效图片'):
-            local.realign_color(source,color,short)
+    def test_generated_shape_check_uses_confirmed_mask_without_blocking(self):
+        with patch.object(local.local_masks,'candidate_mask',side_effect=ValueError('轮廓变化过大')):
+            result=self.candidate()
+        self.assertTrue(result['mask_warning'])
+        self.assertEqual(len(self.calls),1)
+        self.assertEqual(self.apply(result,0)['qa']['changed_outside'],0)
 
     def test_multi_reference_order_and_no_automatic_application(self):
         ids=[]

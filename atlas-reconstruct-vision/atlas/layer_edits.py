@@ -260,6 +260,8 @@ def ingest_job(out, job):
             if not any(s.slot_id == sid for s in jobs.get_document(identifier).slots):
                 continue
             cid = create_candidate(identifier, sid, color, mask, list(slot.bbox), state,
+                alignment=group.get("alignment"), alignment_warning=group.get("alignment_warning", ""),
+                content_warning=group.get("content_warning", ""), alignment_policy="display-generated-v1",
                 batch_snapshot=job["slot_snapshots"][sid], slot_signature=job["slot_snapshots"][sid]["signature"],
                 batch_job_id=job["job_id"], draft={"prompt": submission.get("local_drafts", {}).get(sid, {}).get("prompt", ""), "source_mode": "original", "feather": 0})
             group["layer_candidates"].append(cid)

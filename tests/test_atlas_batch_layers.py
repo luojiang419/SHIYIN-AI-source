@@ -107,14 +107,29 @@ class BatchLayerTests(fixture.LocalEditsTests):
             time.sleep(.01)
         self.fail('分组未完成')
 
-    def prepare_batch(self, count=24, multi=False):
+    def prepare_batch(self, count=24, multi=False, mode='quick'):
         self.document.slots=[EditSlot(slot_id=f'SLOT_{i+1:02d}',name=f'Area {i+1}',bbox=(2+i%4*23,2+i//4*11,18,8),z_index=i) for i in range(count)]
         write_json(jobs.folder('documents',self.identifier)/'document.json',self.document.model_dump(mode='json'))
         ref='112233aabbcc';path=jobs.folder('references',ref);path.mkdir(parents=True,exist_ok=True);self.original.save(path/'reference.png')
         bindings={s.slot_id:([ref]*6 if multi and i==0 else ref) for i,s in enumerate(self.document.slots)}
-        response=self.client.post('/api/atlas/jobs/prepare',json={'document_id':self.identifier,'version':1,'mode':'quick','bindings':bindings})
+        response=self.client.post('/api/atlas/jobs/prepare',json={'document_id':self.identifier,'version':1,'mode':mode,'bindings':bindings})
         self.assertEqual(response.status_code,200,response.text)
         return response.json()
+
+    def test_precise_groups_display_generated_images_despite_alignment_differences(self):
+        job=self.prepare_batch(count=2,mode='precise')
+        with (patch.object(jobs,'group_alignment',return_value={'passed':False,'max_drift_px':30}),
+              patch.object(jobs,'marker_residue',return_value=True)):
+            self.client.post('/api/atlas/jobs/'+job['job_id']+'/run').raise_for_status()
+            result=self.poll_batch(job['job_id'])
+        self.assertEqual(result['status'],'succeeded',result)
+        self.assertTrue(all(g['alignment_warning'] and g['content_warning'] for g in result['groups']))
+        state=self.request('',method='GET')
+        self.assertEqual(len(state['candidates']),2)
+        self.assertTrue(all(c['status']=='succeeded' and c['alignment_warning'] for c in state['candidates']))
+        self.assertEqual(state['active'],{})
+        state=self.apply(state['candidates'][0],0)
+        self.assertEqual(state['qa']['changed_outside'],0)
 
     def test_real_six_reference_concurrency_retry_and_per_slot_candidates(self):
         self.draft(prompt='移除手上的裙子和腰带')

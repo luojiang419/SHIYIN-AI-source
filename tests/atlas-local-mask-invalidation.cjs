@@ -140,7 +140,7 @@ const root = path.resolve(__dirname, '..');
       { job_id:'alignment',local_edit:true,status:'failed',failure_stage:'alignment',title:'戴着墨镜',created_at:1,error:'候选视野或位置漂移' }
     ]));
     await page.evaluate(() => window.AtlasGenerationQueue.show('alignment'));
-    assert.match(await page.locator('.atlas-queue-preview-copy small').textContent(), /图片已返回，位置校验未通过/);
+    assert.match(await page.locator('.atlas-queue-preview-copy small').textContent(), /图片已返回，可查看结果/);
     await page.evaluate(() => window.AtlasGenerationQueue.show('provider'));
     assert.match(await page.locator('.atlas-queue-preview-copy small').textContent(), /图片接口失败.*HTTP 429/);
     const artifacts = path.join(root, '.codex-artifacts/atlas-local-edit-demo/mask-invalidation-20261017');

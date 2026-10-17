@@ -108,7 +108,7 @@
     if (job.local_edit && ['failed','unknown'].includes(job.status)) {
       if (job.failure_stage === 'submission') return '提交状态待确认';
       if (job.preparing || job.failure_stage === 'preparation') return '尚未提交生图';
-      if (job.failure_stage === 'alignment') return '图片已返回，位置校验未通过';
+      if (job.failure_stage === 'alignment') return '图片已返回，可查看结果';
       if (job.failure_stage === 'provider') return job.status === 'unknown' ? '接口状态待确认' : '图片接口失败';
     }
     if (job.local_edit && job.status === 'succeeded') return job.applied ? '已应用' : job.stale ? '候选已过期，可查看' : '候选已生成，待应用';
@@ -127,7 +127,7 @@
     if (!job || job.trashed_at || job.status === 'prepared' || hiddenIds.has(job.job_id)) { preview.classList.remove('show'); selectedId = null; return; }
     previewTitle.textContent = title(job);
     previewStatus.textContent = status(job);
-    if (job.error) previewStatus.textContent += ' · ' + job.error;
+    if (job.error || job.warning) previewStatus.textContent += ' · ' + (job.error || job.warning);
     preview.querySelector('.atlas-queue-details').hidden = !!job.preparing;
     preview.querySelector('.atlas-queue-details').textContent = job.local_edit ? '查看局部结果' : '任务详情';
     const src = job.output_url || job.original_url || job.annotated_url || '';

@@ -523,6 +523,14 @@ def inward_feather_mask(mask: Image.Image) -> Image.Image:
     return Image.fromarray(blended, mode="L")
 
 
+def alignment_diagnostic(original, candidate, mask):
+    """位置检测只提供展示提示，检测器异常不能吞掉已返回图片。"""
+    try:
+        return group_alignment(original, candidate, mask)
+    except Exception:
+        return {"check": "unavailable", "passed": False, "needs_visual_check": True}
+
+
 def group_alignment(original: Image.Image, candidate: Image.Image, mask: Image.Image):
     outside = np.asarray(mask) == 0
     a = np.asarray(original.convert("L"), dtype=np.float32)
@@ -632,12 +640,13 @@ def run_group(identifier, group_id, token):
         x, y, w, h = group["context"]
         original = Image.open(out / "original.png").crop((x, y, x + w, y + h))
         mask = Image.open(group_path / "allowed.png").crop((x, y, x + w, y + h))
-        alignment = group_alignment(original, restored, mask)
+        alignment = alignment_diagnostic(original, restored, mask)
+        outcome = {"status": "succeeded", "alignment": alignment, "generated_size": actual_size,
+                   "alignment_policy": "display-generated-v1"}
+        if not alignment["passed"]:
+            outcome["alignment_warning"] = "生成图位置与原图存在差异，请查看实际效果。"
         if marker_residue(original, restored, group, read(out / "submission.json")["document"]):
-            raise ValueError("检测到标定线残留，候选已保留，未采用到最终图")
-        if job["mode"] == "precise" and not alignment["passed"]:
-            raise ValueError("候选上下文位置未通过校验，已保留候选但未回填；请检查后重新生成")
-        outcome = {"status": "succeeded", "alignment": alignment, "generated_size": actual_size}
+            outcome["content_warning"] = "生成图可能含有标定线，请查看实际效果。"
     except ai_provider.ProviderError as error:
         outcome = {"status": "unknown" if error.uncertain else "failed", "error": str(error)}
     except (ValueError, OSError) as error:

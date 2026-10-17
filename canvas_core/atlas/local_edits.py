@@ -22,6 +22,7 @@ from .submission import pad_for_model, restore_canvas, write_json
 router = APIRouter()
 MODEL_INSTALL = {"status": "idle"}
 DOCUMENT_CHANGES = set()
+ALIGNMENT_POLICY = "display-generated-v1"
 
 
 class Draft(BaseModel):
@@ -130,6 +131,8 @@ def status_at(out: Path) -> dict:
 def public_job(identifier: str, kind: str, jid: str, state=None) -> dict:
     out = asset(identifier, kind, jid)
     value = copy.deepcopy(status_at(out))
+    if kind == "candidates":
+        value = restore_alignment_candidate(identifier, out, value)
     if kind == "candidates" and value["status"] == "succeeded":
         try:
             validate_snapshot(identifier, value, state)
@@ -139,12 +142,7 @@ def public_job(identifier: str, kind: str, jid: str, state=None) -> dict:
     for name in ("mask.png", "alpha.png", "preview.png", "color.png", "thumbnail.png"):
         if (out / name).exists():
             value[name.split(".")[0] + "_url"] = jobs.url(out / name)
-    value["can_realign"] = (kind == "candidates" and value["status"] == "failed"
-                            and value.get("failure_stage") == "alignment"
-                            and bool(value.get("mask_id")) and (out / "color.png").is_file()
-                            and (out / "mask.png").is_file() and not value.get("processing"))
-    if value["can_realign"] and "preview_url" not in value:
-        value["preview_url"] = f"/api/atlas/documents/{identifier}/local/candidates/{jid}/review"
+    value["can_realign"] = False  # 兼容旧界面；位置差异不再阻断结果或要求校正。
     return value
 
 
@@ -552,7 +550,11 @@ def generation_worker(identifier, cid):
         candidate.paste(color, (x,y))
         outline_path = mask_out / "outline.png"
         outline = Image.open(outline_path).convert("L") if outline_path.is_file() else None
-        mask = local_masks.candidate_mask(source, candidate, snapshot["bbox"], mask, snapshot.get("locator"), snapshot["target"], snapshot["protected_boxes"], snapshot["manual"], outline)
+        try:
+            mask = local_masks.candidate_mask(source, candidate, snapshot["bbox"], mask, snapshot.get("locator"), snapshot["target"], snapshot["protected_boxes"], snapshot["manual"], outline)
+        except Exception:
+            # 图片已返回：轮廓判断仅辅助展示，失败时使用用户已确认的蒙版。
+            snapshot["mask_warning"] = "生成目标轮廓与原蒙版不同，当前按已确认范围显示，请查看实际效果。"
         render_candidate(out, snapshot, source, color, mask, [x,y,w,h])
     except Exception as error:
         snapshot.update(status="unknown" if isinstance(error, ai_provider.ProviderError) and error.uncertain else "failed",
@@ -582,6 +584,35 @@ def candidate_preview(out, source, color, alpha, context):
     return preview
 
 
+def restore_alignment_candidate(identifier, out, snapshot):
+    """恢复旧版仅因位置校验被阻断的已有图片，不再生成或改动其颜色资产。"""
+    if snapshot["status"] != "failed" or snapshot.get("failure_stage") != "alignment":
+        return snapshot
+    if not snapshot.get("mask_id") or not all((out / name).is_file() for name in ("color.png", "mask.png")):
+        return snapshot
+    frozen_source = asset(identifier, "masks", snapshot["mask_id"]) / "source.png"
+    if not frozen_source.is_file():
+        return snapshot
+    source = Image.open(frozen_source).convert("RGB")
+    color = Image.open(out / "color.png").convert("RGB")
+    mask = Image.open(out / "mask.png").convert("L")
+    context = candidate_context(snapshot, source)
+    if (out / "alpha.png").is_file():
+        alpha = Image.open(out / "alpha.png").convert("L")
+    else:
+        alpha = local_masks.inward_alpha(mask, snapshot["draft"]["feather"])
+        alpha.save(out / "alpha.png")
+    if not (out / "preview.png").is_file():
+        candidate_preview(out, source, color, alpha, context)
+    snapshot["previous_alignment_failure"] = {"error": snapshot.pop("error", ""), "finished_at": snapshot.get("finished_at")}
+    snapshot.pop("failure_stage", None)
+    snapshot.update(status="succeeded", context=context, alignment_policy=ALIGNMENT_POLICY,
+                    alignment_warning="生成图位置与原图存在差异，请查看实际效果。",
+                    mask_pixels=int(np.count_nonzero(np.asarray(mask))))
+    write_json(out / "status.json", snapshot)
+    return snapshot
+
+
 def render_candidate(out, snapshot, source, color, mask, context):
     x,y,w,h = context
     snapshot["context"] = context
@@ -590,11 +621,14 @@ def render_candidate(out, snapshot, source, color, mask, context):
     alpha = local_masks.inward_alpha(mask, snapshot["draft"]["feather"])
     alpha.save(out / "alpha.png")
     preview = candidate_preview(out, source, color, alpha, context)
-    alignment = jobs.group_alignment(source.crop((x,y,x+w,y+h)), color, mask.crop((x,y,x+w,y+h)))
+    alignment = jobs.alignment_diagnostic(source.crop((x,y,x+w,y+h)), color, mask.crop((x,y,x+w,y+h)))
     snapshot["alignment"] = alignment
+    snapshot["alignment_policy"] = ALIGNMENT_POLICY
+    snapshot.pop("failure_stage", None)
     if not alignment["passed"]:
-        snapshot["failure_stage"] = "alignment"
-        raise ValueError("候选视野或位置漂移，已保留结果但禁止应用；可查看结果并尝试校正位置（不重新生图）")
+        snapshot["alignment_warning"] = "生成图位置与原图存在差异，请查看实际效果。"
+    else:
+        snapshot.pop("alignment_warning", None)
     sx,sy,sw,sh = snapshot["bbox"]
     preview.crop((sx,sy,sx+sw,sy+sh)).resize((72,80)).save(out / "thumbnail.png")
     snapshot.update(status="succeeded", context=context, finished_at=time.time(),
@@ -606,7 +640,7 @@ def review_candidate(identifier: str, cid: str):
     with jobs.LOCK:
         out = asset(identifier, "candidates", cid)
         snapshot = status_at(out)
-        if snapshot["status"] != "failed" or snapshot.get("failure_stage") != "alignment":
+        if not snapshot.get("alignment_warning") and snapshot.get("failure_stage") != "alignment":
             raise HTTPException(409, "该候选没有位置校验失败的预览")
         if not (out / "preview.png").is_file():
             source = Image.open(asset(identifier, "masks", snapshot["mask_id"]) / "source.png").convert("RGB")
@@ -614,86 +648,6 @@ def review_candidate(identifier: str, cid: str):
             alpha = Image.open(out / "alpha.png").convert("L")
             candidate_preview(out, source, color, alpha, candidate_context(snapshot, source))
         return FileResponse(out / "preview.png", media_type="image/png")
-
-
-def realign_color(source, color, mask):
-    """仅校正可靠背景特征支持的微小相似变换，随后仍须通过原几何校验。"""
-    import cv2
-    alignment = jobs.group_alignment(source, color, mask)
-    matrix = np.asarray(alignment.get("matrix", []), dtype=np.float64)
-    width, height = source.size
-    span = alignment.get("feature_span", [0, 0])
-    if (matrix.shape != (2, 3) or not np.isfinite(matrix).all()
-            or alignment.get("matches", 0) < 24 or alignment.get("inlier_ratio", 0) < .4
-            or span[0] < width * .5 or span[1] < height * .15):
-        raise ValueError("背景特征不足以可靠校正位置，原候选保留；请缩小标定范围后重新生成")
-    scale = float(np.hypot(matrix[0, 0], matrix[1, 0]))
-    angle = abs(float(np.degrees(np.arctan2(matrix[1, 0], matrix[0, 0]))))
-    limit = max(4.0, min(24.0, max(width, height) * .015))
-    if abs(scale - 1) > .02 or angle > 1 or alignment.get("max_drift_px", float("inf")) > limit:
-        raise ValueError("候选偏移或缩放超出安全校正范围，未放宽位置校验；请重新生成")
-    flags = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
-    corrected = cv2.warpAffine(np.asarray(color), matrix, (width, height), flags=flags)
-    coverage = cv2.warpAffine(np.ones((height, width), np.float32), matrix, (width, height), flags=flags) >= .999
-    missing = ~coverage & (np.asarray(mask) > 0)
-    count = int(np.count_nonzero(missing))
-    # 极少量裁切边缘不外推、不填造像素，明确缩小副本蒙版并保留该处原图。
-    if count > np.count_nonzero(np.asarray(mask)) * .005:
-        raise ValueError("校正后边缘缺少有效图片，未裁掉编辑内容；请重新生成")
-    corrected[~coverage] = np.asarray(source)[~coverage]
-    return Image.fromarray(corrected), coverage, {"before": alignment, "preserved_edge_pixels": count}
-
-
-@router.post("/documents/{identifier}/local/candidates/{cid}/realign")
-def realign_candidate(identifier: str, cid: str):
-    with jobs.LOCK:
-        snapshot = status_at(asset(identifier, "candidates", cid))
-        if not public_job(identifier, "candidates", cid)["can_realign"]:
-            raise HTTPException(409, "此候选不支持位置校正")
-        for path in (root(identifier) / "candidates").glob("*/status.json"):
-            previous = status_at(path.parent)
-            if (previous.get("parent_candidate_id") == cid and previous.get("processing") == "position-realign-v1"
-                    and previous["status"] in ("queued", "running", "succeeded")):
-                return public_job(identifier, "candidates", previous["id"])
-        new_id = uuid.uuid4().hex[:12]
-        out = asset(identifier, "candidates", new_id)
-        out.mkdir(parents=True)
-        snapshot = copy.deepcopy(snapshot)
-        for field in ("error", "failure_stage", "finished_at", "alignment"):
-            snapshot.pop(field, None)
-        snapshot.update(id=new_id, status="queued", created_at=time.time(), parent_candidate_id=cid,
-                        processing="position-realign-v1", additional_generation_calls=0)
-        write_json(out / "status.json", snapshot)
-        jobs.ACTIVE.add(job_key(out))
-        jobs.POOL.submit(copy_context().run, realign_worker, identifier, new_id, cid)
-        return public_job(identifier, "candidates", new_id)
-
-
-def realign_worker(identifier, cid, parent_id):
-    out = asset(identifier, "candidates", cid)
-    snapshot = jobs.read(out / "status.json")
-    try:
-        with jobs.LOCK:
-            snapshot["status"] = "running"
-            write_json(out / "status.json", snapshot)
-        parent = asset(identifier, "candidates", parent_id)
-        source = Image.open(asset(identifier, "masks", snapshot["mask_id"]) / "source.png").convert("RGB")
-        mask = Image.open(parent / "mask.png").convert("L")
-        color = Image.open(parent / "color.png").convert("RGB")
-        context = candidate_context(snapshot, source)
-        x, y, w, h = context
-        corrected, coverage, details = realign_color(source.crop((x,y,x+w,y+h)), color, mask.crop((x,y,x+w,y+h)))
-        allowed = np.asarray(mask).copy()
-        allowed[y:y+h, x:x+w][~coverage] = 0
-        snapshot["position_correction"] = details
-        render_candidate(out, snapshot, source, corrected, Image.fromarray(allowed), context)
-    except Exception as error:
-        snapshot.update(status="failed", failure_stage="alignment", finished_at=time.time(),
-                        error=str(error) if isinstance(error, ValueError) else "位置校正失败，原候选保留；未调用生图")
-    finally:
-        with jobs.LOCK:
-            write_json(out / "status.json", snapshot)
-            jobs.ACTIVE.discard(job_key(out))
 
 
 @router.post("/documents/{identifier}/local/candidates/{cid}/refine-edge")
@@ -760,7 +714,8 @@ def apply(identifier: str, payload: ApplyRequest):
     with jobs.LOCK:
         state = read_state(identifier)
         check_revision(state, payload.expected_revision)
-        candidate = status_at(asset(identifier, "candidates", payload.candidate_id))
+        out = asset(identifier, "candidates", payload.candidate_id)
+        candidate = restore_alignment_candidate(identifier, out, status_at(out))
         if candidate["status"] != "succeeded":
             raise HTTPException(409, "该候选未通过校验，不能应用")
         validate_snapshot(identifier, candidate, state)

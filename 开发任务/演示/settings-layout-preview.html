@@ -364,7 +364,7 @@
   const byId = Object.fromEntries(all.map(s => [s.id,s]));
   const common = ['close','quickSave','prompt','spacing'];
   const stored = window.openai?.widgetState;
-  const state = {values:Object.fromEntries(all.filter(s=>s.value!==undefined).map(s=>[s.id,s.value])),quickDir:'E:\\时颖作品\\快捷保存',category:'keys',query:'',keyQuery:'',keyCategory:'全部功能',page:1,expanded:{},focusReveal:'',scanned:false,previewed:false,cleaned:false};
+  const state = {values:Object.fromEntries(all.filter(s=>s.value!==undefined).map(s=>[s.id,s.value])),quickDir:'E:\\时颖作品\\快捷保存',category:'keys',query:'',keyQuery:'',keyCategory:'全部功能',page:1,expanded:{topaz:true},focusReveal:'',scanned:false,previewed:false,cleaned:false};
   function restore(saved){
     const data=saved?.privateContent;
     if(!data||data.version!==1)return;

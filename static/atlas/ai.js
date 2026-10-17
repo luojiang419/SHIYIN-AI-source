@@ -404,9 +404,12 @@
   ['styleInput','poseSelect','backgroundSelect','protectInput'].forEach(id=>$('#'+id).addEventListener('change',()=>{try{readPolicy();window.atlasHistory?.record('修改槽位策略');}catch(e){message(e.message);}}));
   function save(){
     readPolicy();
+    const identifier=doc.document_id;
     const payloadSlots=slots.map(s=>({slot_id:'SLOT_'+s.id,name:s.name,kind:s.ai?.kind||s.meta||'scene',bbox:[s.x,s.y,s.w,s.h],z_index:s.z,style:s.ai?.style||'保持原位设计效果',pose:s.ai?.pose||'reference',background:s.ai?.background||'template_design',protected_boxes:s.ai?.protected_boxes||[],confidence:s.ai?.confidence??1}));
     saveChain=saveChain.catch(()=>{}).then(async()=>{
+      if(doc?.document_id!==identifier)throw Error('设计图已切换，请在对应设计图继续操作');
       const saved=await api('/documents/'+doc.document_id,json('PUT',{document_id:doc.document_id,name:doc.name,version:doc.version,width:doc.width,height:doc.height,slots:payloadSlots,reviewed:true,reference_bindings:Object.fromEntries(Object.entries(state.files).filter(([i,f])=>slots[Number(i)]&&uploaded.has(f)).map(([i,f])=>["SLOT_"+slots[Number(i)].id,uploaded.get(f).reference_id]))}));
+      if(doc?.document_id!==identifier)return saved;
       doc=saved;localStorage.setItem('atlas-ai-document',doc.document_id);
       if(saved.local_revision!==undefined&&window.atlasLocalEditor?.getState()?.revision!==saved.local_revision)await window.atlasLocalEditor?.reload();
       return saved;
@@ -423,7 +426,7 @@
     try{await save();message(`SLOT_${removed.id} 已删除并保存`);}catch(error){message(`SLOT_${removed.id} 已删除，但保存失败：${error.message}`);}
   }
   document.addEventListener('slot-delete',e=>deleteSlot(e.detail.index));
-  $('#bindCutBtn').addEventListener('click',()=>{policyToUI();});
+  $('#bindCutBtn').addEventListener('click',async()=>{policyToUI();try{await persistCurrentTab();}catch(error){message(`标定框保存失败：${error.message}`);}});
 
   async function uploadDesignFiles(files){
     const images=Array.from(files||[]).filter(supportedImage);
@@ -644,7 +647,7 @@
     getDocuments:()=>documentTabs.map(item=>({...item})),
     openDocument:async identifier=>{await switchDocument(identifier);if(doc?.document_id!==identifier)throw Error('无法切换到该结果的原设计，请结束当前操作后重试');},
     selectedSlotId:()=>slots[state.selected]?'SLOT_'+slots[state.selected].id:'',
-    saveDocument:async()=>{if(!doc)throw Error('请先打开设计图');await persistCurrentTab();return structuredClone(doc);},
+    saveDocument:async()=>{if(!doc)throw Error('请先打开设计图');const identifier=doc.document_id;await persistCurrentTab();if(doc?.document_id!==identifier)throw Error('设计图已切换，请在对应设计图继续操作');return structuredClone(doc);},
     generationSettings:()=>loadGenerationSettings(),
     generationOptions:()=>generationCapabilities.generation_options||[],
     notify:message,

@@ -44,7 +44,7 @@
     render();if(maskVisible&&!painting)loadMask().catch(fail);
   }
   function enqueue(task,id=documentId){
-    const result=chain.catch(()=>{}).then(async()=>{if(host.getDocument()?.document_id!==id)throw Error('设计图已切换，请在对应设计图继续操作');return task(id);});
+    const result=chain.catch(()=>{}).then(async()=>{if(host.getDocument()?.document_id!==id)throw Error('设计图已切换，请在对应设计图继续操作');await host.saveDocument();if(host.getDocument()?.document_id!==id)throw Error('设计图已切换，请在对应设计图继续操作');return task(id);});
     chain=result;result.catch(fail);return result;
   }
   function accept(id,value){editor.acceptState(id,value);if(id===documentId)local=value;}
@@ -67,7 +67,7 @@
     const groups=[];let current=[],refs=0;for(const s of slots){const sid='SLOT_'+s.id,d=local?.drafts?.[sid],count=d?.references?.length||(state.files[slots.indexOf(s)]?1:0);if(!count&&!d?.prompt?.trim())continue;if(current.length&&(current.length===6||refs+count>6)){groups.push({ids:current,refs});current=[];refs=0;}current.push(s.id);refs+=count;}if(current.length)groups.push({ids:current,refs});
     q('#atlasPlan').innerHTML=groups.map((g,i)=>`<span>请求 ${i+1}：${g.ids.join(' / ')} <small>· ${g.refs} 参考</small></span>`).join('')||'填写修改要求或上传替换参考图后生成';
   }
-  async function applyCandidates(ids){await enqueue(async id=>{await host.saveDocument();const value=await api(id,'/layers/apply','POST',{expected_revision:editor.getState().revision,candidate_ids:ids});accept(id,value);note('已应用选定图层；原图与蒙版外像素保持不变。');});}
+  async function applyCandidates(ids){await enqueue(async id=>{const value=await api(id,'/layers/apply','POST',{expected_revision:editor.getState().revision,candidate_ids:ids});accept(id,value);note('已应用选定图层；原图与蒙版外像素保持不变。');});}
   q('#atlasLayers').addEventListener('click',e=>{const item=e.target.closest('article');if(!item)return;const c=config(item.dataset.id),action=e.target.closest('[data-action]')?.dataset.action;if(!c)return;
     if(!action&&!e.target.closest('input,button')){const index=slots.findIndex(s=>'SLOT_'+s.id===c.slot_id);if(index>=0)focusSlotFromCard(index);return;}
     if(action==='eye'){c.visible=!c.visible;render();saveConfig();}
@@ -84,7 +84,7 @@
   q('#atlasHideAll').onclick=()=>{const visible=configs.some(c=>c.visible);configs.forEach(c=>c.visible=!visible);q('#atlasHideAll').textContent=visible?'全部显示':'全部隐藏';render();saveConfig();};
   q('#atlasGenerate').onclick=async()=>{const id=documentId;try{await chain;if(documentId!==id)throw Error('设计图已切换，请在对应设计图生成');await host.runBatch({concurrency:Number(q('#atlasConcurrency').value)});}catch(error){fail(error);}};
   q('#atlasCancel').onclick=()=>host.cancelBatch().catch(fail);
-  q('#atlasExport').onclick=()=>enqueue(async id=>{await host.saveDocument();await editor.flushAll();const value=await api(id,'');accept(id,value);const a=document.createElement('a');a.href=value.export_url;a.download='atlas-layers.png';a.click();}).catch(()=>{});
+  q('#atlasExport').onclick=()=>enqueue(async id=>{await editor.flushAll();const value=await api(id,'');accept(id,value);const a=document.createElement('a');a.href=value.export_url;a.download='atlas-layers.png';a.click();}).catch(()=>{});
   async function decode(url){const picture=new Image();picture.src=url;await picture.decode();return picture;}
   async function loadMask(){
     const c=config(selected),slot=slots.find(s=>'SLOT_'+s.id===selected);if(!c||!slot)return;const token=++maskEpoch,id=documentId;

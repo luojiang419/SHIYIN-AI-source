@@ -87,7 +87,7 @@
   // 卡片与画布选择共用聚焦视图，避免先瞬移再缓动。
   focusSlotFromCard=function(index){const slot=slots[index];if(!slot)return;if(state.cutMode)setCutMode(false);if(state.clean||art.classList.contains('clean')){state.clean=false;art.classList.remove('clean');q('#cleanBtn').classList.remove('active');q('#canvasNote').style.display='block';}if(!state.showLabels){state.showLabels=true;q('#labelBtn').classList.add('active');}select(index,false);fitSlotFromCard(index);};
   area.addEventListener('wheel',e=>{if(!e.target.closest('.atlas-layers-dock,.atlas-queue-dock,.atlas-queue-preview'))stopViewMotion();},true);
-  document.addEventListener('pointerdown',e=>{const hot=e.target.closest('.hotspot');if(hot&&!e.target.closest('button,.resize-handle')){focusPointer={index:Number(hot.dataset.index),x:e.clientX,y:e.clientY,moved:false};enableVisualFocus();}else focusPointer=null;if(!focusExiting&&e.target.closest('#canvasArea')&&!e.target.closest('.atlas-layers-dock,.atlas-queue-dock,.atlas-queue-preview'))stopViewMotion();},true);
+  document.addEventListener('pointerdown',e=>{const hot=e.target.closest('.hotspot');if(hot&&e.button===0&&!isCanvasPanGesture(e)&&!state.cutMode&&!e.target.closest('button,.resize-handle')){focusPointer={index:Number(hot.dataset.index),x:e.clientX,y:e.clientY,moved:false};enableVisualFocus();}else focusPointer=null;if(!focusExiting&&e.target.closest('#canvasArea')&&!e.target.closest('.atlas-layers-dock,.atlas-queue-dock,.atlas-queue-preview'))stopViewMotion();},true);
   document.addEventListener('pointermove',e=>{if(focusPointer&&Math.hypot(e.clientX-focusPointer.x,e.clientY-focusPointer.y)>4)focusPointer.moved=true;},true);
   // 原画布在pointerup重建标定节点，不能依赖旧节点之后还会发出click。
   document.addEventListener('pointerup',()=>{const point=focusPointer;focusPointer=null;if(point&&!point.moved)requestAnimationFrame(()=>fitSlotFromCard(point.index));},true);
@@ -145,7 +145,7 @@
   window.AtlasVersionViewer.create({area,preview:queuePreview,list:queueDock.querySelector('.atlas-queue-list'),beforeOpen:stopViewMotion});
   // 点击可操作控件和面板内容不属于空白点击，避免打断编辑。
   const isBlankTarget=target=>!target.closest('#atlasSharedSidebar,.modal,#atlasLocalPanel,button,a,input,select,textarea,label,summary,[role="button"],[contenteditable="true"],.slot-card,.hotspot');
-  document.addEventListener('pointerdown',e=>{blankPointer=e.button===0&&isBlankTarget(e.target)?{x:e.clientX,y:e.clientY,moved:false}:null;},true);
+  document.addEventListener('pointerdown',e=>{blankPointer=e.button===0&&!isCanvasPanGesture(e)&&!state.cutMode&&isBlankTarget(e.target)?{x:e.clientX,y:e.clientY,moved:false}:null;},true);
   document.addEventListener('pointermove',e=>{if(blankPointer&&Math.hypot(e.clientX-blankPointer.x,e.clientY-blankPointer.y)>4){blankPointer.moved=true;if(focusExiting&&viewMotion&&state.panning){state.panStart.panX=state.panX;state.panStart.panY=state.panY;stopViewMotion();}}},true);
   document.addEventListener('click',e=>{const point=blankPointer;blankPointer=null;if(point&&!point.moved&&!ds.paint&&!state.cutMode&&isBlankTarget(e.target)){exitVisualFocus();}});
   document.addEventListener('pointercancel',()=>{blankPointer=null;},true);

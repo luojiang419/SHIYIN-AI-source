@@ -429,6 +429,13 @@
     }catch(error){message('删除标定失败：'+error.message);throw error;}finally{deletingSlot=false;}
   }
   document.addEventListener('slot-delete',e=>deleteSlot(e.detail.index).catch(()=>{}));
+  document.addEventListener('keydown',event=>{
+    if(event.key!=='Delete'||event.defaultPrevented||event.isComposing||event.keyCode===229||event.repeat||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+    if(!doc||deletingSlot||!slots[state.selected]||state.dragStart||state.slotDrag||state.panning||state.draftCut)return;
+    if(event.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')||document.querySelector('.modal.show,dialog[open]'))return;
+    if(document.body.matches('.gallery-mode,.review-mode')||$('#canvasArea').classList.contains('atlas-version-mode'))return;
+    event.preventDefault();event.stopImmediatePropagation();deleteSlot(state.selected).catch(()=>{});
+  },true);
 
   function acceptLocalDocument(data){
     const retainedSlotFiles=new Map();

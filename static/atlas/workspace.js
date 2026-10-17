@@ -150,5 +150,5 @@
   document.addEventListener('atlas-document-changed',()=>{editorManual=false;editorSlot='';clearVisualFocus();});
   document.addEventListener('slot-selected',()=>{const sid=slots[state.selected]?.id;if(sid!==editorSlot){editorSlot=sid;editorManual=false;}placeEditorBelow();});
   window.addEventListener('resize',stopViewMotion);
-  window.AtlasWorkspace={showLayers:open,show:view=>setSidebar(view),exitFocus:exitVisualFocus,stopMotion:stopViewMotion};
+  window.AtlasWorkspace={showComposite:(fit=true)=>{if(queuePreview.classList.contains('show'))queuePreview.querySelector('.atlas-queue-close').click();if(fit){clearVisualFocus();window.atlasLocalEditor?.close();fitView(false);}},showLayers:open,show:view=>setSidebar(view),exitFocus:exitVisualFocus,stopMotion:stopViewMotion};
 })();

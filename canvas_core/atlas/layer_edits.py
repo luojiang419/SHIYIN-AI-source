@@ -38,6 +38,25 @@ class ApplyMany(BaseModel):
     candidate_ids: list[str] = Field(min_length=1, max_length=99)
 
 
+class DeleteLayer(local.RevisionRequest):
+    expected_document_version: int = Field(ge=1)
+
+
+def activation_layers(state, candidates):
+    settings = copy.deepcopy(state.get("layers", {}))
+    order = max((item.get("order", 0) for item in settings.values()), default=-1)
+    for item in candidates:
+        sid = item["slot_id"]
+        bbox = list(item["bbox"])
+        config = settings.get(sid, {})
+        if config.get("bbox") != bbox:
+            config = {}
+        if sid not in state["active"]:
+            order += 1;config = {**config, "order": order}
+        settings[sid] = {"opacity": 100, "mask_kind": "candidate", **config, "visible": True, "bbox": bbox}
+    return settings
+
+
 def mask_path(identifier, mid):
     # asset 校验文档与12位ID，文件路径不接受前端任意字符串。
     return local.asset(identifier, "layer-masks", mid).with_suffix(".png")
@@ -119,13 +138,35 @@ def apply_many(identifier: str, payload: ApplyMany):
         state = local.read_state(identifier)
         local.check_revision(state, payload.expected_revision)
         active = dict(state["active"])
+        candidates = []
         for cid in payload.candidate_ids:
             item = local.status_at(local.asset(identifier, "candidates", cid))
             if item["status"] != "succeeded":
                 raise HTTPException(409, "候选尚未完成或未通过检查")
             local.validate_snapshot(identifier, item, state)
             active[item["slot_id"]] = cid
-        return local.commit_active(identifier, state, active, layers=state.get("layers", {}), force=not state.get("layered"))
+            candidates.append(item)
+        return local.commit_active(identifier, state, active, layers=activation_layers(state, candidates), force=not state.get("layered"))
+
+
+@router.post("/documents/{identifier}/local/layers/{sid}/delete")
+def delete_layer(identifier: str, sid: str, payload: DeleteLayer):
+    with jobs.LOCK:
+        state = local.read_state(identifier)
+        local.check_revision(state, payload.expected_revision)
+        document = jobs.get_document(identifier)
+        if document.version != payload.expected_document_version:
+            raise HTTPException(409, "标定文档已被修改，请刷新后再删除")
+        slot = local.slot_for(identifier, sid)
+        updated = document.model_copy(deep=True)
+        updated.slots = [item for item in updated.slots if item.slot_id != sid]
+        updated.reference_bindings.pop(sid, None)
+        working = copy.deepcopy(state)
+        working.setdefault("removed_slots", {})[sid] = {"slot": slot.model_dump(mode="json"),
+            "index": document.slots.index(slot), "binding": document.reference_bindings.get(sid)}
+        active = {key: value for key, value in state["active"].items() if key != sid}
+        settings = {key: value for key, value in state.get("layers", {}).items() if key != sid}
+        return local.commit_document_change(identifier, state, updated, working, active, layers=settings)
 
 
 def read_image(image):

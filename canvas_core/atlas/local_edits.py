@@ -21,6 +21,7 @@ from .submission import pad_for_model, restore_canvas, write_json
 
 router = APIRouter()
 MODEL_INSTALL = {"status": "idle"}
+DOCUMENT_CHANGES = set()
 
 
 class Draft(BaseModel):
@@ -82,6 +83,7 @@ def slot_for(identifier: str, sid: str):
 
 
 def read_state(identifier: str) -> dict:
+    recover_document_change(identifier)
     path = root(identifier) / "state.json"
     if path.exists():
         value = jobs.read(path)
@@ -90,6 +92,21 @@ def read_state(identifier: str) -> dict:
         return value
     return {"schema": 1, "source_id": jobs.source_image_id(source_path(identifier)), "revision": 0,
             "drafts": {}, "active": {}, "history": [{}], "history_index": 0}
+
+
+def recover_document_change(identifier):
+    folder = jobs.folder("documents", identifier)
+    if str((folder / "local").resolve()) in DOCUMENT_CHANGES:
+        return
+    journal = folder / "local/document-change.json"
+    if journal.exists():
+        transaction = jobs.read(journal)
+        path = folder / "local/state.json"
+        saved = jobs.read(path) if path.exists() else {}
+        if saved.get("document_transaction") != transaction["id"]:
+            write_json(folder / "document.json", transaction["document"])
+            write_json(path, transaction["state"])
+        journal.unlink()
 
 
 def store(identifier: str, value: dict):
@@ -156,6 +173,7 @@ def public_state(identifier: str, value: dict | None = None) -> dict:
     value["can_redo"] = value["history_index"] < len(value["history"]) - 1
     value.pop("history", None)
     value.pop("history_index", None)
+    value.pop("document_transaction", None)
     value["output_url"] = jobs.url(root(identifier) / f"composite-{value['revision']}.png") if value["active"] else jobs.url(source_path(identifier))
     value["export_url"] = f"/api/atlas/documents/{identifier}/local/export?revision={value['revision']}"
     return value
@@ -196,6 +214,9 @@ def validate_document_update(current, updated):
         return
     state = jobs.read(path)
     new = {s.slot_id: s for s in updated.slots}
+    existing = {s.slot_id for s in current.slots}
+    if any(sid not in existing and sid in state.get("removed_slots", {}) for sid in new):
+        raise HTTPException(409, "该标定编号保留用于撤销删除，请使用新编号")
     for old in current.slots:
         changed = old.slot_id not in new or (old.bbox != new[old.slot_id].bbox if state.get("layered") else signature(old) != signature(new[old.slot_id]))
         if old.slot_id in state["active"] and changed:
@@ -259,12 +280,40 @@ def commit_active(identifier, state, active, history=True, layers=None, force=Fa
     next_state["revision"] += 1
     next_state["qa"] = compose(identifier, next_state, root(identifier) / f"composite-{next_state['revision']}.png")
     if history:
-        snapshot = {"_active": copy.deepcopy(active), "_layers": copy.deepcopy(next_state.get("layers", {})), "_layered": next_state.get("layered", False)}
+        snapshot = {"_active": copy.deepcopy(active), "_layers": copy.deepcopy(next_state.get("layers", {})), "_layered": next_state.get("layered", False),
+                    "_removed_slots": copy.deepcopy(next_state.get("removed_slots", {}))}
         history_values = next_state["history"][:next_state["history_index"]+1] + [snapshot]
         next_state["history"] = history_values[-100:]
         next_state["history_index"] = len(next_state["history"]) - 1
     store(identifier, next_state)
     return public_state(identifier, next_state)
+
+
+def commit_document_change(identifier, before, document, state, active, *, history=True, layers=None):
+    """标定和活动补丁一起提交；失败回滚，未完成的写入由下次读取恢复。"""
+    current = jobs.get_document(identifier)
+    folder = root(identifier)
+    folder.mkdir(parents=True, exist_ok=True)
+    journal = folder / "document-change.json"
+    token = uuid.uuid4().hex
+    transaction_key = str(folder.resolve())
+    DOCUMENT_CHANGES.add(transaction_key)
+    try:
+        write_json(journal, {"id": token, "document": current.model_dump(mode="json"), "state": before})
+        updated = document.model_copy(update={"version": current.version + 1})
+        write_json(jobs.folder("documents", identifier) / "document.json", updated.model_dump(mode="json"))
+        working = copy.deepcopy(state);working["document_transaction"] = token
+        result = commit_active(identifier, working, active, history=history, layers=layers, force=True)
+        journal.unlink()
+        result["document"] = jobs.document_result(updated)
+        return result
+    except Exception:
+        write_json(jobs.folder("documents", identifier) / "document.json", current.model_dump(mode="json"))
+        store(identifier, before)
+        journal.unlink(missing_ok=True)
+        raise
+    finally:
+        DOCUMENT_CHANGES.discard(transaction_key)
 
 
 @router.get("/local/capabilities")
@@ -595,7 +644,9 @@ def apply(identifier: str, payload: ApplyRequest):
         if candidate["status"] != "succeeded":
             raise HTTPException(409, "该候选未通过校验，不能应用")
         validate_snapshot(identifier, candidate, state)
-        return commit_active(identifier, state, {**state["active"], candidate["slot_id"]: payload.candidate_id}, layers=state.get("layers", {}) if candidate.get("batch_snapshot") else None)
+        from .layer_edits import activation_layers
+        return commit_active(identifier, state, {**state["active"], candidate["slot_id"]: payload.candidate_id},
+                             layers=activation_layers(state, [candidate]), force=not state.get("layered"))
 
 
 @router.post("/documents/{identifier}/local/revert/{sid}")
@@ -619,18 +670,40 @@ def history(identifier: str, direction: Literal["undo", "redo"], payload: Revisi
         index = state["history_index"] + (-1 if direction == "undo" else 1)
         if not 0 <= index < len(state["history"]):
             return public_state(identifier, state)
+        before = copy.deepcopy(state)
         state["history_index"] = index
         # 删除或移动过的槽位不能通过撤销重新套用旧位置补丁。
         snapshot = state["history"][index]
         active = snapshot.get("_active", snapshot)
         state["layers"] = copy.deepcopy(snapshot.get("_layers", {}))
         state["layered"] = snapshot.get("_layered", False)
+        current = jobs.get_document(identifier)
+        document = current.model_copy(deep=True)
+        removed = state.get("removed_slots", {})
+        target_removed = copy.deepcopy(snapshot.get("_removed_slots", {}))
+        for sid in removed.keys() - target_removed.keys():
+            item = removed[sid]
+            if any(slot.slot_id == sid for slot in document.slots):
+                raise HTTPException(409, "历史标定编号已被占用，未恢复旧图层")
+            from .edit_contracts import EditSlot
+            document.slots.insert(min(item["index"], len(document.slots)), EditSlot.model_validate(item["slot"]))
+            if item.get("binding"):
+                document.reference_bindings[sid] = item["binding"]
+        for sid in target_removed.keys() - removed.keys():
+            slot = next((slot for slot in document.slots if slot.slot_id == sid), None)
+            if slot is None or slot.model_dump(mode="json") != target_removed[sid]["slot"]:
+                raise HTTPException(409, "标定已经修改，未重做删除")
+            document.slots = [slot for slot in document.slots if slot.slot_id != sid]
+            document.reference_bindings.pop(sid, None)
+        state["removed_slots"] = target_removed
         for sid, cid in active.items():
             candidate = status_at(asset(identifier, "candidates", cid))
-            current = slot_for(identifier, sid)
-            changed = list(current.bbox) != list(candidate.get("bbox", candidate["context"])) if state.get("layered") else signature(current) != candidate["slot_signature"]
+            slot = next((slot for slot in document.slots if slot.slot_id == sid), None)
+            changed = slot is None or (list(slot.bbox) != list(candidate.get("bbox", candidate["context"])) if state.get("layered") else signature(slot) != candidate["slot_signature"])
             if changed:
                 raise HTTPException(409, "历史补丁的标定框已变化，无法恢复")
+        if document.model_dump() != current.model_dump():
+            return commit_document_change(identifier, before, document, state, copy.deepcopy(active), history=False)
         return commit_active(identifier, state, copy.deepcopy(active), history=False)
 
 

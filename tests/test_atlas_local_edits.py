@@ -249,7 +249,7 @@ class LocalEditsTests(unittest.TestCase):
         self.assertTrue(stale['stale'])
         self.request('/apply',{'candidate_id':candidate['id'],'expected_revision':0},status=409)
 
-    def test_overlapping_effective_masks_are_rejected_without_mutation(self):
+    def test_single_region_apply_composites_overlapping_masks(self):
         document=self.document.model_copy(deep=True)
         document.slots[1].bbox=(22,18,28,36)
         write_json(jobs.folder('documents',self.identifier)/'document.json',document.model_dump(mode='json'))
@@ -257,9 +257,11 @@ class LocalEditsTests(unittest.TestCase):
         second=self.candidate('SLOT_02')
         state=self.apply(first,0)
         before=np.asarray(self.exported(state['revision']))
-        self.request('/apply',{'candidate_id':second['id'],'expected_revision':state['revision']},status=409)
-        np.testing.assert_array_equal(before,np.asarray(self.exported(state['revision'])))
-        self.assertEqual(self.request('',method='GET')['active'],state['active'])
+        state=self.apply(second,state['revision'])
+        self.assertEqual(state['active'],{'SLOT_01':first['id'],'SLOT_02':second['id']})
+        self.assertTrue(state['layered']);self.assertEqual(state['qa']['changed_outside'],0)
+        alpha=np.asarray(Image.open(local.asset(self.identifier,'candidates',second['id'])/'alpha.png'))>0
+        np.testing.assert_array_equal(before[~alpha],np.asarray(self.exported(state['revision']))[~alpha])
 
     def test_source_pixel_change_rejects_old_patch_state(self):
         candidate=self.candidate();self.apply(candidate,0)

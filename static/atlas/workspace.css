@@ -6,7 +6,7 @@
 .atlas-layer-list{display:grid;align-content:start;gap:5px;padding:8px}
 .atlas-edit-layer{min-width:0;padding:6px;border:1px solid transparent;border-radius:9px}
 .atlas-edit-layer:hover,.atlas-edit-layer:focus-visible,.atlas-edit-layer.selected{border-color:var(--sy-line-strong);background:var(--sy-control);outline:0}
-.atlas-edit-layer .layer-row{display:grid;grid-template-columns:42px minmax(0,1fr) 22px;gap:8px}
+.atlas-edit-layer .layer-row{display:grid;grid-template-columns:22px 42px minmax(0,1fr) 22px;gap:6px}
 .atlas-edit-layer .layer-thumb{position:relative;width:42px;height:50px;display:grid;place-items:center;overflow:hidden;border-radius:6px;background:var(--sy-control)}
 .atlas-edit-layer .layer-thumb img{width:100%;height:100%;border:0;border-radius:0;object-fit:cover}
 .atlas-edit-layer .layer-number{color:var(--sy-muted);font:750 12px/1 system-ui}
@@ -40,3 +40,6 @@
 /* 退出聚焦与返回镜头共用580ms贝塞尔缓动。 */#atlasLocalPanel.atlas-region-editor{opacity:1;transform:translateY(0);transition:opacity 580ms cubic-bezier(.22,1,.36,1),transform 580ms cubic-bezier(.22,1,.36,1)}#atlasLocalPanel.atlas-region-editor.atlas-focus-exiting{opacity:0;transform:translateY(8px);pointer-events:none}@media(prefers-reduced-motion:reduce){#atlasLocalPanel.atlas-region-editor{transition-duration:0ms}}
 
 .atlas-layers-panel .layer-number{display:grid;place-items:center;width:36px;height:40px;font-size:12px;background:var(--sy-control);border-radius:5px}.atlas-layers-panel .layer-edit{flex-wrap:wrap}.atlas-layers-panel #atlasLayerNotice:empty{display:none}
+
+/* 每框的效果独立叠加，小眼睛始终位于卡片最左侧。 */
+.atlas-edit-layer .eye svg{display:block;width:18px;height:18px}.atlas-edit-layer .eye[aria-pressed=false]{opacity:.45}.atlas-edit-layer .layer-delete{width:22px;height:26px;padding:0;border-color:transparent;background:transparent;font-size:17px}.atlas-edit-layer .layer-delete:hover{border-color:var(--sy-line-strong);background:var(--sy-control)}.atlas-layer-actions{flex-wrap:wrap}.atlas-layer-actions button{white-space:nowrap}.atlas-layer-actions #atlasShowComposite{flex-basis:100%;order:1}

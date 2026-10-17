@@ -2,6 +2,8 @@
 import io
 import threading
 import time
+import copy
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -30,6 +32,71 @@ class BatchLayerTests(fixture.LocalEditsTests):
         response=self.client.post(self.base+'/layers/'+sid+'/import',files={'image':('result.png',data.getvalue(),'image/png')},data={'expected_revision':self.request('',method='GET')['revision']})
         self.assertEqual(response.status_code,200,response.text)
         return response.json()
+
+    def delete_layer(self,sid,revision):
+        document=self.client.get('/api/atlas/documents/'+self.identifier).json()
+        return self.request('/layers/'+sid+'/delete',{'expected_revision':revision,'expected_document_version':document['version']})
+
+    def test_delete_empty_annotation_and_undo_redo_preserves_other_slots(self):
+        state=self.delete_layer('SLOT_02',0)
+        self.assertEqual([s['slot_id'] for s in state['document']['slots']],['SLOT_01'])
+        self.assertTrue(state['can_undo']);self.assertIn('SLOT_02',state['removed_slots'])
+        document=state['document'];document['slots'].append(EditSlot(slot_id='SLOT_03',name='新增第三框',bbox=(60,1,10,8)).model_dump(mode='json'))
+        self.client.put('/api/atlas/documents/'+self.identifier,json=document).raise_for_status()
+        state=self.request('/history/undo',{'expected_revision':state['revision']})
+        self.assertEqual([s['slot_id'] for s in state['document']['slots']],['SLOT_01','SLOT_02','SLOT_03'])
+        state=self.request('/history/redo',{'expected_revision':state['revision']})
+        self.assertEqual([s['slot_id'] for s in state['document']['slots']],['SLOT_01','SLOT_03'])
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])),np.asarray(self.original))
+
+    def test_single_apply_overlap_stack_eye_mask_and_delete_restore_pixels(self):
+        self.document.slots[1].bbox=(22,18,28,36)
+        write_json(jobs.folder('documents',self.identifier)/'document.json',self.document.model_dump(mode='json'))
+        lower=self.upload('SLOT_02','blue');upper=self.upload('SLOT_01','red')
+        state=self.apply(lower,0);state=self.apply(upper,state['revision'])
+        self.assertGreater(state['layers']['SLOT_01']['order'],state['layers']['SLOT_02']['order'])
+        self.assertEqual(self.exported(state['revision']).getpixel((24,20)),(255,0,0))
+        state=self.request('/layers',{'expected_revision':state['revision'],'layers':[{'slot_id':'SLOT_02'},{'slot_id':'SLOT_01','visible':False}]},'PUT')
+        self.assertEqual(self.exported(state['revision']).getpixel((24,20)),(0,0,255))
+        state=self.request('/layers',{'expected_revision':state['revision'],'layers':[{'slot_id':'SLOT_02'},{'slot_id':'SLOT_01','opacity':50}]},'PUT')
+        self.assertEqual(self.exported(state['revision']).getpixel((24,20)),(128,0,127))
+        before=np.asarray(self.exported(state['revision']))
+        state=self.delete_layer('SLOT_01',state['revision'])
+        self.assertNotIn('SLOT_01',state['active']);self.assertEqual(self.exported(state['revision']).getpixel((24,20)),(0,0,255))
+        state=self.request('/history/undo',{'expected_revision':state['revision']})
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])),before)
+        self.assertEqual(state['layers']['SLOT_01']['opacity'],50)
+        state=self.request('/history/redo',{'expected_revision':state['revision']})
+        self.assertEqual(self.exported(state['revision']).getpixel((24,20)),(0,0,255))
+
+    def test_delete_rolls_back_document_and_state_when_composition_fails(self):
+        candidate=self.upload('SLOT_01','red');state=self.apply(candidate,0)
+        before=jobs.get_document(self.identifier).model_dump(mode='json');saved=copy.deepcopy(layers.local.read_state(self.identifier))
+        with patch.object(layers.local,'compose',side_effect=RuntimeError('isolated disk failure')):
+            with self.assertRaisesRegex(RuntimeError,'isolated disk failure'):self.delete_layer('SLOT_01',state['revision'])
+        self.assertEqual(jobs.get_document(self.identifier).model_dump(mode='json'),before)
+        self.assertEqual(layers.local.read_state(self.identifier),saved)
+        self.assertFalse((layers.local.root(self.identifier)/'document-change.json').exists())
+
+    def test_interrupted_document_transaction_recovers_before_any_document_read(self):
+        before=jobs.get_document(self.identifier);state=layers.local.read_state(self.identifier)
+        folder=layers.local.root(self.identifier);folder.mkdir(parents=True,exist_ok=True)
+        journal=folder/'document-change.json'
+        write_json(journal,{'id':'pending-test','document':before.model_dump(mode='json'),'state':state})
+        changed=before.model_copy(deep=True);changed.slots.pop();write_json(jobs.folder('documents',self.identifier)/'document.json',changed.model_dump(mode='json'))
+        self.assertEqual(jobs.get_document(self.identifier),before)
+        self.assertFalse(journal.exists())
+        deleted=self.delete_layer('SLOT_02',0);committed=layers.local.read_state(self.identifier)
+        write_json(journal,{'id':committed['document_transaction'],'document':before.model_dump(mode='json'),'state':state})
+        self.assertEqual([s.slot_id for s in jobs.get_document(self.identifier).slots],['SLOT_01'])
+        self.assertFalse(journal.exists());self.assertEqual(layers.local.read_state(self.identifier)['revision'],deleted['revision'])
+
+    def test_deleted_slot_number_cannot_be_reused_and_stale_delete_is_rejected(self):
+        self.request('/layers/SLOT_02/delete',{'expected_revision':0,'expected_document_version':999},status=409)
+        state=self.delete_layer('SLOT_02',0);document=state['document']
+        document['slots'].append(self.document.slots[1].model_dump(mode='json'))
+        self.assertEqual(self.client.put('/api/atlas/documents/'+self.identifier,json=document).status_code,409)
+        self.assertEqual(self.request('',method='GET')['revision'],state['revision'])
 
     def poll_batch(self, jid):
         for _ in range(300):

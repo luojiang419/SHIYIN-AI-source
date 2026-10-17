@@ -2,6 +2,7 @@
   'use strict';
   let doc=null, currentJob=null, analysis=null, busy=false, tabsBusy=false;
   let saveChain=Promise.resolve();
+  let documentHydration=Promise.resolve(),deletingSlot=false;
   const uploaded=new WeakMap();
   const tabsKey='atlas-ai-document-tabs-v1';
   const canvasHint=$('#canvasArea .view-hint').textContent;
@@ -322,13 +323,16 @@
   function cacheCurrent(){if(doc)tabRuntime.set(doc.document_id,{files:state.files,urls:state.urls,selected:state.selected,slots:structuredClone(slots)});}
   async function hydrateReferences(data){
     for(const [sid,rid] of Object.entries(data.reference_bindings||{})){
+      if(doc?.document_id!==data.document_id)return;
       const index=slots.findIndex(slot=>'SLOT_'+slot.id===sid);if(index<0)continue;
-      try{const ref=await api('/references/'+rid);const response=await fetch(ref.url);if(!response.ok)continue;const file=new File([await response.blob()],sid+'-reference.png',{type:'image/png'});uploaded.set(file,ref);state.files[index]=file;state.urls[index]=URL.createObjectURL(file);}catch{}
+      if(state.files[index]&&uploaded.get(state.files[index])?.reference_id===rid)continue;
+      try{const ref=await api('/references/'+rid);const response=await fetch(ref.url);if(!response.ok)continue;const blob=await response.blob();if(doc?.document_id!==data.document_id)return;const live=slots.findIndex(slot=>'SLOT_'+slot.id===sid);if(live<0)continue;const file=new File([blob],sid+'-reference.png',{type:'image/png'});uploaded.set(file,ref);state.files[live]=file;state.urls[live]=URL.createObjectURL(file);}catch{}
     }
     build();window.atlasHistory?.syncBaseline();
   }
   async function persistCurrentTab(){
     if(!doc)return;
+    await documentHydration;
     for(const file of Object.values(state.files)){
       if(uploaded.has(file))continue;
       const body=new FormData();body.append('image',file);
@@ -417,15 +421,25 @@
     return saveChain;
   }
   async function deleteSlot(i){
-    if(slots[i]&&window.atlasLocalEditor?.isApplied('SLOT_'+slots[i].id)){message('该区域已有局部补丁，请先恢复此处原图再删除');return;}
-    if(!slots[i])return;
-    const removed=slots[i],old=slots.map((s,j)=>({s,file:state.files[j],url:state.urls[j]}));
-    if(state.urls[i])URL.revokeObjectURL(state.urls[i]);old.splice(i,1);slots.length=0;state.files={};state.urls={};
-    old.forEach((item,j)=>{slots.push(item.s);if(item.file){state.files[j]=item.file;state.urls[j]=item.url;}});
-    state.selected=Math.min(i,Math.max(0,slots.length-1));build();policyToUI();window.atlasHistory?.record('删除槽位');
-    try{await save();message(`SLOT_${removed.id} 已删除并保存`);}catch(error){message(`SLOT_${removed.id} 已删除，但保存失败：${error.message}`);}
+    if(!slots[i]||deletingSlot)return;
+    const sid='SLOT_'+slots[i].id,identifier=doc.document_id;deletingSlot=true;
+    try{await window.atlasLocalEditor.flushAll();await persistCurrentTab();if(doc?.document_id!==identifier)throw Error('设计图已切换');
+      const value=await api('/documents/'+identifier+'/local/layers/'+sid+'/delete',json('POST',{expected_revision:window.atlasLocalEditor.getState()?.revision||0,expected_document_version:doc.version}));
+      window.atlasLocalEditor.acceptState(identifier,value);message(sid+' 已删除，对应效果已移除；可撤销恢复。');
+    }catch(error){message('删除标定失败：'+error.message);throw error;}finally{deletingSlot=false;}
   }
-  document.addEventListener('slot-delete',e=>deleteSlot(e.detail.index));
+  document.addEventListener('slot-delete',e=>deleteSlot(e.detail.index).catch(()=>{}));
+
+  function acceptLocalDocument(data){
+    const retainedSlotFiles=new Map();
+    if(data.document_id!==doc?.document_id)return;
+    const oldUrls=new Map(slots.map((slot,index)=>['SLOT_'+slot.id,state.urls[index]]));slots.forEach((slot,index)=>{if(state.files[index])retainedSlotFiles.set(data.document_id+':SLOT_'+slot.id,{file:state.files[index]});});
+    const files={},urls={},selectedSid=slots[state.selected]?'SLOT_'+slots[state.selected].id:'';
+    data.slots.forEach((slot,index)=>{const item=retainedSlotFiles.get(data.document_id+':'+slot.slot_id);if(item&&uploaded.get(item.file)?.reference_id===data.reference_bindings?.[slot.slot_id]){files[index]=item.file;urls[index]=oldUrls.get(slot.slot_id)||URL.createObjectURL(item.file);}});
+    const selected=Math.max(0,data.slots.findIndex(slot=>slot.slot_id===selectedSid));
+    for(const url of oldUrls.values())if(url&&!Object.values(urls).includes(url))URL.revokeObjectURL(url);setDocument(data,false,{files,urls,selected});cacheCurrent();
+    documentHydration=hydrateReferences(data).then(cacheCurrent);
+  }
   $('#bindCutBtn').addEventListener('click',async()=>{policyToUI();try{await persistCurrentTab();}catch(error){message(`标定框保存失败：${error.message}`);}});
 
   async function uploadDesignFiles(files){
@@ -648,6 +662,8 @@
     openDocument:async identifier=>{await switchDocument(identifier);if(doc?.document_id!==identifier)throw Error('无法切换到该结果的原设计，请结束当前操作后重试');},
     selectedSlotId:()=>slots[state.selected]?'SLOT_'+slots[state.selected].id:'',
     saveDocument:async()=>{if(!doc)throw Error('请先打开设计图');const identifier=doc.document_id;await persistCurrentTab();if(doc?.document_id!==identifier)throw Error('设计图已切换，请在对应设计图继续操作');return structuredClone(doc);},
+    acceptDocument:acceptLocalDocument,
+    deleteSlot:sid=>deleteSlot(slots.findIndex(s=>'SLOT_'+s.id===sid)),
     generationSettings:()=>loadGenerationSettings(),
     generationOptions:()=>generationCapabilities.generation_options||[],
     notify:message,

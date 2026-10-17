@@ -88,6 +88,8 @@ def document_result(document: EditDocument):
 
 
 def get_document(identifier):
+    from .local_edits import recover_document_change
+    recover_document_change(identifier)
     return EditDocument.model_validate(
         read(folder("documents", identifier) / "document.json")
     )

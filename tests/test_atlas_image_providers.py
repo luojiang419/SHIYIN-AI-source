@@ -98,6 +98,44 @@ class AtlasImageProvidersTests(unittest.TestCase):
             ai_provider.generate('test',[],'4:3',self.root/'override',{'provider_id':'mixed','model':'gemini-override'})
         request.assert_called_once();self.generator.assert_not_called()
 
+    def test_gemini_http_failures_preserve_status_without_response_secrets_or_retry(self):
+        for code in [400, 401, 403, 404, 408, 413, 429, 500, 503]:
+            with self.subTest(code=code):
+                response=httpx.Response(code,request=httpx.Request('POST','https://private.example/secret-test-only'),
+                                        json={'error':{'message':'secret-test-only upstream detail'}})
+                with patch('canvas_core.atlas.shiyin_bridge.httpx.post',return_value=response) as request:
+                    with self.assertRaises(ai_provider.ProviderError) as raised:
+                        ai_provider.generate('test',[],'1:1',self.root/str(code),{'provider_id':'shiying','model':'gemini-image'})
+                self.assertIn(f'HTTP {code}',str(raised.exception))
+                self.assertNotIn('secret-test-only',str(raised.exception))
+                self.assertNotIn('private.example',str(raised.exception))
+                self.assertEqual(raised.exception.uncertain,code>=500 or code==408)
+                request.assert_called_once()
+
+    def test_gemini_connection_and_invalid_response_remain_uncertain_without_retry(self):
+        for error in [httpx.ConnectError('secret-test-only'), httpx.ReadTimeout('secret-test-only'), ValueError('secret-test-only')]:
+            with self.subTest(error=type(error).__name__):
+                with patch('canvas_core.atlas.shiyin_bridge.httpx.post',side_effect=error) as request:
+                    with self.assertRaises(ai_provider.ProviderError) as raised:
+                        ai_provider.generate('test',[],'1:1',self.root/'unknown',{'provider_id':'shiying','model':'gemini-image'})
+                self.assertTrue(raised.exception.uncertain)
+                self.assertNotIn('secret-test-only',str(raised.exception))
+                request.assert_called_once()
+
+    def test_gemini_no_image_reports_safe_reason_and_rejects_invalid_base64(self):
+        cases=[({'promptFeedback':{'blockReason':'SAFETY'}},'安全检查',False),
+               ({'candidates':[{'content':{'parts':[{'text':'secret-test-only'}]},'finishReason':'NO_IMAGE'}]},'未生成图片',False),
+               ({'candidates':[{'content':{'parts':[{'inlineData':{'data':'invalid!!'}}]}}]},'响应格式无效',True),
+               ([], '响应格式无效', True)]
+        for payload,message,uncertain in cases:
+            with self.subTest(payload=payload):
+                response=httpx.Response(200,request=httpx.Request('POST','https://example.test'),json=payload)
+                with patch('canvas_core.atlas.shiyin_bridge.httpx.post',return_value=response) as request:
+                    with self.assertRaises(ai_provider.ProviderError) as raised:
+                        ai_provider.generate('test',[],'1:1',self.root/'no-image',{'provider_id':'shiying','model':'gemini-image'})
+                self.assertIn(message,str(raised.exception));self.assertNotIn('secret-test-only',str(raised.exception))
+                self.assertEqual(raised.exception.uncertain,uncertain);request.assert_called_once()
+
     def test_keyless_gemini_uses_host_readiness_and_omits_auth_header(self):
         self.providers.append({'id':'local-gemini','protocol':'gemini','base_url':'http://127.0.0.1:9000','image_models':['local-image']})
         with patch('canvas_core.atlas.shiyin_bridge.httpx.post',return_value=Mock(

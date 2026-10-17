@@ -206,6 +206,40 @@ class LocalEditsTests(unittest.TestCase):
         self.assertEqual(restored['id'],manual['id'])
         self.assertTrue(restored['manual'])
 
+    def test_changed_geometry_invalidates_saved_mask_before_generation_and_new_mask_recovers(self):
+        draft=self.draft(prompt='戴着墨镜')
+        pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+        mask=self.poll('masks',pending['id'])
+        for change in [{'bbox':[9,12,25,36]}, {'bbox':[9,12,24,35]}, {'protected_boxes':[[12,16,3,4]]}]:
+            with self.subTest(change=change):
+                document=jobs.get_document(self.identifier).model_dump(mode='json')
+                document['slots'][0].update(change)
+                response=self.client.put('/api/atlas/documents/'+self.identifier,json=document)
+                self.assertEqual(response.status_code,200,response.text)
+                self.assertNotIn('SLOT_01',self.request('',method='GET')['masks'])
+                before=len(self.calls)
+                self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id']},status=409)
+                self.assertEqual(len(self.calls),before)
+                pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+                mask=self.poll('masks',pending['id'])
+                self.candidate(draft=draft,mask=mask)
+                self.assertEqual(len(self.calls),before+1)
+
+    def test_alignment_failure_is_distinct_and_preserves_active_pixels(self):
+        ready=self.candidate();state=self.apply(ready,0)
+        before=np.asarray(self.exported(state['revision']))
+        draft=self.draft(revision=1,prompt='戴着墨镜')
+        pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+        mask=self.poll('masks',pending['id'])
+        with patch.object(jobs,'group_alignment',return_value={'passed':False,'max_drift_px':5,'tolerance_px':3}):
+            pending=self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id']})
+            result=self.poll('candidates',pending['id'])
+        self.assertEqual(result['status'],'failed')
+        self.assertEqual(result['failure_stage'],'alignment')
+        self.assertTrue((local.asset(self.identifier,'candidates',result['id'])/'color.png').is_file())
+        self.request('/apply',{'candidate_id':result['id'],'expected_revision':state['revision']},status=409)
+        np.testing.assert_array_equal(before,np.asarray(self.exported(state['revision'])))
+
     def test_multi_reference_order_and_no_automatic_application(self):
         ids=[]
         for color in ('red','blue'):
@@ -229,6 +263,7 @@ class LocalEditsTests(unittest.TestCase):
         pending=self.request('/candidates',{'slot_id':'SLOT_01','draft_revision':draft['revision'],'mask_id':mask['id']})
         result=self.poll('candidates',pending['id'])
         self.assertEqual(result['status'],'unknown')
+        self.assertEqual(result['failure_stage'],'provider')
         self.request('/apply',{'candidate_id':result['id'],'expected_revision':state['revision']},status=409)
         np.testing.assert_array_equal(before,np.asarray(self.exported(state['revision'])))
 

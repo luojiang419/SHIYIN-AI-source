@@ -122,16 +122,38 @@ def create_router(
             response = httpx.post(endpoint(value, model), headers={"Authorization": f"Bearer {key}"} if key else {}, json=body, timeout=330)
             response.raise_for_status()
             payload = response.json()
+            if not isinstance(payload, dict) or not isinstance(payload.get("candidates", []), list):
+                raise ValueError("invalid image response")
             for candidate in payload.get("candidates", []):
+                if not isinstance(candidate, dict):
+                    raise ValueError("invalid image candidate")
                 for part in candidate.get("content", {}).get("parts", []):
                     inline = part.get("inlineData") or {}
                     if inline.get("data"):
-                        return base64.b64decode(inline["data"])
+                        return base64.b64decode(inline["data"], validate=True)
         except httpx.TimeoutException as error:
             raise ai_provider.ProviderError("SHIYIN 图片服务响应超时，结果状态未知；请先核对任务记录，未自动重试", uncertain=True) from error
-        except (httpx.HTTPError, ValueError) as error:
-            raise ai_provider.ProviderError("SHIYIN 图片服务未返回可用结果；请求未自动重试") from error
-        raise ai_provider.ProviderError("SHIYIN 图片服务未返回图片")
+        except httpx.HTTPStatusError as error:
+            code = error.response.status_code
+            reason = {400: "请求参数被拒绝", 401: "身份验证失败", 403: "访问被拒绝", 404: "模型或接口不存在",
+                      408: "请求超时", 413: "素材过大", 429: "请求限流或额度受限"}.get(code, "服务端异常" if code >= 500 else "请求未成功")
+            raise ai_provider.ProviderError(f"SHIYIN 图片接口失败（HTTP {code}：{reason}）；未自动重试",
+                                            uncertain=code >= 500 or code == 408) from error
+        except httpx.RequestError as error:
+            raise ai_provider.ProviderError("SHIYIN 图片接口连接中断，结果状态未知；请先核对任务记录，未自动重试", uncertain=True) from error
+        except (ValueError, TypeError, AttributeError) as error:
+            raise ai_provider.ProviderError("SHIYIN 图片接口响应格式无效，结果状态未知；请先核对任务记录，未自动重试", uncertain=True) from error
+        # 仅显示枚举对应的说明，不保存响应正文、请求头、服务地址或密钥。
+        reasons = {"SAFETY": "服务安全检查未通过", "IMAGE_SAFETY": "图片安全检查未通过",
+                   "PROHIBITED_CONTENT": "服务拒绝了本次内容", "IMAGE_PROHIBITED_CONTENT": "服务拒绝了本次图片内容",
+                   "MAX_TOKENS": "响应达到长度上限", "NO_IMAGE": "模型未生成图片"}
+        feedback = payload.get("promptFeedback") or {}
+        block_reason = feedback.get("blockReason") if isinstance(feedback, dict) else None
+        reason = reasons.get(block_reason) if isinstance(block_reason, str) else None
+        for candidate in payload.get("candidates", []):
+            finish_reason = candidate.get("finishReason")
+            reason = reason or (reasons.get(finish_reason) if isinstance(finish_reason, str) else None)
+        raise ai_provider.ProviderError("SHIYIN 图片接口未返回图片" + (f"（{reason}）" if reason else "") + "；未自动重试")
 
     def generate(prompt: str, images: list[Path], aspect: str, output: Path, settings: dict) -> Path:
         output.mkdir(parents=True, exist_ok=True)

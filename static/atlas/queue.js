@@ -104,7 +104,13 @@
     return names.length ? `${names.join('、')}${ids.length > 2 ? ' 等' : ''}` : `生成任务 ${String(job.job_id).slice(0, 8)}`;
   }
   function status(job) {
-    if (isRunning(job)) return `${job.phase === 'mask' ? '识别修改范围' : '生成中'} ${elapsed(job)}`;
+    if (isRunning(job)) return `${job.phase === 'mask' ? '识别修改范围' : job.phase === 'submission' ? '提交生图请求' : '生成中'} ${elapsed(job)}`;
+    if (job.local_edit && ['failed','unknown'].includes(job.status)) {
+      if (job.failure_stage === 'submission') return '提交状态待确认';
+      if (job.preparing || job.failure_stage === 'preparation') return '尚未提交生图';
+      if (job.failure_stage === 'alignment') return '图片已返回，位置校验未通过';
+      if (job.failure_stage === 'provider') return job.status === 'unknown' ? '接口状态待确认' : '图片接口失败';
+    }
     if (job.local_edit && job.status === 'succeeded') return job.applied ? '已应用' : job.stale ? '候选已过期，可查看' : '候选已生成，待应用';
     return ({succeeded:'已生成', partial:'部分完成', failed:'生成失败', unknown:'状态待确认'})[job.status] || '待处理';
   }
@@ -113,7 +119,7 @@
       .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
   }
   function signature() {
-    return JSON.stringify([libraryReady,library.can_undo,library.undo_count,visibleJobs().map(job => [job.job_id, job.status, job.output_url, job.original_url, job.annotated_url, job.trashed_at, job.created_at, job.applied, job.stale, job.error, job.phase, (job.groups || []).map(group => group.slot_ids)])]);
+    return JSON.stringify([libraryReady,library.can_undo,library.undo_count,visibleJobs().map(job => [job.job_id, job.status, job.output_url, job.original_url, job.annotated_url, job.trashed_at, job.created_at, job.applied, job.stale, job.error, job.phase, job.failure_stage, (job.groups || []).map(group => group.slot_ids)])]);
   }
   function lookup(id) { return localJobs.get(id) || jobs.get(id); }
   function renderPreview() {

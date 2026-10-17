@@ -359,6 +359,8 @@ svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8;
 
 .ec-dialog { width:min(860px,calc(100vw - 30px)); max-height:min(780px,calc(100vh - 30px)); padding:0; overflow:hidden; border:1px solid var(--ec-border); border-radius:22px; background:var(--ec-panel); color:var(--ec-text); box-shadow:0 32px 90px rgba(92,72,48,.26); }
 .ec-dialog::backdrop { background:rgba(91,74,54,.32); backdrop-filter:blur(4px); }
+html.studio-theme-dark .ec-dialog { box-shadow:var(--ec-shadow-raised); }
+html.studio-theme-dark .ec-dialog::backdrop { background:rgba(0,0,0,.56); }
 .ec-dialog-shell { max-height:min(780px,calc(100vh - 30px)); display:flex; flex-direction:column; padding:22px; }
 .ec-dialog-toolbar { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin:16px 0; }
 .ec-dialog-toolbar.has-reference-type { grid-template-columns:repeat(3,minmax(0,1fr)); }
@@ -4161,7 +4163,7 @@ html.theme-pure-white:not(.studio-theme-dark):not(.theme-dark) .ec-compare-handl
     min-width:52px;
     font:800 10px "JetBrains Mono",monospace;
 }
-.ec-batch-outfit-dialog .ec-dialog-shell {
+.ec-batch-outfit-dialog {
     width:min(520px,calc(100vw - 30px));
 }
 .ec-batch-outfit-dialog .ec-field {

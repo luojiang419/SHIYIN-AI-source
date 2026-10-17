@@ -1279,6 +1279,10 @@
         el.add?.addEventListener('click', openAddDialog);
         el.runAll?.addEventListener('click', runAll);
         el.form?.addEventListener('submit', submitAddDialog);
+        el.dialog?.querySelectorAll('[value="cancel"]').forEach(button => button.addEventListener('click', event => {
+            event.preventDefault();
+            el.dialog.close();
+        }));
         el.fileInput?.addEventListener('change', event => {
             const files = Array.from(event.target.files || []);
             event.target.value = '';

@@ -17,6 +17,18 @@
   let sliderDrag=false,sliderTimer=0;
   const latest=sid=>(local?.candidates||[]).find(c=>c.slot_id===sid&&c.status==='succeeded'&&!c.stale);
   const actionable=sid=>{const c=latest(sid);return c&&local.active?.[sid]!==c.id?c:null;};
+  function layerCopy(c){
+    const candidate=latest(c.slot_id),active=local?.active?.[c.slot_id];
+    const result=candidate||(local?.candidates||[]).find(item=>item.id===active);
+    const prompt=String(result?.draft?.prompt||'').replace(/\s+/g,' ').trim();
+    // 旧分组结果只保存过槽位名，不把该占位名称继续当作操作描述。
+    const operation=result?.manual?'导入结果':result?.batch_job_id
+      ?'分组生成'+(prompt&&!prompt.startsWith('分组生成 · ')?' · '+prompt:'')
+      :result?'局部编辑'+(prompt?' · '+prompt:''):'等待编辑';
+    const chars=Array.from(operation),brief=chars.length>36?chars.slice(0,36).join('')+'…':operation;
+    const status=candidate&&candidate.id!==active?'候选已生成，待应用':active?'已应用':'尚未生成结果';
+    return {result,operation,brief,status:c.visible?status:'已隐藏 · '+status};
+  }
   async function api(id,path,method='GET',body){
     const options={method,signal:AbortSignal.timeout(45000)};
     if(body instanceof FormData)options.body=body;else if(body!==undefined){options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(body);}
@@ -44,7 +56,12 @@
   }
   function render(){
     const list=q('#atlasLayers'),scroll=list.scrollTop,slots=host.getSlots();q('#atlasLayerCount').textContent=slots.length;
-    if(!sliderDrag)list.innerHTML=[...configs].reverse().map(c=>{const slot=slots.find(s=>'SLOT_'+s.id===c.slot_id);if(!slot)return '';const candidate=latest(c.slot_id),active=local?.active?.[c.slot_id],label=candidate?.id!==active&&candidate?'候选待应用':active?'已应用':'原图区域';return `<article class="atlas-edit-layer${c.slot_id===selected?' selected':''}" data-id="${c.slot_id}" tabindex="0" aria-label="图层 ${slot.id}"><div class="layer-row"><button class="eye" data-action="eye" aria-label="${c.visible?'隐藏':'显示'}图层 ${slot.id}">${c.visible?'◉':'○'}</button>${candidate?.preview_url?`<img src="${escape(candidate.thumbnail_url||candidate.preview_url)}" alt="区域 ${slot.id}">`:'<span class="layer-number">'+slot.id+'</span>'}<div class="layer-copy"><b>${slot.id} · ${escape(slot.name)}</b><small>${label} · ${{candidate:'候选',rectangle:'矩形',ellipse:'椭圆',painted:'手绘/导入'}[c.mask_kind]}蒙版</small></div></div>${c.slot_id===selected?`<div class="layer-edit"><button data-action="up" aria-label="上移图层" ${configs.indexOf(c)===configs.length-1?'disabled':''}>↑</button><button data-action="down" aria-label="下移图层" ${configs.indexOf(c)===0?'disabled':''}>↓</button><input type="range" min="0" max="100" value="${c.opacity}" aria-label="图层透明度"><output>${c.opacity}%</output><button data-action="apply" ${actionable(c.slot_id)?'':'disabled'}>应用</button><button data-action="revert" ${active?'':'disabled'} aria-label="移除此处图层结果">移除</button></div>`:''}</article>`;}).join('');
+    if(!sliderDrag)list.innerHTML=[...configs].reverse().map(c=>{
+      const slot=slots.find(s=>'SLOT_'+s.id===c.slot_id);if(!slot)return '';
+      const copy=layerCopy(c),active=local?.active?.[c.slot_id],title=slot.id+' · '+copy.operation;
+      const thumbnail=copy.result?.thumbnail_url||copy.result?.preview_url;
+      return `<article class="atlas-edit-layer${c.slot_id===selected?' selected':''}" data-id="${c.slot_id}" tabindex="0" aria-label="${escape('图层 '+title)}"><div class="layer-row"><span class="layer-thumb">${thumbnail?`<img src="${escape(thumbnail)}" alt="区域 ${slot.id}">`:'<span class="layer-number">'+slot.id+'</span>'}${copy.result?'<i class="layer-done" aria-hidden="true">✓</i>':''}</span><div class="layer-copy"><b title="${escape(title)}">${slot.id} · ${escape(copy.brief)}</b><small title="${escape(copy.status)}">${escape(copy.status)}</small></div><button class="eye" data-action="eye" aria-label="${c.visible?'隐藏':'显示'}图层 ${slot.id}" aria-pressed="${c.visible}">${c.visible?'◉':'○'}</button></div>${c.slot_id===selected?`<div class="layer-edit"><button data-action="up" aria-label="上移图层" ${configs.indexOf(c)===configs.length-1?'disabled':''}>↑</button><button data-action="down" aria-label="下移图层" ${configs.indexOf(c)===0?'disabled':''}>↓</button><input type="range" min="0" max="100" value="${c.opacity}" aria-label="图层透明度"><output>${c.opacity}%</output><button data-action="apply" ${actionable(c.slot_id)?'':'disabled'}>应用</button><button data-action="revert" ${active?'':'disabled'} aria-label="移除此处图层结果">移除</button></div>`:''}</article>`;
+    }).join('');
     list.scrollTop=scroll;q('#atlasApplyAll').disabled=!configs.some(c=>actionable(c.slot_id));q('#atlasGenerate').disabled=batchRunning;q('#atlasCancel').hidden=!batchRunning;
     q('#atlasPixelQA').textContent=`蒙版外 ${local?.qa?.changed_outside||0} px`;
     const groups=[];let current=[],refs=0;for(const s of slots){const sid='SLOT_'+s.id,d=local?.drafts?.[sid],count=d?.references?.length||(state.files[slots.indexOf(s)]?1:0);if(!count&&!d?.prompt?.trim())continue;if(current.length&&(current.length===6||refs+count>6)){groups.push({ids:current,refs});current=[];refs=0;}current.push(s.id);refs+=count;}if(current.length)groups.push({ids:current,refs});

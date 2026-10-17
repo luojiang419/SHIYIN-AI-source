@@ -50,6 +50,7 @@ class BatchLayerTests(fixture.LocalEditsTests):
         return response.json()
 
     def test_real_six_reference_concurrency_retry_and_per_slot_candidates(self):
+        self.draft(prompt='移除手上的裙子和腰带')
         job=self.prepare_batch();self.assertEqual([len(g['slot_ids']) for g in job['groups']],[6]*4)
         self.assertEqual([len(g['reference_images']) for g in job['groups']],[6]*4)
         self.assertEqual([len(g['images']) for g in job['groups']],[8]*4)
@@ -73,6 +74,9 @@ class BatchLayerTests(fixture.LocalEditsTests):
         result=self.poll_batch(job['job_id']);self.assertEqual(result['status'],'succeeded',result)
         self.assertEqual([g['attempt'] for g in result['groups']],[1,2,1,1])
         state=self.request('',method='GET');self.assertEqual(len(state['candidates']),24)
+        first=next(c for c in state['candidates'] if c['slot_id']=='SLOT_01')
+        self.assertEqual(first['draft']['prompt'],'移除手上的裙子和腰带')
+        self.assertTrue(all(c['draft']['prompt']=='' for c in state['candidates'] if c['slot_id']!='SLOT_01'))
         applied=self.request('/layers/apply',{'expected_revision':state['revision'],'candidate_ids':[c['id'] for c in state['candidates']]})
         self.assertEqual(len(applied['active']),24);self.assertEqual(applied['qa']['changed_outside'],0)
         self.assertEqual(Image.open(io.BytesIO(self.client.get(applied['export_url']).content)).size,(96,72))

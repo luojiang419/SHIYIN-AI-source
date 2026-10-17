@@ -4,8 +4,10 @@ import asyncio
 import base64
 import copy
 import io
+import os
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -123,6 +125,24 @@ class AtlasImageProvidersTests(unittest.TestCase):
         self.assertEqual([r['url'] for r in args[4]],['/assets/output/source.png','/assets/output/guide.png','/assets/output/ref.png'])
         self.assertEqual(kwargs,{'allow_edit_endpoint_fallback':False,'semantic_mask':True});gen.assert_awaited_once()
         scope['get_api_provider_exact'].assert_called_once_with('openai')
+
+    def test_host_headers_match_keyless_loopback_readiness_and_keep_remote_auth(self):
+        main=Path(__file__).resolve().parents[1]/'main.py'
+        function=next(n for n in ast.parse(main.read_text(encoding='utf-8')).body if isinstance(n,ast.FunctionDef) and n.name=='api_headers')
+        scope={'os':os,'urllib':urllib,'HTTPException':HTTPException,'provider_key_env':lambda pid:'ATLAS_HTTP_TEST_KEY',
+            'is_loopback_address':lambda host:host in ['127.0.0.1','localhost','::1'],
+            'effective_protocol':lambda p,m:p['protocol'],'bearer_auth_value':lambda key:'Bearer '+key}
+        exec(compile(ast.Module(body=[function],type_ignores=[]),str(main),'exec'),scope)
+        with patch.dict(os.environ,{'ATLAS_HTTP_TEST_KEY':''}):
+            for protocol in ['openai','gemini']:
+                provider={'id':'custom-local','protocol':protocol,'base_url':'http://127.0.0.1:9000'}
+                self.assertEqual(scope['api_headers'](provider=provider),{'Accept':'application/json','Content-Type':'application/json'})
+                for url in ['https://example.test','http://127.0.0.1.evil.test']:
+                    with self.assertRaises(HTTPException):scope['api_headers'](provider={**provider,'base_url':url})
+        with patch.dict(os.environ,{'ATLAS_HTTP_TEST_KEY':'configured-key'}):
+            remote={'id':'remote','protocol':'openai','base_url':'https://example.test'}
+            self.assertEqual(scope['api_headers'](provider=remote)['Authorization'],'Bearer configured-key')
+            self.assertEqual(scope['api_headers'](provider={**remote,'protocol':'gemini'})['x-goog-api-key'],'configured-key')
 
 
 if __name__=='__main__':unittest.main()

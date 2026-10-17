@@ -6900,17 +6900,17 @@ def api_headers(json_body=True, provider=None, model=""):
         key_env = provider_key_env(provider["id"])
         api_key = os.getenv(key_env, "")
         provider_name = provider.get("name") or provider["id"]
-        local_qwen = is_local_qwen_image_provider(provider)
-        if not api_key and not local_qwen:
+        local_no_key = is_loopback_address(urllib.parse.urlsplit(str(provider.get("base_url") or "")).hostname or "")
+        if not api_key and not local_no_key:
             raise HTTPException(status_code=400, detail=f"未配置 {provider_name} 的 API Key，请在 API 平台管理中填写。")
     else:
         api_key = AI_API_KEY
         if not api_key:
             raise HTTPException(status_code=400, detail="未配置 COMFLY_API_KEY，请在 API/.env 中填写。")
-    if provider and effective_protocol(provider, model) == "gemini":
-        headers = {"Accept": "application/json", "x-goog-api-key": api_key}
-    elif provider and not api_key and local_qwen:
+    if provider and not api_key and local_no_key:
         headers = {"Accept": "application/json"}
+    elif provider and effective_protocol(provider, model) == "gemini":
+        headers = {"Accept": "application/json", "x-goog-api-key": api_key}
     else:
         headers = {"Accept": "application/json", "Authorization": bearer_auth_value(api_key)}
     if json_body:

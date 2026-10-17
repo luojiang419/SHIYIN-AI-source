@@ -9,17 +9,23 @@
   state.maskMode='off';refreshMaskPreview();
   let editorHeight=148,editorManual=false,editorSlot='',editorReflow=0;
   editor.classList.add('atlas-region-editor');
-  function editorSize(){const bounds=area.getBoundingClientRect(),minimum=q('#atlasLocalRefs').children.length?184:144,maxHeight=Math.max(minimum,Math.min(360,(bounds.height-102)*.48));editor.style.setProperty('--atlas-editor-max-height',maxHeight+'px');editor.style.setProperty('--atlas-editor-width',Math.max(180,Math.min(320,bounds.width-96))+'px');return{width:Math.max(180,Math.min(320,bounds.width-96)),height:editor.hidden?Math.min(editorHeight,maxHeight):editor.getBoundingClientRect().height};}
+  function editorSize(){
+    const bounds=area.getBoundingClientRect(),width=Math.max(180,Math.min(320,bounds.width-96));editor.style.setProperty('--atlas-editor-width',width+'px');
+    // 窄编辑器的操作栏会换行，按固定内容实际高度留位，避免生成/保存按钮被裁掉。
+    const fixed=editor.hidden?0:[...editor.children].filter(el=>el.id!=='atlasLocalParameters'&&getComputedStyle(el).display!=='none').reduce((height,el)=>{const style=getComputedStyle(el);return height+el.getBoundingClientRect().height+(parseFloat(style.marginTop)||0)+(parseFloat(style.marginBottom)||0);},22);
+    const minimum=Math.max(q('#atlasLocalRefs').children.length?184:144,Math.ceil(fixed)+(q('#atlasLocalParameters').hidden?0:70)),maxHeight=Math.max(minimum,Math.min(360,(bounds.height-102)*.48));
+    editor.style.setProperty('--atlas-editor-max-height',maxHeight+'px');return{width,height:editor.hidden?Math.min(editorHeight,maxHeight):editor.getBoundingClientRect().height};
+  }
   function placeEditorBelow(){
     if(editor.hidden||editorManual)return;const slot=slots[state.selected];if(!slot)return;
     const bounds=area.getBoundingClientRect(),board=art.getBoundingClientRect(),size=editorSize(),scale=board.width/canvas.width;
     const center=board.left+(slot.x+slot.w/2)*scale,bottom=board.top+(slot.y+slot.h)*scale;
-    const left=Math.max(bounds.left+12,Math.min(bounds.right-size.width-68,center-size.width/2)),top=Math.max(bounds.top+12,Math.min(bounds.bottom-size.height-58,bottom+16));
+    const left=Math.max(bounds.left+12,Math.min(bounds.right-size.width-68,center-size.width/2)),top=Math.max(8,Math.min(innerHeight-size.height-12,Math.max(bounds.top+12,Math.min(bounds.bottom-size.height-58,bottom+16))));
     if(Math.abs((parseFloat(editor.style.left)||0)-left)>.1)editor.style.left=left+'px';if(Math.abs((parseFloat(editor.style.top)||0)-top)>.1)editor.style.top=top+'px';
   }
   function reflowEditor(){cancelAnimationFrame(editorReflow);editorReflow=requestAnimationFrame(()=>{if(editor.hidden){editorManual=false;return;}const height=editorSize().height,changed=Math.abs(height-editorHeight)>4;editorHeight=height;if(changed&&focusActive&&!editorManual)fitSlotFromCard(state.selected);placeEditorBelow();});}
   editor.querySelector('header').addEventListener('pointerdown',e=>{if(e.button===0&&!e.target.closest('button'))editorManual=true;});
-  new ResizeObserver(reflowEditor).observe(editor);new MutationObserver(reflowEditor).observe(editor,{attributes:true,attributeFilter:['hidden']});
+  new ResizeObserver(reflowEditor).observe(editor);new MutationObserver(reflowEditor).observe(editor,{attributes:true,attributeFilter:['hidden'],childList:true,subtree:true,characterData:true});
   const workspace=q('#workspace'),inspector=q('.inspector');inspector.id='atlasInspector';
   const sidebar=document.createElement('aside');sidebar.id='atlasSharedSidebar';sidebar.className='panel';sidebar.setAttribute('aria-label','编辑工具侧栏');sidebar.innerHTML='<section id="atlasSidebarBody" hidden><header id="atlasSidebarHeader"><b id="atlasSidebarTitle"></b><div><button id="atlasSidebarPin" class="icon-btn" type="button" aria-label="固定侧栏" aria-pressed="false" title="固定侧栏">固定 ♧</button></div></header><div id="atlasSidebarContent"></div></section><nav id="atlasSidebarRail" aria-label="右侧工具"></nav>';workspace.append(sidebar);workspace.classList.add('atlas-shared-sidebar');
   const sidebarBody=q('#atlasSidebarBody'),sidebarContent=q('#atlasSidebarContent'),sidebarRail=q('#atlasSidebarRail');let sidebarView=null;

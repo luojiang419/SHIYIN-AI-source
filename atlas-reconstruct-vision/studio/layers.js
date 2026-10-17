@@ -22,12 +22,14 @@
     const candidate=latest(c.slot_id),active=local?.active?.[c.slot_id];
     const result=candidate||(local?.candidates||[]).find(item=>item.id===active);
     const prompt=String(result?.draft?.prompt||'').replace(/\s+/g,' ').trim();
+    const draft=local?.drafts?.[c.slot_id],draftPrompt=String(draft?.prompt||'').replace(/\s+/g,' ').trim();
+    const waiting=!!(draftPrompt||draft?.references?.length)&&!candidate;
     // 旧分组结果只保存过槽位名，不把该占位名称继续当作操作描述。
-    const operation=result?.manual?'导入结果':result?.batch_job_id
+    const operation=waiting?'待生成 · '+(draftPrompt||'按参考图替换'):result?.manual?'导入结果':result?.batch_job_id
       ?'分组生成'+(prompt&&!prompt.startsWith('分组生成 · ')?' · '+prompt:'')
       :result?'局部编辑'+(prompt?' · '+prompt:''):'等待编辑';
     const chars=Array.from(operation),brief=chars.length>36?chars.slice(0,36).join('')+'…':operation;
-    const status=candidate&&candidate.id!==active?'候选已生成，待应用':active?'已应用':'尚未生成结果';
+    const status=waiting?(active?'已应用 · 新修改待分组生成':'修改已保存，待分组生成'):candidate&&candidate.id!==active?'候选已生成，待应用':active?'已应用':'尚未生成结果';
     return {result,operation,brief,status:c.visible?status:'已隐藏 · '+status};
   }
   async function api(id,path,method='GET',body){
@@ -67,7 +69,7 @@
     list.scrollTop=scroll;q('#atlasApplyAll').disabled=!configs.some(c=>actionable(c.slot_id));q('#atlasGenerate').disabled=batchRunning;q('#atlasCancel').hidden=!batchRunning;
     q('#atlasPixelQA').textContent=`蒙版外 ${local?.qa?.changed_outside||0} px`;
     const groups=[];let current=[],refs=0;for(const s of slots){const sid='SLOT_'+s.id,d=local?.drafts?.[sid],count=d?.references?.length||(state.files[slots.indexOf(s)]?1:0);if(!count&&!d?.prompt?.trim())continue;if(current.length&&(current.length===6||refs+count>6)){groups.push({ids:current,refs});current=[];refs=0;}current.push(s.id);refs+=count;}if(current.length)groups.push({ids:current,refs});
-    q('#atlasPlan').innerHTML=groups.map((g,i)=>`<span>请求 ${i+1}：${g.ids.join(' / ')} <small>· ${g.refs} 参考</small></span>`).join('')||'填写修改要求或上传替换参考图后生成';
+    q('#atlasPlan').innerHTML=groups.length?`<b>${groups.reduce((n,g)=>n+g.ids.length,0)} 个图层 · ${groups.length} 次请求（最多6层/组）</b>`+groups.map((g,i)=>`<span>请求 ${i+1}：${g.ids.join(' / ')} <small>· ${g.refs} 参考</small></span>`).join(''):'先保存图层修改或上传替换参考图，再分组生成';
   }
   async function applyCandidates(ids){await enqueue(async id=>{const value=await api(id,'/layers/apply','POST',{expected_revision:editor.getState().revision,candidate_ids:ids});accept(id,value);note('已应用选定图层；原图与蒙版外像素保持不变。');});}
   q('#atlasLayers').addEventListener('click',e=>{const item=e.target.closest('article');if(!item)return;const c=config(item.dataset.id),action=e.target.closest('[data-action]')?.dataset.action;if(!c)return;

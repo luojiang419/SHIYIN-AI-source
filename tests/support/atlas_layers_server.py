@@ -1,5 +1,6 @@
 """正式 Atlas 源码集成验收服务；模型替身只存在于本测试进程。"""
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -42,7 +43,7 @@ preferences={}
 async def prefs():return preferences
 @app.get('/reference.jpg')
 def reference():return FileResponse(ROOT/'atlas-reconstruct-vision/atlas-architecture-package/reference.jpg')
-app.mount('/',StaticFiles(directory=ROOT/'static/atlas',html=True),name='formal-atlas')
+app.mount('/',StaticFiles(directory=Path(os.environ.get('ATLAS_TEST_WEB_ROOT',ROOT/'static/atlas')),html=True),name='formal-atlas')
 
 if __name__=='__main__':
     import uvicorn

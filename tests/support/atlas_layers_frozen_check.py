@@ -26,6 +26,7 @@ def main():
     parser.add_argument('binary',type=Path);parser.add_argument('output',type=Path)
     args=parser.parse_args();binary=args.binary.resolve();out=args.output.resolve();out.mkdir(parents=True,exist_ok=True)
     lock=threading.Lock();calls=[];mode={'phase':'initial','fail':True};entered=threading.Event();release=threading.Event()
+    initial_barrier=threading.Barrier(4)
     class Model(BaseHTTPRequestHandler):
         def do_POST(self):
             payload=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -38,6 +39,7 @@ def main():
                 fail=mode['phase']=='retry' and record['ids']==['SLOT_07'] and mode['fail']
                 if fail:mode['fail']=False
                 cancelled=mode['phase']=='cancel'
+            if record['phase']=='initial':initial_barrier.wait(timeout=20)
             if cancelled:entered.set();release.wait(10)
             time.sleep(.25)
             if fail:
@@ -74,6 +76,9 @@ def main():
             document.update(reviewed=True,slots=[{'slot_id':f'SLOT_{i+1:02d}','name':f'Area {i+1}','bbox':[2+i%4*23,2+i//4*11,18,8],'z_index':i} for i in range(24)])
             response=client.put('/api/atlas/documents/'+did,json=document);response.raise_for_status();document=response.json()
             ref=client.post('/api/atlas/references',files={'image':('reference.png',image.getvalue(),'image/png')}).json()['reference_id']
+            saved_prompt='仅调整第一个图层的颜色，保留其他区域'
+            client.put(base+'/drafts/SLOT_01',json={'prompt':saved_prompt,'target':'region','expected_revision':0}).raise_for_status()
+            assert not calls  # 保存修改不得触发定位或生成模型。
             def state():return client.get(base).raise_for_status().json()
             def poll(jid):
                 for _ in range(300):
@@ -86,16 +91,22 @@ def main():
                 return client.post('/api/atlas/jobs/prepare',json=payload).raise_for_status().json()
             job=prepare(24);assert [len(g['slot_ids']) for g in job['groups']]==[6]*4
             client.post('/api/atlas/jobs/'+job['job_id']+'/run').raise_for_status();job=poll(job['job_id']);assert job['status']=='succeeded',job
-            initial=[c for c in calls if c['phase']=='initial'];assert len(initial)==4 and max(c['started'] for c in initial)<min(c['finished'] for c in initial)
+            initial=[c for c in calls if c['phase']=='initial'];assert len(initial)==4 and max(c['started'] for c in initial)<min(c['finished'] for c in initial),initial
             value=state();assert len(value['candidates'])==24 and not value['active']
+            assert next(c for c in value['candidates'] if c['slot_id']=='SLOT_01')['draft']['prompt']==saved_prompt
             value=client.post(base+'/layers/apply',json={'expected_revision':value['revision'],'candidate_ids':[c['id'] for c in value['candidates']]}).raise_for_status().json()
+            assert len(value['layer_previews'])==24
+            preview_before=value['layer_previews']['SLOT_02']['url']
+            patch=Image.open(io.BytesIO(client.get(preview_before).raise_for_status().content)).convert('RGBA');assert patch.size==(18,8)
             settings=[{'slot_id':s['slot_id'],'visible':i!=1,'opacity':43 if i==0 else 100,'mask_kind':'ellipse' if i==0 else 'candidate'} for i,s in enumerate(document['slots'])]
             value=client.put(base+'/layers',json={'expected_revision':value['revision'],'layers':settings}).raise_for_status().json()
             assert state()['layers']['SLOT_01']['opacity']==43 and not state()['layers']['SLOT_02']['visible']
+            assert value['layer_previews']['SLOT_02']['url']==preview_before
             exported=client.get(value['export_url']).raise_for_status();output=Image.open(io.BytesIO(exported.content));assert output.size==(96,72) and value['qa']['changed_outside']==0
             (out/'export.png').write_bytes(exported.content)
             mask=Image.new('L',(18,8),255);mask.putpixel((9,4),0);stream=io.BytesIO();mask.save(stream,format='PNG')
             value=client.post(base+'/layers/SLOT_01/mask',files={'image':('mask.png',stream.getvalue(),'image/png')},data={'expected_revision':value['revision']}).raise_for_status().json();assert value['layers']['SLOT_01']['mask_id']
+            patch=Image.open(io.BytesIO(client.get(value['layer_previews']['SLOT_01']['url']).raise_for_status().content)).convert('RGBA');assert patch.getpixel((9,4))[3]==0
             assert client.put(base+'/layers',json={'expected_revision':0,'layers':settings}).status_code==409
             with lock:mode['phase']='retry'
             retry=prepare(7);client.post('/api/atlas/jobs/'+retry['job_id']+'/run').raise_for_status();retry=poll(retry['job_id']);assert retry['status']=='partial',retry
@@ -109,7 +120,11 @@ def main():
                 other.post('/api/account/register',json={'account':'other'+secrets.token_hex(3),'password':secrets.token_urlsafe(20)}).raise_for_status()
                 assert other.get('/api/atlas/documents/'+did).status_code==404
             report={'status':'passed','binary':str(binary),'six_frame_groups':4,'group_http_images':8,'real_http_concurrency':initial,'per_slot_candidates':24,'explicit_apply':True,'persistent_layers':True,'mask_upload':True,'retry_attempts':[1,2],'cancel_discards_late_results':True,'stale_revision_blocked':True,'account_isolation':True,'output_size':[96,72],'changed_outside':0,'external_model_calls':0}
+            report.update(save_does_not_generate=True,batch_prompt_snapshot=True,preview_patches=24,preview_cache_reused=True,preview_mask_hole=True)
             (out/'result.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');print(json.dumps(report,ensure_ascii=False))
+    except Exception as error:
+        (out/'failure.json').write_text(json.dumps({'error':str(error),'model_calls':calls},ensure_ascii=False,indent=2),encoding='utf-8')
+        raise
     finally:
         release.set();process.terminate()
         try:process.wait(timeout=15)

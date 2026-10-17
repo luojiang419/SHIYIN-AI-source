@@ -51,6 +51,12 @@
         {id:'selected.batch', category:'选中节点功能', name:'批量处理选中图片/分组', context:'canvas', defaultBinding:''},
         {id:'selected.arrangeGroup', category:'选中节点功能', name:'整理选中分组内容', context:'canvas', defaultBinding:''},
 
+        {id:'atlas.manualSelect', category:'重构视界', name:'手动框选', context:'atlas', defaultBinding:''},
+        {id:'atlas.toggleMask', category:'重构视界', name:'显示遮罩', context:'atlas', defaultBinding:''},
+        {id:'atlas.toggleLabels', category:'重构视界', name:'显示编号', context:'atlas', defaultBinding:''},
+        {id:'atlas.toggleOutput', category:'重构视界', name:'输出视图', context:'atlas', defaultBinding:''},
+        {id:'atlas.recognize', category:'重构视界', name:'AI 识别', context:'atlas', defaultBinding:''},
+
         {id:'editor.previous', category:'预览与编辑', name:'上一张/上一帧', context:'editor', defaultBinding:'ArrowLeft'},
         {id:'editor.next', category:'预览与编辑', name:'下一张/下一帧', context:'editor', defaultBinding:'ArrowRight'},
         {id:'editor.close', category:'预览与编辑', name:'关闭预览或编辑器', context:'editor', defaultBinding:'Escape'},

@@ -1,4 +1,4 @@
-"""实际冻结后端验收：隔离账号、HTTP模型替身、并发/重试/取消及持久图层，不访问外部模型。"""
+"""实际冻结后端验收：隔离账号、HTTP模型替身、并发/重试/取消、图层与版本清理，不访问外部模型。"""
 from __future__ import annotations
 
 import argparse
@@ -116,11 +116,33 @@ def main():
             cancelled=prepare(7);client.post('/api/atlas/jobs/'+cancelled['job_id']+'/run').raise_for_status();assert entered.wait(5)
             assert client.post('/api/atlas/jobs/'+cancelled['job_id']+'/cancel').raise_for_status().json()['status']=='cancelled';release.set();time.sleep(1)
             assert len(state()['candidates'])==candidates and poll(cancelled['job_id'])['status']=='cancelled'
+            # 新版本接口必须在实际冻结EXE中可用；删除列表不影响活动补丁和导出。
+            active_before=state();export_before=client.get(active_before['export_url']).raise_for_status().content
+            imported=client.post(base+'/layers/SLOT_01/import',files={'image':('local.png',image.getvalue(),'image/png')},
+                                 data={'expected_revision':active_before['revision']}).raise_for_status().json()
+            local_vid='local-'+did+'-'+imported['id'];group_vid=job['job_id']+'--group-01'
+            versions='/api/atlas/versions'
+            deleted=client.post(versions,json={'action':'delete','version_ids':[group_vid]}).raise_for_status().json()
+            assert deleted['hidden']==[group_vid] and deleted['can_undo']
+            deleted=client.post(versions,json={'action':'delete','version_ids':[local_vid]}).raise_for_status().json()
+            assert set(deleted['hidden'])=={group_vid,local_vid}
+            restored=client.post(versions,json={'action':'undo'}).raise_for_status().json();assert restored['hidden']==[group_vid]
+            cleared=client.post(versions,json={'action':'clear'}).raise_for_status().json()
+            assert local_vid in cleared['hidden'] and len(cleared['hidden'])==9,cleared
+            with httpx.Client(base_url=client.base_url,cookies=client.cookies,trust_env=False,timeout=20) as reloaded:
+                assert reloaded.get(versions).raise_for_status().json()==cleared
+                restored=reloaded.post(versions,json={'action':'undo'}).raise_for_status().json();assert restored['hidden']==[group_vid]
+            assert state()['active']==active_before['active']
+            assert client.get(state()['export_url']).raise_for_status().content==export_before
+            assert client.post(versions,json={'action':'undo'}).raise_for_status().json()['hidden']==[]
             with httpx.Client(base_url=client.base_url,trust_env=False,timeout=20) as other:
                 other.post('/api/account/register',json={'account':'other'+secrets.token_hex(3),'password':secrets.token_urlsafe(20)}).raise_for_status()
                 assert other.get('/api/atlas/documents/'+did).status_code==404
+                assert other.get(versions).raise_for_status().json()=={'hidden':[],'can_undo':False,'undo_count':0}
             report={'status':'passed','binary':str(binary),'six_frame_groups':4,'group_http_images':8,'real_http_concurrency':initial,'per_slot_candidates':24,'explicit_apply':True,'persistent_layers':True,'mask_upload':True,'retry_attempts':[1,2],'cancel_discards_late_results':True,'stale_revision_blocked':True,'account_isolation':True,'output_size':[96,72],'changed_outside':0,'external_model_calls':0}
             report.update(save_does_not_generate=True,batch_prompt_snapshot=True,preview_patches=24,preview_cache_reused=True,preview_mask_hole=True)
+            report.update(version_delete_group_and_local=True,version_clear_all=9,version_undo_persisted=True,
+                          version_delete_keeps_active_export=True,version_account_isolation=True)
             (out/'result.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');print(json.dumps(report,ensure_ascii=False))
     except Exception as error:
         (out/'failure.json').write_text(json.dumps({'error':str(error),'model_calls':calls},ensure_ascii=False,indent=2),encoding='utf-8')

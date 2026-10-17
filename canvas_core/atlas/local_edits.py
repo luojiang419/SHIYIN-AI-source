@@ -132,6 +132,9 @@ def public_state(identifier: str, value: dict | None = None) -> dict:
         candidates.append(public_job(identifier, "candidates", path.parent.name, value))
     candidates.sort(key=lambda item: (item["created_at"], item["id"]), reverse=True)
     value["candidates"] = candidates[:240]
+    from .layer_edits import preview_patch
+    value["layer_previews"] = {sid: preview_patch(identifier, sid, cid, value.get("layers", {}).get(sid, {}), value.get("layered", False))
+                               for sid, cid in value["active"].items()}
     # 保存的手绘/自动蒙版可跨刷新复用；只返回仍匹配草稿和几何快照的最新成功版本。
     masks = {}
     for path in (root(identifier) / "masks").glob("*/status.json"):

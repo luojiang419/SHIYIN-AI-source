@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import io
+import json
 import time
 import uuid
 from typing import Literal
@@ -61,6 +63,38 @@ def effective_mask(identifier, sid, config, candidate=None):
     if mask.size != allowed.size:
         raise HTTPException(409, "图层蒙版尺寸不一致，请重新设置")
     return ImageChops.multiply(mask, allowed)
+
+
+def preview_patch(identifier, sid, cid, config, layered=True):
+    """缓存100%透明度补丁；拖动仅在浏览器混合，蒙版始终由正式合成规则裁定。"""
+    document = jobs.get_document(identifier)
+    out = local.asset(identifier, "candidates", cid)
+    candidate = jobs.read(out / "status.json")
+    bbox = list(local.slot_for(identifier, sid).bbox)
+    if config.get("bbox") != bbox:
+        config = {}
+    stamp = {"candidate": cid, "slot": sid, "layered": layered,
+             "bbox": bbox,
+             "mask": {"kind": config.get("mask_kind", "candidate"), "id": config.get("mask_id")},
+             "protected": [s.protected_boxes for s in document.slots]}
+    key = hashlib.sha256(json.dumps(stamp, sort_keys=True).encode()).hexdigest()[:24]
+    target = local.root(identifier) / "layer-previews" / (key + ".png")
+    if not target.exists():
+        alpha = Image.open(out / "alpha.png").convert("L")
+        if layered:
+            alpha = effective_mask(identifier, sid, config, alpha)
+        else:
+            draw = ImageDraw.Draw(alpha)
+            for slot in document.slots:
+                for x,y,w,h in slot.protected_boxes:
+                    draw.rectangle((x,y,x+w-1,y+h-1), fill=0)
+        x,y,w,h = candidate["context"]
+        patch = Image.open(out / "color.png").convert("RGBA")
+        patch.putalpha(alpha.crop((x,y,x+w,y+h)))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_suffix(".tmp")
+        patch.save(temporary, format="PNG");temporary.replace(target)
+    return {"url": jobs.url(target), "context": candidate["context"], "candidate_id": cid}
 
 
 @router.put("/documents/{identifier}/local/layers")

@@ -132,6 +132,26 @@ class BatchLayerTests(fixture.LocalEditsTests):
         self.request('/layers/apply',{'expected_revision':state['revision'],'candidate_ids':[first['id']]},status=409)
         self.assertEqual(self.request('',method='GET')['active'],state['active'])
 
+    def test_preview_patch_cache_preserves_masks_and_ignores_opacity(self):
+        candidate=self.upload('SLOT_01','red')
+        state=self.request('/layers/apply',{'expected_revision':0,'candidate_ids':[candidate['id']]})
+        first=state['layer_previews']['SLOT_01']
+        patch=Image.open(layers.local.root(self.identifier)/'layer-previews'/first['url'].rsplit('/',1)[-1]).convert('RGBA')
+        self.assertEqual(patch.size,tuple(first['context'][2:]))
+        self.assertEqual(patch.getpixel((5,5)),(255,0,0,255))
+        state=self.request('/layers',{'expected_revision':state['revision'],'layers':[{'slot_id':'SLOT_01','opacity':43}]},'PUT')
+        self.assertEqual(state['layer_previews']['SLOT_01']['url'],first['url'])
+        state=self.request('/layers',{'expected_revision':state['revision'],'layers':[{'slot_id':'SLOT_01','mask_kind':'ellipse'}]},'PUT')
+        second=state['layer_previews']['SLOT_01'];self.assertNotEqual(second['url'],first['url'])
+        patch=Image.open(layers.local.root(self.identifier)/'layer-previews'/second['url'].rsplit('/',1)[-1]).convert('RGBA')
+        self.assertEqual(patch.getpixel((0,0))[3],0)
+        payload=self.client.get('/api/atlas/documents/'+self.identifier).json()
+        x,y,w,h=second['context'];payload['slots'][1]['protected_boxes']=[[x+w//2,y+h//2,1,1]]
+        self.client.put('/api/atlas/documents/'+self.identifier,json=payload).raise_for_status()
+        third=self.request('',method='GET')['layer_previews']['SLOT_01'];self.assertNotEqual(third['url'],second['url'])
+        patch=Image.open(layers.local.root(self.identifier)/'layer-previews'/third['url'].rsplit('/',1)[-1]).convert('RGBA')
+        self.assertEqual(patch.getpixel((w//2,h//2))[3],0)
+
     def test_changed_global_protection_recomposes_cached_export_and_history(self):
         candidate=self.upload('SLOT_01','red')
         state=self.request('/layers/apply',{'expected_revision':0,'candidate_ids':[candidate['id']]})

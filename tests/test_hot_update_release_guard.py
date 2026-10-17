@@ -69,5 +69,7 @@ def test_atlas_guard_accepts_current_sources_and_requires_mounted_layer_router()
     modules = [compile((ROOT/'canvas_core/atlas'/name).read_text(encoding='utf-8'), name, 'exec')
                for name in ['shiyin_bridge.py','edit_jobs.py','layer_edits.py']]
     assert BUILD_HOT_UPDATE.atlas_layers_available(main, *modules)
+    old_layers = compile('\n'.join(name+' = None' for name in modules[2].co_names if name.isidentifier() and name!='preview_patch'), 'old_layers.py', 'exec')
+    assert not BUILD_HOT_UPDATE.atlas_layers_available(main, modules[0], modules[1], old_layers)
     modules[0] = compile('create_router = None', 'bridge.py', 'exec')
     assert not BUILD_HOT_UPDATE.atlas_layers_available(main, *modules)

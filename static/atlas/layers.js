@@ -1,9 +1,10 @@
-/* 图层控制只操作正式文档接口，像素与修订由服务端统一合成。 */
+/* 图层拖动在浏览器实时预览，最终像素与修订由正式文档接口保存。 */
 (()=>{
   'use strict';
   const host=window.atlasLocalHost,editor=window.atlasLocalEditor;if(!host||!editor)return;
   const q=s=>document.querySelector(s),escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const area=q('#canvasArea'),art=q('#artboard');
+  const preview=window.createAtlasLayerPreview?.(art);
   const dock=document.createElement('div');dock.id='atlasLayersDock';dock.className='atlas-layers-dock';
   dock.innerHTML=`<button class="atlas-layers-handle" id="atlasLayersHandle" aria-label="图层" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></svg><small>图层</small><b id="atlasLayerCount">0</b></button><section class="atlas-layers-panel" aria-label="图层面板"><header><b>图层</b></header><div class="atlas-edit-controls"><details id="atlasControls"><summary>分组生成参数</summary><label>并发请求 <select id="atlasConcurrency"><option>4</option><option>3</option><option>2</option><option>1</option></select></label><p>每组最多六框、六张替换参考图；各组从同一原图生成，完成后审阅并应用。</p></details><div id="atlasPlan"></div><p id="atlasLayerNotice" role="status"></p><div class="atlas-row"><button id="atlasGenerate">分组生成</button><button id="atlasCancel" hidden>取消生成</button><button id="atlasExport">导出 PNG</button></div></div><div class="atlas-layer-actions"><button id="atlasApplyAll">应用全部候选</button><button id="atlasHideAll">全部隐藏</button></div><div class="atlas-edit-mask-tools"><button id="atlasMaskToggle">预览蒙版</button><button id="atlasEllipse">椭圆</button><button id="atlasRectangle">矩形</button><button id="atlasBrush" aria-pressed="false">画笔减选</button><button id="atlasImportMask">导入蒙版</button><button id="atlasImportResult">导入结果</button></div><div class="atlas-layer-list" id="atlasLayers"></div><div class="atlas-layer-base"><b>▧ 原始底图 · 锁定</b><span id="atlasPixelQA">蒙版外 0 px</span></div><div class="atlas-layer-foot">上方图层覆盖下方 · 每框独立蒙版<br>图层及蒙版自动保存 · 候选明确应用</div></section>`;
   area.append(dock);
@@ -14,7 +15,7 @@
   const note=message=>{q('#atlasLayerNotice').textContent=message;};
   const fail=error=>{note(error.message);host.notify(error.message);};
   const config=sid=>configs.find(c=>c.slot_id===sid);
-  let sliderDrag=false,sliderTimer=0;
+  let sliderDrag=false,sliderDirty=false;
   const latest=sid=>(local?.candidates||[]).find(c=>c.slot_id===sid&&c.status==='succeeded'&&!c.stale);
   const actionable=sid=>{const c=latest(sid);return c&&local.active?.[sid]!==c.id?c:null;};
   function layerCopy(c){
@@ -37,11 +38,11 @@
   }
   function sync(){
     const id=host.getDocument()?.document_id;if(!id)return;
-    if(id!==documentId){documentId=id;configs=[];clearTimeout(sliderTimer);sliderTimer=0;sliderDrag=false;stopBrush();maskVisible=false;maskCanvas.hidden=true;}
+    if(id!==documentId){documentId=id;configs=[];sliderDrag=false;sliderDirty=false;preview?.reset();stopBrush();maskVisible=false;maskCanvas.hidden=true;}
     local=editor.getState();if(!local)return;
     selected=host.selectedSlotId();
-    if(!pending||pendingDocument!==id){configs=host.getSlots().map((s,i)=>({slot_id:'SLOT_'+s.id,visible:true,opacity:100,mask_kind:'candidate',mask_id:null,...local.layers?.['SLOT_'+s.id],order:local.layers?.['SLOT_'+s.id]?.order??i})).sort((a,b)=>a.order-b.order);}
-    render();if(maskVisible&&!painting)loadMask().catch(fail);
+    if(!sliderDrag&&!sliderDirty&&(!pending||pendingDocument!==id)){configs=host.getSlots().map((s,i)=>({slot_id:'SLOT_'+s.id,visible:true,opacity:100,mask_kind:'candidate',mask_id:null,...local.layers?.['SLOT_'+s.id],order:local.layers?.['SLOT_'+s.id]?.order??i})).sort((a,b)=>a.order-b.order);}
+    render();preview?.update(host.getDocument(),local,configs);if(maskVisible&&!painting)loadMask().catch(fail);
   }
   function enqueue(task,id=documentId){
     const result=chain.catch(()=>{}).then(async()=>{if(host.getDocument()?.document_id!==id)throw Error('设计图已切换，请在对应设计图继续操作');await host.saveDocument();if(host.getDocument()?.document_id!==id)throw Error('设计图已切换，请在对应设计图继续操作');return task(id);});
@@ -56,7 +57,8 @@
   }
   function render(){
     const list=q('#atlasLayers'),scroll=list.scrollTop,slots=host.getSlots();q('#atlasLayerCount').textContent=slots.length;
-    if(!sliderDrag)list.innerHTML=[...configs].reverse().map(c=>{
+    preview?.paint(configs);
+    if(!sliderDrag&&!sliderDirty)list.innerHTML=[...configs].reverse().map(c=>{
       const slot=slots.find(s=>'SLOT_'+s.id===c.slot_id);if(!slot)return '';
       const copy=layerCopy(c),active=local?.active?.[c.slot_id],title=slot.id+' · '+copy.operation;
       const thumbnail=copy.result?.thumbnail_url||copy.result?.preview_url;
@@ -77,9 +79,11 @@
   });
   q('#atlasLayers').addEventListener('keydown',e=>{if(e.target.matches('article')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click();}});
   q('#atlasLayers').addEventListener('pointerdown',e=>{if(e.target.matches('input[type=range]'))sliderDrag=true;});
-  for(const type of ['pointerup','pointercancel'])document.addEventListener(type,()=>{sliderDrag=false;},true);
-  q('#atlasLayers').addEventListener('input',e=>{if(!e.target.matches('input[type=range]'))return;const c=config(e.target.closest('article').dataset.id);c.opacity=Number(e.target.value);e.target.nextElementSibling.textContent=c.opacity+'%';if(!sliderTimer)sliderTimer=setTimeout(()=>{sliderTimer=0;saveConfig();},160);});
-  q('#atlasLayers').addEventListener('change',e=>{if(e.target.matches('input[type=range]')){clearTimeout(sliderTimer);sliderTimer=0;saveConfig();}});
+  function finishSlider(){sliderDrag=false;if(sliderDirty){sliderDirty=false;saveConfig();}}
+  for(const type of ['pointerup','pointercancel'])document.addEventListener(type,()=>{if(sliderDrag)finishSlider();},true);
+  window.addEventListener('blur',finishSlider);
+  q('#atlasLayers').addEventListener('input',e=>{if(!e.target.matches('input[type=range]'))return;const c=config(e.target.closest('article').dataset.id);if(!c)return;c.opacity=Number(e.target.value);sliderDirty=true;e.target.nextElementSibling.textContent=c.opacity+'%';preview?.paint(configs);});
+  q('#atlasLayers').addEventListener('change',e=>{if(e.target.matches('input[type=range]'))finishSlider();});
   q('#atlasApplyAll').onclick=()=>{const ids=configs.map(c=>actionable(c.slot_id)?.id).filter(Boolean);if(ids.length)applyCandidates(ids).catch(()=>{});};
   q('#atlasHideAll').onclick=()=>{const visible=configs.some(c=>c.visible);configs.forEach(c=>c.visible=!visible);q('#atlasHideAll').textContent=visible?'全部显示':'全部隐藏';render();saveConfig();};
   q('#atlasGenerate').onclick=async()=>{const id=documentId;try{await chain;if(documentId!==id)throw Error('设计图已切换，请在对应设计图生成');await host.runBatch({concurrency:Number(q('#atlasConcurrency').value)});}catch(error){fail(error);}};
@@ -115,5 +119,5 @@
   document.addEventListener('atlas-local-updated',sync);document.addEventListener('slot-selected',()=>{stopBrush();sync();});document.addEventListener('atlas-document-changed',()=>{stopBrush();sync();});
   document.addEventListener('atlas-batch-status',e=>{batchRunning=!!e.detail.running;note(e.detail.message||'');sync();});
   const ready=setInterval(()=>{if(editor.getState()){clearInterval(ready);sync();}},100);
-  window.AtlasLayers={isPainting:()=>brush,flush:()=>chain,snapshot:()=>({documentId,configs:structuredClone(configs),pending,revision:local?.revision})};
+  window.AtlasLayers={isPainting:()=>brush,flush:()=>{finishSlider();return chain;},snapshot:()=>({documentId,configs:structuredClone(configs),pending,revision:local?.revision,preview:preview?.snapshot()})};
 })();

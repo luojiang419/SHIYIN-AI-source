@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261017142820",
+      "version": "20261017142820",
+      "kind": "hot",
+      "updated_at": "2026-10-17T14:28:20+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "重构视界：生成参数显示全部已配置的图片平台和模型，不再只限Gemini；接入OpenAI、本地及CLI等既有图片通道。全局和局部参数切换平台时联动模型，展开局部参数自动刷新平台列表；不可用平台标明原因，保留已有草稿。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261017135911",
       "version": "20261017135911",
       "kind": "hot",

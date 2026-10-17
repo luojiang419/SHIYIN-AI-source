@@ -43,6 +43,21 @@ const output=path.resolve(__dirname,'../.codex-artifacts/atlas-batch-layers-form
     await page.waitForFunction(()=>document.querySelector('#atlasLocalAdd span').textContent==='6/6');
     await page.waitForFunction(()=>{const p=document.querySelector('#atlasLocalPanel').getBoundingClientRect(),t=document.querySelector('.hotspot.active').getBoundingClientRect(),b=document.querySelector('#atlasLocalGenerate').getBoundingClientRect();return document.querySelector('#canvasArea').dataset.atlasViewMoving==='false'&&p.top>=t.bottom+12&&b.bottom<=p.bottom-6;});
     await page.screenshot({path:path.join(output,'editor-below-selection-compact.png')});
-    assert.deepEqual(errors,[]);console.log(JSON.stringify({status:'passed',checks,expandedParametersBelow:true,generateButtonVisible:true,draftPreserved:true,manualDragPreserved:true,compact:true,sixReferenceControlsVisible:true,pageErrors:errors}));
+    // 图层列表与画布/槽位入口一致：聚焦并打开对应编辑器，保留各框自己的草稿和参考。
+    await page.locator('#atlasLocalClose').click();await page.locator('#atlasLayersHandle').click();
+    await page.waitForFunction(()=>document.querySelector('#atlasSharedSidebar').dataset.moving!=='true');
+    await page.locator('[data-id="SLOT_05"] .layer-copy').click();
+    await page.waitForFunction(()=>!document.querySelector('#atlasLocalPanel').hidden&&document.querySelector('#atlasLocalTitle').textContent.startsWith('05 ')&&document.querySelector('#canvasArea').dataset.atlasViewMoving==='false');
+    assert.equal(await page.locator('#atlasLocalPrompt').inputValue(),'参数展开与收起后保留编辑内容');
+    const layerGap=await page.evaluate(()=>document.querySelector('#atlasLocalPanel').getBoundingClientRect().top-document.querySelector('.hotspot.active').getBoundingClientRect().bottom);assert.ok(Math.abs(layerGap-16)<1);
+    await page.locator('#atlasLocalClose').click();await page.locator('[data-id="SLOT_06"]').focus();await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>!document.querySelector('#atlasLocalPanel').hidden&&document.querySelector('#atlasLocalTitle').textContent.startsWith('06 ')&&document.querySelector('#atlasLocalAdd span').textContent==='6/6');
+    await page.locator('#atlasLocalClose').click();await page.locator('[data-id="SLOT_06"] [data-action=eye]').click();
+    await page.waitForFunction(()=>AtlasLayers.snapshot().pending===0);assert.equal(await page.locator('#atlasLocalPanel').isVisible(),false);
+    await page.evaluate(()=>{document.querySelector('[data-id="SLOT_01"] .layer-copy').click();document.querySelector('[data-id="SLOT_09"] .layer-copy').click();});
+    await page.waitForFunction(()=>!document.querySelector('#atlasLocalPanel').hidden&&document.querySelector('#atlasLocalTitle').textContent.startsWith('09 ')&&document.querySelector('#canvasArea').dataset.atlasViewMoving==='false');
+    assert.equal(await page.evaluate(()=>atlasLocalHost.selectedSlotId()),'SLOT_09');
+    await page.screenshot({path:path.join(output,'layer-selected-editor.png')});
+    assert.deepEqual(errors,[]);console.log(JSON.stringify({status:'passed',checks,expandedParametersBelow:true,generateButtonVisible:true,draftPreserved:true,manualDragPreserved:true,compact:true,sixReferenceControlsVisible:true,layerClickOpensEditor:true,layerEditorGap:layerGap,layerDraftAndReferencesRestored:true,layerKeyboardOpensEditor:true,layerControlsDoNotOpenEditor:true,rapidLayerSelection:true,pageErrors:errors}));
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

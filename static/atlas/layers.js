@@ -73,7 +73,7 @@
   }
   async function applyCandidates(ids){await enqueue(async id=>{const value=await api(id,'/layers/apply','POST',{expected_revision:editor.getState().revision,candidate_ids:ids});accept(id,value);note('已应用选定图层；原图与蒙版外像素保持不变。');});}
   q('#atlasLayers').addEventListener('click',e=>{const item=e.target.closest('article');if(!item)return;const c=config(item.dataset.id),action=e.target.closest('[data-action]')?.dataset.action;if(!c)return;
-    if(!action&&!e.target.closest('input,button')){const index=slots.findIndex(s=>'SLOT_'+s.id===c.slot_id);if(index>=0)focusSlotFromCard(index);return;}
+    if(!action&&!e.target.closest('input,button')){const index=slots.findIndex(s=>'SLOT_'+s.id===c.slot_id);if(index>=0){focusSlotFromCard(index);const box=art.querySelector('.hotspot.active')?.getBoundingClientRect()||art.getBoundingClientRect();editor.open(c.slot_id,box.left+box.width/2,box.bottom).catch(fail);}return;}
     if(action==='eye'){c.visible=!c.visible;render();saveConfig();}
     if(action==='up'||action==='down'){const i=configs.indexOf(c),j=i+(action==='up'?1:-1);if(j<0||j>=configs.length)return;[configs[i],configs[j]]=[configs[j],configs[i]];render();saveConfig();}
     if(action==='apply'){const candidate=actionable(c.slot_id);if(candidate)applyCandidates([candidate.id]).catch(()=>{});}

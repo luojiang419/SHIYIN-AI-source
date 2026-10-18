@@ -20,9 +20,40 @@ use uuid::Uuid;
 
 #[path = "hot_updater.rs"]
 mod hot;
+#[path = "update_cleanup.rs"]
+mod cleanup;
 
 fn full_kind() -> String { "full".into() }
-pub fn mark_hot_ready(data: &Path) { hot::mark_ready(data); }
+pub fn mark_hot_ready(data: &Path) {
+    hot::mark_ready(data);
+    let data = data.to_path_buf();
+    let active_hot = std::env::var("SHIYIN_HOT_READY_VERSION").ok();
+    thread::spawn(move || cleanup_update_cache(&data, env!("CARGO_PKG_VERSION"), active_hot.as_deref()));
+}
+
+fn cleanup_update_cache(data: &Path, desktop_version: &str, active_hot: Option<&str>) {
+    let pending = load_pending(data);
+    if pending.is_none() && pending_path(data).exists() {
+        log(data, "跳过更新缓存清理：待安装记录无法读取，保留缓存以供恢复");
+        return;
+    }
+    let installed_hot = hot::installed_release(data);
+    // 成功状态已落盘但 pending 尚未删除时，不让旧标记永久阻止缓存回收。
+    let pending = pending.filter(|p| {
+        if p.kind == "hot" {
+            !valid_release_id(&p.version) || p.version > installed_hot || active_hot == Some(p.version.as_str())
+        } else {
+            normalize_version(&p.version).is_none() || version_is_newer(&p.version, desktop_version)
+        }
+    });
+    let report = cleanup::clean(data, &installed_hot, desktop_version, active_hot, pending.as_ref());
+    if report.files > 0 {
+        log(data, &format!("更新缓存自动清理：删除 {} 个文件，释放 {} 字节", report.files, report.bytes));
+    }
+    for error in report.errors {
+        log(data, &format!("更新缓存清理未完成，下次启动重试：{error}"));
+    }
+}
 pub fn recover_hot_update() {
     if let Ok(root)=discover_portable_root() {
         if let Err(e)=hot::recover(&root,&root.join("data")) {
@@ -1298,6 +1329,7 @@ fn run_installer_session(app: &AppHandle, session: &UpdateInstallSession) -> Res
         .spawn()
         .map_err(|error| format!("更新完成但无法重启新版：{error}"))?;
     let _ = fs::remove_file(pending_path(data));
+    cleanup_update_cache(data, &session.version, None);
     emit_progress(
         app,
         4,

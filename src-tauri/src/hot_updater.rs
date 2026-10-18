@@ -445,6 +445,7 @@ pub(super) fn session(app: &AppHandle, s: &UpdateInstallSession) -> Result<(), S
     fs::remove_file(dir.join("journal.json")).or_else(|e| if e.kind()==io::ErrorKind::NotFound {Ok(())}else{Err(e)}).map_err(|e| e.to_string())?;
     clear_pending(data);
     log(data, &format!("热更新 {} 完成，新程序已启动并确认就绪", m.version));
+    cleanup_update_cache(data, env!("CARGO_PKG_VERSION"), None);
     emit_progress(app, 4, 100, "完成", "热更新成功，软件已自动重启", &m.version, false, true);
     thread::sleep(Duration::from_millis(900)); app.exit(0); Ok(())
 }

@@ -132,6 +132,8 @@ def status_at(out: Path) -> dict:
 def public_job(identifier: str, kind: str, jid: str, state=None) -> dict:
     out = asset(identifier, kind, jid)
     value = copy.deepcopy(status_at(out))
+    if kind == "masks" and value.get("phase") in ("preparing_component", "testing_component") and value.get("status") == "running":
+        value["component"] = local_masks.installation_status()
     if kind == "candidates":
         value = restore_alignment_candidate(identifier, out, value)
     if kind == "candidates" and value["status"] == "succeeded":
@@ -326,7 +328,7 @@ def commit_document_change(identifier, before, document, state, active, *, histo
 
 @router.get("/local/capabilities")
 def capabilities():
-    return {"fashion": local_masks.availability(), "installation": dict(MODEL_INSTALL), "max_references": 6,
+    return {"fashion": local_masks.availability(), "installation": {**MODEL_INSTALL, "component": local_masks.installation_status()}, "max_references": 6,
             "targets": list(local_masks.TARGETS), "automatic_retries": 0}
 
 
@@ -337,12 +339,13 @@ def install_model():
             return dict(MODEL_INSTALL)
         MODEL_INSTALL.clear()
         MODEL_INSTALL["status"] = "running"
+        MODEL_INSTALL["phase"] = "preparing_component"
     def worker():
         try:
-            local_masks.install()
+            local_masks.prepare_model(progress=lambda phase: MODEL_INSTALL.update(phase=phase))
             MODEL_INSTALL.update(status="succeeded")
-        except Exception:
-            MODEL_INSTALL.update(status="failed", error="自动蒙版组件下载失败，请检查网络后重试；已有标定和原图保持不变")
+        except Exception as error:
+            MODEL_INSTALL.update(status="failed", error=str(error) if isinstance(error, ValueError) else "自动蒙版组件准备失败，请检查网络后重试；已有标定和原图保持不变")
     jobs.POOL.submit(copy_context().run, worker)
     return dict(MODEL_INSTALL)
 
@@ -415,7 +418,17 @@ def mask_worker(identifier, mid):
         locator = None
         if snapshot["target"] != "region":
             # 先确认本地 SAM 就绪，避免缺少运行时时仍发起收费视觉请求。
-            local_masks.model_path()
+            snapshot["phase"] = "preparing_component"
+            with jobs.LOCK:
+                write_json(out / "status.json", snapshot)
+            def progress(phase):
+                with jobs.LOCK:
+                    snapshot["phase"] = phase
+                    write_json(out / "status.json", snapshot)
+            local_masks.prepare_model(progress=progress)
+            snapshot["phase"] = "locating"
+            with jobs.LOCK:
+                write_json(out / "status.json", snapshot)
             x,y,w,h = snapshot["bbox"]
             source.crop((x,y,x+w,y+h)).save(out / "locator-source.png")
             response = ai_provider.analyze(out / "locator-source.png", local_masks.locator_prompt(snapshot["target"]),
@@ -436,6 +449,8 @@ def mask_worker(identifier, mid):
         snapshot.update(status="failed", error=str(error) if isinstance(error, (ValueError, ai_provider.ProviderError)) else "蒙版生成失败，请检查组件后重试")
         if isinstance(error, local_masks.LocatorError):
             snapshot.update(error_code=error.code, error_reason=error.reason)
+        elif isinstance(error, ai_provider.ProviderError) and error.code:
+            snapshot["error_code"] = error.code
     finally:
         with jobs.LOCK:
             write_json(out / "status.json", snapshot)

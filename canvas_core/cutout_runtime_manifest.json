@@ -12,7 +12,13 @@
   "required_paths": [
     "runtime/ready.marker",
     "models/sam-vit-base/config.json",
-    "models/sam-vit-base/model.safetensors"
+    "models/sam-vit-base/model.safetensors",
+    "models/sam-vit-base/preprocessor_config.json",
+    "site-packages/torch/__init__.py",
+    "site-packages/transformers/__init__.py",
+    "site-packages/tokenizers/__init__.py",
+    "site-packages/safetensors/__init__.py",
+    "site-packages/huggingface_hub/__init__.py"
   ],
   "packages": [
     {

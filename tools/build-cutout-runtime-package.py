@@ -16,6 +16,7 @@ import zipfile
 from pathlib import Path
 
 from huggingface_hub import snapshot_download
+from packaging.requirements import Requirement
 
 
 MODEL_ID = "facebook/sam-vit-base"
@@ -48,14 +49,16 @@ def main() -> None:
         name = pending.pop()
         try:
             distribution = importlib.metadata.distribution(name)
-        except importlib.metadata.PackageNotFoundError:
-            continue
+        except importlib.metadata.PackageNotFoundError as error:
+            raise RuntimeError(f"抠图运行时缺少必需依赖：{name}") from error
         normalized = distribution.metadata["Name"].lower()
         if normalized in copied:
             continue
         copied.add(normalized)
         for requirement in distribution.requires or []:
-            pending.append(requirement.split(";", 1)[0].split("[", 1)[0].strip())
+            parsed = Requirement(requirement)
+            if parsed.marker is None or parsed.marker.evaluate({"extra": ""}):
+                pending.append(parsed.name)
         for relative in distribution.files or []:
             source = site_root / relative
             if source.is_file():
@@ -87,7 +90,8 @@ def main() -> None:
         "license_notice": "SAM: Apache-2.0; PyTorch: BSD-style licenses.",
         "required_free_bytes": archive.stat().st_size * 2,
         "command": ["runtime/ready.marker"],
-        "required_paths": ["runtime/ready.marker", "models/sam-vit-base/config.json", "models/sam-vit-base/model.safetensors"],
+        "required_paths": ["runtime/ready.marker", "models/sam-vit-base/config.json", "models/sam-vit-base/model.safetensors", "models/sam-vit-base/preprocessor_config.json",
+                           *[f"site-packages/{name}/__init__.py" for name in ("torch", "transformers", "tokenizers", "safetensors", "huggingface_hub")]],
         "packages": [{"id": "windows-x64", "size": archive.stat().st_size, "sha256": digest(archive),
                       "domestic_url": f"https://modelscope.cn/models/{MODELSCOPE_REPO}/resolve/master/{ARCHIVE_NAME}", "official_url": ""}],
     }

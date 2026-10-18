@@ -12,6 +12,66 @@ from unittest.mock import patch
 
 
 class LocalMaskTests(unittest.TestCase):
+    def test_component_self_test_runs_inference_once_before_reuse_and_reports_failure(self):
+        from canvas_core.atlas import local_masks
+        from unittest.mock import Mock
+        engine=Mock()
+        engine.segment.return_value=np.zeros((32,32),dtype=np.float32)
+        phases=[]
+        with patch.object(local_masks,'model_path',return_value=Path('fixture')), \
+                patch.object(local_masks,'_model',None), patch.object(local_masks,'_tested_model',None), \
+                patch('canvas_core.cutout_engine.SamSegmenter',return_value=engine):
+            local_masks.prepare_model(progress=phases.append)
+            local_masks.prepare_model(progress=phases.append)
+            engine.segment.assert_called_once()
+            self.assertEqual(phases,['testing_component'])
+        engine.segment.return_value=np.full((32,32),np.nan)
+        with patch.object(local_masks,'model_path',return_value=Path('fixture')), \
+                patch.object(local_masks,'_model',None), patch.object(local_masks,'_tested_model',None), \
+                patch('canvas_core.cutout_engine.SamSegmenter',return_value=engine):
+            with self.assertRaisesRegex(ValueError,'自检失败.*尚未提交生图'):
+                local_masks.prepare_model()
+            self.assertIsNone(local_masks._model)
+
+    def test_frozen_missing_runtime_installs_only_on_demand_and_reuses_ready(self):
+        from canvas_core.atlas import local_masks
+        from unittest.mock import Mock
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            model = runtime / 'models' / 'sam-vit-base'
+            model.mkdir(parents=True)
+            for name in ('config.json', 'model.safetensors', 'preprocessor_config.json'):
+                (model / name).write_bytes(b'fixture')
+            manager = Mock()
+            manager.ensure_now.return_value = True
+            bootstrap = SimpleNamespace(CUTOUT_RUNTIME_MANAGER=manager)
+            with patch.dict(sys.modules, {'canvas_core.storage_bootstrap': bootstrap}), \
+                    patch.object(sys, 'frozen', True, create=True), \
+                    patch.object(local_masks, 'component_runtime_root', side_effect=FileNotFoundError):
+                self.assertFalse(local_masks.availability()['available'])
+                manager.ensure_now.assert_not_called()
+            with patch.dict(sys.modules, {'canvas_core.storage_bootstrap': bootstrap}), \
+                    patch.object(sys, 'frozen', True, create=True), \
+                    patch.object(local_masks, 'component_runtime_root', side_effect=[FileNotFoundError(), runtime, runtime]), \
+                    patch.dict('os.environ', {'ATLAS_SAM_MODEL': ''}), patch.object(sys, 'path', list(sys.path)):
+                self.assertEqual(local_masks.model_path(download=True), model)
+                self.assertEqual(local_masks.model_path(download=True), model)
+                manager.ensure_now.assert_called_once()
+
+    def test_failed_component_install_preserves_actionable_cause(self):
+        from canvas_core.atlas import local_masks
+        from unittest.mock import Mock
+        import sys
+        manager = Mock()
+        manager.ensure_now.return_value = False
+        manager.status.return_value = {'error': '磁盘空间不足'}
+        with patch.dict(sys.modules, {'canvas_core.storage_bootstrap': SimpleNamespace(CUTOUT_RUNTIME_MANAGER=manager)}), \
+                patch.object(sys, 'frozen', True, create=True), \
+                patch.object(local_masks, 'component_runtime_root', side_effect=FileNotFoundError):
+            with self.assertRaisesRegex(ValueError, '磁盘空间不足.*尚未提交生图'):
+                local_masks.model_path(download=True)
+
     def test_auto_target_does_not_edit_preserved_clothing(self):
         self.assertEqual(resolve_target('auto','只将上衣改为红色，裤子保持原样'),'top')
         self.assertEqual(resolve_target('auto','将裤子改成棕色，保持人物、上衣、手、鞋原样'),'pants')

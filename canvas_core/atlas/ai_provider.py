@@ -20,9 +20,10 @@ def configure_runtime(**settings) -> None:
 
 
 class ProviderError(RuntimeError):
-    def __init__(self, message: str, uncertain: bool = False):
+    def __init__(self, message: str, uncertain: bool = False, code: str = ""):
         super().__init__(message)
         self.uncertain = uncertain
+        self.code = code
 
 
 def credential() -> str:

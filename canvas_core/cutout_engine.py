@@ -149,6 +149,16 @@ class SamSegmenter:
             try:
                 model_path = default_model_path() if self.model_id == DEFAULT_MODEL else self.model_id
                 torch = importlib.import_module("torch")
+                if getattr(sys, "frozen", False):
+                    # 独立旧组件带有部分训练/音频库；SAM 的 PIL 推理不使用它们。
+                    # 明确关闭可选探测，避免 Transformers 因“能找到目录”误加载不完整训练依赖。
+                    import_utils = importlib.import_module("transformers.utils.import_utils")
+                    utils = importlib.import_module("transformers.utils")
+                    for name in ("sklearn", "librosa", "torchaudio", "torchcodec", "torchvision", "scipy", "pandas"):
+                        attribute = f"is_{name}_available"
+                        if hasattr(import_utils, attribute):
+                            setattr(import_utils, attribute, lambda: False)
+                            setattr(utils, attribute, lambda: False)
                 SamModel = importlib.import_module("transformers.models.sam.modeling_sam").SamModel
                 SamProcessor = importlib.import_module("transformers.models.sam.processing_sam").SamProcessor
             except ImportError as exc:

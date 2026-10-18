@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
 from . import ai_provider
+from .analysis_response import parse_analysis_response
 from .edit_jobs import configure_runtime as configure_jobs
 from .edit_jobs import router as jobs_router
 from .local_edits import router as local_router
@@ -86,9 +87,9 @@ def create_router(
             "all_image_providers": generate_image is not None,
         }
 
-    def endpoint(value: dict, model: str) -> str:
+    def endpoint(value: dict, model: str, *, analysis: bool = False) -> str:
         base = str(value.get("base_url") or "https://www.shiying-api.com").rstrip("/")
-        custom = str(value.get("image_generation_endpoint") or "").strip()
+        custom = str(value.get("image_generation_endpoint") or "").strip() if not analysis else ""
         if custom:
             return custom if custom.startswith("http") else base + "/" + custom.lstrip("/")
         return f"{base}/v1beta/models/{model.removeprefix('models/')}:generateContent"
@@ -168,6 +169,8 @@ def create_router(
 
     def analyze(image: Path, prompt: str, additional: list[Path], *, response_schema: dict | None = None) -> dict:
         key = provider_key("shiying").strip()
+        if not key:
+            raise ai_provider.ProviderError("自动服装定位需要配置拾影 API Key；也可使用标定范围精修，尚未提交生图", code="analysis_auth")
         model = "gemini-2.5-flash"
         parts = [{"text": prompt}]
         for item in [image, *additional]:
@@ -176,12 +179,10 @@ def create_router(
         if response_schema is not None:
             config["responseSchema"] = response_schema
         try:
-            response = httpx.post(endpoint(current_provider("shiying"), model), headers={"Authorization": f"Bearer {key}"}, json={"contents": [{"role": "user", "parts": parts}], "generationConfig": config}, timeout=120)
-            response.raise_for_status()
-            text = "".join(part.get("text", "") for candidate in response.json().get("candidates", []) for part in candidate.get("content", {}).get("parts", []))
-            return json.loads(text.removeprefix("```json").removesuffix("```").strip())
-        except (httpx.HTTPError, ValueError, json.JSONDecodeError) as error:
-            raise ai_provider.ProviderError("视觉分析服务未返回有效 JSON") from error
+            response = httpx.post(endpoint(current_provider("shiying"), model, analysis=True), headers={"Authorization": f"Bearer {key}"}, json={"contents": [{"role": "user", "parts": parts}], "generationConfig": config}, timeout=120)
+        except httpx.HTTPError as error:
+            raise ai_provider.ProviderError("视觉定位连接中断或超时，请重新识别或使用标定范围精修；尚未提交生图", code="analysis_transport") from error
+        return parse_analysis_response(response)
 
     def artifact_url(path: Path) -> str:
         return "/api/atlas/artifacts/" + path.resolve().relative_to(data_root().resolve()).as_posix()

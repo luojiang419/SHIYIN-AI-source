@@ -36,7 +36,8 @@ def verify(stage: Path, version: str) -> dict:
         if module not in python_modules:
             raise ValueError(f"后端缺少模块：{module}")
     # 抠图运行时和 SAM 权重是首次使用时下载的独立组件，不能重新混入基准安装包。
-    forbidden_runtime = ("torch", "transformers", "tokenizers", "safetensors")
+    # tokenizers/safetensors的轻量兼容层供旧迁移组件使用；完整推理栈和权重仍按需下载。
+    forbidden_runtime = ("torch", "transformers")
     internal = stage / "app/backend/canvas-backend/_internal"
     bundled_runtime = [name for name in forbidden_runtime if (internal / name).exists()]
     if bundled_runtime:

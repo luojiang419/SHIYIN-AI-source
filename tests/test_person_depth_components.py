@@ -450,6 +450,8 @@ def test_public_status_hides_local_paths_and_attempt_details():
 
 
 def test_worker_client_uses_persistent_ndjson_protocol_with_unicode_temp_path(monkeypatch):
+    # 本测试验证合成worker协议，不允许源码环境把命令替换为真实模型worker。
+    monkeypatch.setattr(PersonDepthWorkerClient, "_source_worker_command", staticmethod(lambda root: None))
     script_source = """
 import json, shutil, sys
 for line in sys.stdin:
@@ -498,7 +500,9 @@ def test_backend_exposes_person_depth_contract_without_replacing_fast_depth():
     analysis = next(node for node in ast.walk(ast.parse(spec))
                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                     and node.func.id == "Analysis")
-    datas = ast.literal_eval(next(item.value for item in analysis.keywords if item.arg == "datas"))
+    # spec同时包含动态metadata展开；此处只核对静态资源元组。
+    datas_node = next(item.value for item in analysis.keywords if item.arg == "datas")
+    datas = [ast.literal_eval(item) for item in datas_node.elts if isinstance(item, ast.Tuple)]
     assert ("canvas_core/person_depth_manifest.json", "canvas_core") in datas
     assert '"torch"' in spec and '"transformers"' in spec
     assert "person_depth_manifest.json" in installer

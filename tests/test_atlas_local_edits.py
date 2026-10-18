@@ -212,10 +212,51 @@ class LocalEditsTests(unittest.TestCase):
         self.assertEqual(self.request('',method='GET')['active'],{})
         self.assertEqual(self.apply(result,0)['active']['SLOT_01'],result['id'])
 
+    def test_missing_component_prepares_before_locator_and_exposes_progress(self):
+        draft=self.draft(prompt='裤子改成白色',target='pants')
+        started=threading.Event();release=threading.Event()
+        def prepare(*, progress=None):
+            self.assertTrue(callable(progress))
+            started.set()
+            if not release.wait(5):raise ValueError('测试准备超时')
+            raise ValueError('组件下载失败：磁盘空间不足；尚未提交生图')
+        try:
+            with (patch.object(local.local_masks,'prepare_model',side_effect=prepare),
+                  patch.object(local.local_masks,'installation_status',return_value={'state':'downloading','progress':.5,'total_bytes':100}),
+                  patch.object(ai_provider,'analyze') as analyze):
+                pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+                self.assertTrue(started.wait(5))
+                running=self.request('/masks/'+pending['id'],method='GET')
+                self.assertEqual(running['phase'],'preparing_component')
+                self.assertEqual(running['component']['progress'],.5)
+                analyze.assert_not_called()
+                release.set()
+                failed=self.poll('masks',pending['id'])
+                self.assertEqual(failed['status'],'failed')
+                self.assertIn('磁盘空间不足',failed['error'])
+                analyze.assert_not_called()
+                self.assertEqual(self.calls,[])
+                self.assertEqual(self.request('',method='GET')['active'],{})
+        finally:
+            release.set()
+
+    def test_busy_analysis_keeps_reason_and_recovery_without_generating(self):
+        draft=self.draft(prompt='裤子改成白色',target='pants')
+        with (patch.object(local.local_masks,'prepare_model'),
+              patch.object(ai_provider,'analyze',side_effect=ai_provider.ProviderError('视觉定位服务当前繁忙（HTTP 429）；尚未提交生图',code='analysis_busy')) as analyze):
+            pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+            failed=self.poll('masks',pending['id'])
+        self.assertEqual(failed['status'],'failed')
+        self.assertEqual(failed['error_code'],'analysis_busy')
+        self.assertIn('429',failed['error'])
+        analyze.assert_called_once()
+        self.assertEqual(self.calls,[])
+        self.assertEqual(self.request('',method='GET')['drafts']['SLOT_01']['prompt'],'裤子改成白色')
+
     def test_failed_locator_preserves_draft_and_can_recover_without_generating(self):
         draft=self.draft(prompt='裤子改成白色',target='auto')
         invalid={'box_2d':[300,200,900,800],'positive_points':[[50,50]],'confidence':.95}
-        with (patch.object(local.local_masks,'model_path'),
+        with (patch.object(local.local_masks,'prepare_model'),
               patch.object(ai_provider,'analyze',return_value=invalid) as analyze):
             pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
             failed=self.poll('masks',pending['id'])

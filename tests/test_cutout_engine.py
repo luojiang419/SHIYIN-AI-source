@@ -15,13 +15,24 @@ from canvas_core.cutout_engine import choose_mask, decode_image, mask_png, refin
 
 def test_packaged_model_does_not_fall_back_to_developer_cache(monkeypatch, tmp_path):
     import pytest
+    from types import SimpleNamespace
+    from unittest.mock import Mock
     from canvas_core.cutout_engine import default_model_path
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
-    with pytest.raises(RuntimeError, match="抠像模型缺失"):
+    manager=Mock()
+    manager.verify_installed.return_value=False
+    manager.installation_path.return_value=None
+    monkeypatch.setitem(sys.modules, 'canvas_core.storage_bootstrap', SimpleNamespace(CUTOUT_RUNTIME_MANAGER=manager))
+    monkeypatch.setattr(sys, 'path', list(sys.path))
+    with pytest.raises(RuntimeError, match="下载或校验失败"):
         default_model_path()
-    bundled = tmp_path / "models" / "sam-vit-base"
+    manager.ensure_now.assert_called_once()
+    component=tmp_path/'downloaded-component'
+    bundled = component / "models" / "sam-vit-base"
     bundled.mkdir(parents=True)
+    manager.verify_installed.return_value=True
+    manager.installation_path.return_value=component
     assert default_model_path() == str(bundled)
 
 

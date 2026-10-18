@@ -45,12 +45,14 @@ class VisibleShellStartupTests(unittest.TestCase):
     def test_pages_initialize_on_visit_and_wait_only_for_active_page(self):
         for page_id in (
             "ecommerce",
-            "gpt-chat",
+            "atlas",
             "canvas",
             "asset-manager",
             "works",
             "api-settings",
             "app-settings",
+            "personal-preferences",
+            "depth-map-tuner",
         ):
             self.assertRegex(
                 self.source,

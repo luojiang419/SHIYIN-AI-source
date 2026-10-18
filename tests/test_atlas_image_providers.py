@@ -69,6 +69,17 @@ class AtlasImageProvidersTests(unittest.TestCase):
         self.assertNotIn('secret-test-only',str(cap))
         self.assertTrue(cap['all_image_providers'])
 
+    def test_analysis_does_not_reuse_image_generation_endpoint_and_reports_capacity(self):
+        self.providers[0]['image_generation_endpoint']='/v1/images/generations'
+        image=self.root/'locator.png';image.write_bytes(self.png())
+        response=httpx.Response(429,json={'error':{'message':'upstream saturated'}})
+        with patch('canvas_core.atlas.shiyin_bridge.httpx.post',return_value=response) as request:
+            with self.assertRaises(ai_provider.ProviderError) as caught:
+                ai_provider.analyze(image,'定位裤装',response_schema={'type':'OBJECT'})
+        self.assertEqual(caught.exception.code,'analysis_busy')
+        self.assertIn('/v1beta/models/gemini-2.5-flash:generateContent',request.call_args.args[0])
+        self.assertEqual(request.call_count,1)
+
     def test_non_gemini_routes_to_host_once_and_keeps_selected_settings(self):
         images=[self.root/'original.png',self.root/'guide.png',self.root/'reference.png']
         for p in images:p.write_bytes(self.png())

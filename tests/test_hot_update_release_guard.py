@@ -16,6 +16,34 @@ def test_default_hot_update_floor_matches_current_baseline():
     assert BUILD_HOT_UPDATE.DEFAULT_HOT_UPDATE_MIN_DESKTOP_VERSION == "2.0.7"
 
 
+def test_web_audit_detects_old_frontend_and_missing_assets(tmp_path):
+    source, candidate = tmp_path/'source', tmp_path/'candidate'
+    source.mkdir(); candidate.mkdir()
+    (source/'workspace.js').write_text('inspector.hidden=true;', encoding='utf-8')
+    (candidate/'workspace.js').write_text('properties:inspectorToggle', encoding='utf-8')
+    (source/'shortcuts.js').write_text('new shortcuts', encoding='utf-8')
+    (candidate/'old.js').write_text('obsolete', encoding='utf-8')
+    audit = BUILD_HOT_UPDATE.audit_web_source(source, candidate)
+    assert not audit['matches_source']
+    assert audit['changed'] == ['workspace.js']
+    assert audit['missing'] == ['shortcuts.js']
+    assert audit['extra'] == ['old.js']
+
+
+def test_web_audit_ignores_release_metadata_but_checks_script_content(tmp_path):
+    source, candidate = tmp_path/'source', tmp_path/'candidate'
+    source.mkdir(); candidate.mkdir()
+    (source/'index.html').write_bytes(b'<script src="queue.js?v=source"></script>\r\n')
+    (candidate/'index.html').write_bytes(b'<script src="queue.js?v=20261018232206"></script>\n')
+    (source/'update-history.json').write_text('source history')
+    (candidate/'update-history.json').write_text('merged release history')
+    (source/'prototypes').mkdir()
+    (source/'prototypes'/'demo.html').write_text('unpublished demo')
+    assert BUILD_HOT_UPDATE.audit_web_source(source, candidate)['matches_source']
+    (candidate/'index.html').write_bytes(b'<script src="old.js?v=20261018232206"></script>\n')
+    assert BUILD_HOT_UPDATE.audit_web_source(source, candidate)['changed'] == ['index.html']
+
+
 def test_publish_guard_rejects_a_release_that_skips_connected_clients():
     status = {"clients": [{"version": "2.0.1 / 20260921151023"}, {"version": "2.0.2/20260921154055"}]}
     BUILD_HOT_UPDATE.assert_active_client_compatibility(status, "2.0.1")

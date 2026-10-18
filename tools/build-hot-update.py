@@ -24,6 +24,29 @@ from tools.update_history import make_record, stage_record, commit_record
 DEFAULT_HOT_UPDATE_MIN_DESKTOP_VERSION = '2.0.7'
 
 
+def audit_web_source(source, candidate):
+    """核对实际打包前端，忽略发布缓存号、文本换行和单独合并的版本历史。"""
+    def inventory(root):
+        return {p.relative_to(root).as_posix(): p for p in root.rglob('*')
+                if p.is_file() and 'prototypes' not in p.relative_to(root).parts
+                and p.relative_to(root).as_posix() != 'update-history.json'}
+
+    def content(path):
+        data = path.read_bytes()
+        if path.suffix in {'.html', '.js', '.css', '.json', '.svg'}:
+            data = data.replace(b'\r\n', b'\n')
+        if path.suffix == '.html':
+            data = re.sub(rb'([?&]v=)[^\s\"\'&<>]+', rb'\1VERSION', data)
+        return data
+
+    sources, targets = inventory(source), inventory(candidate)
+    changed = sorted(name for name in sources.keys() & targets.keys()
+                     if content(sources[name]) != content(targets[name]))
+    missing, extra = sorted(sources.keys() - targets.keys()), sorted(targets.keys() - sources.keys())
+    return {'matches_source': not (changed or missing or extra), 'changed': changed,
+            'missing': missing, 'extra': extra, 'source_files': len(sources)}
+
+
 def version_tuple(value):
     if not re.fullmatch(r'\d+\.\d+\.\d+', value):
         raise ValueError('桌面版本格式无效')
@@ -161,6 +184,7 @@ def main():
     parser.add_argument('--backend-dir', type=Path, help='使用已验证的后端目录打包，不重新构建后端')
     parser.add_argument('--desktop-exe', type=Path, help='使用已发布的桌面宿主，不重新编译')
     parser.add_argument('--web-dir', type=Path, help='使用已发布的完整前端目录作为底稿')
+    parser.add_argument('--allow-web-source-drift', metavar='REASON', help='定向发布时明确说明保留前端源码差异的原因；默认拒绝漏发')
     parser.add_argument('--web-base-version', help='使用已构建版本作为静态文件底包')
     parser.add_argument('--web-overlay', action='append', default=[], help='从 static/ 覆盖到底包的相对路径，可重复')
     parser.add_argument('--skill-overlay', action='append', default=[], help='从 skills/ 添加指定内置规则文件，不清理其他规则，可重复')
@@ -280,6 +304,14 @@ def main():
             shutil.copytree(backend,files/'app/backend/canvas-backend')
             shutil.copy2(desktop,files/'SHIYIN AI.exe')
             roots.append('app/backend/canvas-backend')
+    if not args.bootstrap and not args.updater_only:
+        audit = audit_web_source(ROOT/'static', files/'app/web')
+        audit['allowed_reason'] = (args.allow_web_source_drift or '').strip()
+        atomic_json(snapshot/'web-source-audit.json', audit)
+        if not audit['matches_source'] and not audit['allowed_reason']:
+            raise ValueError('打包前端与当前源码不一致，可能漏发已完成修改；详见 '
+                             + str(snapshot/'web-source-audit.json')
+                             + '。定向发布须用 --allow-web-source-drift 说明保留差异的原因。')
     history_kind = 'hot-bootstrap' if args.bootstrap else 'hot-updater' if args.updater_only else 'web' if args.web_only else 'hot'
     for value in args.skill_overlay:
         relative = Path(value)

@@ -39,8 +39,9 @@ const server=http.createServer((req,res)=>{
  else if(url.pathname==='/api/providers/backup'){res.setHeader('Content-Disposition','attachment; filename="test.backup"');return res.end('encrypted-test');}
  res.end(JSON.stringify(value));});return;
  }
- const file=path.resolve(root,'.'+url.pathname);
- if(!file.startsWith(root+path.sep)||!fs.existsSync(file)){res.statusCode=404;return res.end();}
+ const webRoot=path.resolve(process.env.API_TEST_WEB_ROOT||path.join(root,'static'));
+ const file=path.resolve(webRoot,'.'+url.pathname.replace(/^\/static/,''));
+ if(!file.startsWith(webRoot+path.sep)||!fs.existsSync(file)){res.statusCode=404;return res.end();}
  const types={'.html':'text/html','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml'};
  res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');fs.createReadStream(file).pipe(res);
 });

@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import time
 import uuid
 from contextvars import copy_context
@@ -345,6 +346,7 @@ def install_model():
             local_masks.prepare_model(progress=lambda phase: MODEL_INSTALL.update(phase=phase))
             MODEL_INSTALL.update(status="succeeded")
         except Exception as error:
+            logging.getLogger(__name__).exception("自动蒙版组件准备失败")
             MODEL_INSTALL.update(status="failed", error=str(error) if isinstance(error, ValueError) else "自动蒙版组件准备失败，请检查网络后重试；已有标定和原图保持不变")
     jobs.POOL.submit(copy_context().run, worker)
     return dict(MODEL_INSTALL)
@@ -446,6 +448,7 @@ def mask_worker(identifier, mid):
         mask.save(out / "mask.png")
         snapshot.update(status="succeeded", mask_pixels=int(np.count_nonzero(np.asarray(mask))))
     except Exception as error:
+        logging.getLogger(__name__).exception("蒙版任务失败：phase=%s", snapshot.get("phase", "masking"))
         snapshot.update(status="failed", error=str(error) if isinstance(error, (ValueError, ai_provider.ProviderError)) else "蒙版生成失败，请检查组件后重试")
         if isinstance(error, local_masks.LocatorError):
             snapshot.update(error_code=error.code, error_reason=error.reason)

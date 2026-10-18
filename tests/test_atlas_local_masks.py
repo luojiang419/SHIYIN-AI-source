@@ -72,6 +72,37 @@ class LocalMaskTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '磁盘空间不足.*尚未提交生图'):
                 local_masks.model_path(download=True)
 
+    def test_incomplete_legacy_runtime_is_repaired_before_model_loading(self):
+        from canvas_core.atlas import local_masks
+        from canvas_core.person_depth_components import PersonDepthComponentManager
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            manager = PersonDepthComponentManager(Path(tmp),
+                manifest_path=Path('canvas_core/cutout_runtime_manifest.json'),
+                component_name='cutout-runtime', display_name='test', lan_path='cutout-runtime',
+                smoke_runner=lambda *args: None)
+            runtime = manager.installations_root / 'legacy-2.0.3'
+            runtime.mkdir(parents=True)
+            manager.current_path.write_bytes(json.dumps({
+                'version': manager.manifest['version'], 'installation': runtime.name,
+                'source_label': '旧版安装包迁移'}, ensure_ascii=False).encode('gb18030'))
+            # 使用真实旧编码注册文件及真实校验，避免模拟 FileNotFoundError 漏掉组件异常类型。
+            def repair():
+                for name in manager.manifest['required_paths']:
+                    path = runtime / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+                return True
+            with patch.dict(sys.modules, {'canvas_core.storage_bootstrap': SimpleNamespace(CUTOUT_RUNTIME_MANAGER=manager)}), \
+                    patch.object(sys, 'frozen', True, create=True), \
+                    patch.object(sys, 'path', list(sys.path)), \
+                    patch.object(manager, 'ensure_now', side_effect=repair) as ensure:
+                self.assertFalse(local_masks.availability()['available'])
+                ensure.assert_not_called()
+                self.assertEqual(local_masks._runtime(download=True), runtime.resolve())
+                self.assertEqual(local_masks._runtime(download=True), runtime.resolve())
+                ensure.assert_called_once()
+
     def test_auto_target_does_not_edit_preserved_clothing(self):
         self.assertEqual(resolve_target('auto','只将上衣改为红色，裤子保持原样'),'top')
         self.assertEqual(resolve_target('auto','将裤子改成棕色，保持人物、上衣、手、鞋原样'),'pants')

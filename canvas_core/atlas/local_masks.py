@@ -103,9 +103,10 @@ def component_runtime_root(manager) -> Path:
 def _runtime(download: bool = False):
     if getattr(sys, "frozen", False):
         from canvas_core.storage_bootstrap import CUTOUT_RUNTIME_MANAGER
+        from canvas_core.person_depth_components import PersonDepthComponentUnavailable
         try:
             root = component_runtime_root(CUTOUT_RUNTIME_MANAGER)
-        except (OSError, ValueError):
+        except (OSError, ValueError, PersonDepthComponentUnavailable):
             if not download:
                 raise ValueError("自动蒙版运行时尚未就绪，首次使用时将自动下载补齐") from None
             if not CUTOUT_RUNTIME_MANAGER.ensure_now():

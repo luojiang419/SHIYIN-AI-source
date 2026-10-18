@@ -464,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "canvas-desktop"
-version = "2.0.7"
+version = "2.0.8"
 dependencies = [
  "arboard",
  "ed25519-dalek",

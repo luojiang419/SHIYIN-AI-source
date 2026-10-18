@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261018232206",
+      "version": "20261018232206",
+      "kind": "hot",
+      "updated_at": "2026-10-18T23:22:06+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "更新安装成功后自动清理已安装更新包、解压文件及回滚备份；健康启动时后台回收历史缓存，保留待安装版本和恢复日志，降低更新占用。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261017223853",
       "version": "20261017223853",
       "kind": "web",

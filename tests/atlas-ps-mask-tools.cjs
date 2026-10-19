@@ -8,7 +8,8 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
   page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
   page.on('request',r=>{if(r.method()==='POST'&&/\/local\/(masks|candidates)$|\/jobs\/(prepare|run)$/.test(new URL(r.url()).pathname))requests.push(r.url());});
   await page.goto(process.env.ATLAS_TEST_URL||'http://127.0.0.1:8958/');
-  await page.waitForFunction(()=>window.atlasLocalEditor?.getState()&&atlasLocalHost.getDocument());
+  // 安装版恢复账号/能力目录期间已可读文档，但上传仍锁定，必须等待初始化解锁。
+  await page.waitForFunction(()=>window.atlasLocalEditor?.getState()&&atlasLocalHost.getDocument()&&!document.querySelector('#templateInput').disabled);
   await page.locator('#templateInput').setInputFiles(path.resolve('atlas-reconstruct-vision/atlas-architecture-package/reference.jpg'));
   await page.waitForFunction(()=>atlasLocalHost.getSlots().length===0&&!document.querySelector('#templateInput').disabled);
   await page.evaluate(async()=>{

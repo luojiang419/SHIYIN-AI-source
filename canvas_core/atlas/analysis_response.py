@@ -10,7 +10,7 @@ from .ai_provider import ProviderError
 def parse_analysis_response(response) -> dict:
     status = response.status_code
     if status in (401, 403):
-        raise ProviderError("视觉定位服务鉴权失败，请检查拾影 API Key 或账号权限；尚未提交生图", code="analysis_auth")
+        raise ProviderError("视觉定位服务鉴权失败，请检查所选平台的 API Key 或账号权限；尚未提交生图", code="analysis_auth")
     if status == 429:
         raise ProviderError("视觉定位服务当前繁忙或限流（HTTP 429），请稍后重新识别，或使用标定范围精修；尚未提交生图", code="analysis_busy")
     if status >= 500:

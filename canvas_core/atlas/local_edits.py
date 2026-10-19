@@ -398,6 +398,8 @@ def enqueue_mask(identifier, payload):
                     "draft_revision": draft["revision"], "draft": copy.deepcopy(draft),
                     "base_patch_revision": state["revision"], "target": target, "manual": False,
                     "status": "queued", "created_at": time.time()}
+        if draft["source_mode"] == "current" and state["active"].get(payload.slot_id):
+            snapshot["base_candidate_id"] = state["active"][payload.slot_id]
         write_json(out / "status.json", snapshot)
         jobs.ACTIVE.add(job_key(out))
         jobs.POOL.submit(copy_context().run, mask_worker, identifier, mid)
@@ -418,7 +420,26 @@ def mask_worker(identifier, mid):
             write_json(out / "status.json", snapshot)
         source = Image.open(out / "source.png").convert("RGB")
         locator = None
+        previous = snapshot.get("base_candidate_id")
+        if previous and snapshot["target"] != "region":
+            prior = status_at(asset(identifier, "candidates", previous))
+            if (prior["status"] == "succeeded" and prior.get("target") == snapshot["target"]
+                    and prior.get("slot_signature") == snapshot["slot_signature"]
+                    and prior.get("source_id") == snapshot["source_id"] and not prior.get("manual")
+                    and prior.get("edge_policy") == local_masks.EDGE_POLICY):
+                # 同一对象继续细化沿用已确认范围，避免重新定位把改色后的衣物拆成不同对象。
+                prior_out = asset(identifier, "masks", prior["mask_id"])
+                for name in ("mask.png", "outline.png"):
+                    if (prior_out / name).is_file():
+                        Image.open(prior_out / name).save(out / name)
+                snapshot.update(status="succeeded", locator=prior.get("locator"), mask_model=prior.get("mask_model"),
+                                edge_policy=prior["edge_policy"], edge_margin=prior.get("edge_margin", 0),
+                                mask_pixels=prior["mask_pixels"], reused_mask_id=prior["mask_id"])
+                return
         if snapshot["target"] != "region":
+            if ai_provider.capabilities().get("analysis_configured") is False:
+                snapshot["phase"] = "locating"
+                raise ai_provider.ProviderError("AI 助手无效或尚未配置，请配置可读取图片的 AI 助手，或选择手动操作", code="analysis_auth")
             # 先确认本地 SAM 就绪，避免缺少运行时时仍发起收费视觉请求。
             snapshot["phase"] = "preparing_component"
             with jobs.LOCK:
@@ -581,7 +602,7 @@ def generation_worker(identifier, cid):
         except Exception:
             # 图片已返回：轮廓判断仅辅助展示，失败时使用用户已确认的蒙版。
             snapshot["mask_warning"] = "生成目标轮廓与原蒙版不同，当前按已确认范围显示，请查看实际效果。"
-        render_candidate(out, snapshot, source, color, mask, [x,y,w,h])
+        render_candidate(identifier, out, snapshot, source, color, mask, [x,y,w,h])
     except Exception as error:
         snapshot.update(status="unknown" if isinstance(error, ai_provider.ProviderError) and error.uncertain else "failed",
                         error=str(error) if isinstance(error, (ValueError, ai_provider.ProviderError)) else "局部生成失败，原图和已应用补丁保持不变；未自动重试", finished_at=time.time(),
@@ -686,7 +707,7 @@ def restore_alignment_candidate(identifier, out, snapshot):
     return snapshot
 
 
-def render_candidate(out, snapshot, source, color, mask, context):
+def render_candidate(identifier, out, snapshot, source, color, mask, context):
     x,y,w,h = context
     snapshot["context"] = context
     color.save(out / "color.png")
@@ -694,6 +715,17 @@ def render_candidate(out, snapshot, source, color, mask, context):
     alpha = local_masks.inward_alpha(mask, snapshot["draft"]["feather"])
     alpha.save(out / "alpha.png")
     preview = candidate_preview(out, source, color, alpha, context)
+    if snapshot.get("base_candidate_id"):
+        # 继续细化只替换本轮允许区，上一候选的其余像素也必须随新补丁保留。
+        # 将已合成像素与累计支持区一并冻结，避免换成较小蒙版后露出永久原图。
+        prior_alpha = Image.open(asset(identifier, "candidates", snapshot["base_candidate_id"]) / "alpha.png").convert("L")
+        support = (np.asarray(prior_alpha) > 0) | (np.asarray(alpha) > 0)
+        sx, sy, sw, sh = snapshot["bbox"]
+        allowed = np.zeros_like(support);allowed[sy:sy+sh, sx:sx+sw] = True
+        support &= allowed
+        for px,py,pw,ph in snapshot["protected_boxes"]:support[py:py+ph,px:px+pw] = False
+        preview.crop((x,y,x+w,y+h)).save(out / "color.png")
+        Image.fromarray(support.astype(np.uint8)*255).save(out / "alpha.png")
     alignment = jobs.alignment_diagnostic(source.crop((x,y,x+w,y+h)), color, mask.crop((x,y,x+w,y+h)))
     snapshot["alignment"] = alignment
     snapshot["alignment_policy"] = ALIGNMENT_POLICY
@@ -767,7 +799,7 @@ def edge_worker(identifier, cid, parent_id):
         original_outline = Image.open(mask_out / "mask.png").convert("L")
         mask = local_masks.automatic_edit_mask(original_outline, snapshot["bbox"], snapshot["protected_boxes"])
         color = Image.open(parent / "color.png").convert("RGB")
-        render_candidate(out, snapshot, source, color, mask, snapshot["context"])
+        render_candidate(identifier, out, snapshot, source, color, mask, snapshot["context"])
     except Exception as error:
         snapshot.update(status="failed", error=str(error) if isinstance(error, ValueError) else "边缘重新合成失败，原候选保留；未调用生图", finished_at=time.time())
     finally:

@@ -3390,6 +3390,7 @@
                 if(frame) frame.dataset.studioDirty = event.data.dirty ? '1' : '0';
             }
             if(event.data?.type === 'studio-open-depth-map-tuner') switchUI(null, 'depth-map-tuner');
+            if(event.data?.type === 'studio-open-api-settings' && event.source === document.getElementById('frame-atlas')?.contentWindow) switchUI(null, 'api-settings');
             if(event.data?.type === 'studio-depth-map-tuner-back') {
                 const settingsButton = document.querySelector('[onclick*="\'app-settings\'"]');
                 switchUI(settingsButton, 'app-settings');

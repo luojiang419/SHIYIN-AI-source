@@ -16,7 +16,7 @@ from PIL import Image
 
 MODEL_ID = "facebook/sam-vit-base"
 MODEL_REVISION = "70c1a07f894ebb5b307fd9eaaee97b9dfc16068f"
-EDGE_POLICY = "auto-coverage-v2"
+EDGE_POLICY = "auto-coverage-v3"
 AUTO_EDGE_MARGIN = 3
 TARGET_NAMES = {"pants": "pants / jeans", "top": "upper garment / shirt", "dress": "dress", "skirt": "skirt",
                 "bag": "bag", "hat": "hat", "scarf": "scarf", "belt": "belt"}
@@ -180,14 +180,21 @@ def installation_status() -> dict:
 
 
 def locator_prompt(target: str) -> str:
+    extent = ("For pants/jeans, locate ONE WHOLE garment from the TOP OF THE WAISTBAND "
+              "through hips, fly/crotch and BOTH full legs to BOTH hems. Do not locate only the lower legs "
+              "or confuse the hip/thigh fabric with another garment. Include a positive point on visible "
+              "upper pants fabric near the waistband/hip and one well inside EACH thigh. "
+              "The negative points must NEVER be on the waistband, fly, crotch fabric or thighs. "
+              if target == "pants" else "")
     return (f"Locate only the visible {TARGET_NAMES[target]} worn/carried by the main person in this cropped image. "
+        + extent +
         "Exclude exposed skin, other garments, shoes, hair, text and background. Return JSON only: "
         '{"box_2d":[ymin,xmin,ymax,xmax],"positive_points":[[x,y],[x,y]],'
         '"negative_points":[[x,y],[x,y]],"confidence":0.95}. '
         "Coordinates MUST be normalized integers from 0 to 1000 in this cropped image. "
         "box_2d is the tight bounding rectangle of the entire target including its edges. "
         "Positive points MUST be well inside target fabric, on separate parts (both legs for pants). "
-        "Negative points must be adjacent non-target objects or exposed skin, NOT within target. "
+        "Negative points are OPTIONAL: prefer [] over an uncertain point. Use only confidently non-target background or skin, NOT within target. "
         "Return a single JSON OBJECT, not a list. Use at most 8 positive and 8 negative points. "
         "confidence MUST be a number from 0 to 1, not a percentage. "
         "If the target is not visible return box_2d [0,0,0,0], confidence 0 and empty point arrays. "
@@ -253,10 +260,9 @@ def segment(image: Image.Image, bbox, locator: dict) -> np.ndarray:
             if not selected:
                 raise ValueError("目标轮廓未包含定位点，请调整范围或手动画蒙版")
             binary = np.isin(components,list(selected)).astype(np.uint8)
-            bounds = np.zeros((h,w),np.uint8)
-            bounds[max(0,int(y1*h/1000)-2):min(h,int(np.ceil(y2*h/1000))+2),
-                   max(0,int(x1*w/1000)-2):min(w,int(np.ceil(x2*w/1000))+2)] = 1
-            binary &= bounds
+            # 视觉模型的框只是 SAM 的定位提示，不是用户指定的裁切边界。
+            # 紧框略有偏差时，二次硬裁切会切掉 SAM 已识别的腰头或裤腿。
+            # 实际边界仍由用户标定 bbox、正点连通块及后续保护区共同约束。
             result = np.zeros((image.height,image.width),np.uint8)
             result[y:y+h,x:x+w] = binary*255
             return result

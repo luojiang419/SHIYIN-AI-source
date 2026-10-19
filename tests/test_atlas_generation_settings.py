@@ -105,6 +105,7 @@ class AtlasGenerationSettingsTests(unittest.TestCase):
                 self.assertEqual(json.loads((output.parent / "manifest.json").read_text(encoding="utf-8"))["resolution"], "4K")
                 locator={'box_2d':[200,100,900,800],'positive_points':[[400,500]],'negative_points':[],'confidence':.95}
                 with patch('canvas_core.atlas.shiyin_bridge.httpx.post', return_value=SimpleNamespace(
+                    status_code=200,
                     raise_for_status=lambda:None,
                     json=lambda:{'candidates':[{'content':{'parts':[{'text':json.dumps(locator)}]}}]},
                 )) as request:

@@ -31,6 +31,8 @@ def create_router(
     image_protocol: Callable[[dict, str], str],
     image_readiness: Callable[[dict], dict] | None = None,
     generate_image: Callable | None = None,
+    analyze_image: Callable | None = None,
+    analysis_route: Callable | None = None,
 ) -> APIRouter:
     """创建挂载到 SHIYIN AI 的 Atlas 路由。"""
 
@@ -68,6 +70,7 @@ def create_router(
         return {"provider_id": chosen["id"], "model": selected_model}
 
     def capabilities() -> dict:
+        vision = analysis_route() if analysis_route else None
         options = generation_options()
         ready = [item for item in options if item["configured"]]
         preferred = next((item for item in ready if item["id"] == "shiying"), ready[0] if ready else options[0] if options else None)
@@ -77,7 +80,9 @@ def create_router(
             "provider": preferred["id"] if preferred else "shiying",
             "generation_model": preferred["models"][0] if preferred else "gemini-3-pro-image-preview",
             "generation_options": options,
-            "analysis_model": "gemini-2.5-flash",
+            "analysis_model": (vision or {}).get("model", "" if analysis_route else "gemini-2.5-flash"),
+            "analysis_provider": (vision or {}).get("provider_id", "" if analysis_route else "shiying"),
+            "analysis_configured": bool(vision) if analysis_route else bool(provider_key("shiying")),
             "resolution": "2K",
             "max_images": 14,
             "max_replacement_references": 6,
@@ -168,6 +173,8 @@ def create_router(
         return target
 
     def analyze(image: Path, prompt: str, additional: list[Path], *, response_schema: dict | None = None) -> dict:
+        if analyze_image is not None:
+            return analyze_image(image, prompt, additional, response_schema=response_schema)
         key = provider_key("shiying").strip()
         if not key:
             raise ai_provider.ProviderError("自动服装定位需要配置拾影 API Key；也可使用标定范围精修，尚未提交生图", code="analysis_auth")

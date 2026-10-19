@@ -253,6 +253,53 @@ class LocalEditsTests(unittest.TestCase):
         self.assertEqual(self.calls,[])
         self.assertEqual(self.request('',method='GET')['drafts']['SLOT_01']['prompt'],'裤子改成白色')
 
+    def test_missing_assistant_skips_download_and_manual_region_still_works(self):
+        draft=self.draft(prompt='裤子改成白色',target='pants')
+        with (patch.object(ai_provider,'capabilities',return_value={'analysis_configured':False}),
+              patch.object(local.local_masks,'prepare_model') as prepare,
+              patch.object(ai_provider,'analyze') as analyze):
+            pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+            failed=self.poll('masks',pending['id'])
+            self.assertEqual(failed['error_code'],'analysis_auth')
+            self.assertEqual(failed['phase'],'locating')
+            draft=self.draft(prompt='裤子改成白色',target='region',revision=draft['revision'])
+            pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+            manual=self.poll('masks',pending['id'])
+            self.assertEqual(manual['status'],'succeeded')
+            prepare.assert_not_called();analyze.assert_not_called()
+        self.assertEqual(self.calls,[])
+
+    def test_current_refinement_preserves_previous_pixels_outside_smaller_manual_mask(self):
+        first=self.candidate();state=self.apply(first,0)
+        previous=np.asarray(self.exported(state['revision']))
+        draft=self.draft(revision=1,source_mode='current')
+        pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+        mask=self.poll('masks',pending['id'])
+        smaller=Image.new('L',self.original.size);ImageDraw.Draw(smaller).rectangle((12,22,20,30),fill=255)
+        data=io.BytesIO();smaller.save(data,format='PNG')
+        response=self.client.post(self.base+'/masks/'+mask['id']+'/paint',files={'image':('mask.png',data.getvalue(),'image/png')})
+        self.assertEqual(response.status_code,200,response.text)
+        mask=response.json();draft=self.request('',method='GET')['drafts']['SLOT_01']
+        second=self.candidate(draft=draft,mask=mask);state=self.apply(second,state['revision'])
+        actual=np.asarray(self.exported(state['revision']))
+        np.testing.assert_array_equal(actual[np.asarray(smaller)==0],previous[np.asarray(smaller)==0])
+        np.testing.assert_array_equal(actual,np.asarray(Image.open(local.asset(self.identifier,'candidates',second['id'])/'preview.png')))
+
+    def test_current_same_target_reuses_confirmed_mask_without_new_locator(self):
+        draft=self.draft(prompt='裤子改白色',target='pants')
+        locator={'box_2d':[100,100,900,900],'positive_points':[[500,500]],'negative_points':[],'confidence':.9}
+        outline=Image.new('L',self.original.size);ImageDraw.Draw(outline).rectangle((12,20,27,43),fill=255)
+        with (patch.object(local.local_masks,'prepare_model'),patch.object(ai_provider,'analyze',return_value=locator),
+              patch.object(local.local_masks,'source_mask',return_value=outline),
+              patch.object(local.local_masks,'candidate_mask',side_effect=lambda source,candidate,bbox,mask,*args:mask)):
+            first=self.candidate(draft=draft);state=self.apply(first,0)
+        draft=self.draft(revision=draft['revision'],prompt='裤子改灰色',target='pants',source_mode='current')
+        with patch.object(ai_provider,'analyze') as analyze,patch.object(local.local_masks,'prepare_model') as prepare:
+            pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+            mask=self.poll('masks',pending['id'])
+            self.assertEqual(mask['status'],'succeeded');self.assertEqual(mask['reused_mask_id'],first['mask_id'])
+            analyze.assert_not_called();prepare.assert_not_called()
+
     def test_failed_locator_preserves_draft_and_can_recover_without_generating(self):
         draft=self.draft(prompt='裤子改成白色',target='auto')
         invalid={'box_2d':[300,200,900,800],'positive_points':[[50,50]],'confidence':.95}

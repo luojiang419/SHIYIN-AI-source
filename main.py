@@ -456,6 +456,7 @@ app.include_router(kling_web_router)
 
 # Atlas 代码由 G:\app\A+\scripts\sync-to-shiyin-ai.ps1 同步；宿主只提供账户与 provider 上下文。
 from canvas_core.atlas.shiyin_bridge import create_router as create_atlas_router
+from canvas_core.atlas.assistant_analysis import create_assistant_analyzer
 from canvas_core.atlas import edit_jobs as atlas_edit_jobs
 
 
@@ -496,6 +497,13 @@ atlas_router = create_atlas_router(
     image_protocol=lambda provider, model: effective_protocol(provider, model),
     image_readiness=lambda provider: image_generation_readiness(provider),
     generate_image=generate_atlas_provider_image,
+    analysis_route=lambda: configured_ecommerce_vision_route(),
+    analyze_image=create_assistant_analyzer(
+        route=lambda: configured_ecommerce_vision_route(),
+        transport=lambda *args: resolve_chat_transport(*args),
+        request=lambda *args, **kwargs: request_llm_json(*args, **kwargs),
+        response_text=lambda *args: text_from_llm_response(*args),
+    ),
 )
 app.include_router(atlas_router)
 
@@ -667,7 +675,7 @@ ACTIVE_CANVAS_BY_ACCOUNT: dict[str, str] = {}
 ACTIVE_CANVAS_ID = ""
 ACTIVE_CANVAS_LAST_SEEN = 0.0
 STARTUP_CANVAS_GRACE_SECONDS = 12.0
-APP_VERSION = "2.0.9"
+APP_VERSION = "2.0.10"
 GITHUB_REPO_URL = "https://github.com/luojiang419/SHIYIN-AI-source"
 GITHUB_VERSION_URL = "https://raw.githubusercontent.com/luojiang419/SHIYIN-AI-source/main/VERSION"
 GITHUB_TREE_URL = "https://api.github.com/repos/luojiang419/SHIYIN-AI-source/git/trees/main?recursive=1"

@@ -10,6 +10,11 @@
   const componentDialog=document.createElement('dialog');componentDialog.id='atlasComponentDialog';componentDialog.setAttribute('aria-labelledby','atlasComponentTitle');
   componentDialog.innerHTML=`<h2 id="atlasComponentTitle">正在准备自动蒙版</h2><p data-component-message role="status" aria-live="polite">首次使用需要下载运行时和模型，请稍候。</p><progress aria-label="组件下载进度"></progress><div data-component-bytes></div><ol><li data-component-download>下载并校验组件</li><li data-component-test>自动测试本地蒙版推理</li><li>测试通过后自动继续当前操作</li></ol><p data-component-help>首次下载可能需要一些时间。已下载的组件会保留，后续使用无需重复下载。</p><footer hidden><button type="button" class="atlas-local-button" data-component-back>返回编辑</button><button type="button" class="atlas-local-button atlas-local-primary" data-component-retry>重试并继续</button></footer>`;
   document.body.append(componentDialog);
+  const assistantDialog=document.createElement('dialog');assistantDialog.id='atlasAssistantDialog';assistantDialog.setAttribute('aria-labelledby','atlasAssistantTitle');
+  assistantDialog.innerHTML='<h2 id="atlasAssistantTitle">AI 助手无效</h2><p data-assistant-reason></p><p>原图、标定和修改要求已保留。可以配置支持图片的 AI 助手，也可以手动选择修改范围继续操作。</p><footer><button type="button" class="atlas-local-button" data-assistant-manual>手动操作</button><button type="button" class="atlas-local-button atlas-local-primary" data-assistant-configure>配置 AI 助手</button></footer>';
+  document.body.append(assistantDialog);let assistantRecoveryKey='';
+  assistantDialog.querySelector('[data-assistant-manual]').onclick=()=>{assistantDialog.close();if(assistantRecoveryKey===selectedKey)recoverMask(true);};
+  assistantDialog.querySelector('[data-assistant-configure]').onclick=()=>{assistantDialog.close();if(window.parent!==window)window.parent.postMessage({type:'studio-open-api-settings'},location.origin);else window.open('/static/api-settings.html','shiyin-api-settings');};
   const componentJobs=new Set();let componentRecovery=null,componentResolve=null;
   const componentBytes=n=>(Math.max(0,Number(n)||0)/1024/1024).toFixed(1)+' MB';
   function componentProgress(id,phase,c={}){
@@ -53,7 +58,7 @@
   const key=(id,sid)=>id+':'+sid;
   const split=k=>k.split(':');
   const notice=text=>{$('#atlasLocalNotice').textContent=text;clamp();};
-  const fail=error=>{notice(error.message);if(error.code==='locator_invalid'||error.code?.startsWith('analysis_')||/未可靠定位目标/.test(error.message)){recovery.hidden=false;clamp();}host.notify(error.message);};
+  const fail=error=>{notice(error.message);if(error.code==='locator_invalid'||error.code?.startsWith('analysis_')||/未可靠定位目标/.test(error.message)){recovery.hidden=false;clamp();assistantRecoveryKey=selectedKey;assistantDialog.querySelector('[data-assistant-reason]').textContent=error.message;if(!assistantDialog.open)assistantDialog.showModal();}host.notify(error.message);};
   async function api(id,path,method='GET',body){const options={method};if(body instanceof FormData)options.body=body;else if(body!==undefined){options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(body);}const r=await fetch('/api/atlas/documents/'+id+'/local'+path,{...options,signal:AbortSignal.timeout(45000)});const data=await r.json();if(!r.ok){const e=new Error(typeof data.detail==='string'?data.detail:JSON.stringify(data.detail));e.status=r.status;throw e;}return data;}
   function value(d){return Object.fromEntries(['prompt','references','provider_id','model','resolution','target','feather','source_mode'].map(k=>[k,d[k]]));}
   function fingerprint(d){return JSON.stringify(value(d));}
@@ -89,6 +94,7 @@
   function maskMatches(k,mask){
     const [id,sid]=split(k),r=records.get(k),state=states.get(id),doc=host.getDocument();
     if(!mask||mask.status!=='succeeded'||mask.draft_revision!==r?.draft.revision)return false;
+    if(!mask.manual&&mask.target!=='region'&&mask.edge_policy!=='auto-coverage-v3')return false;
     if(mask.source_id&&state?.source_id&&mask.source_id!==state.source_id)return false;
     if(r.draft.source_mode==='current'&&mask.base_patch_revision!==state?.revision)return false;
     if(doc?.document_id===id){

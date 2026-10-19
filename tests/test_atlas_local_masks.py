@@ -12,6 +12,33 @@ from unittest.mock import patch
 
 
 class LocalMaskTests(unittest.TestCase):
+    def test_sam_outline_survives_imprecise_locator_box_within_user_region(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock
+        from canvas_core.atlas import local_masks
+        # SAM 已找齐腰头和裤脚，语言模型的紧框偏小不应再次截断轮廓。
+        candidates=np.zeros((1,20,20),np.float32)
+        candidates[0,2:18,4:16]=1
+        candidates[0,0,0]=1  # 不含正点的独立区域仍应剔除。
+        engine=Mock(); engine._device='cpu'
+        engine._processor.return_value={k:Mock() for k in ('input_points','input_labels','input_boxes','original_sizes','reshaped_input_sizes')}
+        scores=Mock();scores.float.return_value.cpu.return_value.numpy.return_value=np.array([.9])
+        from unittest.mock import MagicMock
+        outputs=MagicMock();outputs.iou_scores.__getitem__.return_value=scores
+        engine._model.return_value=outputs
+        engine._processor.image_processor.post_process_masks.return_value=[[Mock()]]
+        torch=Mock();torch.inference_mode.return_value=nullcontext()
+        torch.sigmoid.return_value.float.return_value.cpu.return_value.numpy.return_value=candidates
+        locator={'box_2d':[300,300,700,700],'positive_points':[[500,500]],'negative_points':[],'confidence':.9}
+        with patch.object(local_masks,'_model',engine), patch.object(local_masks,'model_path',return_value=Path('fixture')), \
+                patch.object(local_masks.importlib,'import_module',return_value=torch):
+            mask=local_masks.segment(Image.new('RGB',(40,40)),(10,10,20,20),locator)
+        self.assertEqual(mask[12,14],255)
+        self.assertEqual(mask[27,25],255)
+        self.assertEqual(mask[10,10],0)
+        self.assertFalse(mask[:10].any())
+        self.assertFalse(mask[:,30:].any())
+
     def test_component_self_test_runs_inference_once_before_reuse_and_reports_failure(self):
         from canvas_core.atlas import local_masks
         from unittest.mock import Mock

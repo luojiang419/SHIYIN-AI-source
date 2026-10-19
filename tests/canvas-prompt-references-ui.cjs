@@ -17,6 +17,7 @@ const out=path.resolve('.codex-artifacts/media-mention-release');fs.mkdirSync(ou
    await page.screenshot({path:path.join(out,type+'.png'),fullPage:true});checks.push(type+'正式节点编辑与编译');
  }
  const payloads=[];await page.route('**/api/canvas-image-tasks',async route=>{payloads.push(route.request().postDataJSON());await route.fulfill({json:{task_id:'reference-contract'}});});
+ await page.evaluate(()=>{window.referenceShortcutCount=0;document.querySelector('textarea[data-linkfox-field="prompt"]').addEventListener('keydown',event=>{if(event.ctrlKey&&event.key==='Enter'){referenceShortcutCount++;event.preventDefault();event.stopImmediatePropagation();}},{capture:true});});await page.locator('.pre-editor').click();await page.keyboard.press('Control+Enter');assert.equal(await page.evaluate(()=>referenceShortcutCount),1);checks.push('原提示词Ctrl+Enter快捷键保留');
  await page.evaluate(async()=>{await createCanvasImageTask({prompt:currentReferenceTestNode.prompt,reference_images:[],provider_id:'shiying',model:'gemini-3-pro-image-preview'});});assert.equal(payloads[0].reference_images.length,1);assert.ok(!payloads[0].prompt.includes('⟦ref:'));checks.push('真实图片任务提交边界');
  const models=await page.evaluate(()=>{
   const node=currentReferenceTestNode;return ['seedance2.5','minimax-h3','kling-v3-omni'].map(model=>CanvasPromptReferences.prepare({prompt:node.prompt,images:[],videos:[],model,provider_id:model}));

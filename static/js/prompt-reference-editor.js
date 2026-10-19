@@ -73,6 +73,7 @@
             this.on(this.editor,'compositionstart',()=>{this.remember();this.composing=true;this.close();});this.on(this.editor,'compositionend',()=>{this.composing=false;this.change();void this.open();});
             this.on(this.editor,'keydown',event=>{
                 if(event.isComposing||this.composing||event.keyCode===229)return;
+                if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();event.stopPropagation();this.close();this.input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',ctrlKey:event.ctrlKey,metaKey:event.metaKey,shiftKey:event.shiftKey,bubbles:true,cancelable:true}));return;}
                 if((event.ctrlKey||event.metaKey)&&['z','y'].includes(event.key.toLowerCase())){event.preventDefault();this.undo(event.shiftKey||event.key.toLowerCase()==='y');return;}
                 if(!this.popup.hidden){if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();if(this.items.length)this.index=(this.index+(event.key==='ArrowDown'?1:this.items.length-1))%this.items.length;this.popup.querySelectorAll('[data-pre-index]').forEach((el,i)=>el.classList.toggle('active',i===this.index));this.popup.querySelector('.active')?.scrollIntoView({block:'nearest'});return;}if(event.key==='Enter'){event.preventDefault();this.choose(this.index);return;}if(['Escape','Tab'].includes(event.key)){if(event.key==='Escape')event.preventDefault();this.close();return;}}
                 if(event.key==='Enter'){event.preventDefault();this.remember();this.replace('\n');return;}

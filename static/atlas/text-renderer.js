@@ -4,7 +4,7 @@
   window.createAtlasTextRenderer = fonts => {
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
     const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
-    let sourcePixels=null;const repairCache=new Map();
+    let sourcePixels=null;const repairCache=new Map(),patchImages=new Map();
   function fontFor(layer, size) {
     const family = fonts.get(layer.font)?.family || 'sans-serif';
     return `${layer.bold ? '700' : '400'} ${size}px ${family === 'sans-serif' ? family : '"' + family + '"'}`;
@@ -42,6 +42,7 @@
   }
   function repair(layer) {
     if (layer.repair === 'none') return null;
+    if (layer.repair === 'ai') return patchImages.get(layer.backgroundPatch)||null;
     const key = JSON.stringify([layer.x, layer.y, layer.w, layer.h, layer.repair, layer.fill]);
     if (repairCache.has(key)) return repairCache.get(key);
     const patch = document.createElement('canvas'); patch.width = layer.w; patch.height = layer.h;
@@ -94,7 +95,7 @@
         const c=sampledColor(rect.x+x*factor,rect.y+y*factor);
         if(c[3]>100&&distance(c)>threshold)mask[y*width+x]=1;
       }
-      let foreground=0,edgePixels=0,components=[];
+      let foreground=0,edgePixels=0,borderComponents=0,components=[];
       for(let offset=0;offset<mask.length;offset++){
         if(mask[offset]!==1)continue;
         let head=0,tail=1;queue[0]=offset;mask[offset]=2;let minX=width,maxX=0,minY=height,maxY=0;
@@ -106,6 +107,7 @@
           }
         }
         const w=maxX-minX+1,h=maxY-minY+1;
+        if((minX===0||minY===0||maxX===width-1||maxY===height-1)&&tail>Math.max(20,width*height*.001)){borderComponents++;continue;}
         if(tail<Math.max(2,Math.round(3/factor))||w>width*.85&&h<Math.max(3,height*.04)||h>height*.94&&w>width*.5)continue;
         components.push({w,h,area:tail});
         for(let i=0;i<tail;i++){const at=queue[i],x=at%width,y=Math.floor(at/width);rows[y]++;columns[x]++;foreground++;if(x===0||y===0||x===width-1||y===height-1)edgePixels++;}
@@ -131,19 +133,26 @@
       const descender=latin&&band(line[0]+span*.81,line[1])<band(line[0]+span*.35,line[0]+span*.72)*.53;
       const font={font:fontId,bold:false};ctx.save();ctx.font=fontFor(font,100);
       const metrics=ctx.measureText(latin?(descender?'Ag':'H'):'国永田'),ratio=(metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent)/100||.95;ctx.restore();
-      const size=clamp(Math.round(inkHeight/ratio),4,1200),low=latin||components.length<3||edgePixels/foreground>.05||noise>20||lines.length>5;
+      const size=clamp(Math.round(inkHeight/ratio),4,1200),low=!!borderComponents||latin||components.length<3||edgePixels/foreground>.05||noise>20||lines.length>5;
       return {status:'estimated',size,inkHeight,lineCount:heights.length,confidence:low?'low':'high',reason:low?'字体差异、字形较少或背景干扰，建议核对':'按原图字形像素高度估算',algorithm:'local-ink-height-v1'};
     }
     return {
       canvas,
       estimateSize,
+      async prepare(layers){
+        for(const layer of layers){
+          if(!layer.backgroundPatch||patchImages.has(layer.backgroundPatch))continue;
+          if(!/^data:image\/png;base64,[A-Za-z0-9+/]*={0,2}$/.test(layer.backgroundPatch))throw Error('背景修复图片无效');
+          const image=new Image();image.src=layer.backgroundPatch;await image.decode();patchImages.set(layer.backgroundPatch,image);
+        }
+      },
       setSource(image,width,height){canvas.width=width;canvas.height=height;ctx.drawImage(image,0,0,width,height);sourcePixels=ctx.getImageData(0,0,width,height);repairCache.clear();},
       paint(base,layers){
         ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(base,0,0,canvas.width,canvas.height);
         const sizes={};
         for(const layer of layers){
           if(!layer.visible)continue;
-          const patch=repair(layer);if(patch){ctx.clearRect(layer.x,layer.y,layer.w,layer.h);ctx.drawImage(patch,layer.x,layer.y);}
+          const patch=repair(layer);if(patch){ctx.clearRect(layer.x,layer.y,layer.w,layer.h);ctx.drawImage(patch,layer.x,layer.y,layer.w,layer.h);}
           const info=layout(layer);sizes[layer.id]=info.size;
           ctx.save();ctx.beginPath();ctx.rect(layer.x,layer.y,layer.w,layer.h);ctx.clip();
           ctx.font=fontFor(layer,info.size);ctx.fillStyle=layer.color;ctx.textBaseline='middle';ctx.textAlign=layer.align;

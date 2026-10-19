@@ -135,6 +135,29 @@ class BatchLayerTests(fixture.LocalEditsTests):
         state=self.request('/history/undo',{'expected_revision':state['revision']})
         self.assertEqual(state['active'],{})
 
+    def test_disabled_mask_preserves_pixels_asset_history_and_preview_cache(self):
+        self.upload('SLOT_01','red',auto_apply=True)
+        state=self.request('',method='GET')
+        slot=self.document.slots[0]
+        raw=io.BytesIO();Image.new('L',slot.bbox[2:],0).save(raw,format='PNG')
+        response=self.client.post(self.base+'/layers/SLOT_01/mask',
+            files={'image':('black.png',raw.getvalue(),'image/png')},data={'expected_revision':state['revision']})
+        self.assertEqual(response.status_code,200,response.text)
+        painted=response.json();mid=painted['layers']['SLOT_01']['mask_id']
+        np.testing.assert_array_equal(np.asarray(self.exported(painted['revision'])),np.asarray(self.original))
+        state=self.request('/layers',{'expected_revision':painted['revision'],
+            'layers':[{'slot_id':'SLOT_01','mask_kind':'painted','mask_id':mid,'mask_enabled':False}]},'PUT')
+        self.assertEqual(state['layers']['SLOT_01']['mask_id'],mid)
+        self.assertEqual(self.exported(state['revision']).getpixel((12,15)),(255,0,0))
+        self.assertNotEqual(state['layer_previews']['SLOT_01']['url'],painted['layer_previews']['SLOT_01']['url'])
+        restored=self.request('/history/undo',{'expected_revision':state['revision']})
+        np.testing.assert_array_equal(np.asarray(self.exported(restored['revision'])),np.asarray(self.original))
+        redone=self.request('/history/redo',{'expected_revision':restored['revision']})
+        self.assertFalse(redone['layers']['SLOT_01']['mask_enabled'])
+        self.assertEqual(redone['layers']['SLOT_01']['mask_id'],mid)
+        # 禁用蒙版仍服从保护区和标定边界，透明度继续生效。
+        self.assertEqual(self.exported(redone['revision']).getpixel((0,0)),self.original.getpixel((0,0)))
+
     def test_generated_result_preserves_hidden_layer_opacity_and_shape(self):
         self.request('/layers',{'expected_revision':0,'layers':[{'slot_id':'SLOT_01','visible':False,'opacity':41,'mask_kind':'ellipse'}]},'PUT')
         candidate=self.candidate(auto_apply=True)

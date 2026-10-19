@@ -15,7 +15,7 @@ from canvas_core.atlas import ai_provider, edit_jobs as jobs
 from canvas_core.atlas.shiyin_bridge import create_router
 
 app=FastAPI(title='Atlas 正式代码集成验收（测试模型）')
-DATA=ROOT/'.codex-artifacts/atlas-batch-layers-formal/data'
+DATA=Path(os.environ.get('ATLAS_TEST_DATA_ROOT',ROOT/'.codex-artifacts/atlas-batch-layers-formal/data'))
 DATA.mkdir(parents=True,exist_ok=True)
 provider={'id':'test-provider','name':'集成测试模型（不计费）','image_models':['test-image-model'],'enabled':True}
 import json
@@ -51,6 +51,7 @@ async def prefs(request:Request):
     return preferences
 @app.get('/reference.jpg')
 def reference():return FileResponse(ROOT/'atlas-reconstruct-vision/atlas-architecture-package/reference.jpg')
+app.mount('/static',StaticFiles(directory=ROOT/'static'),name='shared-static')
 app.mount('/',StaticFiles(directory=Path(os.environ.get('ATLAS_TEST_WEB_ROOT',ROOT/'static/atlas')),html=True),name='formal-atlas')
 
 if __name__=='__main__':

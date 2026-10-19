@@ -10,7 +10,7 @@ const path=require('node:path');
     page.on('response',r=>{if(r.url().includes('/api/atlas/')&&r.status()>=400)requests.push({url:r.url(),status:r.status()});});
     const ready=()=>page.waitForFunction(()=>window.AtlasLayers?.snapshot().configs.length>0&&window.atlasLocalEditor?.getState());
     const sidebar=()=>page.waitForFunction(()=>document.querySelector('#atlasSharedSidebar').dataset.moving!=='true');
-    const saved=()=>page.waitForFunction(()=>window.AtlasLayers?.snapshot().pending===0);
+    const saved=()=>page.evaluate(()=>window.AtlasLayers.flush());
     await page.goto(process.env.ATLAS_TEST_URL||'http://127.0.0.1:8950/');await ready();
     assert.equal(await page.evaluate(()=>state.maskMode),'off');assert.equal(await page.locator('#atlasSidebarRail>button').count(),3);assert.equal(await page.locator('#atlasInspector').isVisible(),false);
     for(const id of ['atlasSlotsHandle','atlasLayersHandle']){await page.locator('#'+id).hover();assert.equal(await page.locator('#'+id).evaluate(e=>getComputedStyle(e).outlineWidth),'2px');}

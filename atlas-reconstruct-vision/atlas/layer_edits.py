@@ -26,6 +26,7 @@ class Layer(BaseModel):
     opacity: int = Field(default=100, ge=0, le=100)
     mask_kind: Literal["candidate", "rectangle", "ellipse", "painted"] = "candidate"
     mask_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
+    mask_enabled: bool = True
 
 
 class LayersRequest(BaseModel):
@@ -69,6 +70,8 @@ def effective_mask(identifier, sid, config, candidate=None):
     if config.get("bbox") != list(slot.bbox):
         config = {}
     kind = config.get("mask_kind", "candidate")
+    if config.get("mask_enabled") is False:
+        return allowed
     if config.get("mask_id"):
         mask = Image.open(mask_path(identifier, config["mask_id"])).convert("L")
     elif kind == "ellipse":
@@ -94,7 +97,8 @@ def preview_patch(identifier, sid, cid, config, layered=True):
         config = {}
     stamp = {"candidate": cid, "slot": sid, "layered": layered,
              "bbox": bbox,
-             "mask": {"kind": config.get("mask_kind", "candidate"), "id": config.get("mask_id")},
+             "mask": {"kind": config.get("mask_kind", "candidate"), "id": config.get("mask_id"),
+                      "enabled": config.get("mask_enabled", True)},
              "protected": [s.protected_boxes for s in document.slots]}
     key = hashlib.sha256(json.dumps(stamp, sort_keys=True).encode()).hexdigest()[:24]
     target = local.root(identifier) / "layer-previews" / (key + ".png")

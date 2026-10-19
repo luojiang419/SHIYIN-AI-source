@@ -260,5 +260,12 @@
   <script src="workspace.js?v=atlas-rounded-slots-20261017"></script>
   <script src="library-motion.js?v=atlas-layers-v1"></script>
   <script src="shortcuts.js?v=2026.10.17.atlas-toolbar.1"></script>
+  <script>
+    // 演示只在明确入口启用；其余路由保持当前正式页面行为。
+    if(new URLSearchParams(location.search).get('text-demo')==='1'){
+      const style=document.createElement('link');style.rel='stylesheet';style.href='text-editor.css?v=20261019';document.head.append(style);
+      const engine=document.createElement('script');engine.src='text-renderer.js?v=20261019';engine.onload=()=>{const script=document.createElement('script');script.src='text-editor.js?v=20261019';document.body.append(script);};document.body.append(engine);
+    }
+  </script>
 </body>
 </html>

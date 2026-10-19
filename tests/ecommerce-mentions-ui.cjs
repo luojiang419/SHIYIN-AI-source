@@ -9,6 +9,23 @@ const out=path.resolve('.codex-artifacts/ecommerce-mentions');fs.mkdirSync(out,{
  const mention=async name=>{await page.keyboard.insertText('@'+name);await page.locator('.pre-picker:visible .pre-option').first().waitFor();await page.keyboard.press('Enter');};
  try{
  await page.goto('http://127.0.0.1:8965/demo/ecommerce-mentions');await page.waitForFunction(()=>window.EcommerceStudio?.state.initializing===false);await editor().waitFor();
+ // 同步主题/语言会重绘业务控件，必须保持同一编辑器及任意位置的候选框。
+ await page.evaluate(()=>RuntimeSync.setPreference('language','zh'));
+ for(const mode of ['universal','try_on','pose_transfer','batch_outfit']){
+  await page.locator(`[data-operation="${mode}"]`).click();await editor().fill('穿着黑色背心的女人穿着图二的服装，带着图3的头饰。\n在一扇古典屏风前，优雅的全身肖像照。');
+  await page.keyboard.press('Control+Home');for(let i=0;i<8;i++)await page.keyboard.press('ArrowRight');await page.keyboard.press('Shift+Digit2');
+  await page.locator('.pre-picker:visible .pre-option').first().waitFor();
+  const before=await editor().evaluate(el=>{window.referenceIdentity=el;return{html:el.innerHTML,offset:getSelection().anchorOffset};});
+  await page.evaluate(()=>RuntimeSync.setPreference('theme',RuntimeSync.state.values.theme||'dark'));
+  assert.deepEqual(await editor().evaluate(el=>({html:el.innerHTML,offset:getSelection().anchorOffset})),before);
+  assert.equal(await editor().evaluate(el=>el===window.referenceIdentity&&document.activeElement===el),true);
+  await page.locator('.pre-picker:visible .pre-option').first().waitFor();
+  if(mode==='universal')await page.screenshot({path:path.join(out,'bugfix-picker-after-sync.png'),fullPage:true});
+  await page.keyboard.insertText('服装');await page.locator('.pre-picker:visible .pre-option').first().click();
+  assert.match(await editor().innerHTML(),/^穿着黑色背心的女<span/);
+  await page.keyboard.insertText('继续');assert.match(await editor().innerHTML(),/继续人穿着图二/);
+  await page.keyboard.press('Control+z');assert.ok(!(await editor().innerText()).includes('继续'));checks.push(mode+'：同步重绘保留中间光标、候选、鼠标选择与撤销');
+ }
  for(const mode of ['universal','try_on','pose_transfer','batch_outfit']){
   await page.locator(`[data-operation="${mode}"]`).click();await editor().click();await page.keyboard.press('Control+a');await page.keyboard.insertText(mode+' 使用');await mention('服装');await page.keyboard.insertText(' 的细节；参考');await mention('街景');
   assert.equal(await editor().locator('.pre-token').count(),2);

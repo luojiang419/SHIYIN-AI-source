@@ -12,6 +12,21 @@ const out=path.resolve('.codex-artifacts/media-mention-release');fs.mkdirSync(ou
    await page.evaluate(type=>{const node=type.startsWith('film-')?CanvasFilmNodes.createNode(type,{x:90,y:50}):type==='linkfox-video'?CanvasLinkfoxVideo.createNode({x:90,y:50}):{id:'test-'+type,type,x:90,y:50,w:480,h:0,prompt:'',apiProvider:'shiying',model:'gemini-3-pro-image-preview'};node.id||='test-'+type;node.prompt='';window.currentReferenceTestNode=node;eval('nodes.splice(0,nodes.length);nodes.push(window.currentReferenceTestNode);viewport={x:0,y:0,scale:0.8};render();fitAllNodesViewport();');},type);
    console.log('CHECK',type);const editor=page.locator('.pre-editor').first();await editor.waitFor({state:'visible',timeout:5000});await editor.click();await page.keyboard.insertText('参考@人物');await page.locator('.pre-picker:visible .pre-option').first().waitFor();await page.keyboard.press('Enter');
    assert.equal(await editor.locator('.pre-token').count(),1);
+   // 用原生鼠标拖动到中文正文中间，覆盖外层节点 dragstart 拦截与缩放坐标。
+   await page.keyboard.insertText(' 的特征，保持服装清晰。');await page.keyboard.press('Enter');await page.keyboard.insertText('第二行的光线自然，背景简洁。');
+   const original=await page.evaluate(()=>currentReferenceTestNode.prompt);
+   const refId=await editor.locator('.pre-token').getAttribute('data-ref-id'),marker=`⟦ref:${refId}⟧`;
+   const dragToText=async(text,index)=>{
+    const point=await editor.evaluate((el,{text,index})=>{const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while(n=walker.nextNode()){const found=n.textContent.indexOf(text);if(found<0)continue;const r=document.createRange();r.setStart(n,found+index);r.setEnd(n,found+index+1);const b=r.getBoundingClientRect();return{x:b.left+0.5,y:b.top+b.height/2};}throw new Error('找不到拖放目标文字');},{text,index});
+    const box=await editor.locator('.pre-token').first().boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width+15,box.y+10,{steps:6});await page.mouse.move(point.x,point.y,{steps:18});await page.mouse.up();
+   };
+   await dragToText('第二行的光线自然',4);
+   const without=original.replace(marker,''),expected=without.replace('第二行的光线自然','第二行的'+marker+'光线自然');
+   assert.equal(await page.evaluate(()=>currentReferenceTestNode.prompt),expected);assert.equal(await editor.locator('.pre-token').count(),1);
+   await page.keyboard.press('Control+z');assert.equal(await page.evaluate(()=>currentReferenceTestNode.prompt),original);
+   await page.keyboard.press('Control+Shift+z');assert.equal(await page.evaluate(()=>currentReferenceTestNode.prompt),expected);
+   await dragToText('保持服装清晰',2);assert.equal(await page.evaluate(()=>currentReferenceTestNode.prompt),without.replace('保持服装清晰','保持'+marker+'服装清晰'));
+   checks.push(type+'原生拖放到两行文本中间、反向移动与撤销重做');
    await editor.locator('.pre-token').hover();await page.locator('.pre-preview:visible').waitFor();
    const compiled=await page.evaluate(()=>CanvasPromptReferences.prepare({prompt:currentReferenceTestNode.prompt,reference_images:[]}));assert.equal(compiled.reference_images.length,1);assert.ok(compiled.prompt.includes('图1'));assert.ok(!compiled.prompt.includes('⟦ref:'));
    await page.screenshot({path:path.join(out,type+'.png'),fullPage:true});checks.push(type+'正式节点编辑与编译');
@@ -28,6 +43,16 @@ const out=path.resolve('.codex-artifacts/media-mention-release');fs.mkdirSync(ou
  await page.locator('.pre-token video').waitFor();await page.locator('.pre-token').hover();await page.locator('.pre-preview:visible video').waitFor();await page.waitForFunction(()=>document.querySelector('.pre-preview:not([hidden]) video')?.readyState>=2);checks.push('视频缩略图与真实浮层播放');
  const mixed=await page.evaluate(()=>CanvasPromptReferences.prepare({prompt:currentReferenceTestNode.prompt,model:'h3',provider_id:'minimax-h3',images:[{url:'/first-image'}],videos:['/first-video']}));assert.ok(mixed.prompt.includes('<Video 2>'));assert.equal(mixed.videos.length,2);assert.equal(mixed.images.length,1);checks.push('视频按独立附件分类编号');
  await page.screenshot({path:path.join(out,'video-reference-hover.png'),fullPage:true});
+ for(const scale of [0.6,1.25]){
+  const initial='动作参考 ⟦ref:clip_ref⟧，镜头从左向右平稳移动。\n第二行保留人物动作。⟦ref:clip_ref⟧';
+  await page.evaluate(({initial,scale})=>{window.currentReferenceTestNode={...currentReferenceTestNode,id:'scaled-video-'+scale,prompt:initial};eval('nodes.splice(0,nodes.length,currentReferenceTestNode);render();viewport.scale=scale;applyViewport();');const box=document.querySelector('.pre-editor').getBoundingClientRect(),boardRect=document.querySelector('#board').getBoundingClientRect();eval('viewport.x+=boardRect.left+boardRect.width/2-(box.left+box.width/2);viewport.y+=boardRect.top+boardRect.height/2-(box.top+box.height/2);applyViewport();');},{initial,scale});
+  const editor=page.locator('.pre-editor').first(),token=editor.locator('.pre-token').nth(1),box=await token.boundingBox();
+  const target=await editor.evaluate(el=>{const n=[...el.childNodes].find(n=>n.nodeType===3&&n.textContent.includes('镜头从左'));const i=n.textContent.indexOf('从左');const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+1);const b=r.getBoundingClientRect();return{x:b.left+0.5,y:b.top+b.height/2};});
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width+20,box.y+10,{steps:6});await page.mouse.move(target.x,target.y,{steps:18});await page.mouse.up();
+  const expected=initial.slice(0,-'⟦ref:clip_ref⟧'.length).replace('镜头从左','镜头⟦ref:clip_ref⟧从左');assert.equal(await page.evaluate(()=>currentReferenceTestNode.prompt),expected);assert.equal(await editor.locator('.pre-token video').count(),2);
+  await page.keyboard.press('Control+z');assert.equal(await page.evaluate(()=>currentReferenceTestNode.prompt),initial);await page.keyboard.press('Control+Shift+z');assert.equal(await page.evaluate(()=>currentReferenceTestNode.prompt),expected);
+  const compiled=await page.evaluate(()=>CanvasPromptReferences.prepare({prompt:currentReferenceTestNode.prompt,model:'h3',images:[],videos:[]}));assert.equal(compiled.videos.length,1);assert.equal(compiled.prompt.match(/<Video 1>/g).length,2);checks.push(scale+'倍缩放下移动重复视频引用、撤销重做及附件去重');
+ }
  const smartResponse=await page.request.post(base+'/api/canvases',{data:{title:'历史入口兼容验收',kind:'smart'}});const smart=(await smartResponse.json()).canvas;
  await page.goto(base+'/static/smart-canvas.html?id='+smart.id);await page.waitForURL('**/static/canvas.html?id='+smart.id);await page.waitForFunction(()=>typeof CanvasPromptReferences==='object');checks.push('退役智能画布入口保持跳转统一画布');
  assert.deepEqual(errors,[]);fs.writeFileSync(path.join(out,'canvas-ui-result.json'),JSON.stringify({checks,pageErrors:errors},null,2));console.log('PASS',checks.length,'canvas checks');

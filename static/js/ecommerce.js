@@ -2718,12 +2718,24 @@
             html = `<label class="ec-field"><span>${escapeHtml(t(promptLabelKey))}</span><textarea class="ec-universal-instruction" data-option="instruction" maxlength="2000" placeholder="${escapeHtml(t(promptHintKey))}">${escapeHtml(options.instruction || '')}</textarea></label>`;
             if(!IS_FREE_CREATION) html = `<button type="button" class="ec-generation-style-trigger" data-open-generation-style aria-haspopup="dialog"><span>${escapeHtml(t('ecommerce.generationStyle'))}</span><b>${escapeHtml(t(options.generation_style === 'lookbook' ? 'ecommerce.styleLookbook' : 'ecommerce.styleStandard'))}</b><span aria-hidden="true">↗</span></button>` + html;
         }
+        // 偏好/语言同步会重绘控件；同一草稿沿用实例，保留光标、@候选和撤销历史。
+        const previous = window.PromptReferenceEditor?.get(el.operationControls.querySelector('textarea[data-option="instruction"]'));
+        const keepEditor = previous && previous.options.ecommerceOptions === options && previous.input.value === (options.instruction || '');
+        const previousCaret = keepEditor && previous.editor.contains(document.activeElement) ? previous.caret() : null;
+        if(keepEditor) { previous.input.remove(); previous.wrap.remove(); }
         window.PromptReferenceEditor?.detach(el.operationControls);
         el.operationControls.innerHTML = html;
         syncUniversalLayout();
         bindOperationControls();
         const mentionInput = el.operationControls.querySelector('textarea[data-option="instruction"]');
-        if(mentionInput) window.PromptReferenceEditor?.attach(mentionInput, {
+        if(mentionInput && keepEditor) {
+            previous.input.placeholder = mentionInput.placeholder;
+            previous.editor.dataset.placeholder = mentionInput.placeholder + ' · @ 引用素材';
+            mentionInput.replaceWith(previous.input, previous.wrap);
+            if(previousCaret) previous.select(previousCaret.start, previousCaret.end);
+            if(!previous.popup.hidden) previous.position();
+        } else if(mentionInput) window.PromptReferenceEditor?.attach(mentionInput, {
+            ecommerceOptions:options,
             references:options.instruction_mentions || [],
             candidates:promptReferenceCandidates,
             onError:message=>showToast(message,true),

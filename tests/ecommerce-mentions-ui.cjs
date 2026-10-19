@@ -8,7 +8,7 @@ const out=path.resolve('.codex-artifacts/ecommerce-mentions');fs.mkdirSync(out,{
  const editor=()=>page.locator('.pre-editor:visible').first();
  const mention=async name=>{await page.keyboard.insertText('@'+name);await page.locator('.pre-picker:visible .pre-option').first().waitFor();await page.keyboard.press('Enter');};
  try{
- await page.goto('http://127.0.0.1:8965/demo/ecommerce-mentions');await editor().waitFor();
+ await page.goto('http://127.0.0.1:8965/demo/ecommerce-mentions');await page.waitForFunction(()=>window.EcommerceStudio?.state.initializing===false);await editor().waitFor();
  for(const mode of ['universal','try_on','pose_transfer','batch_outfit']){
   await page.locator(`[data-operation="${mode}"]`).click();await editor().click();await page.keyboard.press('Control+a');await page.keyboard.insertText(mode+' 使用');await mention('服装');await page.keyboard.insertText(' 的细节；参考');await mention('街景');
   assert.equal(await editor().locator('.pre-token').count(),2);
@@ -25,10 +25,10 @@ const out=path.resolve('.codex-artifacts/ecommerce-mentions');fs.mkdirSync(out,{
  assert.equal(await editor().evaluate(el=>el.firstElementChild?.dataset.refId),await editor().locator('.pre-token').first().getAttribute('data-ref-id'));
  assert.equal(await editor().evaluate(el=>el.firstChild.nodeType),1);assert.equal(await editor().locator('.pre-token').count(),3);
  await page.keyboard.press('Control+z');assert.equal(await editor().evaluate(el=>el.firstChild.nodeType),3);await page.keyboard.press('Control+Shift+z');assert.equal(await editor().evaluate(el=>el.firstChild.nodeType),1);checks.push('真实拖动、撤销重做');
- await page.reload();await editor().waitFor();assert.equal(await editor().locator('.pre-token').count(),3);checks.push('刷新恢复结构化引用');
+ await page.reload();await page.waitForFunction(()=>EcommerceStudio.state.initializing===false);await editor().waitFor();assert.equal(await editor().locator('.pre-token').count(),3);checks.push('刷新恢复结构化引用');
  await page.locator('[data-operation="batch_outfit"]').click();await editor().click();await page.keyboard.press('Control+End');await page.keyboard.insertText(' 重绘时保留光标');
  const before=await editor().innerHTML();await page.evaluate(()=>EcommerceBatchOutfit.render());assert.equal(await editor().innerHTML(),before);assert.equal(await editor().evaluate(el=>document.activeElement===el),true);await page.keyboard.insertText('继续输入');assert.match(await editor().innerText(),/继续输入$/);checks.push('批量页刷新任务状态不打断编辑');
- await page.reload();await editor().waitFor();assert.match(await editor().innerText(),/继续输入$/);checks.push('批量草稿刷新恢复');
+ await page.reload();await page.waitForFunction(()=>EcommerceStudio.state.initializing===false);await editor().waitFor();assert.match(await editor().innerText(),/继续输入$/);checks.push('批量草稿刷新恢复');
  await page.locator('#addBatchOutfit').click();await page.locator('#batchOutfitStyleName').fill('独立第二组-'+Date.now());await page.locator('#batchOutfitForm button[type="submit"]').click();
  const second=page.locator('[data-batch-group].is-selected .pre-editor');await second.click();await page.keyboard.insertText('第二组');await mention('街景');assert.equal(await second.locator('.pre-token').count(),1);
  const groups=await page.evaluate(()=>EcommerceBatchOutfit.snapshot().groups);assert.ok(groups[0].instruction.includes('继续输入'));assert.equal(groups.at(-1).instruction_mentions.length,1);checks.push('不同换款组独立草稿');

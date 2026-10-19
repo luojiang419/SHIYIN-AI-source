@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261019231004",
+      "version": "20261019231004",
+      "kind": "hot",
+      "updated_at": "2026-10-19T23:10:04+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "统一画布与电商全页面支持@调用图片和视频素材、内嵌缩略图、悬浮预览和拖动；生成时按模型与实际附件转换引用，保留原快捷键和草稿"
+        }
+      ]
+    },
+    {
       "id": "baseline:2.0.10:20261019073825",
       "version": "2.0.10",
       "kind": "baseline",

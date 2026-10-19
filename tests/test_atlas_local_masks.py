@@ -39,24 +39,27 @@ class LocalMaskTests(unittest.TestCase):
         self.assertFalse(mask[:10].any())
         self.assertFalse(mask[:,30:].any())
 
-    def test_component_self_test_runs_inference_once_before_reuse_and_reports_failure(self):
+    def test_model_load_reused_without_any_synthetic_inference(self):
         from canvas_core.atlas import local_masks
         from unittest.mock import Mock
         engine=Mock()
-        engine.segment.return_value=np.zeros((32,32),dtype=np.float32)
         phases=[]
-        with patch.object(local_masks,'model_path',return_value=Path('fixture')), \
-                patch.object(local_masks,'_model',None), patch.object(local_masks,'_tested_model',None), \
-                patch('canvas_core.cutout_engine.SamSegmenter',return_value=engine):
+        with patch.object(local_masks,'model_path',return_value=Path('fixture')) as path, \
+                patch.object(local_masks,'_model',None), \
+                patch('canvas_core.cutout_engine.SamSegmenter',return_value=engine) as factory:
             local_masks.prepare_model(progress=phases.append)
             local_masks.prepare_model(progress=phases.append)
-            engine.segment.assert_called_once()
-            self.assertEqual(phases,['testing_component'])
-        engine.segment.return_value=np.full((32,32),np.nan)
+            factory.assert_called_once_with('fixture')
+            engine._load.assert_called_once()
+            engine.segment.assert_not_called()
+            engine.prepare.assert_not_called()
+            path.assert_called_once()
+            self.assertEqual(phases,[])
+        engine._load.side_effect=RuntimeError('无法读取模型')
         with patch.object(local_masks,'model_path',return_value=Path('fixture')), \
-                patch.object(local_masks,'_model',None), patch.object(local_masks,'_tested_model',None), \
+                patch.object(local_masks,'_model',None), \
                 patch('canvas_core.cutout_engine.SamSegmenter',return_value=engine):
-            with self.assertRaisesRegex(ValueError,'自检失败.*尚未提交生图'):
+            with self.assertRaisesRegex(ValueError,'加载失败.*无法读取模型.*尚未提交生图'):
                 local_masks.prepare_model()
             self.assertIsNone(local_masks._model)
 
@@ -82,9 +85,11 @@ class LocalMaskTests(unittest.TestCase):
                     patch.object(sys, 'frozen', True, create=True), \
                     patch.object(local_masks, 'component_runtime_root', side_effect=[FileNotFoundError(), runtime, runtime]), \
                     patch.dict('os.environ', {'ATLAS_SAM_MODEL': ''}), patch.object(sys, 'path', list(sys.path)):
-                self.assertEqual(local_masks.model_path(download=True), model)
-                self.assertEqual(local_masks.model_path(download=True), model)
+                phases=[]
+                self.assertEqual(local_masks.model_path(download=True,progress=phases.append), model)
+                self.assertEqual(local_masks.model_path(download=True,progress=phases.append), model)
                 manager.ensure_now.assert_called_once()
+                self.assertEqual(phases,['preparing_component'])
 
     def test_failed_component_install_preserves_actionable_cause(self):
         from canvas_core.atlas import local_masks

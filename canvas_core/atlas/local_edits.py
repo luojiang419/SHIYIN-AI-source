@@ -340,7 +340,7 @@ def install_model():
             return dict(MODEL_INSTALL)
         MODEL_INSTALL.clear()
         MODEL_INSTALL["status"] = "running"
-        MODEL_INSTALL["phase"] = "preparing_component"
+        MODEL_INSTALL["phase"] = "loading_model"
     def worker():
         try:
             local_masks.prepare_model(progress=lambda phase: MODEL_INSTALL.update(phase=phase))
@@ -441,7 +441,7 @@ def mask_worker(identifier, mid):
                 snapshot["phase"] = "locating"
                 raise ai_provider.ProviderError("AI 助手无效或尚未配置，请配置可读取图片的 AI 助手，或选择手动操作", code="analysis_auth")
             # 先确认本地 SAM 就绪，避免缺少运行时时仍发起收费视觉请求。
-            snapshot["phase"] = "preparing_component"
+            snapshot["phase"] = "loading_model"
             with jobs.LOCK:
                 write_json(out / "status.json", snapshot)
             def progress(phase):

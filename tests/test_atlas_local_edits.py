@@ -212,11 +212,33 @@ class LocalEditsTests(unittest.TestCase):
         self.assertEqual(self.request('',method='GET')['active'],{})
         self.assertEqual(self.apply(result,0)['active']['SLOT_01'],result['id'])
 
+    def test_ready_component_model_loading_does_not_advertise_component_test(self):
+        draft=self.draft(prompt='裤子改成白色',target='pants')
+        started=threading.Event();release=threading.Event()
+        def prepare(*,progress=None):
+            started.set()
+            if not release.wait(5):raise ValueError('测试超时')
+            raise ValueError('实际模型加载失败，尚未提交生图')
+        try:
+            with (patch.object(local.local_masks,'prepare_model',side_effect=prepare),
+                  patch.object(ai_provider,'analyze') as analyze):
+                pending=self.request('/masks',{'slot_id':'SLOT_01','draft_revision':draft['revision']})
+                self.assertTrue(started.wait(5))
+                running=self.request('/masks/'+pending['id'],method='GET')
+                self.assertEqual(running['phase'],'loading_model')
+                self.assertNotIn('component',running)
+                analyze.assert_not_called()
+                release.set()
+                self.assertEqual(self.poll('masks',pending['id'])['status'],'failed')
+        finally:
+            release.set()
+
     def test_missing_component_prepares_before_locator_and_exposes_progress(self):
         draft=self.draft(prompt='裤子改成白色',target='pants')
         started=threading.Event();release=threading.Event()
         def prepare(*, progress=None):
             self.assertTrue(callable(progress))
+            progress('preparing_component')
             started.set()
             if not release.wait(5):raise ValueError('测试准备超时')
             raise ValueError('组件下载失败：磁盘空间不足；尚未提交生图')

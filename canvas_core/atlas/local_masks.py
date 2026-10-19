@@ -23,7 +23,6 @@ TARGET_NAMES = {"pants": "pants / jeans", "top": "upper garment / shirt", "dress
 TARGETS = ("auto", "region", "pants", "top", "dress", "skirt", "bag", "hat", "scarf", "belt")
 _lock = threading.RLock()
 _model = None
-_tested_model = None
 
 
 def locator_schema() -> dict:
@@ -100,7 +99,7 @@ def component_runtime_root(manager) -> Path:
     return root
 
 
-def _runtime(download: bool = False):
+def _runtime(download: bool = False, progress=None):
     if getattr(sys, "frozen", False):
         from canvas_core.storage_bootstrap import CUTOUT_RUNTIME_MANAGER
         from canvas_core.person_depth_components import PersonDepthComponentUnavailable
@@ -109,6 +108,8 @@ def _runtime(download: bool = False):
         except (OSError, ValueError, PersonDepthComponentUnavailable):
             if not download:
                 raise ValueError("自动蒙版运行时尚未就绪，首次使用时将自动下载补齐") from None
+            if progress:
+                progress("preparing_component")
             if not CUTOUT_RUNTIME_MANAGER.ensure_now():
                 status = CUTOUT_RUNTIME_MANAGER.status()
                 detail = status.get("error") or status.get("message") or "请检查网络和磁盘空间后重试"
@@ -121,8 +122,8 @@ def _runtime(download: bool = False):
     return None
 
 
-def model_path(download: bool = False) -> Path:
-    runtime = _runtime(download=download)
+def model_path(download: bool = False, progress=None) -> Path:
+    runtime = _runtime(download=download, progress=progress)
     custom = os.environ.get("ATLAS_SAM_MODEL", "")
     if custom or runtime:
         root = Path(custom).resolve() if custom else runtime / "models" / "sam-vit-base"
@@ -140,36 +141,30 @@ def availability() -> dict:
         return {"available": True, "loaded": _model is not None, "model": MODEL_ID, "license": "Apache-2.0"}
     except Exception:
         return {"available": False, "loaded": False, "model": MODEL_ID, "license": "Apache-2.0",
-                "notice": "首次使用自动蒙版时将自动下载并测试组件；也可使用标定范围手动加减选"}
+                "notice": "缺少自动蒙版组件时将按需下载；也可使用标定范围手动加减选"}
 
 
 def install() -> dict:
     prepare_model()
-    return {"available": True, "model": MODEL_ID, "tested": True}
+    return {"available": True, "model": MODEL_ID, "loaded": True}
 
 
 def prepare_model(progress=None) -> None:
-    """先补齐，再实际推理自检；通过后才允许调用外部视觉定位。"""
-    global _model, _tested_model
-    root = model_path(download=True)
+    """按需补齐并加载实际工作模型，不创建测试图片或额外执行测试推理。"""
+    global _model
     with _lock:
-        if _model is not None and _tested_model is _model:
+        if _model is not None:
             return
-        if progress:
-            progress("testing_component")
-        from canvas_core.cutout_engine import SamSegmenter, SegmentationSession
+        root = model_path(download=True, progress=progress)
+        from canvas_core.cutout_engine import SamSegmenter
         try:
-            candidate = _model or SamSegmenter(str(root))
-            image = Image.new("RGB", (32, 32), "white")
-            image.paste((40, 80, 120), (8, 8, 24, 24))
-            result = candidate.segment(SegmentationSession(image), [{"x": 16, "y": 16, "label": 1}])
-            if result.shape != (32, 32) or not np.isfinite(result).all():
-                raise ValueError("推理返回无效蒙版")
-            _model = _tested_model = candidate
+            candidate = SamSegmenter(str(root))
+            candidate._load()
+            _model = candidate
         except Exception as error:
-            logging.getLogger(__name__).exception("自动蒙版组件推理自检失败")
-            _model = _tested_model = None
-            raise ValueError(f"自动蒙版组件自检失败：{error}；请重试，尚未提交生图") from error
+            logging.getLogger(__name__).exception("自动蒙版模型加载失败")
+            _model = None
+            raise ValueError(f"自动蒙版模型加载失败：{error}；请重试，尚未提交生图") from error
 
 
 def installation_status() -> dict:

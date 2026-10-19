@@ -537,6 +537,7 @@
 
     function isTextEditingElement(node=document.activeElement){
         if(!node) return false;
+        if(node.closest?.('[contenteditable="true"]')) return true;
         const tag = String(node.tagName || '').toUpperCase();
         if(tag === 'TEXTAREA') return true;
         if(tag !== 'INPUT') return false;
@@ -2220,7 +2221,8 @@
             }
             const requirement = String(sourceTask?.options?.instruction || sourceTask?.request?.options?.instruction || '').trim();
             const prompt = buildTryOnGuidePrompt(style, references, requirement);
-            const payload = {operation:'universal', mode:'standard', inputs:references, options:{prompt_policy:'free', instruction:prompt}, provider_id:providerId, model, aspect_ratio:'4:5', resolution:resolution === 'auto' ? '2k' : resolution, quality:sourceParameters.quality || state.quality, count:1, parent_task_id:''};
+            const instructionMentions = sourceTask?.options?.instruction_mentions || sourceTask?.request?.options?.instruction_mentions || [];
+            const payload = {operation:'universal', mode:'standard', inputs:references, options:{prompt_policy:'free', instruction:prompt, instruction_mentions:instructionMentions}, provider_id:providerId, model, aspect_ratio:'4:5', resolution:resolution === 'auto' ? '2k' : resolution, quality:sourceParameters.quality || state.quality, count:1, parent_task_id:''};
             const task = await fetchJson('/api/ecommerce/tasks', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
             if(state.options.try_on?.guide_source_task_id !== ownerTaskId) return;
             guide.task = task;
@@ -2716,9 +2718,17 @@
             html = `<label class="ec-field"><span>${escapeHtml(t(promptLabelKey))}</span><textarea class="ec-universal-instruction" data-option="instruction" maxlength="2000" placeholder="${escapeHtml(t(promptHintKey))}">${escapeHtml(options.instruction || '')}</textarea></label>`;
             if(!IS_FREE_CREATION) html = `<button type="button" class="ec-generation-style-trigger" data-open-generation-style aria-haspopup="dialog"><span>${escapeHtml(t('ecommerce.generationStyle'))}</span><b>${escapeHtml(t(options.generation_style === 'lookbook' ? 'ecommerce.styleLookbook' : 'ecommerce.styleStandard'))}</b><span aria-hidden="true">↗</span></button>` + html;
         }
+        window.PromptReferenceEditor?.detach(el.operationControls);
         el.operationControls.innerHTML = html;
         syncUniversalLayout();
         bindOperationControls();
+        const mentionInput = el.operationControls.querySelector('textarea[data-option="instruction"]');
+        if(mentionInput) window.PromptReferenceEditor?.attach(mentionInput, {
+            references:options.instruction_mentions || [],
+            candidates:promptReferenceCandidates,
+            onError:message=>showToast(message,true),
+            onChange(value, references){ options.instruction_mentions = references; },
+        });
         if(focusSnapshot) window.StudioFocusGuard?.restore?.(focusSnapshot);
         if(editingControl) restoreEditingFocus(editingControl);
     }
@@ -3704,6 +3714,21 @@
     function assetLibraries(){
         const data = state.assetLibrary || {};
         return Array.isArray(data.libraries) && data.libraries.length ? data.libraries : [data].filter(item => item.id);
+    }
+
+    let promptLibraryLoadedAt = 0;
+    let promptLibraryRequest = null;
+    async function promptReferenceCandidates(extra=[]){
+        const current = Object.values(state.inputs).filter(item=>item?.url && !item.uploading).map(item=>({...item,kind:'image',group:'当前页面输入'}));
+        if(!state.assetLibrary || Date.now()-promptLibraryLoadedAt>30000){
+            promptLibraryRequest ||= fetchJson('/api/asset-library').then(response=>{state.assetLibrary=response.library || {};promptLibraryLoadedAt=Date.now();}).finally(()=>{promptLibraryRequest=null;});
+            try { await promptLibraryRequest; } catch(error) {
+                if(!current.length && !extra.length) throw error;
+                showToast('素材库暂不可用，当前输入仍可引用',true);
+            }
+        }
+        const library = assetLibraries().flatMap(lib=>(lib.categories || []).flatMap(category=>(category.items || []).filter(item=>item.kind==='image' && item.url).map(item=>({...item,group:`${lib.name || '素材库'} / ${category.name || '默认分组'}`}))));
+        return [...extra,...current,...library];
     }
 
     function selectedAssetLibrary(){
@@ -5266,6 +5291,8 @@
         showToast,
         compatibleModels,
         resolveRecommendedRoute,
+        promptReferenceCandidates,
+        ecommerceTaskPayload,
     };
     document.addEventListener('DOMContentLoaded', init, {once:true});
 })();

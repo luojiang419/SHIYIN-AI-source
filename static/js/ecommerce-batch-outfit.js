@@ -145,6 +145,8 @@
         return {
             id,
             styleName,
+            instruction:String(value.instruction || ''),
+            instructionMentions:Array.isArray(value.instruction_mentions || value.instructionMentions) ? (value.instruction_mentions || value.instructionMentions) : [],
             inputs,
             fabricDetails:Object.fromEntries(Object.entries(value.fabricDetails || value.fabric_details || {}).map(([key,image]) => [key,cleanImage(image)]).filter(([,image])=>image)),
             controlMap,
@@ -174,6 +176,8 @@
             groups:state.groups.map(group => ({
                 id:group.id,
                 style_name:group.styleName,
+                instruction:group.instruction,
+                instruction_mentions:group.instructionMentions,
                 inputs:persistedInputs(group.inputs),
                 fabric_details:Object.fromEntries(Object.entries(group.fabricDetails || {}).map(([key,image]) => [key,persistedImage(image)]).filter(([,image]) => image)),
                 control_map:group.controlMap,
@@ -213,6 +217,7 @@
     }
 
     function hydrate(value){
+        global.PromptReferenceEditor?.detach(el.groups);
         const groups = (Array.isArray(value?.groups) ? value.groups : []).map(cleanGroup).filter(Boolean);
         state.gridRatio = GRID_RATIOS.includes(String(value?.grid_ratio || '')) ? String(value.grid_ratio) : '16:9';
         state.groups = groups;
@@ -353,16 +358,30 @@
                     ${preview ? `<img src="${escapeHtml(preview.url)}" alt="${escapeHtml(group.styleName)}作品"><strong>${group.works.length} 张作品</strong>` : '<span class="ec-batch-view-icon">↗</span><strong>查看作品</strong><small>生成结果将在右侧显示</small>'}
                 </button>
             </div>
+            <label class="ec-batch-prompt"><span>补充要求 · 输入 @ 引用素材</span><textarea data-batch-instruction maxlength="2000" placeholder="描述当前款式的补充要求">${escapeHtml(group.instruction || '')}</textarea></label>
             ${group.error ? `<p class="ec-batch-group-error">${escapeHtml(group.error)}</p>` : ''}
         </article>`;
     }
 
     function renderGroups(){
         if(!el.groups) return;
+        const existingEditors=new Map([...el.groups.querySelectorAll('[data-batch-instruction]')].map(input=>{const editor=global.PromptReferenceEditor?.get(input);return [input.closest('[data-batch-group]').dataset.batchGroup,{input,editor,caret:editor?.editor.contains(document.activeElement)?editor.caret():null}];}));
         el.groups.classList.toggle('is-single', state.groups.length === 1);
         el.groups.innerHTML = state.groups.length
             ? state.groups.map(groupHtml).join('')
             : `<div class="ec-batch-empty"><span>＋</span><h3>添加第一个换款任务</h3><p>添加目标图和服装参考，可为每张服装绑定面料细节。清晰有色织纹在基础深度换装后尝试增强，无法可靠识别时保留原图。</p><button type="button" data-batch-empty-add>添加换款</button></div>`;
+        el.groups.querySelectorAll('[data-batch-instruction]').forEach(input=>{
+            const group=groupById(input.closest('[data-batch-group]').dataset.batchGroup);
+            const existing=existingEditors.get(group.id);
+            if(existing?.editor){input.replaceWith(existing.input,existing.editor.wrap);if(existing.caret)existing.editor.select(existing.caret.start,existing.caret.end);existingEditors.delete(group.id);return;}
+            global.PromptReferenceEditor?.attach(input,{
+                references:group.instructionMentions,
+                onError:message=>showToast(message,true),
+                candidates:()=>api().promptReferenceCandidates(INPUTS.flatMap(item=>inputImages(group,item.role).map(image=>({...image,kind:'image',group:`当前换款 · ${item.label}`})))),
+                onChange(value,references){group.instruction=value;group.instructionMentions=references;persist();},
+            });
+        });
+        existingEditors.forEach(({editor})=>editor?.destroy());
         if(el.runAll) {
             const runnable = state.groups.filter(group => hasRequiredInputs(group) && !['uploading','preparing'].includes(group.status));
             el.runAll.disabled = !runnable.length;
@@ -1125,7 +1144,8 @@
                         model_subject:group.inputs.model_subject || null,
                         scene:group.inputs.scene || null,
                     },
-                    user_instruction:'',
+                    user_instruction:group.instruction || '',
+                    instruction_mentions:group.instructionMentions || [],
                     generation:{provider_id:route.provider_id, model:route.model, resolution, aspect_ratio:ratio, quality, count:1},
                     prompt_policy:global.PoseReplicateSettings.sharedPromptPolicy(policyInputs),
                     control_signature:`batch-outfit-depth|${group.controlSettingsSignature}|${group.inputs.pose_reference.url}`,
@@ -1294,6 +1314,7 @@
             persist();
         });
         el.groups?.addEventListener('click', event => {
+            if(event.target.closest('.pre-wrap,.ec-batch-prompt')) return;
             if(event.target.closest('[data-batch-empty-add]')) { openAddDialog(); return; }
             const article = event.target.closest('[data-batch-group]');
             if(!article) return;
@@ -1311,6 +1332,11 @@
             const remove = event.target.closest('[data-batch-remove-group]');
             if(remove) { event.preventDefault(); event.stopPropagation(); removeGroup(remove.dataset.batchRemoveGroup); return; }
             selectGroup(groupId);
+        });
+        el.groups?.addEventListener('focusin',event=>{
+            if(!event.target.closest('.pre-wrap')) return;
+            const groupId=event.target.closest('[data-batch-group]')?.dataset.batchGroup;
+            if(groupId && groupId!==state.selectedGroupId){state.selectedGroupId=groupId;persist();renderWorks();el.groups.querySelectorAll('[data-batch-group]').forEach(article=>article.classList.toggle('is-selected',article.dataset.batchGroup===groupId));}
         });
         el.groups?.addEventListener('keydown', event => {
             const article = event.target.closest('[data-batch-group]');

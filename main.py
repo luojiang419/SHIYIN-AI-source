@@ -122,7 +122,9 @@ from canvas_core.pose_replicate_prompts import (
     pose_replicate_template_catalog,
     normalize_instruction_payload,
     scenario_id as pose_replicate_scenario_id,
+    reference_order as pose_replicate_reference_order,
 )
+from canvas_core.prompt_mentions import active_mentions, compile_mentions
 from canvas_core.database import RevisionConflict
 from canvas_core.events import entity_changed
 from canvas_core.app_config import read_app_config, update_app_settings
@@ -4868,6 +4870,7 @@ class PoseReplicateTaskRequest(BaseModel):
     scenario: str = ""
     inputs: PoseReplicateInputs
     user_instruction: str = Field(default="", max_length=5000)
+    instruction_mentions: List[Dict[str, Any]] = Field(default_factory=list, max_length=20)
     generation: PoseReplicateGeneration = Field(default_factory=PoseReplicateGeneration)
     prompt_policy: PoseReplicatePromptPolicy = Field(default_factory=PoseReplicatePromptPolicy)
     control_signature: str = ""
@@ -19559,6 +19562,17 @@ def validate_ecommerce_local_inputs(
             return checked, source_dimensions
     return checked, pose_dimensions or source_dimensions
 
+def validate_prompt_mention_inputs(instruction: str, values: Any) -> List[Dict[str, Any]]:
+    try:
+        mentions = active_mentions(instruction, values)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not mentions:
+        return []
+    validate_ecommerce_local_inputs([{**item, "role": "prompt_reference"} for item in mentions])
+    return mentions
+
+
 def prepare_ecommerce_request(payload: EcommerceTaskRequest) -> Dict[str, Any]:
     try:
         operation = validate_ecommerce_operation(payload.operation)
@@ -19568,6 +19582,8 @@ def prepare_ecommerce_request(payload: EcommerceTaskRequest) -> Dict[str, Any]:
         if len(options_json.encode("utf-8")) > options_limit:
             raise ValueError("功能参数过大")
         options = json.loads(options_json)
+        if options.get("instruction_mentions") or "⟦ref:" in str(options.get("instruction") or ""):
+            options["instruction_mentions"] = validate_prompt_mention_inputs(str(options.get("instruction") or ""), options.get("instruction_mentions"))
         if operation == "pose_transfer" and str(options.get("studio_reference") or "").strip() not in {
             item["id"] for item in ECOMMERCE_STUDIO_REFERENCE_PRESETS
         }:
@@ -19683,6 +19699,14 @@ def prepare_ecommerce_request(payload: EcommerceTaskRequest) -> Dict[str, Any]:
             reference_count += 1
     if operation == "try_on" and not any(item.get("reference_type") == "control_map" for item in inputs):
         reference_count += 1  # 最终换衣图在后台增加一张动作深度控制图。
+    if options.get("instruction_mentions"):
+        try:
+            _, mentioned_refs = compile_mentions(str(options.get("instruction") or ""), inputs, options["instruction_mentions"], str(options.get("instruction") or ""))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        reference_count += len(mentioned_refs) - len(inputs)
+    if reference_count > ONLINE_IMAGE_REFERENCE_MAX:
+        raise HTTPException(status_code=400, detail="业务图片、深度图与提示词引用超出图片数量上限，请减少素材")
     candidates = [route for route in candidates if int(route.get("max_reference_images") or 0) >= reference_count]
     if not candidates:
         if operation == "universal":
@@ -22028,6 +22052,8 @@ async def prepare_pose_calibration_evidence(
 async def prepare_universal_product_anchor(snapshot, route, references, prompt):
     """先锁动作与环境，再换商品，隔离服装参考穿着者的姿势干扰。"""
     options = snapshot.get("options") or {}
+    if options.get("instruction_mentions"):
+        return references, prompt, {"status": "not_required", "reason": "explicit_material_references"}
     roles = {item.get("reference_type"): item for item in references}
     if snapshot.get("operation") != "universal" or options.get("generation_style") != "standard_product" or options.get("prompt_policy") in {"free", "lookbook"} or not all(role in roles for role in ("subject", "pose", "control_map")):
         return references, prompt, {"status": "not_required"}
@@ -22189,9 +22215,12 @@ async def prepare_try_on_product_edit(task_id, snapshot, route, references):
         update_ecommerce_task(task_id, {"progress_status": f"正在还原第 {product_index + 1}/{len(products)} 件商品的款式与面料…"})
         if product_index == len(products) - 1:
             break
+        step_prompt, step_refs = compile_mentions(prompt, final_refs, options.get("instruction_mentions"), str(options.get("instruction") or ""))
+        if options.get("instruction_mentions") and len(step_refs) > int(route.get("max_reference_images") or ONLINE_IMAGE_REFERENCE_MAX):
+            raise ValueError("当前模型无法接收本阶段的全部引用素材，请减少引用或更换模型")
         dressed = await execute_ai_image_batch(
-            prompt=prompt, provider_id=route["provider_id"], model=route["model"],
-            size=snapshot["size"], quality=snapshot["quality"], references=final_refs,
+            prompt=step_prompt, provider_id=route["provider_id"], model=route["model"],
+            size=snapshot["size"], quality=snapshot["quality"], references=step_refs,
             count=1, prefix="try_on_product_", allow_edit_endpoint_fallback=False, semantic_mask=True,
         )
         output = (dressed.get("images") or [""])[0]
@@ -22290,6 +22319,12 @@ async def execute_ecommerce_task(task_id: str, snapshot: Dict[str, Any]):
                     generation_refs, generation_prompt, pose_anchor = await prepare_try_on_product_edit(task_id, snapshot, route, prepared_refs)
                 else:
                     generation_refs, generation_prompt, pose_anchor = await prepare_universal_product_anchor(snapshot, route, prepared_refs, prepared_prompt)
+                generation_prompt, generation_refs = compile_mentions(
+                    generation_prompt, generation_refs, (snapshot.get("options") or {}).get("instruction_mentions"),
+                    str((snapshot.get("options") or {}).get("instruction") or ""),
+                )
+                if (snapshot.get("options") or {}).get("instruction_mentions") and len(generation_refs) > int(route.get("max_reference_images") or ONLINE_IMAGE_REFERENCE_MAX):
+                    raise ValueError("当前模型无法接收最终全部引用素材，请减少引用或更换模型")
                 update_ecommerce_task(task_id, {"pose_anchor": pose_anchor, "generation_prompt": generation_prompt, "generation_references": generation_refs})
                 partial_images: List[str] = []
                 partial_items: List[Dict[str, Any]] = []
@@ -23270,6 +23305,15 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
             raise HTTPException(status_code=503, detail="当前深度模型尚未就绪，不能提交深度复刻任务")
     normalized_result: Dict[str, Any] = {}
     original_instruction = str(payload.user_instruction or "").strip()
+    mentions = validate_prompt_mention_inputs(original_instruction, payload.instruction_mentions)
+    mention_refs = None
+    if mentions:
+        mention_order = pose_replicate_reference_order(mode, has_model, has_scene, bool(input_items["fabric_detail"] and input_items["fabric_detail"].url))
+        base_refs = [{**input_items[item["role"]].model_dump(), "role": item["role"]} for item in mention_order]
+        try:
+            original_instruction, mention_refs = compile_mentions(original_instruction, base_refs, mentions, original_instruction)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
         requested_output_ratio = str(payload.generation.aspect_ratio or "source").strip().lower()
         resolved_output_ratio = resolve_pose_replicate_aspect_ratio(
@@ -23307,6 +23351,12 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
         source = input_items[item["role"]]
         if source is not None:
             references.append(pose_replicate_reference(source, item["role"], item["label"], item["index"]))
+    final_prompt = compiled.final_prompt
+    if mention_refs is not None:
+        references = [AIReference(**item) for item in mention_refs]
+        final_prompt += "\n【用户素材引用要求】\n" + original_instruction
+    if len(final_prompt) > ONLINE_IMAGE_PROMPT_MAX_LENGTH:
+        raise HTTPException(status_code=400, detail="引用展开后的提示词过长，请缩短补充要求")
     assistant_metadata = normalized_result.get("metadata") or {}
     audit = compiled.audit_payload()
     prompt_context = {
@@ -23327,10 +23377,14 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
         "reference_order": [dict(item) for item in compiled.reference_order],
     }
     prompt_context['fabric_enhancement'] = bool(input_items['fabric_detail'] and input_items['fabric_detail'].url)
+    if mention_refs is not None:
+        submitted_order = [{"index": index, "role": ref.role, "url": ref.url, "name": ref.name} for index, ref in enumerate(references, 1)]
+        prompt_context["submitted_reference_order"] = submitted_order
+        audit["submitted_reference_order"] = submitted_order
     if batch_outfit_context:
         prompt_context["batch_outfit"] = batch_outfit_context
     image_payload = OnlineImageRequest(
-        prompt=compiled.final_prompt,
+        prompt=final_prompt,
         operation="pose_replicate",
         provider_id=payload.generation.provider_id,
         model=payload.generation.model,

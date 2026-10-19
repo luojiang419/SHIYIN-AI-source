@@ -219,7 +219,8 @@
             const roleRefs = byRole.get(port.role) || [];
             roleRefs.forEach(ref => refs.push({...ref, inputRole:port.role, roleLabel:roleLabel(node, port.role, ref)}));
         });
-        return refs;
+        const mentioned=window.CanvasPromptReferences?.compile(node.prompt||'',refs,{video:node.type==='film-video',provider:node.apiProvider,model:node.model});
+        return mentioned?mentioned.refs.map(ref=>ref.inputRole?ref:{...ref,inputRole:'reference',roleLabel:ref.name||'提示词引用'}):refs;
     }
     function mapping(node, assets=[], options={}){
         const rule = modelRule(node.apiProvider || options.provider, node.model || options.model);
@@ -248,7 +249,8 @@
         return consumed && text === consumed ? '' : text;
     }
     function effectivePrompt(node, options={}){
-        return [externalPromptText(node, options), String(node?.prompt || '').trim()].filter(Boolean).join('\n\n');
+        const prompt=[externalPromptText(node, options), String(node?.prompt || '').trim()].filter(Boolean).join('\n\n');
+        return window.CanvasPromptReferences?.compile(prompt,assetList(node,options.assets?.(node)||[]),{video:node.type==='film-video',provider:node.apiProvider,model:node.model}).prompt||prompt;
     }
     function rememberExternalPromptSnapshot(node, options={}){
         if(!node || node.type !== 'film-video') return;
@@ -270,10 +272,14 @@
         const media = assetList(node,assets);
         const motionRefs = node.type === 'film-video' ? media.filter(ref => ref.kind === 'video' || ref.kind === 'audio') : [];
         const map = mapping(node, motionRefs.length ? assets.filter(item => !['video','audio'].includes((item?.ref || item)?.kind)) : assets, options);
-        const prompt = effectivePrompt(node, options);
+        const rawPrompt=[externalPromptText(node, options),String(node.prompt||'').trim()].filter(Boolean).join('\n\n');
+        const compiled=window.CanvasPromptReferences?.compile(rawPrompt,[...map.refs,...motionRefs],{video:node.type==='film-video',provider:node.apiProvider,model:node.model});
+        const prompt = compiled?.prompt||rawPrompt;
         const hasProductDetail = map.refs.some(ref => ref.sourceRole === 'detail' || ref.isProductDetail === true);
         const prefix = map.text ? `资产映射：${map.text}。${hasProductDetail ? '产品主图与产品细节均为同一产品的证据，生成时必须优先保持产品结构、材质、颜色、Logo和文字真实一致。' : ''}` : '';
-        return {prompt:[prefix,prompt].filter(Boolean).join('\n'), refs:[...map.refs,...motionRefs], map};
+        const refs=compiled?.refs||[...map.refs,...motionRefs];
+        if(String(node.prompt||'').includes('⟦ref:')&&!isYouyunH3(node)&&refs.filter(ref=>(ref.kind||'image')==='image').length>map.rule.maxImages)throw new Error(`当前模型最多接受 ${map.rule.maxImages} 张图片，请减少引用`);
+        return {prompt:[prefix,prompt].filter(Boolean).join('\n'), refs, map};
     }
     function promptOriginKey(payload){
         const original=String(payload.prompt || '').trim().replace(/^资产映射：[^\n]*(?:\n|$)/, '');
@@ -292,6 +298,7 @@
             imageSources:(request.image_mapping || []).map(item=>({url:item.url,role:item.frame_role || ''}))};
     }
     function videoPromptSubmission(node, payload){
+        Object.assign(payload,window.CanvasPromptReferences?.prepare(payload,{video:true})||payload);
         // 直接使用上一模型真正采用的提示词，不经过H3中转，也不重新读取图片。
         const original=String(payload.prompt || '').trim().replace(/^资产映射：[^\n]*(?:\n|$)/, '');
         const originKey=promptOriginKey(payload);
@@ -681,6 +688,7 @@
         const prompt=root.querySelector('[data-film-field="prompt"]');
         if(prompt){
             bindMentionMenu(root,prompt,node,options);
+            window.CanvasPromptReferences?.mount(prompt,node,{video:node.type==='film-video',refs:()=>assetList(node,options.assets?.(node)||[]),save:()=>notify(options,node,false)});
             // 影视提示词编辑区必须截断滚轮事件，避免触发无限画布缩放。
             if(typeof options.bindScrollableText === 'function') options.bindScrollableText(prompt);
             else prompt.addEventListener('wheel', event => event.stopPropagation(), {passive:true});

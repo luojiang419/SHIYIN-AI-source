@@ -136,7 +136,7 @@
             settingsKey:promptSettingsKey(request)};
     }
     function taskPayload(raw,node){
-        if(raw.entry!=='img2video') return raw;
+        if(raw.entry!=='img2video') return window.CanvasPromptReferences?.prepare(raw,{video:true})||raw;
         const urls=raw.mode==='first_last_frame'?[raw.imageUrl,raw.lastFrameImageUrl].filter(Boolean):raw.imageList;
         const originKey=promptOriginKey(raw);
         const previous=node?.videoPromptLastResult;
@@ -289,12 +289,14 @@
     }
     function buildRequest(node, refs){
         normalizeSettings(node);
+        const mentioned=window.CanvasPromptReferences?.compile(node.prompt,refs,{video:true,provider:'linkfox',model:node.model});
+        if(mentioned) refs=mentioned.refs;
         const images=(refs||[]).map(ref=>typeof ref==='string'?{url:ref}:ref).filter(ref=>ref?.url && (!ref.kind || ref.kind==='image'));
         const urls=images.map(ref=>ref.url);
         if(!urls.length) throw new Error('请至少连接一张图片');
         const limit=node.mode==='first_last_frame'?2:modelFor(node).maxImages;
         if(urls.length>limit) throw new Error(`当前模式最多支持 ${limit} 张图片，请减少连接图片`);
-        const payload={entry:'img2video',mode:node.mode||'reference',imageList:urls,videoType:node.model,videoTime:Number(node.duration||5),prompt:node.prompt||'',promptOptimizer:false,isPro:Boolean(node.isPro),voice:Boolean(node.voice),camera:node.camera||'single',aspectRatio:node.aspectRatio||'',resolution:node.resolution||''};
+        const payload={entry:'img2video',mode:node.mode||'reference',imageList:urls,videoType:node.model,videoTime:Number(node.duration||5),prompt:mentioned?.prompt||node.prompt||'',promptOptimizer:false,isPro:Boolean(node.isPro),voice:Boolean(node.voice),camera:node.camera||'single',aspectRatio:node.aspectRatio||'',resolution:node.resolution||''};
         if(payload.mode==='first_last_frame'){
             const heads=images.filter(ref=>ref.inputRole!=='last-frame');
             const tails=images.filter(ref=>ref.inputRole==='last-frame');
@@ -307,6 +309,7 @@
         return payload;
     }
     function bind(root,node,options={}){
+        window.CanvasPromptReferences?.mount(root.querySelector('[data-linkfox-field="prompt"]'),node,{refs:()=>options.refs?.(node)||[],save:()=>options.onChange?.(node,{render:false})});
         bindBalance(root);
         const rerender=()=>{ options.onChange?.(node,{render:true}); };
         root.querySelectorAll('[data-linkfox-field]').forEach(control=>{

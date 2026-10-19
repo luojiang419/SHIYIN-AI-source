@@ -616,6 +616,7 @@ let classicFirstRenderCanvasId = '';
 let classicFirstPreviewCanvasId = '';
 let classicFirstPreviewLoadedCanvasId = '';
 let nodes = [];
+window.CanvasPromptReferences?.setSource(()=>nodes);
 let connections = [];
 let canvasNodeIndex = new Map();
 const canvasNodeDomIndex = new Map();
@@ -15104,6 +15105,7 @@ function generatorInlinePromptHtml(node, connectedPromptCount=0, options={}){
 function bindGeneratorInlinePrompt(wrap, node){
     const input = wrap?.querySelector?.('.generator-prompt-input');
     if(!input || !node) return;
+    window.CanvasPromptReferences?.mount(input,node,{video:node.type==='video',refs:()=>generatorSources(node).flatMap(source=>source.refs||[]),save:scheduleSave,error:message=>toast(message)});
     // 视频节点保持紧凑自适应高度，长文本只在 textarea 内滚动，避免提示词再次拉长整个节点。
     const fitPrompt = () => node.type === 'video' ? false : fitAutoTextNode(node, wrap.closest('.node'), [input], {
         minLines:3,
@@ -17584,7 +17586,7 @@ async function runGeneratorLegacy(genId, opts={}){
         const results = await Promise.all(Array.from({length:count}, () => fetch('/api/online-image', {
             method:'POST',
             headers:{'Content-Type':'application/json'},
-            body:JSON.stringify(payload)
+            body:JSON.stringify(window.CanvasPromptReferences?.prepare(payload)||payload)
         }).then(async r => { if(!r.ok) throw new Error(await responseErrorMessage(r, tr('canvas.generationFailed'))); return r.json(); })));
         const images = results.flatMap(result => result.images || []);
         const metas = collectRunMetas(out, pendingIds);
@@ -19642,6 +19644,7 @@ function hasActiveVideoRuns(node){
     return videoPendingForNode(node).some(pending => !pending.failed && pending.canvasTaskStatus !== 'canceled');
 }
 async function createCanvasImageTask(payload, options={}){
+    payload=window.CanvasPromptReferences?.prepare(payload)||payload;
     const res = await cascadeFetch('/api/canvas-image-tasks', {
         method:'POST',
         headers:{'Content-Type':'application/json'},
@@ -19898,6 +19901,7 @@ function resumeCanvasImageTasks(){
     });
 }
 async function createCanvasVideoTask(payload, options={}){
+    payload=window.CanvasPromptReferences?.prepare(payload,{video:true})||payload;
     const res = await cascadeFetch('/api/canvas-video-tasks', {
         method:'POST',
         headers:{'Content-Type':'application/json'},
@@ -22449,6 +22453,7 @@ function bindImageNodeQuickPrompt(node, panelRoot=selectionHub){
     const root = panelRoot?.querySelector?.('[data-image-quick-compose]');
     if(!root || !node) return;
     const prompt = root.querySelector('[data-image-quick-prompt]');
+    window.CanvasPromptReferences?.mount(prompt,node,{refs:()=>node.images||[],save:scheduleSave,error:message=>toast(message)});
     const provider = root.querySelector('[data-image-quick-provider]');
     const model = root.querySelector('[data-image-quick-model]');
     const ratio = root.querySelector('[data-image-quick-ratio]');
@@ -22666,7 +22671,7 @@ async function runImageNodeQuickGenerate(nodeId){
         refreshRunNodes(node, out);
         scheduleSave();
 
-        const response = await fetch('/api/online-image', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+        const response = await fetch('/api/online-image', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(window.CanvasPromptReferences?.prepare(payload)||payload)});
         if(!response.ok) throw new Error(await responseErrorMessage(response, '图片生成失败'));
         const data = await response.json();
         const images = (data.images || []).map(outputUrlValue).filter(Boolean);

@@ -17,11 +17,12 @@
             this.render(input.value);this.bind();
         }
         on(target,event,handler){target.addEventListener(event,handler,{signal:this.signal});}
+        media(ref){return ref.kind==='video'&&!ref.thumbnail_url&&!ref.poster?`<video src="${esc(ref.url)}" muted playsinline preload="metadata"></video>`:`<img src="${esc(ref.thumbnail_url||ref.preview_url||ref.poster||ref.url)}" alt="" draggable="false">`;}
         read(root=this.editor){
             let text='';const walk=node=>{if(node.nodeType===3){text+=node.textContent;return;}if(node.dataset?.refId){text+=`⟦ref:${node.dataset.refId}⟧`;return;}if(node.hasAttribute?.('data-pre-end'))return;if(node.nodeName==='BR'){text+='\n';return;}if(['DIV','P'].includes(node.nodeName)&&text&&!text.endsWith('\n'))text+='\n';node.childNodes.forEach(walk);};root.childNodes.forEach(walk);return text;
         }
         render(value){
-            let html='',last=0;for(const match of String(value||'').matchAll(MARKER)){html+=esc(value.slice(last,match.index));const ref=this.refs.get(match[1]);html+=`<span class="pre-token" contenteditable="false" draggable="true" data-ref-id="${esc(match[1])}" aria-label="${esc(ref?.name||'失效素材')}，可拖动" role="img">${ref?`<img src="${esc(ref.thumbnail_url||ref.preview_url||ref.url)}" alt="" draggable="false">`:'?'}</span>`;last=match.index+match[0].length;}html+=esc(String(value||'').slice(last));this.editor.innerHTML=html;
+            let html='',last=0;for(const match of String(value||'').matchAll(MARKER)){html+=esc(value.slice(last,match.index));const ref=this.refs.get(match[1]);html+=`<span class="pre-token" contenteditable="false" draggable="true" data-ref-id="${esc(match[1])}" aria-label="${esc(ref?.name||'失效素材')}，可拖动" role="img">${ref?this.media(ref):'?'}${ref?.kind==='video'?'<small class="pre-video-mark">▶</small>':''}</span>`;last=match.index+match[0].length;}html+=esc(String(value||'').slice(last));this.editor.innerHTML=html;
             if(String(value||'').endsWith('\n'))this.editor.insertAdjacentHTML('beforeend','<br data-pre-end>');
             this.updateTools();
         }
@@ -41,7 +42,7 @@
         updateTools(){this.toolbar.querySelector('[data-pre-undo]').disabled=!this.history.length;this.toolbar.querySelector('[data-pre-redo]').disabled=!this.future.length;}
         replace(value,start=null,end=null){const caret=this.caret();start??=caret.start;end??=caret.end;const current=this.input.value;this.render(current.slice(0,start)+value+current.slice(end));this.select(start+value.length);this.change();}
         insert(item,start=null,end=null){
-            this.remember();let ref=[...this.refs.values()].find(ref=>ref.url===item.url);if(!ref){ref={id:crypto.randomUUID(),url:item.url,name:item.name||'素材',kind:'image',thumbnail_url:item.thumbnail_url||item.preview_url||''};this.refs.set(ref.id,ref);}this.replace(`⟦ref:${ref.id}⟧ `,start,end);
+            this.remember();let ref=[...this.refs.values()].find(ref=>ref.url===item.url);if(!ref){ref={id:crypto.randomUUID(),url:item.url,name:item.name||'素材',kind:item.kind||'image',thumbnail_url:item.thumbnail_url||(item.kind==='video'?item.poster||'':item.preview_url||item.poster||'')};this.refs.set(ref.id,ref);}this.replace(`⟦ref:${ref.id}⟧ `,start,end);
         }
         undo(redo=false){const from=redo?this.future:this.history,to=redo?this.history:this.future,item=from.pop();if(!item)return;to.push(this.snapshot());this.refs=new Map(item.refs.map(ref=>[ref.id,ref]));this.render(item.value);this.input.value=item.value;this.select(item.caret.start,item.caret.end);this.change();this.close();}
         state(){const r=this.range();if(!r?.collapsed)return null;const end=this.caret().start;const value=this.input.value.slice(0,end);const match=value.match(/@([^@\s⟦⟧]{0,60})$/);return match?{start:end-match[0].length,end,query:match[1]}:null;}
@@ -52,18 +53,20 @@
             this.items=[];this.popup.hidden=false;this.popup.textContent='正在加载素材…';this.position();
             try{
                 const items=await this.options.candidates();if(this.signal.aborted||ticket!==this.queryId||!this.wrap.isConnected)return;
-                const unique=new Map();for(const item of items||[]){if(item?.url&&(!item.kind||item.kind==='image')&&!unique.has(item.url))unique.set(item.url,item);}
+                const unique=new Map();for(const item of items||[]){if(item?.url&&(this.options.kinds||['image']).includes(item.kind||'image')&&!unique.has(item.url))unique.set(item.url,item);}
                 this.items=[...unique.values()].filter(item=>(`${item.name||''} ${item.group||''}`).toLocaleLowerCase().includes(query.query.toLocaleLowerCase()));this.index=Math.min(this.index,Math.max(0,this.items.length-1));
-                this.popup.innerHTML='<div class="pre-picker-head"><b>引用素材</b><span>↑↓ 选择 · Enter 插入 · Esc 关闭</span></div>'+ (this.items.length?this.items.map((item,index)=>`<button type="button" class="pre-option ${index===this.index?'active':''}" data-pre-index="${index}"><img src="${esc(item.thumbnail_url||item.preview_url||item.url)}" alt=""><span><b>${esc(item.name||'图片素材')}</b><small>${esc(item.group||'素材库')}</small></span></button>`).join(''):'<p class="pre-empty">没有匹配图片，可先上传或保存到素材库</p>');
+                this.popup.innerHTML='<div class="pre-picker-head"><b>引用素材</b><span>↑↓ 选择 · Enter 插入 · Esc 关闭</span></div>'+ (this.items.length?this.items.map((item,index)=>`<button type="button" class="pre-option ${index===this.index?'active':''}" data-pre-index="${index}">${this.media(item)}<span><b>${esc(item.name||'图片素材')}</b><small>${item.kind==='video'?'视频 · ':''}${esc(item.group||'素材库')}</small></span></button>`).join(''):'<p class="pre-empty">没有匹配素材，可先上传或保存到素材库</p>');
                 this.editor.setAttribute('aria-expanded','true');this.position();
             }catch(error){if(ticket===this.queryId){this.popup.textContent='素材库加载失败，可重新输入 @ 重试';this.position();}}
         }
         position(){let rect=this.range()?.getBoundingClientRect();if(!rect?.height)rect=this.editor.getBoundingClientRect();const w=this.popup.offsetWidth,h=this.popup.offsetHeight;this.popup.style.left=Math.max(8,Math.min(innerWidth-w-8,rect.left))+'px';this.popup.style.top=(rect.bottom+h+8<innerHeight?rect.bottom+6:Math.max(8,rect.top-h-6))+'px';}
         choose(index){const item=this.items[index],query=this.query;if(!item||!query)return;this.close();this.insert(item,query.start,query.end);}
-        hidePreview(){clearTimeout(this.previewTimer);this.preview.hidden=true;this.preview.replaceChildren();}
-        hover(ref,target){if(!ref)return;this.hidePreview();this.previewTimer=setTimeout(()=>{this.preview.innerHTML=`<img src="${esc(ref.url)}" alt=""><b>${esc(ref.name||'引用素材')}</b>`;this.preview.hidden=false;const rect=target.getBoundingClientRect(),w=this.preview.offsetWidth,h=this.preview.offsetHeight;this.preview.style.left=Math.max(8,Math.min(innerWidth-w-8,rect.left))+'px';this.preview.style.top=(rect.bottom+h+8<innerHeight?rect.bottom+7:Math.max(8,rect.top-h-7))+'px';},160);}
+        hidePreview(){clearTimeout(this.previewTimer);this.preview.querySelector('video')?.pause();this.preview.hidden=true;this.preview.replaceChildren();}
+        hover(ref,target){if(!ref)return;this.hidePreview();this.previewTimer=setTimeout(()=>{this.preview.innerHTML=(ref.kind==='video'?`<video src="${esc(ref.url)}" muted autoplay loop playsinline></video>`:`<img src="${esc(ref.url)}" alt="">`)+`<b>${esc(ref.name||'引用素材')}</b>`;this.preview.hidden=false;const rect=target.getBoundingClientRect(),w=this.preview.offsetWidth,h=this.preview.offsetHeight;this.preview.style.left=Math.max(8,Math.min(innerWidth-w-8,rect.left))+'px';this.preview.style.top=(rect.bottom+h+8<innerHeight?rect.bottom+7:Math.max(8,rect.top-h-7))+'px';this.preview.querySelector('video')?.play().catch(()=>{});},160);}
         dropOffset(event){const r=document.caretRangeFromPoint?.(event.clientX,event.clientY);if(!r||!this.editor.contains(r.startContainer))return this.input.value.length;const el=(r.startContainer.nodeType===1?r.startContainer:r.startContainer.parentElement).closest('.pre-token');if(el){const range=document.createRange();range.selectNode(el);return this.offset(range.startContainer,range.startOffset)+(event.clientX>el.getBoundingClientRect().left+el.offsetWidth/2?`⟦ref:${el.dataset.refId}⟧`.length:0);}return this.offset(r.startContainer,r.startOffset);}
         bind(){
+            for(const name of ['pointerdown','mousedown','click','wheel'])this.on(this.wrap,name,event=>event.stopPropagation());
+            this.on(this.input,'input',()=>{if(this.read()!==this.input.value)this.render(this.input.value);});
             this.on(this.editor,'focus',()=>{if(active&&active!==this)active.close();active=this;});
             this.on(this.editor,'beforeinput',event=>{if(event.inputType==='historyUndo'||event.inputType==='historyRedo'){event.preventDefault();this.undo(event.inputType==='historyRedo');}else if(!this.composing&&!event.isComposing)this.remember();});
             this.on(this.editor,'input',event=>{event.stopPropagation();if(this.composing||event.isComposing)return;this.change();this.index=0;void this.open();});

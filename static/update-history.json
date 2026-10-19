@@ -1,6 +1,36 @@
 {
   "history": [
     {
+      "id": "hot:20261020011140",
+      "version": "20261020011140",
+      "kind": "hot",
+      "updated_at": "2026-10-20T01:11:40+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "修复电商@素材时光标跳首和候选框消失；修复画布图片/视频引用缩略图无法拖到任意文本位置。包含已验证的引用编译后端检查点，支持旧版本直接补齐。"
+        }
+      ]
+    },
+    {
+      "id": "hot:20261020011023",
+      "version": "20261020011023",
+      "kind": "web",
+      "updated_at": "2026-10-20T01:10:23+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "修复电商@素材时光标跳首和候选框消失；修复画布图片/视频引用缩略图无法拖到任意文本位置，支持跨行和缩放拖放。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261019231004",
       "version": "20261019231004",
       "kind": "hot",

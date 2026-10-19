@@ -263,8 +263,8 @@
   <script>
     // 演示只在明确入口启用；其余路由保持当前正式页面行为。
     if(new URLSearchParams(location.search).get('text-demo')==='1'){
-      const style=document.createElement('link');style.rel='stylesheet';style.href='text-editor.css?v=20261019';document.head.append(style);
-      const engine=document.createElement('script');engine.src='text-renderer.js?v=20261019';engine.onload=()=>{const script=document.createElement('script');script.src='text-editor.js?v=20261019';document.body.append(script);};document.body.append(engine);
+      const style=document.createElement('link');style.rel='stylesheet';style.href='text-editor.css?v=20261019-plain-text';document.head.append(style);
+      const engine=document.createElement('script');engine.src='text-renderer.js?v=20261019-plain-text';engine.onload=()=>{const script=document.createElement('script');script.src='text-editor.js?v=20261019-plain-text';document.body.append(script);};document.body.append(engine);
     }
   </script>
 </body>

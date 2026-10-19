@@ -12,7 +12,7 @@ const artifacts = path.resolve('.codex-artifacts/atlas-text-real-page');
   page.on('request', r => { if (r.method() === 'POST' && /\/jobs\/(run|prepare)$|\/local\/(jobs|masks)$/.test(new URL(r.url()).pathname)) models.push(r.url()); });
   const state = () => page.evaluate(() => AtlasTextDemo.snapshot());
   const pixels = () => page.locator('#atlasTextCanvas').evaluate(c => c.toDataURL());
-  async function edit(selector, value) { await page.locator(selector).fill(value); await page.locator(selector).blur(); }
+  async function edit(selector, value) { if(!(await page.locator(selector).isVisible()))await page.locator('#atlasTextStyle').click();await page.locator(selector).fill(value); await page.locator(selector).blur(); }
   async function ready() { await page.waitForFunction(() => window.AtlasTextDemo && !AtlasTextDemo.snapshot().switching && atlasLocalEditor.getState() && !document.querySelector('#templateInput').disabled); }
   async function stable() { await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))); }
   async function draw(x, y, w, h) {
@@ -22,27 +22,31 @@ const artifacts = path.resolve('.codex-artifacts/atlas-text-real-page');
   }
   try {
     await page.goto(url + '?text-demo=1'); await ready();
-    const fontSizeChecks=await page.evaluate(()=>{
-      const fonts=new Map([['yahei',{family:'AtlasText_yahei'}]]),r=createAtlasTextRenderer(fonts),checks=[];
-      for(const size of [18,24,36,48,60,72,96]){
-        const c=document.createElement('canvas');c.width=1100;c.height=400;const x=c.getContext('2d');x.fillStyle='#ece8df';x.fillRect(0,0,c.width,c.height);x.fillStyle='#202820';x.font=size+'px AtlasText_yahei';x.fillText('需要替换的原文字',30,130);r.setSource(c,c.width,c.height);checks.push({original:size,detected:r.estimateSize({x:20,y:10,w:1050,h:190},'yahei')});
-      }
-      return checks;
-    });
-    for(const check of fontSizeChecks){assert.equal(check.detected.status,'estimated');assert.ok(Math.abs(check.original-check.detected.size)<=3,JSON.stringify(check));}
+    assert.equal(await page.locator('#atlasTextRepair,#atlasTextDetectSize,#atlasTextRealCase').count(),0);
+    assert.equal(await page.locator('#atlasTextTool').getAttribute('aria-label'),'文本');
     assert.equal(await page.locator('#atlasToolRail #atlasTextTool').count(), 1); assert.equal(await page.locator('#canvasArea').count(), 1);
     const source = await page.evaluate(() => {
-      const c = document.createElement('canvas'); c.width = 900; c.height = 700; const t = c.getContext('2d'); t.fillStyle = '#ece8df'; t.fillRect(0, 0, c.width, c.height); t.fillStyle = '#202820'; t.font = '60px "Microsoft YaHei"'; t.fillText('需要替换的原文字', 70, 140); t.fillStyle = '#406850'; t.fillRect(500, 260, 220, 330); return c.toDataURL().split(',')[1];
+      const c = document.createElement('canvas'); c.width = 900; c.height = 700; const t = c.getContext('2d'); t.fillStyle = '#ece8df'; t.fillRect(0, 0, c.width, c.height); t.fillStyle = '#202820'; t.font = '60px "Microsoft YaHei"'; t.fillText('原图已有的文字', 70, 140); t.fillStyle = '#406850'; t.fillRect(500, 260, 220, 330); return c.toDataURL().split(',')[1];
     });
     const oldId = (await state()).documentId;
     await page.locator('#templateInput').setInputFiles({ name: '真实页面文本验收.png', mimeType: 'image/png', buffer: Buffer.from(source, 'base64') });
     await page.waitForFunction(id => AtlasTextDemo.snapshot().documentId !== id && !AtlasTextDemo.snapshot().switching && !document.querySelector('#templateInput').disabled, oldId);
     const documentId = (await state()).documentId;
     await draw(55, 65, 675, 100); assert.equal((await state()).layers.length, 1);
-    const detected=(await state()).layers[0];assert.equal(detected.sizeDetection.status,'estimated');assert.ok(Math.abs(detected.size-60)<=3,JSON.stringify(detected.sizeDetection));assert.equal(detected.autoFit,false);
-    await edit('#atlasTextSize','33');await page.locator('#atlasTextDetectSize').click();assert.ok(Math.abs((await state()).layers[0].size-60)<=3);checks.push('框选原图60px文字自动估算字号，默认保持识别字号、可重新识别');
+    await stable();
+    const appearance=await page.evaluate(()=>{
+      const properties=['padding','borderRadius','backgroundColor','fontSize','boxShadow'],a=getComputedStyle(document.querySelector('#atlasTextPanel')),b=getComputedStyle(document.querySelector('#atlasLocalPanel'));
+      const rect=document.querySelector('.atlas-text-region.selected').getBoundingClientRect(),panel=document.querySelector('#atlasTextPanel').getBoundingClientRect();
+      return {text:Object.fromEntries(properties.map(p=>[p,a[p]])),local:Object.fromEntries(properties.map(p=>[p,b[p]])),gap:panel.top-rect.bottom,centerOffset:(panel.left+panel.width/2)-(rect.left+rect.width/2),height:panel.height};
+    });
+    assert.deepEqual(appearance.text,appearance.local);assert.ok(Math.abs(appearance.gap-16)<2);assert.ok(Math.abs(appearance.centerOffset)<2);assert.ok(appearance.height<220);
+    assert.equal(await page.locator('#atlasTextParameters').isHidden(),true);await page.locator('#atlasTextStyle').click();assert.equal(await page.locator('#atlasTextSize').isVisible(),true);await page.locator('#atlasTextStyle').click();
+    await page.locator('#atlasTextSave').click();assert.equal(await page.locator('#atlasTextPanel').isVisible(),true);checks.push('文本面板与标定编辑器圆角/背景/间距/阴影一致，选区下方16px居中、样式折叠和保存可操作');
+    const added=(await state()).layers[0];assert.equal(added.size,32);assert.equal(added.kind,'text');assert.equal(added.autoFit,false);assert.ok(!('repair' in added)&&!('sizeDetection' in added));
+    await edit('#atlasTextContent','');assert.equal(await pixels(),'data:image/png;base64,'+source);checks.push('普通文本默认32px、只叠字，空文本完全保留原图全部像素');
+    await edit('#atlasTextSize','46');assert.equal((await state()).layers[0].size,46);
     assert.equal(await page.locator('#atlasTextPanel').isVisible(), true); assert.equal(await page.evaluate(() => atlasLocalHost.getSlots().length), 0); checks.push('正式上传接口、左工具栏框选与真实文本编辑框，不创建假标定');
-    await edit('#atlasTextContent', '新的表达，由你定义'); const first = await pixels();
+    await edit('#atlasTextContent', '普通文本，自由添加'); const first = await pixels();
     await page.locator('#atlasTextFont').selectOption('kaiti'); assert.notEqual(await pixels(), first);
     await page.locator('#atlasTextBold').click(); await page.getByRole('button', { name: '文本居中', exact: true }).click();
     await page.locator('#atlasTextUndo').click(); assert.equal((await state()).layers[0].align, 'left'); await page.locator('#atlasTextRedo').click(); assert.equal((await state()).layers[0].align, 'center');
@@ -51,7 +55,10 @@ const artifacts = path.resolve('.codex-artifacts/atlas-text-real-page');
       const original = t.getImageData(0, 0, c.width, c.height).data, output = document.querySelector('#atlasTextCanvas').getContext('2d').getImageData(0, 0, c.width, c.height).data, layer = AtlasTextDemo.snapshot().layers[0];
       let changed = 0; for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (x < layer.x || x >= layer.x + layer.w || y < layer.y || y >= layer.y + layer.h) { const i = (y * c.width + x) * 4; for (let k = 0; k < 4; k++) if (original[i + k] !== output[i + k]) changed++; } return changed;
     }); assert.equal(outside, 0); checks.push('换字体真实改变像素、加粗对齐撤销重做、框外像素保持原图');
-    for (const mode of ['gradient', 'color', 'none', 'solid']) await page.locator('#atlasTextRepair').selectOption(mode);
+    await page.locator('#atlasTextDone').click();await draw(80,350,0,0);assert.equal((await state()).layers.length,2);assert.equal((await state()).layers[1].size,32);
+    assert.equal((await state()).layers[1].w,280);assert.equal((await state()).layers[1].h,90);
+    await page.locator('#atlasTextLayerList article.selected').getByRole('button',{name:'删除文本图层'}).click();assert.equal((await state()).layers.length,1);
+    await page.locator('#atlasTextLayerList article').click();checks.push('单击画布直接放置文本，拖拽创建文本框');
     await page.locator('#atlasTextDone').click(); await page.locator('#atlasTextLayerList article').click(); assert.equal(await page.locator('#atlasTextPanel').isVisible(), true);
     await page.getByRole('button', { name: '隐藏文本图层', exact: true }).click(); assert.equal(await page.locator('#atlasTextCanvas').isHidden(), true);
     await page.getByRole('button', { name: '显示文本图层', exact: true }).click();
@@ -95,9 +102,27 @@ const artifacts = path.resolve('.codex-artifacts/atlas-text-real-page');
     await page.waitForFunction(id => AtlasTextDemo.snapshot().documentId !== id && !AtlasTextDemo.snapshot().switching && !document.querySelector('#templateInput').disabled, documentId);
     assert.equal((await state()).layers.length, 0);
     await page.evaluate(id => atlasLocalHost.openDocument(id), documentId); await page.waitForFunction(id => AtlasTextDemo.snapshot().documentId === id && !AtlasTextDemo.snapshot().switching, documentId); assert.deepEqual((await state()).layers, saved); checks.push('真实多文档切换隔离、1560/1050/600编辑器布局');
+    // 从旧替换演示迁移：归档完整旧数据；普通文本继续可见，自动案例层收起，全部补底字段不参与渲染。
+    await page.evaluate(()=>AtlasTextDemo.flush());await page.goto(url);await page.waitForFunction(()=>window.atlasLocalEditor?.getState());
+    await page.evaluate(async id=>{
+      const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('atlas-text-real-page-demo',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+      const value=await new Promise((resolve,reject)=>{const tx=db.transaction('documents'),r=tx.objectStore('documents').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+      delete value.version;const first=value.layers[0];first.repair='ai';first.backgroundPatch='data:image/png;base64,legacy-placeholder';first.sizeDetection={status:'estimated',size:82};
+      value.layers.push({...first,id:'TEXT_legacy_auto',caseId:'grsai-gpt25-jeans-20261019',visible:true});
+      await new Promise((resolve,reject)=>{const tx=db.transaction('documents','readwrite');tx.objectStore('documents').put(value,id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});db.close();
+    },documentId);
+    await page.goto(url+'?text-demo=1&case=grsai-gpt25');await ready();
+    let migrated=(await state()).layers;assert.equal(migrated.length,2);assert.equal(migrated[0].visible,true);assert.equal(migrated[1].visible,false);assert.equal(migrated[0].size,saved[0].size);
+    for(const layer of migrated)for(const key of ['repair','backgroundPatch','sizeDetection','caseId'])assert.ok(!(key in layer),key);
+    await page.evaluate(()=>AtlasTextDemo.flush());
+    const archived=await page.evaluate(async id=>{
+      const db=await new Promise(resolve=>{const r=indexedDB.open('atlas-text-real-page-demo',1);r.onsuccess=()=>resolve(r.result);});
+      const result=await new Promise(resolve=>{const tx=db.transaction('documents'),r=tx.objectStore('documents').get('legacy-replacement:'+id);r.onsuccess=()=>resolve(r.result);});db.close();return result;
+    },documentId);assert.equal(archived.layers[0].repair,'ai');assert.equal(archived.layers[1].caseId,'grsai-gpt25-jeans-20261019');
+    await page.reload();await ready();assert.deepEqual((await state()).layers,migrated);assert.equal(await page.locator('#atlasTextRealCase,#atlasTextRepair').count(),0);checks.push('旧补底/识别/案例参数原样归档，转为普通文本；旧案例URL不再自动应用');
     const ordinary = await browser.newPage(); await ordinary.goto(url); await ordinary.waitForFunction(() => window.atlasLocalEditor?.getState()); assert.equal(await ordinary.locator('#atlasTextTool').count(), 0); await ordinary.close(); checks.push('普通真实页面不启用演示模块');
     assert.deepEqual(errors, []); assert.deepEqual(models, []);
-    const report = { status: 'passed', checks, fontSizeChecks, pageErrors: errors, modelRequests: models, documentId, fonts: (await state()).fonts.map(f => f.label) }; await fs.writeFile(path.join(artifacts, 'result.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report, null, 2));
+    const report = { status: 'passed', checks, pageErrors: errors, modelRequests: models, documentId, fonts: (await state()).fonts.map(f => f.label) }; await fs.writeFile(path.join(artifacts, 'result.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report, null, 2));
   } catch (error) { await page.screenshot({ path: path.join(artifacts, 'failure.png') }); console.error(await state()); throw error; }
   finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

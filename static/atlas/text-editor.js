@@ -7,28 +7,28 @@
   const fonts = new Map(), renderer = createAtlasTextRenderer(fonts), output = renderer.canvas;
   output.id = 'atlasTextCanvas'; output.hidden = true; art.append(output);
   const regions = document.createElement('div'); regions.id = 'atlasTextRegions'; art.append(regions);
-  const toolButton = document.createElement('button'); toolButton.type = 'button'; toolButton.id = 'atlasTextTool'; toolButton.title = '文本替换 (T)'; toolButton.setAttribute('aria-label', '文本替换'); toolButton.setAttribute('aria-pressed', 'false');
+  const toolButton = document.createElement('button'); toolButton.type = 'button'; toolButton.id = 'atlasTextTool'; toolButton.title = '文本 (T)'; toolButton.setAttribute('aria-label', '文本'); toolButton.setAttribute('aria-pressed', 'false');
   toolButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6V3h16v3M12 3v18M8 21h8"/></svg><kbd>T</kbd>';
   rail.querySelector('[data-tool=region]').after(toolButton);
-  const badge = document.createElement('span'); badge.id = 'atlasTextDemoBadge'; badge.textContent = '文本替换演示 · 本机保存'; q('.canvas-toolbar .title').append(badge);
-  const caseButton=document.createElement('button');caseButton.id='atlasTextRealCase';caseButton.className='icon-btn';caseButton.type='button';caseButton.textContent='GRSAI 真实案例';caseButton.title='载入 GPT-Image-2.5 真实生成海报与可编辑文本层';q('.canvas-toolbar .title').append(caseButton);
+  const badge = document.createElement('span'); badge.id = 'atlasTextDemoBadge'; badge.textContent = '文本工具演示 · 本机保存'; q('.canvas-toolbar .title').append(badge);
   const panel = document.createElement('section'); panel.id = 'atlasTextPanel'; panel.hidden = true; panel.setAttribute('aria-label', '文本编辑');
-  panel.innerHTML = `<header><b>文本替换</b><span id="atlasTextSaveStatus">本机保存</span><button id="atlasTextClose" aria-label="关闭文本编辑">×</button></header>
-    <label for="atlasTextContent">替换文字</label><textarea id="atlasTextContent" placeholder="输入替换文字，支持换行" spellcheck="false"></textarea>
-    <div class="atlas-text-font-label"><label for="atlasTextFont">字体</label><button id="atlasTextImportFont">＋ 导入字体</button></div><select id="atlasTextFont" aria-label="字体"></select>
-    <div class="atlas-text-detection"><span id="atlasTextDetectedSize">原字号待识别</span><button id="atlasTextDetectSize">重新识别</button></div>
-    <div class="atlas-text-grid"><label>字号 / px<input id="atlasTextSize" type="number" min="4" max="1200"></label><label>行距 / 倍<input id="atlasTextLineHeight" type="number" min="0.7" max="3" step="0.05"></label></div>
-    <div class="atlas-text-format"><input id="atlasTextColor" type="color" aria-label="文字颜色"><button id="atlasTextBold" aria-label="文本加粗">B</button><button data-text-align="left" aria-label="文本左对齐">左</button><button data-text-align="center" aria-label="文本居中">中</button><button data-text-align="right" aria-label="文本右对齐">右</button></div>
-    <label class="atlas-text-fit"><input id="atlasTextFit" type="checkbox">自动适配框选区域<output id="atlasTextActualSize"></output></label>
-    <label for="atlasTextRepair">原文字处理</label><select id="atlasTextRepair"><option value="solid">周边取色 · 纯色底</option><option value="gradient">边缘插值 · 平滑渐变</option><option value="color">指定底色</option><option value="none">保留原图 · 仅叠字</option><option value="ai" disabled>GRSAI 实际去字修复</option></select>
-    <label id="atlasTextFillRow" hidden>覆盖底色 <input id="atlasTextFill" type="color" aria-label="文本底色"></label>
-    <p id="atlasTextHint">框住完整原字并留少许边距。复杂纹理需要后续接入去字修复。</p>
-    <footer><button id="atlasTextNew">＋ 新建区域</button><button id="atlasTextUndo" title="撤销文本修改">↶</button><button id="atlasTextRedo" title="重做文本修改">↷</button><button id="atlasTextDone" class="atlas-text-done">完成编辑</button></footer>`;
+  panel.className='atlas-region-editor';
+  panel.innerHTML = `<header><b>文本 · 编辑</b><span id="atlasTextSaveStatus">本机保存</span><button id="atlasTextClose" aria-label="关闭文本编辑">收起</button></header>
+    <textarea id="atlasTextContent" aria-label="文字内容" placeholder="输入文字，支持换行…" spellcheck="false"></textarea>
+    <div class="atlas-local-actions atlas-text-options"><select id="atlasTextFont" aria-label="字体"></select><button id="atlasTextStyle" class="atlas-local-button" aria-expanded="false" aria-controls="atlasTextParameters">文本样式</button></div>
+    <div class="atlas-local-submit"><button id="atlasTextDone" class="atlas-local-button atlas-local-primary">完成编辑</button><button id="atlasTextSave" class="atlas-local-button">保存文字</button></div>
+    <div id="atlasTextParameters" hidden>
+      <div class="atlas-text-grid"><label>字号 / px<input id="atlasTextSize" type="number" min="4" max="1200"></label><label>行距 / 倍<input id="atlasTextLineHeight" type="number" min="0.7" max="3" step="0.05"></label></div>
+      <div class="atlas-text-format"><input id="atlasTextColor" type="color" aria-label="文字颜色"><button id="atlasTextBold" class="atlas-local-button" aria-label="文本加粗">B</button><button class="atlas-local-button" data-text-align="left" aria-label="文本左对齐">左</button><button class="atlas-local-button" data-text-align="center" aria-label="文本居中">中</button><button class="atlas-local-button" data-text-align="right" aria-label="文本右对齐">右</button></div>
+      <label class="atlas-text-fit"><input id="atlasTextFit" type="checkbox">自动适配文本框<output id="atlasTextActualSize"></output></label>
+      <div class="atlas-text-extra-actions"><button id="atlasTextImportFont" class="atlas-local-button">导入字体</button><button id="atlasTextNew" class="atlas-local-button">＋ 新建文本</button><button id="atlasTextUndo" class="atlas-local-button" title="撤销文本修改">↶</button><button id="atlasTextRedo" class="atlas-local-button" title="重做文本修改">↷</button></div>
+    </div>`;
   document.body.append(panel);
   for (const type of ['pointerdown', 'click', 'wheel']) panel.addEventListener(type, e => e.stopPropagation());
   const fontInput = document.createElement('input'); fontInput.type = 'file'; fontInput.accept = '.ttf,.otf,.woff,.woff2'; fontInput.hidden = true; panel.append(fontInput);
   const textList = document.createElement('div'); textList.id = 'atlasTextLayerList';
   let docId = '', documentInfo = null, base = null, layers = [], selected = '', drawing = false, gesture = null, history = [], index = -1;
+  let editorManual=false,parameterLayer='';
   let epoch = 0, saveTimer = 0, dirtyInput = false, frame = 0, databasePromise = null, storageChain = Promise.resolve(), switching = false, textHistoryActive = false;
   const own = () => layers.find(l => l.id === selected), clone = x => structuredClone(x);
   const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -45,7 +45,7 @@
   function snapshot() { return JSON.stringify({ layers, selected }); }
   function save() {
     clearTimeout(saveTimer); if (!docId || switching) return storageChain;
-    const id = docId, value = { layers: clone(layers), selected, fonts: [...fonts.values()].filter(f => f.data).map(({ id, label, data }) => ({ id, label, data })) };
+    const id = docId, value = { version: 2, layers: clone(layers), selected, fonts: [...fonts.values()].filter(f => f.data).map(({ id, label, data }) => ({ id, label, data })) };
     const task = storageChain.catch(() => {}).then(() => store(id, value)); storageChain = task;
     task.then(() => { if (docId === id) q('#atlasTextSaveStatus').textContent = '已保存'; }, () => { if (docId === id) { q('#atlasTextSaveStatus').textContent = '保存失败'; notify('文本本机保存失败，请先导出 PNG 保留画面'); } }); return task;
   }
@@ -73,9 +73,16 @@
     l.x = clamp(Math.round(l.x), 0, documentInfo.width - l.w); l.y = clamp(Math.round(l.y), 0, documentInfo.height - l.h);
   }
   function point(e) { const r = art.getBoundingClientRect(); return { x: clamp((e.clientX - r.left) / r.width * documentInfo.width, 0, documentInfo.width), y: clamp((e.clientY - r.top) / r.height * documentInfo.height, 0, documentInfo.height) }; }
+  function textLayer(value) {
+    const keys=['id','x','y','w','h','text','font','size','color','align','bold','lineHeight','autoFit','visible'];
+    const result=Object.fromEntries(keys.map(key=>[key,value[key]]));
+    result.kind='text';
+    // 已放弃的自动案例默认收起，保留文字参数；旧数据原样归档，避免丢失用户编辑。
+    if(value.caseId)result.visible=false;
+    return result;
+  }
   function newLayer(rect) {
-    const font=fonts.has('yahei')?'yahei':fonts.keys().next().value,detection=renderer.estimateSize(rect,font);
-    return { id: 'TEXT_' + crypto.randomUUID(), x: rect.x, y: rect.y, w: rect.w, h: rect.h, text: '替换文字', font, size: detection?.status==='estimated'?detection.size:Math.max(12,Math.min(96,Math.round(rect.h*.65))), sizeDetection:detection, color: '#252525', fill: '#f4f0e7', align: 'left', bold: false, lineHeight: 1.2, autoFit: false, repair: 'solid', visible: true };
+    return { id: 'TEXT_' + crypto.randomUUID(), kind:'text', x: rect.x, y: rect.y, w: rect.w, h: rect.h, text: '输入文字', font: fonts.has('yahei')?'yahei':fonts.keys().next().value, size:32, color:'#252525', align:'left', bold:false, lineHeight:1.2, autoFit:false, visible:true };
   }
   function drawRegions(draft) {
     regions.replaceChildren(); regions.hidden = area.classList.contains('atlas-version-mode');
@@ -119,37 +126,37 @@
   function properties() {
     const l = own(); if (!l) return;
     q('#atlasTextContent').value = l.text; q('#atlasTextFont').value = l.font; q('#atlasTextSize').value = l.size; q('#atlasTextLineHeight').value = l.lineHeight;
-    q('#atlasTextColor').value = l.color; q('#atlasTextFill').value = l.fill; q('#atlasTextFit').checked = l.autoFit; q('#atlasTextRepair').value = l.repair;
+    q('#atlasTextColor').value = l.color; q('#atlasTextFit').checked = l.autoFit;
     q('#atlasTextBold').setAttribute('aria-pressed', String(l.bold)); panel.querySelectorAll('[data-text-align]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.textAlign === l.align)));
-    const detection=l.sizeDetection;
-    q('#atlasTextDetectedSize').textContent=detection?.status==='estimated'?`原字号 ≈ ${detection.size}px${detection.confidence==='low'?' · 请核对':''}`:'原字号未可靠识别 · 请手动调整';
-    q('#atlasTextDetectedSize').title=detection?.reason||'图像中没有可读取的源字号元数据，按文字像素估算';
-    q('#atlasTextRepair option[value=ai]').disabled=!l.backgroundPatch;
-    q('#atlasTextFillRow').hidden = l.repair !== 'color'; q('#atlasTextHint').textContent = l.repair==='ai'?'使用 GRSAI GPT-Image-2.5 实际去字结果恢复标题背景，再用所选字体排字。修复底图与文字一起显隐、删除。':l.repair === 'none' ? '仅叠加新文字，保留原图。英文字体可能不含中文字形，可导入中文字体。' : '框住完整原字并留少许边距。复杂纹理需要后续接入去字修复。';
   }
   function refresh() { properties(); renderRows(); paint(); updateUndo(); }
   function positionPanel() {
-    if (panel.hidden) return;
-    const r = area.getBoundingClientRect(), b = art.getBoundingClientRect(), l = own(), height = panel.offsetHeight, width = panel.offsetWidth;
-    const bottom = l ? b.top + (l.y + l.h) / documentInfo.height * b.height : r.top + 40;
-    const center = l ? b.left + (l.x + l.w / 2) / documentInfo.width * b.width : r.left + 170;
-    let x = center - width / 2, y = bottom + 16;
-    if (b.left - r.left >= width * .85) { x = b.left - width - 14; y = Math.max(r.top + 20, bottom - 35); }
-    if (y + height > Math.min(r.bottom, innerHeight) - 12) { x = b.right + 16; y = Math.max(r.top + 20, bottom - height); }
-    if (x + width > r.right - 58) x = b.left - width - 16;
-    x = clamp(x, Math.max(12, r.left + 8), Math.max(12, Math.min(innerWidth - width - 12, r.right - width - 12)));
-    y = clamp(y, Math.max(12, r.top + 8), Math.max(12, innerHeight - height - 12)); panel.style.left = x + 'px'; panel.style.top = y + 'px';
+    if(panel.hidden||editorManual)return;
+    const bounds=area.getBoundingClientRect(),board=art.getBoundingClientRect(),l=own();if(!l)return;
+    const width=Math.max(180,Math.min(320,bounds.width-96));panel.style.width=width+'px';
+    panel.style.maxHeight=Math.max(150,Math.min(360,bounds.height-76,innerHeight-100))+'px';
+    const height=panel.getBoundingClientRect().height;
+    const center=board.left+(l.x+l.w/2)/documentInfo.width*board.width,bottom=board.top+(l.y+l.h)/documentInfo.height*board.height;
+    panel.style.left=Math.max(bounds.left+12,Math.min(bounds.right-width-68,center-width/2))+'px';
+    panel.style.top=Math.max(8,Math.min(innerHeight-height-12,Math.max(bounds.top+12,Math.min(bounds.bottom-height-58,bottom+16))))+'px';
   }
+  function setParameters(open){q('#atlasTextParameters').hidden=!open;q('#atlasTextStyle').setAttribute('aria-expanded',String(open));positionPanel();}
+  q('#atlasTextStyle').onclick=()=>setParameters(q('#atlasTextParameters').hidden);
+  q('#atlasTextSave').onclick=async()=>{flushInput();try{await save();notify('文字已保存，可继续编辑');}catch{notify('文字保存失败，请重试');}};
+  new ResizeObserver(positionPanel).observe(panel);
+  new ResizeObserver(positionPanel).observe(area);
+  new MutationObserver(()=>requestAnimationFrame(positionPanel)).observe(q('#canvasViewport'),{attributes:true,attributeFilter:['style']});
   async function enable() {
     if (!documentInfo || switching) { notify('设计图正在加载，请稍候'); return; }
     await window.AtlasLayers?.maskTools.use('select'); window.atlasLocalEditor?.close(); window.AtlasWorkspace?.stopMotion();
     if (state.cutMode) setCutMode(false); if (state.panMode) q('#panModeBtn').click();
     state.clean = false; art.classList.remove('clean'); q('#cleanBtn').classList.remove('active');
     drawing = true; selected = ''; textHistoryActive = true; panel.hidden = true; area.classList.add('atlas-text-drawing'); area.classList.remove('atlas-text-editing'); toolButton.setAttribute('aria-pressed', 'true'); toolButton.classList.add('active'); refresh();
-    notify('文本工具：像标定一样框住原文字，松开后输入替换内容');
+    notify('文本工具：点击画布添加文字，或拖出文本框');
   }
   function disable() { flushInput(); drawing = false; gesture = null; area.classList.remove('atlas-text-drawing', 'atlas-text-editing'); toolButton.classList.remove('active'); toolButton.setAttribute('aria-pressed', 'false'); panel.hidden = true; selected = ''; paint(); renderRows(); }
   function selectText(id) {
+    if(parameterLayer!==id){editorManual=false;parameterLayer=id;setParameters(false);}
     flushInput(); selected = id; drawing = false; textHistoryActive = true; area.classList.remove('atlas-text-drawing'); area.classList.add('atlas-text-editing');
     toolButton.setAttribute('aria-pressed', 'true'); toolButton.classList.add('active'); window.atlasLocalEditor?.close(); panel.hidden = false;
     refresh(); positionPanel(); window.AtlasWorkspace?.show('layers');
@@ -160,8 +167,7 @@
   q('#atlasTextNew').onclick = () => enable().catch(e => notify(e.message)); q('#atlasTextUndo').onclick = () => undo(-1); q('#atlasTextRedo').onclick = () => undo(1);
   function change(fn) { flushInput(); const l = own(); if (!l) return; fn(l); commit(); refresh(); }
   q('#atlasTextBold').onclick = () => change(l => { l.bold = !l.bold; }); panel.querySelectorAll('[data-text-align]').forEach(b => { b.onclick = () => change(l => { l.align = b.dataset.textAlign; }); });
-  q('#atlasTextDetectSize').onclick=()=>change(l=>{const detection=renderer.estimateSize(l,l.font);l.sizeDetection=detection;if(detection?.status==='estimated'){l.size=detection.size;l.autoFit=false;notify(`原字号估算为 ${detection.size}px${detection.confidence==='low'?'，建议人工核对':''}`);}else notify(detection?.reason||'未识别到清晰文字，请手动输入字号');});
-  const fields = { atlasTextContent: ['text', x => x.slice(0, 5000)], atlasTextFont: ['font', String], atlasTextSize: ['size', x => clamp(Number(x) || 4, 4, 1200)], atlasTextLineHeight: ['lineHeight', x => clamp(Number(x) || 1.2, .7, 3)], atlasTextColor: ['color', String], atlasTextFill: ['fill', String], atlasTextFit: ['autoFit', Boolean], atlasTextRepair: ['repair', String] };
+  const fields = { atlasTextContent: ['text', x => x.slice(0, 5000)], atlasTextFont: ['font', String], atlasTextSize: ['size', x => clamp(Number(x) || 4, 4, 1200)], atlasTextLineHeight: ['lineHeight', x => clamp(Number(x) || 1.2, .7, 3)], atlasTextColor: ['color', String], atlasTextFit: ['autoFit', Boolean] };
   for (const [id, [key, convert]] of Object.entries(fields)) {
     const el = q('#' + id); el.addEventListener('input', () => { const l = own(); if (!l) return; l[key] = convert(el.type === 'checkbox' ? el.checked : el.value); dirtyInput = true; paint(); renderRows(); scheduleSave(); });
     el.addEventListener('change', () => { flushInput(); if (id !== 'atlasTextContent') properties(); }); el.addEventListener('blur', flushInput);
@@ -204,8 +210,10 @@
     if (!gesture) return; const g = gesture; gesture = null; if (area.hasPointerCapture(g.pointer)) area.releasePointerCapture(g.pointer);
     if (cancel) { if (g.before) Object.assign(own(), g.before); paint(); return; }
     if (g.kind === 'draw') {
-      const rect = { x: Math.round(Math.min(g.start.x, g.end.x)), y: Math.round(Math.min(g.start.y, g.end.y)), w: Math.round(Math.abs(g.end.x - g.start.x)), h: Math.round(Math.abs(g.end.y - g.start.y)) };
-      if (rect.w < 16 || rect.h < 16) { paint(); notify('请框选至少 16 × 16 像素的文字区域'); return; }
+      let rect = { x: Math.round(Math.min(g.start.x, g.end.x)), y: Math.round(Math.min(g.start.y, g.end.y)), w: Math.round(Math.abs(g.end.x - g.start.x)), h: Math.round(Math.abs(g.end.y - g.start.y)) };
+      const scale=art.getBoundingClientRect().width/documentInfo.width;
+      if(Math.hypot(g.end.x-g.start.x,g.end.y-g.start.y)*scale<4)rect={x:Math.round(g.start.x),y:Math.round(g.start.y),w:Math.min(280,documentInfo.width),h:Math.min(90,documentInfo.height)};
+      if (rect.w < 16 || rect.h < 16) { paint(); notify('请拖出至少 16 × 16 像素的文本框'); return; }
       const l = newLayer(rect); constrain(l); layers.push(l); selected = l.id; commit(); selectText(l.id); q('#atlasTextContent').focus({ preventScroll: true }); q('#atlasTextContent').select();
     } else { commit(); refresh(); positionPanel(); }
   }
@@ -213,7 +221,7 @@
   window.addEventListener('blur', () => endGesture(true));
   // 编辑器可拖动，沿用当前局部编辑器的浮动布局。
   panel.querySelector('header').addEventListener('pointerdown', e => {
-    if (e.button || e.target.closest('button')) return; e.preventDefault();
+    if (e.button || e.target.closest('button')) return; e.preventDefault();editorManual=true;
     const header = e.currentTarget, r = panel.getBoundingClientRect(), x = e.clientX, y = e.clientY; header.setPointerCapture(e.pointerId);
     const move = event => { panel.style.left = clamp(r.left + event.clientX - x, 8, innerWidth - r.width - 8) + 'px'; panel.style.top = clamp(r.top + event.clientY - y, 8, innerHeight - r.height - 8) + 'px'; };
     const end = () => { header.removeEventListener('pointermove', move); header.removeEventListener('pointerup', end); header.removeEventListener('pointercancel', end); };
@@ -242,8 +250,12 @@
     try {
       const original = new Image(); original.src = doc.base_url; await original.decode(); if (epoch !== token) return;
       const saved = await store(docId).catch(() => null); if (epoch !== token) return;
-      if (saved) { for (const font of saved.fonts || []) await loadCustom(font); if (epoch !== token) return; fontOptions(); layers = saved.layers || []; selected = ''; }
-      base = original; renderer.setSource(base, doc.width, doc.height);await renderer.prepare(layers);if(epoch!==token)return; history = [snapshot()]; index = 0; switching = false; textHistoryActive = false; refresh();
+      if (saved) {
+        if(saved.version!==2&&!(await store('legacy-replacement:'+doc.document_id)))await store('legacy-replacement:'+doc.document_id,saved);
+        for (const font of saved.fonts || []) await loadCustom(font); if (epoch !== token) return;
+        fontOptions(); layers = (saved.layers || []).map(textLayer); selected = '';
+      }
+      base = original; renderer.resize(doc.width, doc.height);if(epoch!==token)return; history = [snapshot()]; index = 0; switching = false; textHistoryActive = false; refresh();if(saved&&saved.version!==2)void save();
     } catch (error) { if (epoch === token) { switching = false; notify('文本演示加载失败：' + error.message); } }
   }
   document.addEventListener('atlas-document-changed', () => { void syncDocument(); });
@@ -261,38 +273,13 @@
       await window.AtlasLayers.flush(); await window.atlasLocalEditor.flushAll(); await save(); await document.fonts.ready;
       if (atStart !== docId) throw Error('文档已切换，请在对应文档导出'); await image.decode(); paint();
       const blob = await new Promise(resolve => output.toBlob(resolve, 'image/png')); if (!blob) throw Error('PNG编码失败');
-      const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = (documentInfo.name || 'atlas') + '-文本替换.png'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000); notify('已导出原尺寸图片，文本图层继续保留可编辑');
+      const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = (documentInfo.name || 'atlas') + '-添加文本.png'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000); notify('已导出原尺寸图片，文本图层继续保留可编辑');
     } catch (error) { notify(error.message); } finally { button.disabled = false; }
   }, true);
   window.addEventListener('beforeunload', () => { flushInput(); void save(); });
-  const waitFor=async check=>{const deadline=performance.now()+30000;while(!check()){if(performance.now()>deadline)throw Error('案例载入超时，请稍后重试');await new Promise(resolve=>setTimeout(resolve,100));}};
-  let loadingCase=false;
-  async function loadRealCase(){
-    if(loadingCase)return;loadingCase=true;caseButton.disabled=true;
-    try{
-      const response=await fetch('/api/text-demo/case',{cache:'no-store'});if(!response.ok)throw Error('真实生成案例尚未准备完成');const example=await response.json();
-      const storageKey='atlas-text-real-case-'+example.id;let savedId='';try{savedId=localStorage.getItem(storageKey)||'';}catch{}
-      const existing=host.getDocuments().find(doc=>(doc.document_id||doc.id)===savedId)||host.getDocuments().find(doc=>example.reuse_document_name&&doc.name===example.reuse_document_name);
-      if(existing){const identifier=existing.document_id||existing.id;await host.openDocument(identifier);await waitFor(()=>docId===identifier&&!switching);if(savedId&&layers.some(l=>l.caseId===example.id)){selectText(layers.find(l=>l.caseId===example.id).id);notify('已打开当前原图案例，保留你上次编辑的文本');return;}try{localStorage.setItem(storageKey,docId);}catch{}}
-      else{
-        const imageResponse=await fetch(example.image_url);if(!imageResponse.ok)throw Error('案例原图读取失败');const blob=await imageResponse.blob();
-        await waitFor(()=>!q('#templateInput').disabled);flushInput();await save();const previous=host.getDocument()?.document_id;
-        const transfer=new DataTransfer();transfer.items.add(new File([blob],example.name+'.png',{type:'image/png'}));q('#templateInput').files=transfer.files;q('#templateInput').dispatchEvent(new Event('change',{bubbles:true}));
-        await waitFor(()=>host.getDocument()?.document_id!==previous&&docId===host.getDocument()?.document_id&&!switching&&!q('#templateInput').disabled);
-        try{localStorage.setItem(storageKey,docId);}catch{}
-      }
-      const caseDocument=docId,l=newLayer(example.region);constrain(l);l.text=example.replacement_text;l.color=example.text_color||'#252525';l.font=fonts.has(example.font)?example.font:l.font;if(['solid','gradient','color','none'].includes(example.repair))l.repair=example.repair;
-      if(example.background_patch_url){const patchResponse=await fetch(example.background_patch_url);if(!patchResponse.ok)throw Error('实际去字结果读取失败');const patchBlob=await patchResponse.blob();l.backgroundPatch=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(patchBlob);});l.repair='ai';await renderer.prepare([l]);}
-      l.caseId=example.id;
-      if(caseDocument!==docId)throw Error('文档已切换，请在原设计图重新打开案例');
-      // 保留框选时对原图的字号估算，切换字体不重新缩放字号。
-      layers.push(l);selected=l.id;commit();selectText(l.id);await save();notify('真实生成海报已载入：标题已替换，可继续改字、换字体和导出');
-    }catch(error){notify(error.message);}finally{loadingCase=false;caseButton.disabled=false;}
-  }
-  caseButton.onclick=()=>void loadRealCase();
   async function init() {
     await initFonts();
-    const ready = setInterval(() => { if (host.getDocument() && window.atlasLocalEditor?.getState()) { clearInterval(ready); void syncDocument().then(() => { window.AtlasTextDemo = Object.freeze({ snapshot: () => clone({ documentId: docId, layers, selected, drawing, switching, fonts: [...fonts.values()].map(({ id, label }) => ({ id, label })) }), flush: async () => { flushInput(); await save(); } });if(new URLSearchParams(location.search).get('case')==='grsai-gpt25')void loadRealCase(); }); } }, 100);
+    const ready = setInterval(() => { if (host.getDocument() && window.atlasLocalEditor?.getState()) { clearInterval(ready); void syncDocument().then(() => { window.AtlasTextDemo = Object.freeze({ snapshot: () => clone({ documentId: docId, layers, selected, drawing, switching, fonts: [...fonts.values()].map(({ id, label }) => ({ id, label })) }), flush: async () => { flushInput(); await save(); } }); }); } }, 100);
   }
   init().catch(error => notify(error.message));
 })();

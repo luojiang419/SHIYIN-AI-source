@@ -1677,12 +1677,8 @@ def default_api_providers():
 
 def normalize_minimax_h3_base_url(value: Any = "") -> str:
     """Normalize a configured local or remote H3 endpoint for HTTP requests."""
-    base_url = str(value or "").strip().rstrip("/")
-    if base_url.startswith("//"):
-        base_url = f"http:{base_url}"
-    elif base_url and "://" not in base_url:
-        base_url = f"http://{base_url}"
-    return base_url or MINIMAX_H3_DEFAULT_BASE_URL
+    return normalize_api_base_url(value, default_scheme="http") or MINIMAX_H3_DEFAULT_BASE_URL
+
 
 def merge_default_api_providers(providers):
     merged = [dict(item) for item in providers]
@@ -2205,39 +2201,59 @@ def runninghub_openapi_url(provider, path=""):
     base = runninghub_openapi_base_url(provider)
     return f"{base}/{path}" if path else base
 
-def normalize_openai_compatible_base_url(value: str) -> str:
-    text = str(value or "").strip().replace("：", ":")
+def normalize_api_base_url(value: str, default_scheme: str = "", infer_port: bool = True) -> str:
+    """补齐用户省略的协议，不探测网络，也不猜测接口路径。"""
+    text = str(value or "").strip().replace("：", ":").replace("／", "/")
     if not text:
         return ""
-    if len(text) > 300 or re.search(r"\s", text):
-        raise HTTPException(status_code=400, detail="视觉模型请求地址不合法")
-    if not re.match(r"^https?://", text, re.I):
-        host_hint = text.split("/", 1)[0]
-        bare_host = host_hint.rsplit("@", 1)[-1]
-        if bare_host.startswith("["):
-            bare_host = bare_host[1:bare_host.find("]")] if "]" in bare_host else bare_host
-        elif bare_host.count(":") == 1:
-            bare_host = bare_host.split(":", 1)[0]
-        use_http = bare_host.lower() == "localhost"
+    if len(text) > 2048 or re.search(r"\s", text):
+        raise HTTPException(status_code=400, detail="请求地址不能包含空格或换行，请填写 IP 或域名及可选端口、路径")
+    scheme_match = re.match(r"^(https?)(?::/*|/+)(.*)$", text, re.I)
+    if scheme_match:
+        text = f"{scheme_match[1].lower()}://{scheme_match[2]}"
+    elif re.match(r"^[a-z][a-z0-9+.-]*://", text, re.I):
+        raise HTTPException(status_code=400, detail="请求地址仅支持 HTTP 或 HTTPS 协议")
+    else:
+        text = text.removeprefix("//")
+        host_hint = re.split(r"[/?#]", text, maxsplit=1)[0]
         try:
-            ipaddress.ip_address(bare_host)
-            use_http = True
+            hint = urllib.parse.urlsplit(f"//{host_hint}")
+            host, port = hint.hostname or "", hint.port
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="请求地址或端口不合法") from exc
+        use_http = port != 443 and ("." not in host or (infer_port and port is not None))
+        try:
+            ipaddress.ip_address(host)
+            use_http = port != 443
         except ValueError:
             pass
-        text = f"{'http' if use_http else 'https'}://{text}"
-    parsed = urllib.parse.urlsplit(text)
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password:
-        raise HTTPException(status_code=400, detail="视觉模型请求地址不合法")
+        scheme = default_scheme or ("http" if use_http else "https")
+        text = f"{scheme}://{text}"
     try:
-        parsed.port
+        parsed = urllib.parse.urlsplit(text)
+        if not parsed.hostname or parsed.username or parsed.password or parsed.port == 0:
+            raise ValueError("invalid host or credentials")
+        # urlsplit 不校验普通域名；拒绝常见标点误输入和无效 IPv4。
+        host = parsed.hostname
+        if ":" not in host and not re.fullmatch(r"[\w.-]+", host, re.UNICODE):
+            raise ValueError("invalid host")
+        if re.fullmatch(r"[\d.]+", host):
+            ipaddress.IPv4Address(host)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="视觉模型端口不合法") from exc
+        raise HTTPException(status_code=400, detail="请求地址或端口不合法，请填写有效 IP/域名和 1–65535 端口") from exc
+    return text.rstrip("/")
+
+
+def normalize_openai_compatible_base_url(value: str) -> str:
+    text = normalize_api_base_url(value, infer_port=False)
+    if not text:
+        return ""
+    parsed = urllib.parse.urlsplit(text)
     if parsed.query or parsed.fragment:
         raise HTTPException(status_code=400, detail="视觉模型请求地址不能包含查询参数或片段")
-    path = parsed.path.rstrip("/")
-    if not path:
-        path = "/v1"
-    return urllib.parse.urlunsplit((parsed.scheme.lower(), parsed.netloc, path, "", ""))
+    path = parsed.path.rstrip("/") or "/v1"
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+
 
 def normalize_provider(item):
     provider_id = str(item.get("id") or "").strip().lower()
@@ -2249,8 +2265,7 @@ def normalize_provider(item):
         base_url = normalize_openai_compatible_base_url(base_url or LOCAL_VISION_DEFAULT_BASE_URL)
     if provider_id == "minimax-h3":
         base_url = normalize_minimax_h3_base_url(base_url)
-    if base_url and not re.match(r"^https?://", base_url):
-        raise HTTPException(status_code=400, detail=f"{name} 的 Base URL 需要以 http:// 或 https:// 开头")
+    base_url = normalize_api_base_url(base_url)
     protocol = str(item.get("protocol") or "openai").strip().lower()
     if protocol not in SUPPORTED_PROVIDER_PROTOCOLS:
         protocol = "openai"
@@ -17413,7 +17428,7 @@ async def test_provider_connection(payload: TestConnectionPayload):
             "raw": status.get("raw"),
         }
     if protocol == "runninghub":
-        provider = {"id": "runninghub", "name": "RunningHub", "base_url": (payload.base_url or RUNNINGHUB_DEFAULT_BASE_URL).strip().rstrip("/"), "protocol": "runninghub", "api_key": api_key_from_payload(payload, protocol)}
+        provider = {"id": "runninghub", "name": "RunningHub", "base_url": normalize_api_base_url(payload.base_url or RUNNINGHUB_DEFAULT_BASE_URL), "protocol": "runninghub", "api_key": api_key_from_payload(payload, protocol)}
         payload_models = await runninghub_models_payload(provider)
         return {
             "ok": True,
@@ -17430,8 +17445,7 @@ async def test_provider_connection(payload: TestConnectionPayload):
     base_url = (payload.base_url or "").strip().rstrip("/")
     if not base_url:
         raise HTTPException(status_code=400, detail="请先填写请求地址")
-    if not re.match(r"^https?://", base_url):
-        raise HTTPException(status_code=400, detail="请求地址必须以 http:// 或 https:// 开头")
+    base_url = normalize_api_base_url(base_url)
     api_key = api_key_from_payload(payload, protocol)
     if not api_key:
         key_name = "方舟 API Key" if protocol == "volcengine" else "API Key"
@@ -17532,6 +17546,7 @@ async def probe_async_endpoint(payload: TestConnectionPayload):
         }
     if not base_url:
         raise HTTPException(status_code=400, detail="请先填写请求地址")
+    base_url = normalize_api_base_url(base_url)
     api_key = api_key_from_payload(payload, protocol)
     if not api_key:
         raise HTTPException(status_code=400, detail="请先填写或保存 API Key")
@@ -17710,13 +17725,12 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
             "all": [*JIMENG_DEFAULT_IMAGE_MODELS, *JIMENG_DEFAULT_VIDEO_MODELS],
         }
     if protocol == "runninghub":
-        provider = {"id": "runninghub", "name": "RunningHub", "base_url": base_url or RUNNINGHUB_DEFAULT_BASE_URL, "protocol": "runninghub", "api_key": api_key}
+        provider = {"id": "runninghub", "name": "RunningHub", "base_url": normalize_api_base_url(base_url or RUNNINGHUB_DEFAULT_BASE_URL), "protocol": "runninghub", "api_key": api_key}
         return await runninghub_models_payload(provider)
     base_url = (base_url or "").strip().rstrip("/")
     if not base_url:
         raise HTTPException(status_code=400, detail="请先填写请求地址")
-    if not re.match(r"^https?://", base_url):
-        raise HTTPException(status_code=400, detail="请求地址必须以 http:// 或 https:// 开头")
+    base_url = normalize_api_base_url(base_url)
     api_key = volcengine_provider_api_key(api_key) if protocol == "volcengine" else (api_key or "").strip()
     if not api_key and base_url.rstrip("/") == LOCAL_QWEN_IMAGE_BASE_URL:
         try:

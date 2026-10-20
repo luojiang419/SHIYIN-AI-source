@@ -104,8 +104,38 @@ const server=http.createServer((req,res)=>{
  await page.locator('[data-config-id="legacy-custom"] [data-card-action="edit"]').click();
  assert.equal(defaultWrites,beforeEdit,'编辑按钮不能切换默认');
  await page.locator('#nameInput').fill('已修改的旧配置');
+ // 无协议地址在失焦、连接验证、协议验证、拉取模型及保存时均补齐。
+ const normalizedRequests=[];
+ await page.route('**/api/providers/{test-connection,probe-async,fetch-models}',async route=>{
+ normalizedRequests.push(route.request().postDataJSON());
+ await route.fulfill({json:{ok:true,status:200,status_code:200,protocol:'openai',total:1,model_count:1,all:['image-model'],image_models:['image-model'],chat_models:[],video_models:[]}});
+ });
+ for(const [raw,expected] of [
+ ['192.168.1.10：8080/v1','http://192.168.1.10:8080/v1'],
+ ['api.example.invalid:8080/v1','http://api.example.invalid:8080/v1'],
+ ['api.example.invalid/v1','https://api.example.invalid/v1'],
+ ['https//api.example.invalid/custom','https://api.example.invalid/custom'],
+ ['https://127.0.0.1:8443/custom','https://127.0.0.1:8443/custom']
+ ]){
+ await page.locator('#baseInput').fill(raw);
+ await page.locator('#nameInput').focus();
+ assert.equal(await page.locator('#baseInput').inputValue(),expected);
+ const count=normalizedRequests.length;
+ // 调用入口前重新填原始值，确保不是仅靠失焦事件补齐。
+ await page.evaluate(async raw=>{baseInput.value=raw;await testConnection();baseInput.value=raw;await probeAsync();baseInput.value=raw;await fetchModels();closeModelPicker();},raw);
+ assert.equal(normalizedRequests.length,count+3);
+ for(const request of normalizedRequests.slice(count))assert.equal(request.base_url,expected);
+ }
+ const requestsBeforeInvalid=normalizedRequests.length;
+ await page.evaluate(async()=>{baseInput.value='localhost:70000';await testConnection();await probeAsync();await fetchModels();});
+ assert.equal(normalizedRequests.length,requestsBeforeInvalid,'非法端口不能发送验证或模型请求');
+ await page.locator('#baseInput').fill('192.168.1.10:8080/custom');
+ await page.locator('#nameInput').focus();
+ await page.screenshot({path:path.join(output,'base-url-normalized-dark.png')});
  await page.getByRole('button',{name:'保存并关闭',exact:true}).click();
  await page.waitForFunction(()=>!document.body.classList.contains('api-editor-open'));
+ assert.equal(providers[0].base_url,'http://192.168.1.10:8080/custom');
+ await page.unroute('**/api/providers/{test-connection,probe-async,fetch-models}');
  assert.equal(providers[0].unknown_field,42);assert.deepEqual(providers[0].video_models,['video-model']);
  // 按类别添加时只呈现相应用途，取消不会落库。
  for(const kind of ['image','video','chat']){

@@ -100,7 +100,7 @@ const LINGJING_DEFAULT_BASE_URL = 'https://apistudio.vip';
 const GRSAI_DEFAULT_BASE_URL = 'https://grsaiapi.com';
 const GRSAI_DEFAULT_IMAGE_MODELS = ['nano-banana-2', 'gpt-image-2'];
 const LINGJING_REGISTER_URL = 'https://apistudio.vip/register?aff=g1CT';
-const EXAMPLE_BASE_URL = 'https://api.example.com/v1';
+const EXAMPLE_BASE_URL = 'api.example.com 或 192.168.1.10:8080/v1';
 const JIMENG_DEFAULT_IMAGE_MODELS = ['5.0', '4.6', '4.5', '4.1', '4.0', '3.1', '3.0'];
 const JIMENG_DEFAULT_VIDEO_MODELS = ['seedance2.0fast_vip', 'seedance2.0_vip'];
 const JIMENG_LEGACY_IMAGE_MODELS = new Set(['jimeng-image-2k', 'jimeng-image-4k']);
@@ -344,27 +344,42 @@ function unique(values){
     const seen = new Set();
     return values.map(v => String(v || '').trim()).filter(v => v && !seen.has(v) && seen.add(v));
 }
-function normalizeOpenAiCompatibleBaseUrl(value){
-    let text = String(value || '').trim().replaceAll('：', ':');
+function normalizeApiBaseUrl(value, defaultScheme='', inferPort=true){
+    let text = String(value || '').trim().replaceAll('：', ':').replaceAll('／', '/');
     if(!text) return '';
-    if(/\s/.test(text)) throw new Error('视觉模型请求地址不能包含空格');
-    if(!/^https?:\/\//i.test(text)){
-        const hostHint = text.split('/')[0];
-        const isLocal = /^localhost(?::\d+)?$/i.test(hostHint)
-            || /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?$/.test(hostHint)
-            || /^\[[0-9a-f:]+\](?::\d+)?$/i.test(hostHint);
-        text = `${isLocal ? 'http' : 'https'}://${text}`;
+    if(text.length > 2048 || /\s/.test(text)) throw new Error('请求地址不能包含空格或换行，请填写 IP 或域名及可选端口、路径');
+    const schemeMatch = text.match(/^(https?)(?::\/*|\/+)(.*)$/i);
+    if(schemeMatch) text = `${schemeMatch[1].toLowerCase()}://${schemeMatch[2]}`;
+    else if(/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) throw new Error('请求地址仅支持 HTTP 或 HTTPS 协议');
+    else {
+        text = text.replace(/^\/\//, '');
+        let hint;
+        try { hint = new URL(`http://${text.split(/[/?#]/)[0]}`); }
+        catch(error) { throw new Error('请求地址或端口不合法'); }
+        const host = hint.hostname;
+        const isIp = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.startsWith('[');
+        const port = text.split(/[/?#]/)[0].match(/:(\d+)$/)?.[1];
+        const useHttp = Number(port) !== 443 && (isIp || !host.includes('.') || (inferPort && Boolean(port)));
+        text = `${defaultScheme || (useHttp ? 'http' : 'https')}://${text}`;
     }
     let parsed;
     try { parsed = new URL(text); }
-    catch(error) { throw new Error('视觉模型请求地址或端口不合法'); }
-    if(!['http:','https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password){
-        throw new Error('视觉模型请求地址不合法');
+    catch(error) { throw new Error('请求地址或端口不合法，请填写有效 IP/域名和 1–65535 端口'); }
+    if(!['http:','https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password || parsed.port === '0'){
+        throw new Error('请求地址或端口不合法');
     }
+    if(!parsed.hostname.startsWith('[') && !/^[\p{L}\p{N}_.-]+$/u.test(parsed.hostname)) throw new Error('请求地址或端口不合法');
+    return text.replace(/\/+$/, '');
+}
+function normalizeOpenAiCompatibleBaseUrl(value){
+    const text = normalizeApiBaseUrl(value, '', false);
+    if(!text) return '';
+    const parsed = new URL(text);
     if(parsed.search || parsed.hash) throw new Error('视觉模型请求地址不能包含查询参数或片段');
     parsed.pathname = parsed.pathname.replace(/\/+$/, '') || '/v1';
     return parsed.toString().replace(/\/$/, '');
 }
+
 function normalizeLocalVisionBaseInput(showStatus=false){
     const item = provider();
     if(!isVisionProviderId(item?.id)) return baseInput?.value.trim() || '';
@@ -374,6 +389,21 @@ function normalizeLocalVisionBaseInput(showStatus=false){
     if(showStatus) setStatus(`已补齐 OpenAI 兼容地址：${normalized}`);
     return normalized;
 }
+function normalizeProviderBaseInput(showStatus=false, updateInput=true){
+    const item = provider();
+    if(!item || item.is_virtual) return baseInput?.value.trim() || '';
+    const protocol = protocolInput?.value || item.protocol || 'openai';
+    if(['jimeng','codex','kling-cli'].includes(protocol)) return '';
+    const raw = baseInput?.value || '';
+    const normalized = isVisionProviderId(item.id)
+        ? normalizeOpenAiCompatibleBaseUrl(raw || LOCAL_VISION_DEFAULT_BASE_URL)
+        : normalizeApiBaseUrl(raw, item.id === 'minimax-h3' || protocol === 'minimax-h3' ? 'http' : '');
+    if(updateInput && baseInput) baseInput.value = normalized;
+    item.base_url = normalized;
+    if(showStatus && normalized && normalized !== raw.trim()) setStatus(`已补齐请求地址：${normalized}`);
+    return normalized;
+}
+
 function normalizeRhEntries(values, kind){
     const seen = new Set();
     return (Array.isArray(values) ? values : []).map(raw => {
@@ -777,8 +807,7 @@ function syncEditor(){
     if(oldId !== item.id) selectedId = item.id;
     item.name = nameInput.value.trim() || item.id;
     const selectedProtocol = item.id === 'modelscope' || item.id === 'grsai' || isVisionProviderId(item.id) ? 'openai' : item.id === 'runninghub' ? 'runninghub' : item.id === 'volcengine' ? 'volcengine' : item.id === 'jimeng' ? 'jimeng' : item.id === 'codex' ? 'codex' : ['minimax-h3','youyun-h3'].includes(item.id) ? item.id : item.id === 'kling-cli' ? 'kling-cli' : (protocolInput?.value || 'openai');
-    item.base_url = ['jimeng', 'codex'].includes(selectedProtocol) ? '' : (isVisionProviderId(item.id) ? normalizeOpenAiCompatibleBaseUrl(baseInput.value || LOCAL_VISION_DEFAULT_BASE_URL) : baseInput.value.trim());
-    if(isVisionProviderId(item.id)) baseInput.value = item.base_url;
+    item.base_url = normalizeProviderBaseInput(false, document.activeElement !== baseInput);
     // 固定平台不从协议下拉读取
     item.protocol = selectedProtocol;
     item.request_protocol = selectedProtocol === 'responses' ? 'responses' : 'chat_completions';
@@ -2935,7 +2964,9 @@ async function probeAsync(){
     const item = provider();
     if(!item) return;
     const btn = document.getElementById('probeAsyncBtn');
-    const baseUrl = baseInput.value.trim();
+    let baseUrl;
+    try { baseUrl = normalizeProviderBaseInput(); }
+    catch(error) { setStatus(error.message); return; }
     const isCodex = item.id === 'codex' || (protocolInput?.value || '') === 'codex';
     if(!baseUrl && !isCodex){ alert('请先填写请求地址'); return; }
     if(btn){ btn.disabled = true; btn.querySelector('span').textContent = '检测中...'; }
@@ -3032,11 +3063,9 @@ async function testConnection(){
     const item = provider();
     if(!item) return;
     const btn = document.getElementById('testUrlBtn');
-    let baseUrl = baseInput.value.trim();
-    if(isVisionProviderId(item.id)){
-        try { baseUrl = normalizeLocalVisionBaseInput(); }
-        catch(error) { alert(error.message || '视觉模型请求地址不合法'); return; }
-    }
+    let baseUrl;
+    try { baseUrl = normalizeProviderBaseInput(); }
+    catch(error) { setStatus(error.message); return; }
     const isJimeng = item.id === 'jimeng' || (protocolInput?.value || '') === 'jimeng';
     const isCodex = item.id === 'codex' || (protocolInput?.value || '') === 'codex';
     if(!baseUrl && !isJimeng && !isCodex){ alert('请先填写请求地址'); return; }
@@ -3107,7 +3136,8 @@ let lastFetchedSuggestion = null; // 后端自动分类建议
 async function fetchModels(){
     const item = provider();
     if(!item) return;
-    syncEditor();
+    try { syncEditor(); }
+    catch(error) { setStatus(error.message); return; }
     const btn = document.getElementById('fetchModelsBtn');
     const baseUrl = baseInput.value.trim();
     const apiKey = currentProviderApiKey(item);
@@ -3905,9 +3935,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if(protocolInput) protocolInput.addEventListener('change', updateProtocolFromInput);
     if(baseInput) baseInput.addEventListener('input', () => updateApimartDomesticHint());
     if(baseInput) baseInput.addEventListener('blur', () => {
-        if(!isVisionProviderId(provider()?.id)) return;
-        try { normalizeLocalVisionBaseInput(true); }
-        catch(error) { setStatus(error.message || '视觉模型请求地址不合法'); }
+        try { normalizeProviderBaseInput(true); }
+        catch(error) { setStatus(error.message || '请求地址不合法'); return; }
         scheduleProviderAutoSave(0);
     });
     if(imageRequestModeInput) imageRequestModeInput.addEventListener('change', () => {

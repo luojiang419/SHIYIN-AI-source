@@ -26,12 +26,25 @@ def canvas_js():
     source = replace_once(source, "node.type === 'depthMap' ? '深度图'", "node.type === 'relight' ? '重新打光' : node.type === 'depthMap' ? '深度图'")
     source = replace_once(source, "n.type === 'depthMap' ? '深度图'", "n.type === 'relight' ? '重新打光' : n.type === 'depthMap' ? '深度图'")
     source = replace_once(source, "if(node.type === 'depthMap') body.innerHTML", "if(node.type === 'relight') body.innerHTML = window.CanvasRelightNode.bodyHtml(node);\n    if(node.type === 'depthMap') body.innerHTML")
-    source = replace_once(source, "if(node.type === 'depthMap') api.bindDepthMap?.(el, node, options);", "if(node.type === 'relight') window.CanvasRelightNode.bind(el,node,{...options,getInputImage:()=>classicSpecialInputImage(node),onOutput:()=>{syncRelightOutputs(node);options.onOutput();}});\n    if(node.type === 'depthMap') api.bindDepthMap?.(el, node, options);")
+    source = replace_once(source, "if(node.type === 'depthMap') api.bindDepthMap?.(el, node, options);", "if(node.type === 'relight') window.CanvasRelightNode.bind(el,node,{...options,getInputImage:()=>classicSpecialInputImage(node),exportImage:()=>exportRelightImage(node),onOutput:()=>{syncRelightOutputs(node);options.onOutput();}});\n    if(node.type === 'depthMap') api.bindDepthMap?.(el, node, options);")
     source = replace_once(source, "if(type === 'depthMap') return {w:520, h:560};", "if(type === 'relight') return {w:520,h:560};\n    if(type === 'depthMap') return {w:520, h:560};")
     source = replace_once(source, "if(!from || !to) return false;", """if(!from || !to) return false;
     if(to.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && mediaRefsFromNode(from).some(ref=>ref.url&&(ref.kind||'image')==='image');
     if(from.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && (to.type==='output'||CANVAS_GENERATOR_TYPES.includes(to.type)||['relight','autoCutout','depthMap','dwpose','angle','llm','video'].includes(to.type));""")
-    source = replace_once(source, 'function syncGeneratorInputs(targetIds=null){', '''function syncRelightOutputs(node){
+    source = replace_once(source, 'function syncGeneratorInputs(targetIds=null){', '''function exportRelightImage(node){
+    if(!nodes.includes(node)||!node.outputUrl)return;
+    const transaction=beginClassicHistoryTransaction('relight-export-image');
+    try{
+        const image={id:uid('img'),type:'image',x:0,y:0,url:node.outputUrl,
+            name:node.outputName||'重新打光.png',natural_w:node.outputWidth||0,natural_h:node.outputHeight||0,
+            relightSourceId:node.id};
+        Object.assign(image,canvasFreeNodePoint(node,image,'downstream'));
+        selected.clear();selected.add(image.id);selectedOutputMedia=null;
+        addNode(image);
+        return image;
+    }finally{commitClassicHistoryTransaction(transaction);}
+}
+function syncRelightOutputs(node){
     connections.filter(c=>c.from===node.id).forEach(c=>{
         const out=nodes.find(n=>n.id===c.to&&n.type==='output');if(!out)return;
         const old=out.images||[];
@@ -57,8 +70,8 @@ function syncGeneratorInputs(targetIds=null){
 
 def canvas_html():
     source = (ROOT / 'static/canvas.html').read_text(encoding='utf-8')
-    source = replace_once(source, '</head>', '<link rel="stylesheet" href="/relight-lab/node.css"></head>')
     revision=hashlib.sha256((canvas_js()+(LAB/'node.js').read_text(encoding='utf-8')).encode()).hexdigest()[:12]
+    source = replace_once(source, '</head>', f'<link rel="stylesheet" href="/relight-lab/node.css?rev={revision}"></head>')
     source = replace_once(source, '<script defer src="/static/js/canvas.js?', f'<script defer src="/relight-lab/node.js?rev={revision}"></script>\n<script defer src="/static/js/canvas.js?relight-lab={revision}&')
     source = replace_once(source, '</body>', '<script defer src="/relight-lab/demo.js"></script></body>')
     return source

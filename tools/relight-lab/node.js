@@ -4,7 +4,7 @@
     let active = null;
     function bodyHtml(node){
         const url=node.outputUrl||node.relightSourceUrl;
-        return `<div class="relight-node-content"><div class="relight-preview"><img data-relight-preview ${url?`src="${escape(url)}"`:''} alt="重新打光预览" ${url?'':'hidden'}><div data-relight-empty ${url?'hidden':''}>连接一张图片，开始布光</div><span class="relight-preview-badge">${node.outputUrl?'打光结果':'原始图片'}</span></div><div class="relight-node-caption">移动光源 · 调整色彩 · 实时预览</div><button type="button" data-relight-open>打开打光编辑器</button><div data-relight-status>复用现有深度模型，保存后输出 PNG</div><button type="button" data-relight-download ${node.outputUrl?'':'hidden'}>下载打光结果</button></div>`;
+        return `<div class="relight-node-content"><div class="relight-preview"><img data-relight-preview ${url?`src="${escape(url)}"`:''} alt="重新打光预览" ${url?'':'hidden'}><div data-relight-empty ${url?'hidden':''}>连接一张图片，开始布光</div><span class="relight-preview-badge">${node.outputUrl?'打光结果':'原始图片'}</span></div><div class="relight-node-caption">移动光源 · 调整色彩 · 实时预览</div><button type="button" data-relight-open>打开打光编辑器</button><div data-relight-status>复用现有深度模型，保存后输出 PNG</div><button type="button" data-relight-export ${node.outputUrl?'':'hidden'}>导出打光结果</button></div>`;
     }
     function bind(el,node,options){
         const source=options.getInputImage();
@@ -23,9 +23,9 @@
         el.querySelector('.relight-preview-badge').textContent=node.outputUrl?'打光结果':'原始图片';
         const open=el.querySelector('[data-relight-open]');
         open.disabled=!url;
-        const download=el.querySelector('[data-relight-download]');
-        download.hidden=!node.outputUrl;
-        download.onclick=event=>{event.stopPropagation();const a=document.createElement('a');a.href=node.outputUrl;a.download='重新打光.png';a.click();};
+        const exportButton=el.querySelector('[data-relight-export]');
+        exportButton.hidden=!node.outputUrl;
+        exportButton.onclick=event=>{event.stopPropagation();if(node.outputUrl)options.exportImage?.();};
         open.onclick=event=>{
             event.stopPropagation();
             const sourceUrl=options.getInputImage()?.url;

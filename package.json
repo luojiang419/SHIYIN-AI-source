@@ -1,7 +1,7 @@
 {
   "name": "shiyin-ai-windows-desktop",
   "private": true,
-  "version": "2.0.11",
+  "version": "2.0.12",
   "scripts": {
     "relight:build": "npm run build --prefix tools/relight-lab/frontend",
     "canvas:engine-build": "esbuild src/canvas-engine-upstream/bridge.tsx --bundle --minify --format=iife --target=chrome110 --outfile=static/vendor/js/infinite-canvas-engine.js",

@@ -64,6 +64,7 @@ with TestClient(main.app, client=("127.0.0.1", 50004)) as browser:
             environment.update(
                 {
                     "CANVAS_DATA_DIR": str(Path(work) / "data"),
+                    "CANVAS_PORTABLE_ROOT": work,
                     "CANVAS_DESKTOP_TOKEN": "desktop-test-token",
                     "CANVAS_RUNTIME_MODE": "desktop",
                     "CANVAS_PORT": "3000",

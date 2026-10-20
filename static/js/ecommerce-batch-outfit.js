@@ -617,9 +617,41 @@
 
     function render(){
         if(!state.initialized || !isActive()) return;
+        if(el.clearInputs) el.clearInputs.disabled = inputsBusy();
         renderGroups();
         renderWorks();
         renderPromptStatus();
+    }
+
+    function inputsBusy(){
+        return state.groups.some(group => ACTIVE_STATUSES.has(group.status) || ['uploading','preparing'].includes(group.status));
+    }
+
+    function clearInputs(){
+        if(!isActive() || inputsBusy()) return;
+        for(const group of state.groups) {
+            for(const value of Object.values(group.inputs)) (Array.isArray(value) ? value : [value]).forEach(revokePreview);
+            Object.values(group.fabricDetails || {}).forEach(revokePreview);
+            group.inputs = {};
+            group.fabricDetails = {};
+            group.instruction = '';
+            group.instructionMentions = [];
+            group.controlMap = null;
+            group.baseControlMap = null;
+            group.controlSourceUrl = '';
+            group.controlSettingsSignature = '';
+            group.targetImageIndex = 0;
+            group.error = '';
+            group.status = group.works.length ? 'succeeded' : 'draft';
+            group.updatedAt = Date.now();
+        }
+        state.uploadTarget = null;
+        global.PromptReferenceEditor?.detach(el.groups);
+        if(el.fileInput) el.fileInput.value = '';
+        if(el.error) {el.error.textContent = '';el.error.classList.add('hidden');}
+        persist();
+        render();
+        showToast(api()?.t?.('ecommerce.inputsCleared') || '已清空当前页面的参考图和提示词');
     }
 
     function selectGroup(id){
@@ -844,6 +876,7 @@
         const source = group.inputs.pose_reference;
         if(!source?.url) throw new Error('请先添加目标图');
         const settings = await currentDepthSettings();
+        if(group.inputs.pose_reference?.url !== source.url) return null;
         if(group.controlMap?.url && group.controlSourceUrl === source.url && group.controlSettingsSignature === settings.signature) return group.controlMap;
         const existing = state.controlPromises.get(group.id);
         if(existing?.sourceUrl === source.url && existing.settingsSignature === settings.signature) return existing.promise;
@@ -873,6 +906,7 @@
                 renderAdjustedDepth(image, settings.controls, canvas, Number.POSITIVE_INFINITY);
                 controlMap = await uploadBlob(await canvasBlob(canvas), `batch-outfit-depth-adjusted-${Date.now()}.png`);
             }
+            if(group.inputs.pose_reference?.url !== source.url) return null;
             group.controlMap = controlMap;
             group.baseControlMap = baseControlMap;
             group.depthControls = settings.controls;
@@ -1298,6 +1332,7 @@
         window.addEventListener('drop', clearDropHighlight, true);
         el.add?.addEventListener('click', openAddDialog);
         el.runAll?.addEventListener('click', runAll);
+        el.clearInputs?.addEventListener('click', clearInputs);
         el.form?.addEventListener('submit', submitAddDialog);
         el.dialog?.querySelectorAll('[value="cancel"]').forEach(button => button.addEventListener('click', event => {
             event.preventDefault();
@@ -1420,6 +1455,7 @@
             works:document.getElementById('batchOutfitWorks'),
             error:document.getElementById('batchOutfitError'),
             promptStatus:document.getElementById('batchOutfitPromptStatus'),
+            clearInputs:document.getElementById('clearBatchOutfitInputs'),
             add:document.getElementById('addBatchOutfit'),
             runAll:document.getElementById('runAllBatchOutfit'),
             dialog:document.getElementById('batchOutfitDialog'),
@@ -1454,6 +1490,6 @@
         resumeDepthMaps();
     }
 
-    global.EcommerceBatchOutfit = {init, activate, render, hydrate, snapshot, runGroup};
+    global.EcommerceBatchOutfit = {init, activate, render, hydrate, snapshot, runGroup, clearInputs};
     document.addEventListener('DOMContentLoaded', init, {once:true});
 })(window);

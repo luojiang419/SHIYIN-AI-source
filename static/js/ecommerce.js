@@ -3046,6 +3046,35 @@
         persistSettings();
     }
 
+    function clearCurrentInputs(){
+        if(state.operation === 'batch_outfit') return window.EcommerceBatchOutfit?.clearInputs?.();
+        Object.values(state.inputs).forEach(revokeInputPreviewUrls);
+        state.inputs = {};
+        const options = currentOptions();
+        options.instruction = '';
+        options.instruction_mentions = [];
+        options.studio_reference = '';
+        if(state.operation === 'pose_transfer') {
+            activeWorkspace().poseDepth = null;
+            delete options.calibration;
+        }
+        if(state.operation === 'try_on') {
+            options.model_pending_cards = [];
+            state.tryOnPromptPreview = null;
+            state.tryOnSwitches = {};
+        }
+        state.activeUploadRole = '';
+        state.activeUploadModelIndex = -1;
+        byId('fileInput').value = '';
+        el.referencePreview?.close();
+        renderInputs();
+        renderOperationControls();
+        clearFormError();
+        validateForm(false);
+        persistSettings();
+        showToast(localizedFallback('ecommerce.inputsCleared','已清空当前页面的参考图和提示词','Reference images and prompts cleared for this page'));
+    }
+
     function openFilePicker(role){
         state.activeUploadRole = role;
         byId('fileInput')?.click();
@@ -3301,6 +3330,7 @@
                 return;
             }
             const uploadedCandidate = await uploadedInputFor(file, role, uploaded, {...existing, ...candidates[candidateIndex]});
+            if(state.inputs[role] !== existing) return;
             revokeReferencePreviewUrl(candidates[candidateIndex]);
             candidates[candidateIndex] = cleanInputCandidate(uploadedCandidate);
             const selectedIndex = existing.upload_token === token || candidates[tryOnSelectedReferenceIndex(existing, candidates)]?.upload_token === token
@@ -3314,6 +3344,7 @@
                 return;
             }
             const uploadedInput = await uploadedInputFor(file, role, uploaded, existing);
+            if(state.inputs[role] !== existing) return;
             revokeReferencePreviewUrl(existing);
             state.inputs[role] = uploadedInput;
             if(state.operation === 'pose_transfer' && role === 'source') window.PoseTransferCalibration?.reconcileSource?.(uploadedInput, true);
@@ -5099,6 +5130,7 @@
     }
 
     function bindBaseEvents(){
+        document.querySelectorAll('[data-clear-inputs]').forEach(button => button.addEventListener('click', clearCurrentInputs));
         document.addEventListener('pointerdown', () => { state.lastPointerDownAt = Date.now(); }, true);
         el.operationTabs.addEventListener('click', event => {
             const button = event.target.closest('[data-operation]');

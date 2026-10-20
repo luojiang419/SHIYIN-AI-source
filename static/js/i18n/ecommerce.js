@@ -1,6 +1,8 @@
 (function(){
     if(!window.StudioI18n) return;
     window.StudioI18n.register({
+        "ecommerce.clearInputs": {zh:"清空输入", en:"Clear inputs"},
+        "ecommerce.inputsCleared": {zh:"已清空当前页面的参考图和提示词", en:"Reference images and prompts cleared for this page"},
         "ecommerce.generationStyle": {zh:"生成风格", en:"Generation style"},
         "ecommerce.styleStandard": {zh:"标准产品图", en:"Standard product"},
         "ecommerce.styleLookbook": {zh:"Lookbook", en:"Lookbook"},

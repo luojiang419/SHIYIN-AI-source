@@ -22,10 +22,10 @@
     <script src="/static/js/theme.js?v=2026.07.31.theme-picker.1&state=2026.09.10.1"></script>
     <script src="/static/js/focus-guard.js?v=2026.08.02.ime-focus.1"></script>
     <script src="/static/js/media-cache-client.js?v=2026.09.02.media-cache-nonblocking-trim.3"></script>
-    <script src="/static/js/i18n.js?v=2026.10.20.cleanup-abnormal.2"></script>
+    <script src="/static/js/i18n.js?v=2026.10.20.cleanup-abnormal.2.clear-inputs.1"></script>
     <link rel="stylesheet" href="/static/css/theme.css?v=2026.07.22.1">
     <link rel="stylesheet" href="/static/css/compare-viewer.css?v=2026.07.22.1">
-    <link rel="stylesheet" href="/static/css/ecommerce.css?v=2026.10.20.model-panel-sizing.1">
+    <link rel="stylesheet" href="/static/css/ecommerce.css?v=2026.10.20.clear-inputs.1">
     <link rel="stylesheet" href="/static/css/ecommerce-pose-calibration.css?v=2026.09.29.1">
 </head>
 <body>
@@ -49,7 +49,7 @@
                 <section id="batchOutfitControl" class="ec-batch-outfit-control hidden" aria-label="批量换款任务">
                     <div class="ec-section-head ec-batch-outfit-heading">
                         <div><span>BATCH OUTFIT</span><h2>换款任务</h2></div>
-                        <strong id="batchOutfitPromptStatus">一键复刻提示词已同步</strong>
+                        <div class="ec-section-actions"><strong id="batchOutfitPromptStatus">一键复刻提示词已同步</strong><button id="clearBatchOutfitInputs" class="ec-clear-inputs" type="button" data-i18n="ecommerce.clearInputs">清空输入</button></div>
                     </div>
                     <div id="batchOutfitGroups" class="ec-batch-outfit-groups"></div>
                     <div id="batchOutfitError" class="ec-inline-error hidden" role="alert"></div>
@@ -63,7 +63,7 @@
                     <section id="inputModule" class="ec-input-module">
                         <div class="ec-section-head">
                             <div><span>INPUT</span><h2 data-i18n="ecommerce.inputs">输入素材</h2></div>
-                            <span id="inputProgress">0/2</span>
+                            <div class="ec-section-actions"><span id="inputProgress">0/2</span><button class="ec-clear-inputs" type="button" data-clear-inputs data-i18n="ecommerce.clearInputs">清空输入</button></div>
                         </div>
                         <div id="inputSlots" class="ec-input-slots"></div>
                     </section>
@@ -72,6 +72,7 @@
                 <div id="operationControls" class="ec-operation-controls"></div>
 
                 <section id="advancedSettings" class="ec-model-panel">
+                    <div class="ec-model-panel-header">
                     <button id="modelPanelToggle" class="ec-model-panel-toggle" type="button" aria-expanded="true" aria-controls="modelPanelBody">
                         <span class="ec-model-panel-heading">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h4M12 12h8M14 5v4M8 15v4M10 10v4"/></svg>
@@ -79,6 +80,8 @@
                         </span>
                         <span class="ec-model-panel-actions"><em data-i18n="ecommerce.apiImage">API 生图</em><svg class="ec-model-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></span>
                     </button>
+                    <button class="ec-clear-inputs ec-model-clear-inputs" type="button" data-clear-inputs data-i18n="ecommerce.clearInputs">清空输入</button>
+                    </div>
                     <div id="modelPanelBody" class="ec-model-panel-body">
                         <div class="ec-field-grid ec-model-route-grid">
                             <label><span data-i18n="ecommerce.provider">平台</span><select id="providerSelect"></select></label>
@@ -406,8 +409,8 @@
     <script src="/static/js/pose-replicate-settings.js?garment-material=20260911.4&v=2026.09.06.shared-prompts.1"></script>
     <link rel="stylesheet" href="/static/css/prompt-reference-editor.css?v=2026.10.19.1">
     <script src="/static/js/prompt-reference-editor.js?v=2026.10.20.1"></script>
-    <script src="/static/js/ecommerce.js?v=2026.10.20.cleanup-abnormal.2&state=2026.09.20.1"></script>
+    <script src="/static/js/ecommerce.js?v=2026.10.20.cleanup-abnormal.2.clear-inputs.1&state=2026.09.20.1"></script>
     <script src="/static/js/ecommerce-pose-calibration.js?v=2026.09.29.1"></script>
-    <script src="/static/js/ecommerce-batch-outfit.js?v=2026.10.19.prompt-mentions.1"></script>
+    <script src="/static/js/ecommerce-batch-outfit.js?v=2026.10.20.clear-inputs.1"></script>
 </body>
 </html>

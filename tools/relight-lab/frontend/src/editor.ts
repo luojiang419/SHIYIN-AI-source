@@ -12,6 +12,14 @@ let settings:Settings = structuredClone(defaults);
 let renderer:Awaited<ReturnType<typeof createRenderer>>|undefined;
 let mode=0, sourceUrl='', busy=false, disposed=false, frame=0;
 let size=[1,1], sequence=0;
+const retry=$<HTMLButtonElement>('retry');
+const install=$<HTMLButtonElement>('install');
+let loadData:{sourceUrl:string;fetchUrl?:string;settings?:Settings}|undefined;
+let pollTimer=0;
+async function responseError(response:Response, fallback:string){
+  const body=await response.json().catch(()=>({}));
+  return typeof body.detail==='string'?body.detail:fallback;
+}
 const controls = [
   ['intensity','灯光强度',0,6,0.01],['lightZ','前后距离',-0.65,1.65,0.01],
   ['exposure','环境亮度',0,1.5,0.01],['relief','立体感',0,2,0.01],
@@ -28,7 +36,7 @@ function syncControls(){
   light.hidden=mode!==0;
 }
 function draw(){
-  if(!renderer || disposed) return;
+  if(!renderer || disposed || busy) return;
   const wrap=canvas.parentElement!.parentElement!;
   const fit=Math.min((wrap.clientWidth-52)/size[0],(wrap.clientHeight-24)/size[1]);
   stage.style.width=`${Math.max(1,size[0]*fit)}px`;
@@ -67,13 +75,15 @@ window.addEventListener('keydown',event=>{if(event.key==='Escape')send('relight:
 save.onclick=async()=>{
   if(!renderer||busy)return;
   busy=true;save.disabled=true;save.textContent='正在保存…';
+  cancelAnimationFrame(frame);frame=0;
+  const savedSettings=structuredClone(settings);
   try{
-    const blob=await renderer.png(settings);
+    const blob=await renderer.png(savedSettings);
     const form=new FormData();form.append('files',blob,'重新打光.png');
     const response=await fetch('/api/ai/upload',{method:'POST',body:form});
-    if(!response.ok)throw new Error('保存失败，请重试');
+    if(!response.ok)throw new Error(await responseError(response,'保存失败，请重试'));
     const file=(await response.json()).files?.[0];if(!file?.url)throw new Error('未返回保存结果');
-    send('relight:saved',{settings,file});
+    send('relight:saved',{settings:savedSettings,file});
   }catch(error){$('status').textContent=(error as Error).message;}
   finally{busy=false;save.disabled=false;save.textContent='保存到节点';draw();}
 };
@@ -84,15 +94,22 @@ function normalize(raw:Partial<Settings>):Settings{
   if(Array.isArray(raw.lightPosition)&&raw.lightPosition.length===2&&raw.lightPosition.every(Number.isFinite))result.lightPosition=raw.lightPosition.map(n=>Math.max(0,Math.min(1,n)));
   return result;
 }
-async function load(data:{sourceUrl:string;settings?:Settings}){
+async function load(data:{sourceUrl:string;fetchUrl?:string;settings?:Settings}){
   const token=++sequence;sourceUrl=data.sourceUrl;settings=normalize(data.settings||{});syncControls();
-  const sourceResponse=await fetch(sourceUrl);if(!sourceResponse.ok)throw new Error('图片读取失败');
+  loading.hidden=false;save.disabled=true;retry.hidden=true;install.hidden=true;
+  loading.textContent='正在读取图片…';
+  if(!navigator.gpu)throw new Error('当前环境未启用 WebGPU，请在支持 WebGPU 的环境开启硬件加速后重试。');
+  const sourceResponse=await fetch(data.fetchUrl||sourceUrl);if(!sourceResponse.ok)throw new Error('图片读取失败，请确认原图仍可访问');
   const sourceBlob=await sourceResponse.blob();
   loading.textContent='正在使用现有深度模型分析图片…';
   const form=new FormData();form.append('file',sourceBlob,'input.png');
   const started=performance.now();
   const response=await fetch('/api/depth/estimate',{method:'POST',body:form});
-  if(!response.ok){const error=await response.json();throw new Error(error.detail||'深度推理失败');}
+  if(!response.ok){
+    const message=await responseError(response,'深度推理失败');
+    if(response.status===503)await modelStatus();
+    throw new Error(message);
+  }
   const [source,depth]=await Promise.all([createImageBitmap(sourceBlob),createImageBitmap(await response.blob())]);
   try{
     if(disposed||token!==sequence)return;
@@ -100,7 +117,7 @@ async function load(data:{sourceUrl:string;settings?:Settings}){
     stage.style.aspectRatio=String(source.width/source.height);
     $('size').textContent=`${source.width} × ${source.height}`;
     loading.textContent='正在初始化实时打光…';
-    const created=await createRenderer(canvas,source,depth);
+    const created=await createRenderer(canvas,source,depth,showError);
     if(disposed||token!==sequence){created.destroy();return;}
     renderer?.destroy();renderer=created;
     loading.hidden=true;save.disabled=false;
@@ -109,10 +126,41 @@ async function load(data:{sourceUrl:string;settings?:Settings}){
     update(false);send('relight:loaded');
   }finally{source.close();depth.close();}
 }
+async function modelStatus(reloadWhenReady=false){
+  const response=await fetch('/api/depth/status',{cache:'no-store'});
+  if(!response.ok)return;
+  const status=await response.json();
+  if(disposed)return;
+  clearTimeout(pollTimer);pollTimer=0;
+  const active=['checking','downloading','installing'].includes(status.state);
+  install.hidden=status.ready||active;
+  if(active){
+    $('status').textContent=`${status.message||'正在准备深度模型'} · ${Math.round((status.progress||0)*100)}%`;
+    pollTimer=window.setTimeout(()=>modelStatus(true).catch(showError),1500);
+  }else if(status.ready&&loadData&&reloadWhenReady){startLoad();}
+  else if(!status.ready){loading.textContent=status.message||'深度组件尚未就绪，请点击准备组件';retry.hidden=false;$('status').textContent='深度组件尚未就绪，可重新准备';}
+}
+function showError(error:unknown){
+  if(disposed)return;
+  loading.hidden=false;loading.textContent=(error as Error).message;
+  retry.hidden=false;save.disabled=true;
+  if(!pollTimer)$('status').textContent='准备失败，请重试或取消后重新打开';
+  send('relight:error',{message:(error as Error).message});
+}
+function startLoad(){if(loadData)load(loadData).catch(showError);}
+retry.onclick=()=>{clearTimeout(pollTimer);pollTimer=0;startLoad();};
+install.onclick=async()=>{
+  install.disabled=true;
+  try{
+    const response=await fetch('/api/depth/install',{method:'POST'});
+    if(!response.ok)throw new Error(await responseError(response,'深度组件准备失败'));
+    install.hidden=true;await modelStatus(true);
+  }catch(error){showError(error);}finally{install.disabled=false;}
+};
 window.addEventListener('message',event=>{
   if(event.origin!==origin||event.source!==parent||event.data?.type!=='relight:load'||sourceUrl)return;
-  load(event.data).catch(error=>{loading.hidden=false;loading.textContent=(error as Error).message;$('status').textContent='准备失败，可取消后重新打开';send('relight:error',{message:(error as Error).message});});
+  loadData=event.data;document.documentElement.classList.toggle('light-theme',event.data.theme==='light');startLoad();
 });
 new ResizeObserver(()=>{if(!busy)update(false);}).observe(stage.parentElement!);
-window.addEventListener('pagehide',()=>{disposed=true;sequence++;cancelAnimationFrame(frame);renderer?.destroy();});
+window.addEventListener('pagehide',()=>{disposed=true;sequence++;clearTimeout(pollTimer);cancelAnimationFrame(frame);renderer?.destroy();});
 send('relight:ready');

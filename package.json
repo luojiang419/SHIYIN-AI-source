@@ -3,6 +3,7 @@
   "private": true,
   "version": "2.0.11",
   "scripts": {
+    "relight:build": "npm run build --prefix tools/relight-lab/frontend",
     "canvas:engine-build": "esbuild src/canvas-engine-upstream/bridge.tsx --bundle --minify --format=iife --target=chrome110 --outfile=static/vendor/js/infinite-canvas-engine.js",
     "css:build": "node ./node_modules/tailwindcss/lib/cli.js -c tailwind.config.cjs -i ./static/css/tailwind-input.css -o ./static/vendor/css/tailwind.generated.css --minify",
     "desktop:dev": "powershell -ExecutionPolicy Bypass -File tools/start-desktop-dev.ps1",

@@ -32,7 +32,7 @@
             if(!sourceUrl)return options.toast('请先连接图片');
             active?.close();
             const overlay=document.createElement('div');overlay.className='relight-editor-overlay';
-            const frame=document.createElement('iframe');frame.title='重新打光编辑器';frame.src='/relight-editor/';
+            const frame=document.createElement('iframe');overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','重新打光');frame.title='重新打光编辑器';frame.src='/static/relight-editor/index.html';
             overlay.append(frame);document.body.append(overlay);
             const previousFocus=document.activeElement;
             const close=()=>{window.removeEventListener('message',receive);window.removeEventListener('keydown',escapeEditor,true);overlay.remove();if(active?.frame===frame)active=null;previousFocus?.focus?.();};
@@ -40,14 +40,12 @@
             const receive=event=>{
                 if(event.origin!==location.origin||event.source!==frame.contentWindow)return;
                 const data=event.data||{};
-                if(data.type==='relight:ready')frame.contentWindow.postMessage({type:'relight:load',sourceUrl,settings:node.relightSettings},location.origin);
+                if(data.type==='relight:ready')frame.contentWindow.postMessage({type:'relight:load',sourceUrl,fetchUrl:options.resolveUrl?.(sourceUrl)||sourceUrl,settings:node.relightSettings,theme:document.documentElement.classList.contains('theme-dark')?'dark':'light'},location.origin);
                 else if(data.type==='relight:cancel')close();
                 else if(data.sourceUrl===sourceUrl && data.type==='relight:saved'){
-                    if(options.getInputImage()?.url!==sourceUrl){options.toast('图片已更换，已忽略过期结果');close();return;}
+                    if((options.isAlive&&!options.isAlive())||options.getInputImage()?.url!==sourceUrl){options.toast('图片已更换，已忽略过期结果');close();return;}
                     if(!data.file?.url)return;
-                    node.relightSettings=data.settings;node.outputUrl=data.file.url;node.outputName='重新打光.png';node.outputKind='image';
-                    node.outputWidth=data.file.natural_w;node.outputHeight=data.file.natural_h;
-                    options.onOutput?.(node,data.file);options.onChange?.(node,{render:true});close();
+                    options.saveResult(data.file,data.settings);close();
                 }else if(data.sourceUrl===sourceUrl && data.type==='relight:settings'){
                     // 草稿只在 iframe 内保留；取消不改变节点上次保存的灯光与结果。
                 }

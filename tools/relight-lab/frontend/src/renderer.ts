@@ -9,7 +9,7 @@ export const defaults = {
 export type Settings = typeof defaults;
 
 /** 复用上游表面重建与打光 shader；深度输入改为软件已有模型输出。 */
-export async function createRenderer(canvas: HTMLCanvasElement, source: ImageBitmap, depth: ImageBitmap) {
+export async function createRenderer(canvas: HTMLCanvasElement, source: ImageBitmap, depth: ImageBitmap, onError:(error:Error)=>void = ()=>{}) {
   if (!navigator.gpu) throw new Error('当前浏览器未启用 WebGPU，请使用开启硬件加速的新版 Chrome 或 Edge。');
   const root = await tgpu.init();
   try {
@@ -41,12 +41,14 @@ export async function createRenderer(canvas: HTMLCanvasElement, source: ImageBit
     await Promise.all([surfacePipeline.initAsync(),pipeline.initAsync()]);
     surfacePipeline.with(surfaceGroup).dispatchWorkgroups(Math.ceil(size[0]/8), Math.ceil(size[1]/8));
     let destroyed = false;
+    root.device.lost.then(info=>{if(!destroyed)onError(new Error(`显卡连接已重置，请重新准备图片。${info.message||''}`));});
+    root.device.addEventListener('uncapturederror',event=>{if(!destroyed)onError(new Error(`打光渲染失败：${event.error.message}`));});
     let renderCount = 0;
     function render(settings: Settings, mode = 0) {
       if (destroyed) return;
       const color = settings.color.match(/[a-f\d]{2}/gi)!.map(x=>parseInt(x,16)/255);
       params.write({
-        uvTransform:d.mat2x2f.identity(), aspectScale:d.vec2f(...(aspect>=1?[aspect,1]:[1,1/aspect])),
+        uvTransform:d.mat2x2f.identity(), aspectScale:aspect>=1?d.vec2f(aspect,1):d.vec2f(1,1/aspect),
         lightColor:d.vec4f(color[0],color[1],color[2],1), lightPosition:d.vec2f(settings.lightPosition[0],settings.lightPosition[1]),
         lightZ:settings.lightZ,exposure:settings.exposure,intensity:settings.intensity,relief:settings.relief,
         specular:settings.specular,shadow:settings.shadow,occlusion:settings.occlusion,swapAxes:0,mirror:0,mode,

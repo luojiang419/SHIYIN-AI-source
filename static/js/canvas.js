@@ -1109,6 +1109,7 @@ const CANVAS_VIDEO_ONLY_NODE_TYPES = new Set([
     'topazVideo','director3d','dwpose','depthVideo','blenderDirector','film-bridge-import','h3-video','ecom-video'
 ]);
 const CLASSIC_QUICK_TOOLBAR_DEFS = [
+    {id:'relight',label:'重新打光',icon:'sun',action:()=>createNodeByType('relight')},
     {id:'film-prepare-assets', label:'准备资产', icon:'boxes', action:() => createNodeByType('film-prepare-assets')},
     {id:'film-confirm-shots', label:'确认镜头', icon:'list-checks', action:() => createNodeByType('film-confirm-shots')},
     {id:'image', label:'上传', icon:'upload', action:() => addImageNode()},
@@ -1137,6 +1138,7 @@ const CLASSIC_QUICK_TOOLBAR_DEFS = [
 ];
 const CLASSIC_QUICK_TOOLBAR_DEFAULT = ['image','prompt','text','llm','generator','video','linkfox-video','film-storyboard','film-video'];
 const CLASSIC_MEDIA_TOOLBAR_DEFS = [
+    {id:'relight',label:'重新打光',icon:'sun'},
     {id:'preview', label:'预览', icon:'eye'},
     {id:'edit', label:'编辑', icon:'pencil'},
     {id:'grid', label:'宫格切分', icon:'grid-3x3'},
@@ -1157,7 +1159,7 @@ const CLASSIC_MEDIA_TOOLBAR_DEFS = [
     {id:'run', label:'运行', icon:'play'},
     {id:'connect', label:'连接', icon:'workflow'}
 ];
-const CLASSIC_MEDIA_TOOLBAR_DEFAULT = ['preview','edit','grid','replace','generator','autoCutout','depthMap','addAsset','download'];
+const CLASSIC_MEDIA_TOOLBAR_DEFAULT = ['preview','edit','grid','replace','generator','autoCutout','relight','depthMap','addAsset','download'];
 const CANVAS_SESSION_VIEWPORTS_KEY = 'canvas_session_viewports_v1';
 let canvasSessionViewportFallback = {};
 const DEFAULT_VIDEO_MODELS = [
@@ -5723,6 +5725,7 @@ function linkCreateOptions(state){
             {type:'generator', label:'图片生成', icon:'wand-sparkles'},
             {type:'video', label:'视频生成', icon:'clapperboard'},
             {type:'lookbook', label:'lookbook', icon:'book-open', inputRole:'lookbook-person'},
+            {type:'relight', label:'重新打光', icon:'sun'},
             {type:'depthMap', label:'深度图', icon:'scan'},
             {type:'poseReplicate', label:'一键复刻', icon:'refresh-cw', inputRole:'pose-reference'},
             {type:'storyboardMerge', label:'拼图', icon:'columns-3'},
@@ -5737,7 +5740,7 @@ function linkCreateOptions(state){
         if(node.type === 'storyboardMerge'){
             return [{type:'output', label:'Output', icon:'circle-dot'}];
         }
-        if(['image','prompt','loop','group','promptGroup','llm','output','panorama','dwpose','autoCutout','depthMap','director3d','poseReplicate','angle','storyboardMerge'].includes(node.type)){
+        if(['image','prompt','loop','group','promptGroup','llm','output','panorama','dwpose','autoCutout','relight','depthMap','director3d','poseReplicate','angle','storyboardMerge'].includes(node.type)){
             return [
                 ...(['group','image'].includes(node.type) ? [{type:'film-prepare-assets',label:'准备资产',icon:'boxes'}] : []),
                 {type:'generator', label:tr('canvas.apiGenerate'), icon:'wand-sparkles'},
@@ -5772,7 +5775,7 @@ function linkCreateOptions(state){
             {type:'group', label:tr('canvas.group'), icon:'group'}
         ];
     }
-    if(CANVAS_GENERATOR_TYPES.includes(node.type) || ['llm','panorama','dwpose','autoCutout','depthMap','angle'].includes(node.type)){
+    if(CANVAS_GENERATOR_TYPES.includes(node.type) || ['llm','panorama','dwpose','autoCutout','relight','depthMap','angle'].includes(node.type)){
         return [
             {type:'image', label:tr('canvas.imageCard'), icon:'image-plus'},
             {type:'prompt', label:tr('canvas.prompt'), icon:'text-cursor-input'},
@@ -5781,6 +5784,7 @@ function linkCreateOptions(state){
             {type:'panorama', label:'720°取景器', icon:'scan-line'},
             {type:'director3d', label:'3D导演台', icon:'clapperboard'},
             {type:'dwpose', label:'动作提取', icon:'person-standing'},
+            {type:'relight', label:'重新打光', icon:'sun'},
             {type:'depthMap', label:'深度图', icon:'scan'},
                 {type:'film-storyboard', label:'分镜合成', icon:'panels-top-left'},
                 {type:'storyboardMerge', label:'拼图', icon:'columns-3'},
@@ -5801,6 +5805,7 @@ function imageLinkAdvertisingGroups(state){
         {type:'panorama', label:'720°取景器', icon:'scan-line'},
         {type:'multiView', label:'创建三视图', icon:'panels-top-left', inputRole:'model-front'},
         {type:'dwpose', label:'动作提取', icon:'person-standing'},
+        {type:'relight', label:'重新打光', icon:'sun'},
         {type:'depthMap', label:'深度图', icon:'scan'},
         {type:'poseReplicate', label:'一键复刻', icon:'refresh-cw', inputRole:'pose-reference'},
         {type:'film-line-art', label:'生成线稿分镜', icon:'pencil-ruler', inputRole:'source'},
@@ -5816,7 +5821,7 @@ function linkCreateButtonHtml(option){
 function linkFilmStageMenuHtml(items){
     const phases = [
         {title:'01 资产筹备', description:'建立可复用的角色与造型参考。', types:['multiView']},
-        {title:'02 镜头预演', description:'规划机位、动作与画面结构参考。', types:['panorama','dwpose','autoCutout','depthMap','poseReplicate']},
+        {title:'02 镜头预演', description:'规划机位、动作与画面结构参考。', types:['panorama','dwpose','autoCutout','relight','depthMap','poseReplicate']},
         {title:'03 分镜定稿', description:'从草图到正式分镜并整理画面。', types:['film-line-art','film-storyboard','storyboardMerge']},
         {title:'04 镜头生成', description:'使用已确认的分镜生成动态镜头。', types:['film-video','linkfox-video']},
         {title:'05 后期处理', description:'处理空间信息并完成画质增强。', types:['depthVideo','topazVideo']}
@@ -5968,7 +5973,7 @@ function mediaToolbarItemsForNode(node){
     }
     if(kind === 'image') available.add('generator');
     if(hasUsableUrl && kind === 'image'){
-        ['edit','grid','batchGenerator','video','panorama','angle','multi-view','dwpose','autoCutout','depthMap','storyboardMerge','download']
+        ['edit','grid','batchGenerator','video','panorama','angle','multi-view','dwpose','autoCutout','relight','depthMap','storyboardMerge','download']
             .forEach(id => available.add(id));
         available.add('resultCompare');
     }
@@ -5985,7 +5990,7 @@ function mediaToolbarItemsForNode(node){
         const assetIndex = items.findIndex(item => item.id === 'addAsset');
         items.splice(assetIndex >= 0 ? assetIndex : items.length, 0, definitions.get('resultCompare'));
     }
-    return items;
+    return items.filter((item,index,all)=>all.findIndex(other=>other.id===item.id)===index);
 }
 function classicMediaToolbarHtml(node){
     // 视频节点的操作统一放在选中节点面板中。若继续生成 hover 快捷栏，
@@ -6522,6 +6527,7 @@ function createNodeByType(type, point){
     if(type === 'director3d') return addDirector3dNode(point);
     if(type === 'dwpose') return addDWPoseNode(point);
     if(type === 'autoCutout') return addAutoCutoutNode(point);
+    if(type === 'relight') return addNode({id:uid('relight'),type:'relight',x:(point||defaultPoint(110,30)).x,y:(point||defaultPoint(110,30)).y,w:520,h:560});
     if(type === 'depthMap') return addDepthMapNode(point);
     if(type === 'depthVideo') return addDepthVideoNode(point);
     if(type === 'poseReplicate') return addPoseReplicateNode(point);
@@ -6560,6 +6566,7 @@ function menuAdd(type){
         else if(type === 'director3d') created = addDirector3dNode(point);
         else if(type === 'dwpose') created = addDWPoseNode(point);
         else if(type === 'autoCutout') created = addAutoCutoutNode(point);
+        else if(type === 'relight') created = createNodeByType('relight',point);
         else if(type === 'depthMap') created = addDepthMapNode(point);
         else if(type === 'depthVideo') created = addDepthVideoNode(point);
         else if(type === 'poseReplicate') created = addPoseReplicateNode(point);
@@ -11107,6 +11114,7 @@ function bindClassicSpecialNode(el, node){
     if(node.type === 'panorama') api.bindPanorama(el, node, options);
     if(node.type === 'dwpose') api.bindPose(el, node, options);
     if(node.type === 'autoCutout') window.CanvasCutoutNode.bind(el,node,{...options,openEditor:()=>openImageEditor(node.id,'cutout'),getInputImage:()=>classicSpecialInputImage(node),onSaved:()=>{syncCutoutDownstream(node);scheduleSave();queueClassicSpecialRefresh(node);}});
+    if(node.type === 'relight') window.CanvasRelightNode.bind(el,node,{...options,isAlive:()=>nodes.includes(node),getInputImage:()=>classicSpecialInputImage(node),exportImage:()=>exportRelightImage(node),saveResult:(file,settings)=>saveRelightResult(node,file,settings),onOutput:()=>{syncRelightOutputs(node);options.onOutput();}});
     if(node.type === 'depthMap') api.bindDepthMap?.(el, node, options);
     if(node.type === 'depthVideo') api.bindDepthVideo?.(el, node, options);
     if(node.type === 'director3d') api.bindDirector3d?.(el, node, {...options, createDirectorOutputNode:createClassicDirectorOutputNode});
@@ -12226,7 +12234,7 @@ function renderNode(node){
     const ecommerceTitle = window.CanvasEcommerceNodes?.title?.(node.type);
     const filmTitle = window.CanvasFilmWorkflow?.title(node.type) || window.CanvasFilmNodes?.title?.(node.type);
     const lookbookTitle = window.CanvasLookbookNode?.title?.(node.type);
-    const title = lookbookTitle || ecommerceTitle || filmTitle || (node.type === 'image' ? 'Image' : node.type === 'prompt' ? 'Prompt' : node.type === 'loop' ? tr('canvas.loopNode') : node.type === 'promptGroup' ? 'Prompts' : node.type === 'group' ? (node.title || 'Group') : node.type === 'output' ? 'Output' : node.type === 'storyboardMerge' ? '拼图' : node.type === 'resultCompare' ? '结果对比' : node.type === 'llm' ? 'AI助手' : node.type === 'panorama' ? '720°取景器' : node.type === 'multiView' ? '创建三视图' : node.type === 'dwpose' ? '动作提取 · DWPose' : node.type === 'autoCutout' ? '自动抠像' : node.type === 'depthMap' ? '深度图' : node.type === 'depthVideo' ? '深度视频' : node.type === 'director3d' ? '3D导演台' : node.type === 'poseReplicate' ? '一键复刻' : node.type === 'colorFidelityFit' ? '智能追色' : node.type === 'angle' ? '角度调整' : node.type === 'batchGenerator' ? '批量处理' : node.type === 'comfy' ? '本地生成已停用' : node.type === 'ltxDirector' ? '本地生成已停用' : node.type === 'blenderDirector' ? '外部导演台' : node.type === 'rh' ? 'RunningHub' : node.type === 'msgen' ? tr('canvas.modelscopeGenerate') : node.type === 'topazVideo' ? 'Topaz 视频超分' : node.type === 'linkfox-video' ? 'LinkFox视频生成' : node.type === 'video' ? tr('canvas.videoGenerateNode') : tr('canvas.apiGenerate'));
+    const title = lookbookTitle || ecommerceTitle || filmTitle || (node.type === 'image' ? 'Image' : node.type === 'prompt' ? 'Prompt' : node.type === 'loop' ? tr('canvas.loopNode') : node.type === 'promptGroup' ? 'Prompts' : node.type === 'group' ? (node.title || 'Group') : node.type === 'output' ? 'Output' : node.type === 'storyboardMerge' ? '拼图' : node.type === 'resultCompare' ? '结果对比' : node.type === 'llm' ? 'AI助手' : node.type === 'panorama' ? '720°取景器' : node.type === 'multiView' ? '创建三视图' : node.type === 'dwpose' ? '动作提取 · DWPose' : node.type === 'autoCutout' ? '自动抠像' : node.type === 'relight' ? '重新打光' : node.type === 'depthMap' ? '深度图' : node.type === 'depthVideo' ? '深度视频' : node.type === 'director3d' ? '3D导演台' : node.type === 'poseReplicate' ? '一键复刻' : node.type === 'colorFidelityFit' ? '智能追色' : node.type === 'angle' ? '角度调整' : node.type === 'batchGenerator' ? '批量处理' : node.type === 'comfy' ? '本地生成已停用' : node.type === 'ltxDirector' ? '本地生成已停用' : node.type === 'blenderDirector' ? '外部导演台' : node.type === 'rh' ? 'RunningHub' : node.type === 'msgen' ? tr('canvas.modelscopeGenerate') : node.type === 'topazVideo' ? 'Topaz 视频超分' : node.type === 'linkfox-video' ? 'LinkFox视频生成' : node.type === 'video' ? tr('canvas.videoGenerateNode') : tr('canvas.apiGenerate'));
     const displayTitle = node.type === 'group' ? escapeHtml(title) : (node.type === 'image' ? (node.url ? nodeTitleForMedia(node) : (langIsEn() ? 'Upload' : '上传')) : title);
     const groupImageCount = node.type === 'group'
         ? (node.items || []).map(id => nodes.find(item => item.id === id)).filter(item => item?.type === 'image').length
@@ -12445,6 +12453,7 @@ function renderNode(node){
     if(node.type === 'multiView') body.innerHTML = classicMultiViewBodyHtml(node);
     if(node.type === 'dwpose') body.innerHTML = window.CanvasSpecialNodes?.poseBodyHtml(node) || '<div class="muted-note">动作提取节点加载失败</div>';
     if(node.type === 'autoCutout') body.innerHTML = window.CanvasCutoutNode.bodyHtml(node);
+    if(node.type === 'relight') body.innerHTML = window.CanvasRelightNode.bodyHtml(node);
     if(node.type === 'depthMap') body.innerHTML = window.CanvasSpecialNodes?.depthMapBodyHtml(node) || '<div class="muted-note">深度图节点加载失败</div>';
     if(node.type === 'depthVideo') body.innerHTML = window.CanvasSpecialNodes?.depthVideoBodyHtml(node) || '<div class="muted-note">深度视频节点加载失败</div>';
     if(node.type === 'resultCompare') body.innerHTML = resultCompareBodyHtml(node);
@@ -12519,8 +12528,8 @@ function renderNode(node){
         : videoPorts.length
             ? 'video-role-port'
             : 'pose-role-port';
-    const canInput = inputPorts.length > 0 || ['generator','batchGenerator','comfy','ltxDirector','output','llm','msgen','video','linkfox-video','topazVideo','rh','panorama','multiView','dwpose','autoCutout','depthMap','depthVideo','resultCompare','angle','storyboardMerge','lookbook'].includes(node.type) || (node.type === 'loop' && (node.imageInput || node.showPrompt));
-    const canOutput = window.CanvasFilmWorkflow?.isStep(node.type) || window.CanvasLookbookNode?.canOutput?.(node.type) || window.CanvasEcommerceNodes?.canOutput?.(node.type) || window.CanvasFilmNodes?.canOutput?.(node.type) || ['image','prompt','loop','group','promptGroup','generator','batchGenerator','comfy','ltxDirector','llm','msgen','video','linkfox-video','topazVideo','rh','blenderDirector','director3d','output','panorama','multiView','dwpose','autoCutout','depthMap','depthVideo','director3d','poseReplicate','colorFidelityFit','angle','storyboardMerge'].includes(node.type);
+    const canInput = (node.type==='group'&&Boolean(node.relightExportSourceId)) || inputPorts.length > 0 || ['generator','batchGenerator','comfy','ltxDirector','output','llm','msgen','video','linkfox-video','topazVideo','rh','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','resultCompare','angle','storyboardMerge','lookbook'].includes(node.type) || (node.type === 'loop' && (node.imageInput || node.showPrompt));
+    const canOutput = window.CanvasFilmWorkflow?.isStep(node.type) || window.CanvasLookbookNode?.canOutput?.(node.type) || window.CanvasEcommerceNodes?.canOutput?.(node.type) || window.CanvasFilmNodes?.canOutput?.(node.type) || ['image','prompt','loop','group','promptGroup','generator','batchGenerator','comfy','ltxDirector','llm','msgen','video','linkfox-video','topazVideo','rh','blenderDirector','director3d','output','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','director3d','poseReplicate','colorFidelityFit','angle','storyboardMerge'].includes(node.type);
     if(node.type === 'linkfox-video'){
         const ports=window.CanvasLinkfoxVideo.inputPorts(node);
         el.insertAdjacentHTML('beforeend',ports.map((port,index)=>`<div class="port in pose-role-port" data-input-role="${escapeAttr(port.role)}" data-role-label="${escapeAttr(port.label)}" style="top:${(index+1)*100/(ports.length+1)}%;" title="${escapeAttr(port.title)}"></div>`).join(''));
@@ -12635,7 +12644,7 @@ function renderNode(node){
     multiViewModel?.addEventListener('change', event => { event.stopPropagation(); node.model = event.target.value; scheduleSave(); });
     multiViewResolution?.addEventListener('change', event => { event.stopPropagation(); node.resolution = event.target.value; scheduleSave(); });
     multiViewQuality?.addEventListener('change', event => { event.stopPropagation(); node.quality = event.target.value; scheduleSave(); });
-    if(['panorama','dwpose','autoCutout','depthMap','depthVideo','director3d','poseReplicate','angle'].includes(node.type)) bindClassicSpecialNode(el, node);
+    if(['panorama','dwpose','autoCutout','relight','depthMap','depthVideo','director3d','poseReplicate','angle'].includes(node.type)) bindClassicSpecialNode(el, node);
     if(node.type === 'colorFidelityFit') bindClassicSpecialNode(el, node);
     if(window.CanvasLookbookNode?.isType?.(node.type)) window.CanvasLookbookNode.bind(el,node,{bindScrollableText,run:changed=>runLookbookNode(changed.id),onChange:(_changed,meta={})=>{if(meta.render) node.lookbookPlan=''; scheduleSave();if(meta.render) setTimeout(()=>{if(nodes.some(item => item.id===node.id)) render();},0);}});
     if(window.CanvasEcommerceNodes?.isType?.(node.type)) bindClassicEcommerceNode(el, node);
@@ -12884,6 +12893,7 @@ function defaultNodeSize(type){
     if(type === 'multiView') return {w:700, h:1100};
     if(type === 'dwpose') return {w:380, h:390};
     if(type === 'autoCutout') return {w:440,h:460};
+    if(type === 'relight') return {w:520,h:560};
     if(type === 'depthMap') return {w:520, h:560};
     if(type === 'depthVideo') return {w:620, h:390};
     if(type === 'resultCompare') return {w:520, h:560};
@@ -17198,7 +17208,7 @@ function mediaRefsFromNode(node, context={}){
         }).filter(Boolean);
     }
     if(node.type === 'director3d') return (node.directorCaptures || []).filter(item => item?.url).map((item, i) => ({...item, kind:'image', nodeId:node.id, outputIndex:i}));
-    if(['panorama','dwpose','autoCutout','depthMap','depthVideo','angle'].includes(node.type)){
+    if(['panorama','dwpose','autoCutout','relight','depthMap','depthVideo','angle'].includes(node.type)){
         const item = window.CanvasSpecialNodes?.outputItem(node);
         const kind = node.type === 'depthVideo' ? 'video' : 'image';
         return item?.url ? [{url:item.url, name:item.name || `${node.type}.${kind === 'video' ? 'mp4' : 'png'}`, kind}] : [];
@@ -17237,9 +17247,9 @@ function generatorSources(gen){
                 }));
             }
         }
-        if(['panorama','dwpose','autoCutout','depthMap','depthVideo','angle'].includes(n.type)){
+        if(['panorama','dwpose','autoCutout','relight','depthMap','depthVideo','angle'].includes(n.type)){
             const refs = mediaRefsFromNode(n);
-            const label = n.type === 'panorama' ? '720°位置参考' : n.type === 'dwpose' ? 'DWPose 姿势参考' : n.type === 'autoCutout' ? '自动抠像' : n.type === 'depthMap' ? '深度图' : n.type === 'depthVideo' ? '深度视频' : '新视角结果';
+            const label = n.type === 'panorama' ? '720°位置参考' : n.type === 'dwpose' ? 'DWPose 姿势参考' : n.type === 'autoCutout' ? '自动抠像' : n.type === 'relight' ? '重新打光' : n.type === 'depthMap' ? '深度图' : n.type === 'depthVideo' ? '深度视频' : '新视角结果';
             if(refs.length) return {id:n.id, type:n.type, label, preview:refs[0].url, refs, prompt:''};
         }
         if(n.type === 'image' && n.url) {
@@ -17321,7 +17331,110 @@ function reorderInput(gen, movedId, targetId){
     render();
     scheduleSave();
 }
+function saveRelightResult(node,file,settings){
+    if(!nodes.includes(node))return;
+    const transaction=beginClassicHistoryTransaction('relight-save');
+    const before=cloneClassicHistoryValue({...serializableCanvasNode(node),relightSettings:node.relightSettings||null,outputUrl:node.outputUrl||'',outputName:node.outputName||'',outputKind:node.outputKind||'image',outputWidth:node.outputWidth||0,outputHeight:node.outputHeight||0});
+    const downstream=connections.filter(c=>c.from===node.id).map(c=>nodes.find(n=>n.id===c.to&&n.type==='output')).filter(Boolean);
+    const previousOutputs=downstream.map(n=>({id:n.id,before:cloneClassicHistoryValue(serializableCanvasNode(n))}));
+    Object.assign(node,{relightSettings:settings,outputUrl:file.url,outputName:'重新打光.png',outputKind:'image',outputWidth:Number(file.natural_w||file.width||0),outputHeight:Number(file.natural_h||file.height||0)});
+    syncRelightOutputs(node);syncGeneratorInputs();refreshGeneratorInputViews();queueClassicSpecialRefresh(node);scheduleSave();
+    commitClassicHistoryTransaction(transaction,{replacedNodes:[{id:node.id,before,after:cloneClassicHistoryValue(serializableCanvasNode(node))},
+        ...previousOutputs.map(change=>({...change,after:cloneClassicHistoryValue(serializableCanvasNode(nodes.find(n=>n.id===change.id)))}))]});
+}
+function ensureRelightExportConnection(node,group){
+    group.relightExportLinkVersion=1;
+    if(connections.some(c=>c.from===node.id&&c.to===group.id))return false;
+    if(!canConnect(node.id,group.id))return false;
+    const connection={id:uid('c'),from:node.id,to:group.id};
+    connections.push(connection);indexClassicConnectionModel(connection);
+    return true;
+}
+function upgradeRelightExportGroupLinks(){
+    let changed=false;
+    nodes.filter(n=>n.type==='group'&&n.relightExportSourceId&&!n.relightExportLinkVersion).forEach(group=>{
+        const source=nodes.find(n=>n.id===group.relightExportSourceId&&n.type==='relight');
+        if(!source)return;
+        ensureRelightExportConnection(source,group);changed=true;
+    });
+    if(changed){scheduleLinksRender();scheduleSave();}
+}
+function exportRelightImage(node){
+    if(!nodes.includes(node)||!node.outputUrl)return;
+    const transaction=beginClassicHistoryTransaction('relight-export-image');
+    let replacedNodes=[];
+    beginCanvasMutationBatch();
+    try{
+        const image={id:uid('img'),type:'image',x:0,y:0,url:node.outputUrl,
+            name:node.outputName||'重新打光.png',natural_w:node.outputWidth||0,natural_h:node.outputHeight||0,
+            relightSourceId:node.id};
+        let group=nodes.find(n=>n.type==='group'&&n.relightExportSourceId===node.id);
+        const existingGroups=nodes.filter(n=>n.type==='group');
+        const loose=nodes.filter(n=>n.type==='image'&&n.relightSourceId===node.id
+            && !existingGroups.some(g=>(g.items||[]).includes(n.id)));
+        const changedIds=new Set([...(group?[group.id,...(group.items||[])]:[]),...loose.map(n=>n.id)]);
+        const beforeNodes=nodes.filter(n=>changedIds.has(n.id)).map(n=>({id:n.id,
+            before:cloneClassicHistoryValue({...serializableCanvasNode(n),
+                ...(n.type==='image'?{preserveOutputThumbnailSize:Boolean(n.preserveOutputThumbnailSize),
+                    w:n.w||nodeRect(n).w,h:n.h||nodeRect(n).h}:{})})}));
+        if(!group){
+            const sourceRect=estimatedNodeRect(node);
+            group={id:uid('grp'),type:'group',title:'重新打光 · 导出结果',
+                x:Math.round(sourceRect.x+sourceRect.w+CANVAS_NODE_LAYOUT_GAP),y:Math.round(sourceRect.y),w:368,h:402,
+                items:[],relightExportSourceId:node.id,autoArrangeInputGroup:true};
+            addNode(group);
+        }
+        ensureRelightExportConnection(node,group);
+        addNode(image);
+        group.items=[...new Set([...(group.items||[]),...loose.map(n=>n.id),image.id])]
+            .filter(id=>nodes.some(n=>n.id===id&&n.type==='image'));
+        const members=group.items.map(id=>nodes.find(n=>n.id===id));
+        members.forEach(member=>{member.w=320;member.h=320;member.preserveOutputThumbnailSize=true;});
+        group.x=Math.round(group.x);group.y=Math.round(group.y);
+        // 先更新真实DOM尺寸，再复用画布现有网格整理与组背景自适应。
+        selected.clear();selected.add(group.id);selectedOutputMedia=null;
+        refreshNodes([...group.items,group.id]);
+        arrangeCanvasGroupContents(group.id,{skipUndo:true,preserveOrder:true});
+        const excluded=new Set([group.id,...group.items]);
+        const occupied=nodes.filter(n=>!excluded.has(n.id)).map(estimatedNodeRect);
+        const bounds={x:group.x,y:group.y,w:group.w,h:group.h};
+        if(occupied.some(rect=>canvasRectsOverlap(bounds,rect))){
+            const sourceRect=estimatedNodeRect(node);
+            let point=null;
+            for(let column=0;column<24&&!point;column++){
+                for(let row=0;row<=24;row++){
+                    const candidate={x:sourceRect.x+sourceRect.w+CANVAS_NODE_LAYOUT_GAP+column*(group.w+CANVAS_NODE_LAYOUT_GAP),
+                        y:sourceRect.y+row*(group.h+CANVAS_NODE_LAYOUT_ROW_GAP),w:group.w,h:group.h};
+                    if(!occupied.some(rect=>canvasRectsOverlap(candidate,rect))){point=candidate;break;}
+                }
+            }
+            if(point)translateCanvasNodeWithMembers(group,point.x-group.x,point.y-group.y);
+        }
+        refreshNodes([...group.items,group.id]);
+        scheduleCanvasGroupAutoFit(group.id);
+        replacedNodes=beforeNodes.map(change=>({...change,
+            after:cloneClassicHistoryValue(serializableCanvasNode(nodes.find(n=>n.id===change.id)))}));
+        return image;
+    }finally{endCanvasMutationBatch();commitClassicHistoryTransaction(transaction,{replacedNodes});}
+}
+function syncRelightOutputs(node){
+    connections.filter(c=>c.from===node.id).forEach(c=>{
+        const out=nodes.find(n=>n.id===c.to&&n.type==='output');if(!out)return;
+        const old=out.images||[];
+        const keep=old.filter(item=>item?.relightSourceId!==node.id);
+        const next=node.outputUrl?[...keep,{url:node.outputUrl,name:'重新打光.png',kind:'image',relightSourceId:node.id}]:keep;
+        if(JSON.stringify(next)!==JSON.stringify(old)){out.images=next;queueClassicSpecialRefresh(out);}
+    });
+}
 function syncGeneratorInputs(targetIds=null){
+    nodes.filter(n=>n.type==='relight').forEach(n=>{
+        const next=classicSpecialInputImage(n)?.url||'';
+        if(n.relightSourceUrl!==next){
+            n.relightSourceUrl=next;n.outputUrl='';n.outputName='';n.relightSettings=null;
+            queueClassicSpecialRefresh(n);
+        }
+        syncRelightOutputs(n);
+    });
     nodes.filter(n=>n.type==="autoCutout").forEach(n=>syncCutoutDownstream(n,false));
     syncClassicFilmWorkflow();
     const targets = targetIds ? (targetIds instanceof Set ? targetIds : new Set(targetIds)) : null;
@@ -22310,6 +22423,7 @@ function renderSelectionHub(options={}){
         selectedOutputMedia = null;
         return;
     }
+    const relightAction = {id:'relight',label:'重新打光',icon:'sun'};
     const actions = target.kind === 'group' ? [
         {id:'arrange-group', label:'整理组内节点', icon:'layout-grid'},
         {id:'batchGenerator', label:'批量处理', icon:'layers-3'},
@@ -22326,6 +22440,7 @@ function renderSelectionHub(options={}){
     ] : [
         ...(target.url ? [] : [{id:'upload', label:langIsEn() ? 'Upload image' : '上传图片', icon:'upload'}, {id:'generator', label:tr('canvas.apiGenerate'), icon:'wand-sparkles'}]),
         ...(target.url ? [
+        relightAction,
         {id:'preview', label:langIsEn() ? 'Preview' : '预览', icon:'eye'},
         {id:'edit', label:langIsEn() ? 'Edit' : '编辑', icon:'pencil'},
         {id:'crop', label:langIsEn() ? 'Crop' : '裁切', icon:'crop'},
@@ -23304,6 +23419,21 @@ function cloneNode(n, dx, dy){
     }
     return copy;
 }
+function remapRelightOwnership(copies,idMap){
+    copies.forEach(copy=>{
+        // 复制整个流程时归属随节点ID迁移；单独复制导出快照/组时解除旧归属。
+        for(const key of ['relightExportSourceId','relightSourceId']){
+            if(!copy[key])continue;
+            const mapped=idMap.get(copy[key]);
+            if(mapped)copy[key]=mapped;else delete copy[key];
+        }
+        if(Array.isArray(copy.images))copy.images.forEach(item=>{
+            if(!item?.relightSourceId)return;
+            const mapped=idMap.get(item.relightSourceId);
+            if(mapped)item.relightSourceId=mapped;else delete item.relightSourceId;
+        });
+    });
+}
 function duplicateNodesForAltDrag(node, preserveConnections=false){
     // Alt 拖拽时，如果命中的节点属于当前多选集合，则复制整个集合；
     // 单选或命中未选中节点时仍只复制命中的节点。
@@ -23328,6 +23458,7 @@ function duplicateNodesForAltDrag(node, preserveConnections=false){
     };
     selectedSourceIds.map(id => nodes.find(item => item.id === id)).filter(Boolean).forEach(collect);
     if(!copies.length) return {primary:node, copies:[]};
+    remapRelightOwnership(copies,idMap);
     nodes.push(...copies);
     const isMultiSelection = selectedSourceIds.length > 1;
     // 组复制和多选复制必须保留集合内部连线；Shift 仍可额外复制与集合外节点相连的连线。
@@ -23421,6 +23552,7 @@ function pasteNodes(){
     const newConnections = clipConnections
         .map(c => ({...c, id:uid('c'), from:idMap.get(c.from), to:idMap.get(c.to)}))
         .filter(c => c.from && c.to);
+    remapRelightOwnership(copies,idMap);
     nodes.push(...copies);
     copies.forEach(copy => canvasNodeIndex.set(copy.id, copy));
     const appendedConnections = appendValidatedPastedConnections(newConnections);
@@ -23642,6 +23774,7 @@ function insertWorkflowIntoCanvas(imported){
     const newConnections = srcConnections
         .map(c => ({...c, id:uid('c'), from:idMap.get(c.from), to:idMap.get(c.to)}))
         .filter(c => c.from && c.to);
+    remapRelightOwnership(newNodes,idMap);
     nodes.push(...newNodes);
     connections.push(...newConnections);
     selected.clear();
@@ -23909,11 +24042,13 @@ function canConnect(fromId, toId, inputRole=''){
     const from = nodes.find(n => n.id === fromId);
     const to = nodes.find(n => n.id === toId);
     if(!from || !to) return false;
+    if(to.type==='group'&&to.relightExportSourceId) return from.type==='relight'&&to.relightExportSourceId===from.id&&!wouldCreateGeneratorCycle(fromId,toId);
+    if(to.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && (CANVAS_MEDIA_OUTPUT_TYPES.includes(from.type) || ['image','group','output','relight','autoCutout','depthMap','panorama','dwpose','angle','poseReplicate','director3d'].includes(from.type) || mediaRefsFromNode(from).some(ref=>ref.url&&mediaKindForRef(ref)==='image'));
     if(to.type==='autoCutout')return !wouldCreateGeneratorCycle(fromId,toId) && mediaRefsFromNode(from).some(ref=>ref.url&&(ref.kind||'image')==='image');
     if(from.type==='autoCutout'){
         if(wouldCreateGeneratorCycle(fromId,toId)) return false;
         if(to.type==='poseReplicate') return ['pose-reference','target-image','model-subject','scene','fabric-detail'].includes(inputRole);
-        return to.type==='output'||CANVAS_GENERATOR_TYPES.includes(to.type)||['autoCutout','depthMap','dwpose','angle','llm'].includes(to.type);
+        return to.type==='output'||CANVAS_GENERATOR_TYPES.includes(to.type)||['autoCutout','relight','depthMap','dwpose','angle','llm'].includes(to.type);
     }
 
     if(['video-clip','video-screenshot','video-frame-extraction'].includes(to.derivedOperation)
@@ -23941,7 +24076,7 @@ function canConnect(fromId, toId, inputRole=''){
         if(window.CanvasBuildingMultiView?.roleKind(inputRole) === 'prompt'){
             return ['prompt','promptGroup','llm'].includes(from.type) && !wouldCreateGeneratorCycle(fromId, toId);
         }
-        return ['image','group','output','panorama','dwpose','autoCutout','depthMap','director3d','poseReplicate','angle','generator','rh','multiView'].includes(from.type)
+        return ['image','group','output','panorama','dwpose','autoCutout','relight','depthMap','director3d','poseReplicate','angle','generator','rh','multiView'].includes(from.type)
             && !wouldCreateGeneratorCycle(fromId, toId);
     }
     if(from.type === 'multiView'){
@@ -23959,7 +24094,7 @@ function canConnect(fromId, toId, inputRole=''){
         }
         if(to.type === 'film-video' && inputRole === 'reference-video') return mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === 'video') && !wouldCreateGeneratorCycle(fromId,toId);
         if(to.type === 'film-video' && inputRole === 'reference-audio') return mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === 'audio') && !wouldCreateGeneratorCycle(fromId,toId);
-        return ['image','group','output','panorama','dwpose','autoCutout','depthMap','director3d','poseReplicate','angle','generator','rh','multiView','film-storyboard','film-line-art','batchGenerator','ecom-model','ecom-product','ecom-scene','ecom-compose'].includes(from.type)
+        return ['image','group','output','panorama','dwpose','autoCutout','relight','depthMap','director3d','poseReplicate','angle','generator','rh','multiView','film-storyboard','film-line-art','batchGenerator','ecom-model','ecom-product','ecom-scene','ecom-compose'].includes(from.type)
             && !wouldCreateGeneratorCycle(fromId,toId);
     }
     if(to.type === 'storyboardMerge'){
@@ -23973,18 +24108,18 @@ function canConnect(fromId, toId, inputRole=''){
     if(['ecom-model','ecom-product','ecom-scene'].includes(to.type)){
         const valid = (window.CanvasEcommerceNodes?.inputPorts?.(to.type) || []).some(port => port.role === inputRole);
         if(!valid) return false;
-        return ['image','group','output','generator','batchGenerator','rh','panorama','dwpose','autoCutout','depthMap','director3d','poseReplicate','angle'].includes(from.type)
+        return ['image','group','output','generator','batchGenerator','rh','panorama','dwpose','autoCutout','relight','depthMap','director3d','poseReplicate','angle'].includes(from.type)
             && !wouldCreateGeneratorCycle(fromId,toId);
     }
     if(to.type === 'ecom-compose'){
         if(!['ecom-model','ecom-product','ecom-scene','ecom-pose'].includes(inputRole)) return false;
-        const allowed = ['image','group','output','ecom-model','ecom-product','ecom-scene','panorama','dwpose','autoCutout','depthMap','director3d','poseReplicate','angle','generator','rh'];
+        const allowed = ['image','group','output','ecom-model','ecom-product','ecom-scene','panorama','dwpose','autoCutout','relight','depthMap','director3d','poseReplicate','angle','generator','rh'];
         return allowed.includes(from.type) && !wouldCreateGeneratorCycle(fromId,toId);
     }
     if(to.type === 'lookbook'){
         const lookbookRoles = new Set(['lookbook-person','lookbook-product','lookbook-scene','lookbook-material','lookbook-logo','lookbook-pose','lookbook-layout']);
         if(inputRole && !lookbookRoles.has(inputRole)) return false;
-        return ['image','group','output','ecom-model','ecom-product','ecom-scene','ecom-compose','panorama','dwpose','autoCutout','depthMap','director3d','poseReplicate','angle','generator','rh','lookbook'].includes(from.type) && !wouldCreateGeneratorCycle(fromId,toId);
+        return ['image','group','output','ecom-model','ecom-product','ecom-scene','ecom-compose','panorama','dwpose','autoCutout','relight','depthMap','director3d','poseReplicate','angle','generator','rh','lookbook'].includes(from.type) && !wouldCreateGeneratorCycle(fromId,toId);
     }
     if(to.type === 'ecom-video'){
         if(inputRole === 'reference-video') return mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === 'video') && !wouldCreateGeneratorCycle(fromId,toId);
@@ -24016,10 +24151,10 @@ function canConnect(fromId, toId, inputRole=''){
     if(from.type === 'ecom-video') return to.type === 'output';
     if(to.type === 'depthVideo') return from.type === 'video' || mediaRefsFromNode(from).some(ref => ref?.url && ref.kind === 'video');
     if(from.type === 'depthVideo') return to.type === 'output' || to.type === 'topazVideo' || CANVAS_GENERATOR_TYPES.includes(to.type);
-    const specialTypes = ['panorama','dwpose','autoCutout','depthMap','angle'];
+    const specialTypes = ['panorama','dwpose','autoCutout','relight','depthMap','angle'];
     if(to.type === 'poseReplicate'){
         if(!['pose-reference','target-image','model-subject','scene','fabric-detail'].includes(inputRole)) return false;
-        return ['image','group','output','panorama','dwpose','autoCutout','depthMap','angle','generator'].includes(from.type);
+        return ['image','group','output','panorama','dwpose','autoCutout','relight','depthMap','angle','generator'].includes(from.type);
     }
     if(from.type === 'poseReplicate' || from.type === 'colorFidelityFit') return to.type === 'output';
     if(from.type === 'director3d') { if(to.type === 'output') return true; if(CANVAS_GENERATOR_TYPES.includes(to.type)) return !wouldCreateGeneratorCycle(fromId, toId); return false; }
@@ -24037,7 +24172,7 @@ function canConnect(fromId, toId, inputRole=''){
         }
         return false;
     }
-    if(specialTypes.includes(to.type)) return ['image','group','output','panorama','dwpose','angle'].includes(from.type);
+    if(specialTypes.includes(to.type)) return ['image','group','output','panorama','dwpose','angle','relight'].includes(from.type) && !wouldCreateGeneratorCycle(fromId,toId);
     if(specialTypes.includes(from.type)){
         if(to.type === 'output') return true;
         if(to.type === 'loop') return Boolean(to.imageInput);
@@ -24050,7 +24185,7 @@ function canConnect(fromId, toId, inputRole=''){
     }
     if(to.type === 'llm') return ['prompt','loop','promptGroup','llm','image','group','output'].includes(from.type);
     if(from.type === 'llm') return CANVAS_GENERATOR_TYPES.includes(to.type);
-    return CANVAS_GENERATOR_TYPES.includes(to.type) && ['image','prompt','loop','group','promptGroup','output','llm','panorama','dwpose','autoCutout','depthMap','angle'].includes(from.type);
+    return CANVAS_GENERATOR_TYPES.includes(to.type) && ['image','prompt','loop','group','promptGroup','output','llm','panorama','dwpose','autoCutout','relight','depthMap','angle'].includes(from.type);
 }
 function sanitizeConnections(){
     const source = connections || [];
@@ -25734,6 +25869,7 @@ async function initializeCanvasPage(){
     const openId = new URLSearchParams(window.location.search).get('id');
     if(openId){
         await openCanvas(openId);
+        upgradeRelightExportGroupLinks();
     } else if(new URLSearchParams(window.location.search).get('warm') === '1'){
         setCanvasMode(false);
         setStatus('Ready');

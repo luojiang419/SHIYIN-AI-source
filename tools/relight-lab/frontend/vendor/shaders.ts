@@ -1,3 +1,5 @@
+// @ts-nocheck
+// 上游GPU向量运算符由 unplugin-typegpu 转换；使用真实WebGPU编译/渲染验证，常规tsc不支持这些运算符。
 // Adapted from virtual-light 1eca48f: static source texture; DOM-only light handle.
 import { d, std, tgpu } from 'typegpu';
 

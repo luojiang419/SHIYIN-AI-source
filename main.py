@@ -112,6 +112,9 @@ from canvas_core.fashion_director import (
 from canvas_core.account_resources import AccountResourceService
 from canvas_core.dwpose_input import DWPoseInputTooLarge, prepare_dwpose_input
 from canvas_core.depth_inference import DepthInference, DepthUnavailableError
+from canvas_core.depth_models import DEPTH_MODEL_SET_VERSION
+from canvas_core.depth_png_cache import DepthPNG, DepthPNGCache
+
 from canvas_core.depth_model_policy import select_depth_model_tier
 from canvas_core.person_depth_client import PersonDepthWorkerClient, PersonDepthWorkerError
 from canvas_core.person_depth_components import PersonDepthComponentUnavailable
@@ -298,6 +301,7 @@ DWPOSE_AUTO_DOWNLOAD_ENABLED = str(os.getenv("CANVAS_DWPOSE_AUTO_DOWNLOAD", "1")
     "no",
     "off",
 }
+DEPTH_PNG_CACHE = DepthPNGCache()
 DEPTH_INFERENCE = None
 DEPTH_INFERENCE_LOCK = Lock()
 DEPTH_AUTO_DOWNLOAD_ENABLED = str(os.getenv("CANVAS_DEPTH_AUTO_DOWNLOAD", "1")).strip().lower() not in {
@@ -31146,6 +31150,13 @@ def depth_status(request: Request):
     return DEPTH_MODEL_MANAGER.public_status()
 
 
+@app.post("/api/depth/install", status_code=202)
+def install_depth(request: Request):
+    request_identity(request)
+    started = DEPTH_MODEL_MANAGER.start_background()
+    return {"started": started, "status": DEPTH_MODEL_MANAGER.public_status()}
+
+
 @app.get("/api/admin/person-depth/component/status")
 def admin_person_depth_component_status(request: Request):
     require_admin(request)
@@ -31394,10 +31405,20 @@ async def estimate_depth(request: Request, file: UploadFile = File(...)):
     if not status.get("ready") and not await asyncio.to_thread(DEPTH_MODEL_MANAGER.verify_installed):
         if DEPTH_AUTO_DOWNLOAD_ENABLED:
             DEPTH_MODEL_MANAGER.start_background()
-        detail = str(DEPTH_MODEL_MANAGER.status().get("message") or "深度模型尚未下载完成")
+        current_status = DEPTH_MODEL_MANAGER.status()
+        detail = str(current_status.get("message") or "深度模型尚未下载完成")
+        if current_status.get("state") == "idle":
+            detail = "深度模型尚未安装，请准备深度组件后重试"
         raise HTTPException(status_code=503, detail=detail)
+    def create_depth_png():
+        result = render_depth_image(image)
+        output = BytesIO()
+        Image.fromarray(result.image_gray, mode="L").save(output, format="PNG", compress_level=4)
+        return DepthPNG(output.getvalue(), result.width, result.height)
+
+    cache_key = DEPTH_MODEL_SET_VERSION + ":" + hashlib.sha256(content).hexdigest()
     try:
-        result = await asyncio.to_thread(render_depth_image, image)
+        result, cache_hit = await asyncio.to_thread(DEPTH_PNG_CACHE.get_or_create, cache_key, create_depth_png)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except DepthUnavailableError as exc:
@@ -31405,15 +31426,14 @@ async def estimate_depth(request: Request, file: UploadFile = File(...)):
     except Exception as exc:  # noqa: BLE001
         print(f"深度本地推理失败: {exc}")
         raise HTTPException(status_code=500, detail="深度本地推理失败，请重试") from exc
-    output = BytesIO()
-    Image.fromarray(result.image_gray, mode="L").save(output, format="PNG", compress_level=4)
     return Response(
-        output.getvalue(),
+        result.data,
         media_type="image/png",
         headers={
             "X-Depth-Width": str(result.width),
             "X-Depth-Height": str(result.height),
-            "X-Depth-Model": "midas_v21_small_256",
+            "X-Depth-Model": DEPTH_MODEL_SET_VERSION,
+            "X-Depth-Cache": "hit" if cache_hit else "miss",
             "Cache-Control": "no-store",
         },
     )

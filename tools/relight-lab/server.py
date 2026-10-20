@@ -75,12 +75,12 @@ class Handler(fixture.Handler):
         if path=='/static/js/canvas.js': return self.send(canvas_js().encode(),mime='application/javascript')
         if path.startswith('/relight-editor/'):
             name=path.removeprefix('/relight-editor/') or 'index.html'
-            file=(LAB/'frontend/dist'/name).resolve()
-            if not file.is_relative_to(LAB/'frontend/dist'): return self.send({},404)
+            file=(ROOT/'static/relight-editor'/name).resolve()
+            if not file.is_relative_to(ROOT/'static/relight-editor'): return self.send({},404)
             return self.file(file)
         if path.startswith('/relight-lab/'):
             name=path.removeprefix('/relight-lab/')
-            if name not in {'node.js','node.css','demo.js','sample.jpg'}: return self.send({},404)
+            if name not in {'node.css','demo.js','sample.jpg'}: return self.send({},404)
             return self.file(LAB/name)
         if path.startswith('/lab-media/'):
             file=(self.server.data_dir/'media'/Path(path).name).resolve()
@@ -184,7 +184,7 @@ def main():
     protected=(ROOT/'data').resolve()
     if data_dir==protected or data_dir.is_relative_to(protected) or protected.is_relative_to(data_dir):
         parser.error('--data-dir 必须是独立于正式 data 的目录')
-    if not (LAB/'frontend/dist/index.html').is_file(): parser.error('请先执行 npm ci 与 npm run build（frontend目录）')
+    if not (ROOT/'static/relight-editor/index.html').is_file(): parser.error('请先执行 npm ci 与 npm run build（frontend目录）')
     canvas_js();canvas_html()
     for name in ['canvases','media','depth-cache']: (data_dir/name).mkdir(parents=True,exist_ok=True)
     server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)

@@ -87,7 +87,7 @@ def test_async_submission_routes_to_matching_protocol(provider_id, endpoint):
             return await main.submit_canvas_video_upstream(main.CanvasVideoRequest(provider_id=provider_id,prompt='test',duration=8,steps=2), {'id':provider_id,'protocol':provider_id,'base_url':'https://example.test'})
     result=asyncio.run(run())
     assert requests[0].url.path == endpoint
-    assert ('authorization' in requests[0].headers) == (provider_id=='youyun-h3')
+    assert requests[0].headers['authorization'] == 'Bearer cloud-test-key'
     body=result['request']
     assert ('steps' in body) == (provider_id=='minimax-h3')
     assert ('content' in body) == (provider_id=='youyun-h3')
@@ -120,10 +120,14 @@ def test_status_queries_are_separate(provider_id,endpoint):
             requests.append(request)
             return httpx.Response(200,json={'resolutions':['local-preset'],'defaults':{'steps':2},'available_points':10})
         client=httpx.AsyncClient(transport=httpx.MockTransport(handle))
-        with patch.object(main.httpx,'AsyncClient',return_value=client),patch.object(main,'get_api_provider',return_value={'id':provider_id,'base_url':'https://example.test'}),patch.object(main,'provider_env_key_value',return_value='test-key'):
+        with patch.object(main.httpx,'AsyncClient',return_value=client),patch.object(main,'get_api_provider',return_value={'id':provider_id,'base_url':'https://example.test'}),patch.object(main,'get_api_provider_exact',return_value={'id':provider_id,'base_url':'https://example.test'}),patch.object(main,'provider_env_key_value',return_value='test-key'):
             return await (main.youyun_h3_status if provider_id=='youyun-h3' else main.minimax_h3_status)()
     result=asyncio.run(run())
-    assert requests[0].url.path == endpoint
+    assert requests[-1].url.path == endpoint
+    assert requests[0].url.host == 'example.test'
+    if provider_id == 'minimax-h3':
+        assert requests[0].url.path == '/v1/models'
+        assert requests[0].headers['authorization'] == 'Bearer test-key'
     assert result['generation_enabled'] is True
     assert result['resolutions'] == (['768P','1080P','2K'] if provider_id=='youyun-h3' else ['local-preset'])
     if provider_id == 'youyun-h3':

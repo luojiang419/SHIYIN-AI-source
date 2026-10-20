@@ -40,8 +40,8 @@ class MiniMaxH3CanvasFrontendTests(unittest.TestCase):
 
     def test_h3_status_is_checked_before_generation(self):
         self.assertIn("/api/minimax-h3/status", self.javascript)
-        self.assertIn("await loadMiniMaxH3Status();", self.javascript)
-        self.assertIn("if(!minimaxH3State.generationEnabled)", self.javascript)
+        self.assertIn("loadMiniMaxH3Status({providerId:node.apiProvider || 'minimax-h3'})", self.javascript)
+        self.assertIn("if(!h3State.generationEnabled)", self.javascript)
 
     def test_api_settings_keeps_h3_as_a_fixed_protocol(self):
         root = Path(__file__).resolve().parent.parent

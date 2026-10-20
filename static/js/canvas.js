@@ -1561,7 +1561,7 @@ function sanitizeVideoNodeProviderModel(node){
 }
 function isYouyunH3VideoNode(node){ return node?.apiProvider === 'youyun-h3'; }
 function isMiniMaxH3VideoNode(node){
-    return Boolean(node && (['minimax-h3','youyun-h3'].includes(node.apiProvider) || (!node.apiProvider && node.model === 'MiniMax H3')));
+    return Boolean(node && (['minimax-h3','youyun-h3'].includes(node.apiProvider) || ['minimax-h3','minimax h3'].includes(String(node.model || '').toLowerCase())));
 }
 function isKlingVideoNode(node){
     return Boolean(node && node.apiProvider === 'kling-cli');
@@ -1672,7 +1672,15 @@ async function loadKlingCapabilities({renderAfter=true}={}){
     }
     return klingCliState;
 }
-async function loadMiniMaxH3Status({renderAfter=false}={}){
+async function loadMiniMaxH3Status({renderAfter=false,providerId='minimax-h3'}={}){
+    if(providerId && providerId !== 'minimax-h3'){
+        try {
+            const data = await fetchCanvasJson(`/api/minimax-h3/status?provider_id=${encodeURIComponent(providerId)}`, {cache:'no-store'});
+            return {generationEnabled:Boolean(data.generation_enabled),error:String(data.error || '')};
+        } catch(error) {
+            return {generationEnabled:false,error:error.message || '读取 MiniMax H3 状态失败'};
+        }
+    }
     // 首屏探测和用户点击生成共享同一 Promise，不能把“加载中”当成最终不可用状态。
     if(!minimaxH3StatusTask){
         minimaxH3State = {...minimaxH3State, loading:true};
@@ -1697,7 +1705,8 @@ async function loadMiniMaxH3Status({renderAfter=false}={}){
     if(renderAfter) render();
     return state;
 }
-function minimaxH3ConnectionNote(){
+function minimaxH3ConnectionNote(node){
+    if(node?.apiProvider && node.apiProvider !== 'minimax-h3') return 'H3 算力使用当前平台的请求地址与 API Key';
     if(minimaxH3State.loading) return '正在检查 MiniMax H3 服务…';
     if(minimaxH3State.generationEnabled) return 'MiniMax H3 本地服务已就绪';
     return minimaxH3State.error || 'MiniMax H3 本地服务未启动，请联系本机管理员。';
@@ -15524,7 +15533,7 @@ function youyunH3VideoSettingsHtml(node){
 function h3VideoSettingsHtml(node){
     if(isYouyunH3VideoNode(node)) return youyunH3VideoSettingsHtml(node);
     return `
-        <div class="muted-note">${escapeHtml(minimaxH3ConnectionNote())}</div>
+        <div class="muted-note">${escapeHtml(minimaxH3ConnectionNote(node))}</div>
         <div class="gen-settings-row">
             <label class="field"><div class="setting-title">${tr('canvas.videoDuration')}</div><input class="setting-input video-duration" type="number" min="1" max="15" step="1" value="${Number(node.duration || MINIMAX_H3_VIDEO_DEFAULTS.duration)}"></label>
             <label class="field"><div class="setting-title">${tr('canvas.videoAspect')}</div><select class="select-lite video-aspect compact-select">
@@ -15707,7 +15716,7 @@ function renderVideoBody(node){
             if(!models.includes(node.model)) node.model = models[0] || node.model;
         }
         if(isMiniMaxH3VideoNode(node)){
-            node.model = isYouyunH3VideoNode(node) ? 'MiniMax-H3' : 'MiniMax H3';
+            if(['minimax-h3','youyun-h3'].includes(node.apiProvider)) node.model = isYouyunH3VideoNode(node) ? 'MiniMax-H3' : 'MiniMax H3';
             applyMiniMaxH3VideoDefaults(node, {force:true});
             node.multimodal = true;
             node.useFrameRoles = false;
@@ -17626,9 +17635,9 @@ async function runVideoNode(nodeId, opts={}){
             return;
         }
     } else if(isH3){
-        await loadMiniMaxH3Status();
-        if(!minimaxH3State.generationEnabled){
-            const message = minimaxH3ConnectionNote();
+        const h3State = await loadMiniMaxH3Status({providerId:node.apiProvider || 'minimax-h3'});
+        if(!h3State.generationEnabled){
+            const message = h3State.error || minimaxH3ConnectionNote(node);
             if(opts.cascade) throw new Error(message);
             showErrorModal(message, tr('canvas.apiFailed'));
             return;

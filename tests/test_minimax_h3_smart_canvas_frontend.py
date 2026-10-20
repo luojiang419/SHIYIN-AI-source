@@ -35,8 +35,8 @@ class MiniMaxH3SmartCanvasFrontendTests(unittest.TestCase):
 
     def test_smart_h3_status_is_checked_before_generation(self):
         self.assertIn("/api/minimax-h3/status", self.javascript)
-        self.assertIn("await loadSmartMiniMaxH3Status();", self.javascript)
-        self.assertIn("if(!smartMiniMaxH3State.generationEnabled)", self.javascript)
+        self.assertIn("loadSmartMiniMaxH3Status(runSettings.videoProvider || 'minimax-h3')", self.javascript)
+        self.assertIn("if(!h3State.generationEnabled)", self.javascript)
 
 
 if __name__ == "__main__":

@@ -4390,7 +4390,7 @@ function smartVideoNodeInputPorts(node){
     if(!node || node.specialType) return [];
     const runSettings=node.runSettings && typeof node.runSettings==='object' ? node.runSettings : {};
     if(runSettings.apiKind!=='video') return [];
-    const h3=['minimax-h3','youyun-h3'].includes(runSettings.videoProvider);
+    const h3=isMiniMaxH3SmartSettings(runSettings);
     return [
         {role:'',label:'图片 / 提示词',title:'连接参考图片、提示词或上游生成结果'},
         {role:'reference-video',label:'视频参考',title:'连接深度视频或其他参考视频，用于动作与空间位置关系'},
@@ -4445,7 +4445,13 @@ async function loadSmartKlingCapabilities(){
     updateSmartKlingProviderModels();
     return smartKlingCliState;
 }
-async function loadSmartMiniMaxH3Status(){
+async function loadSmartMiniMaxH3Status(providerId='minimax-h3'){
+    if(providerId && providerId !== 'minimax-h3'){
+        const response = await fetch(`/api/minimax-h3/status?provider_id=${encodeURIComponent(providerId)}`, {cache:'no-store'});
+        const data = await response.json();
+        if(!response.ok) throw new Error(data.detail || '读取 MiniMax H3 状态失败');
+        return {generationEnabled:Boolean(data.generation_enabled),error:String(data.error || '')};
+    }
     if(smartMiniMaxH3State.loading) return smartMiniMaxH3State;
     smartMiniMaxH3State = {...smartMiniMaxH3State, loading:true};
     try {
@@ -4465,7 +4471,8 @@ async function loadSmartMiniMaxH3Status(){
     }
     return smartMiniMaxH3State;
 }
-function smartMiniMaxH3ConnectionNote(){
+function smartMiniMaxH3ConnectionNote(source=settings){
+    if(source?.videoProvider && source.videoProvider !== 'minimax-h3') return 'H3 算力使用当前平台的请求地址与 API Key';
     if(smartMiniMaxH3State.loading) return '正在检查 MiniMax H3 服务…';
     if(smartMiniMaxH3State.generationEnabled) return 'MiniMax H3 本地服务已就绪';
     return smartMiniMaxH3State.error || 'MiniMax H3 本地服务未启动，请联系本机管理员。';
@@ -4627,7 +4634,7 @@ function renderVideoResolutionControl(){
 }
 function isYouyunH3SmartSettings(source=settings){ return source?.videoProvider === 'youyun-h3'; }
 function isMiniMaxH3SmartSettings(source=settings){
-    return Boolean(source && (['minimax-h3','youyun-h3'].includes(source.videoProvider) || (!source.videoProvider && source.videoModel === 'MiniMax H3')));
+    return Boolean(source && (['minimax-h3','youyun-h3'].includes(source.videoProvider) || ['minimax-h3','minimax h3'].includes(String(source.videoModel || '').toLowerCase())));
 }
 function h3SmartVideoResolutions(source=settings){
     if(isYouyunH3SmartSettings(source)) return ['768P','1080P','2K'];
@@ -19574,8 +19581,8 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNo
             await loadSmartYouyunH3Status();
             if(!smartYouyunH3State.generationEnabled) throw new Error(smartYouyunH3ConnectionNote());
         } else if(isH3){
-            await loadSmartMiniMaxH3Status();
-            if(!smartMiniMaxH3State.generationEnabled) throw new Error(smartMiniMaxH3ConnectionNote());
+            const h3State = await loadSmartMiniMaxH3Status(runSettings.videoProvider || 'minimax-h3');
+            if(!h3State.generationEnabled) throw new Error(h3State.error || smartMiniMaxH3ConnectionNote(runSettings));
         }
         const trustedMode = Boolean(runSettings.videoTrustedAsset);
         const trustedSource = trustedMode ? (['library','cloud','manual'].includes(runSettings.videoTrustedSource) ? runSettings.videoTrustedSource : 'library') : 'none';

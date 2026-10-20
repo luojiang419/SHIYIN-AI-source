@@ -6925,8 +6925,7 @@ def log_net_error(context, exc, url=""):
 
 def api_headers(json_body=True, provider=None, model=""):
     if provider:
-        key_env = provider_key_env(provider["id"])
-        api_key = os.getenv(key_env, "")
+        api_key = provider_env_key_value(provider["id"])
         provider_name = provider.get("name") or provider["id"]
         local_no_key = is_loopback_address(urllib.parse.urlsplit(str(provider.get("base_url") or "")).hostname or "")
         if not api_key and not local_no_key:
@@ -7446,8 +7445,26 @@ def is_jimeng_provider(provider):
 def is_codex_provider(provider):
     return provider_protocol(provider) == "codex" or str((provider or {}).get("id") or "").strip().lower() == "codex"
 
-def is_minimax_h3_provider(provider):
-    return provider_protocol(provider) == "minimax-h3" or str((provider or {}).get("id") or "").strip().lower() == "minimax-h3"
+def is_minimax_h3_provider(provider, model=""):
+    return (provider_protocol(provider) == "minimax-h3"
+            or str((provider or {}).get("id") or "").strip().lower() == "minimax-h3"
+            or str(model or "").strip().lower() in {"minimax-h3", "minimax h3"})
+
+
+def minimax_h3_service_base(provider):
+    base = normalize_minimax_h3_base_url((provider or {}).get("base_url"))
+    if urllib.parse.urlsplit(base).port == 8193:
+        raise HTTPException(status_code=400, detail="8193 是 Qwen 图片兼容端口，H3 视频请使用工作台主服务地址（通常为 7860）")
+    for suffix in ("/qwen/v1", "/qwen", "/v1"):
+        if base.endswith(suffix):
+            return base[:-len(suffix)]
+    return base
+
+
+def minimax_h3_auth_headers(provider):
+    token = provider_env_key_value(str((provider or {}).get("id") or "minimax-h3"))
+    authorization = bearer_auth_value(token)
+    return {"Authorization": authorization} if authorization else {}
 
 def is_youyun_h3_provider(provider):
     return provider_protocol(provider) == "youyun-h3" or str((provider or {}).get("id") or "").strip().lower() == "youyun-h3"
@@ -11789,7 +11806,7 @@ def image_output_meta(url, source_item=None):
             pass
     return meta
 
-async def save_remote_video_to_output(url, prefix="video_", category="output"):
+async def save_remote_video_to_output(url, prefix="video_", category="output", *, request_headers=None):
     if not url:
         return ""
     if url.startswith("/output/") or url.startswith("/assets/"):
@@ -11808,6 +11825,8 @@ async def save_remote_video_to_output(url, prefix="video_", category="output"):
             "User-Agent": "Canvas/1.0",
             "Accept": "video/*,application/octet-stream,*/*;q=0.8",
         }
+        if request_headers:
+            headers.update(request_headers)
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers=headers) as client:
             response = await client.get(url)
             response.raise_for_status()
@@ -11844,6 +11863,8 @@ async def save_remote_video_to_output(url, prefix="video_", category="output"):
                 os.remove(path)
         except Exception:
             pass
+        if request_headers:
+            raise HTTPException(status_code=502, detail="受保护的视频未能保存到本机，请检查工作台 API Key 与下载接口") from e
         return url
 
 def parse_size_pair(size):
@@ -13569,6 +13590,8 @@ async def generate_ai_image(
     image_request_mode = effective_image_request_mode(provider, model)
     request_timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0) if (is_gpt2 or is_apimart or image_request_mode == "openai-json") else AI_REQUEST_TIMEOUT
     local_qwen = is_local_qwen_image_provider(provider)
+    workbench_qwen = is_qwen21(model) and strip_auth_scheme(provider_env_key_value(provider["id"]), "Bearer").startswith("sk-shiying-")
+    inline_image_result = local_qwen or workbench_qwen
     qwen_canvas_aligned = False
     qwen_request_size = qwen_local_edit_size(size) if local_qwen and is_qwen21(model) and image_refs and not mask_refs else size
     async with httpx.AsyncClient(timeout=request_timeout, trust_env=not local_qwen) as client:
@@ -13578,7 +13601,7 @@ async def generate_ai_image(
         response = None
         async def post_openai_edits(edit_files=None):
             data = {"model": model, "prompt": prompt, "size": qwen_request_size}
-            if local_qwen:
+            if inline_image_result:
                 data["response_format"] = "b64_json"
             if quality:
                 data["quality"] = quality
@@ -13686,7 +13709,7 @@ async def generate_ai_image(
                         detail=f"编辑接口 /images/edits 调用失败，且该平台不支持 /images/generations：{edit_failed_text[:300] or edit_failed_status}"
                     )
         else:
-            body = {"model": model, "prompt": prompt, "size": size, "response_format": "b64_json" if local_qwen else "url", "n": 1}
+            body = {"model": model, "prompt": prompt, "size": size, "response_format": "b64_json" if inline_image_result else "url", "n": 1}
             if quality:
                 body["quality"] = quality
             response = await client.post(
@@ -13698,6 +13721,18 @@ async def generate_ai_image(
                 response = await post_openai_edits()
         response.raise_for_status()
         raw = response.json()
+        if workbench_qwen and isinstance(raw, dict):
+            # 旧服务即使请求 b64_json 仍可能返回受 Key 保护的 URL；在后端带认证读取。
+            for item in raw.get("data") or []:
+                if not isinstance(item, dict) or item.get("b64_json") or not item.get("url"):
+                    continue
+                image_url = urllib.parse.urljoin(base_url + "/", item["url"])
+                target, origin = urllib.parse.urlsplit(image_url), urllib.parse.urlsplit(base_url)
+                if (target.scheme, target.netloc.lower()) != (origin.scheme, origin.netloc.lower()):
+                    raise HTTPException(status_code=502, detail="工作台图片下载地址与配置的服务来源不一致")
+                image_response = await client.get(image_url, headers=api_headers(json_body=False, provider=provider, model=model))
+                image_response.raise_for_status()
+                item["b64_json"] = base64.b64encode(image_response.content).decode("ascii")
         if is_qwen21(model) and isinstance(raw, dict):
             if qwen_request_size != size:
                 qwen_restore_requested_size(raw, size)
@@ -17354,6 +17389,8 @@ async def probe_volcengine_auto_detect(client, base_url: str, api_key: str):
 
 def classify_upstream_model(mid):
     lc = str(mid or "").lower()
+    if lc in {"minimax-h3", "minimax h3"}:
+        return "video"
     video_keys = ["veo", "sora", "wan2", "wanx", "doubao-seedance", "doubao-1", "kling", "hailuo", "video", "t2v-", "i2v-", "s2v"]
     if any(k in lc for k in video_keys):
         return "video"
@@ -17369,6 +17406,7 @@ def parse_upstream_models(raw, protocol="openai"):
     if not isinstance(items, list):
         items = []
     ids = []
+    model_types = {}
     for it in items:
         if isinstance(it, str):
             mid = it
@@ -17381,10 +17419,18 @@ def parse_upstream_models(raw, protocol="openai"):
             if protocol == "gemini" and mid.startswith("models/"):
                 mid = mid[len("models/"):]
             ids.append(mid)
+            if isinstance(it, dict):
+                metadata = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
+                kind = str(it.get("type") or "").lower()
+                modalities = metadata.get("output_modalities") or []
+                if kind not in {"image", "video", "chat"}:
+                    kind = "video" if "video" in modalities else "image" if "image" in modalities else ""
+                if kind:
+                    model_types[mid] = kind
     ids = sorted(set(ids))
     grouped = {"image": [], "chat": [], "video": []}
     for mid in ids:
-        grouped[classify_upstream_model(mid)].append(mid)
+        grouped[model_types.get(mid) or classify_upstream_model(mid)].append(mid)
     return grouped, ids
 
 def apply_agnes_model_defaults(base_url, grouped, ids):
@@ -24069,9 +24115,10 @@ async def minimax_h3_video_request(client, payload: CanvasVideoRequest) -> Dict[
 
 
 async def submit_minimax_h3_video(client, payload: CanvasVideoRequest, provider):
-    base_url = normalize_minimax_h3_base_url(provider.get("base_url"))
+    base_url = minimax_h3_service_base(provider)
     body = await minimax_h3_video_request(client, payload)
-    response = await client.post(f"{base_url}/api/generate", json=body)
+    headers = minimax_h3_auth_headers(provider)
+    response = await client.post(f"{base_url}/api/generate", json=body, **({"headers": headers} if headers else {}))
     response.raise_for_status()
     result = response.json()
     job_id = str(result.get("id") or "").strip()
@@ -24087,13 +24134,17 @@ async def submit_minimax_h3_video(client, payload: CanvasVideoRequest, provider)
 
 
 async def query_minimax_h3_video(client, job_id: str, provider):
-    base_url = normalize_minimax_h3_base_url(provider.get("base_url"))
-    response = await client.get(f"{base_url}/api/jobs/{urllib.parse.quote(str(job_id), safe='')}")
+    base_url = minimax_h3_service_base(provider)
+    headers = minimax_h3_auth_headers(provider)
+    job_path = f"/api/jobs/{urllib.parse.quote(str(job_id), safe='')}"
+    response = await client.get(f"{base_url}{job_path}", **({"headers": headers} if headers else {}))
     response.raise_for_status()
     result = response.json()
     status = str(result.get("status") or "").lower()
     output = str(result.get("output") or "").strip()
     output_url = output if output.startswith(("http://", "https://")) else (f"{base_url}/{output.lstrip('/')}" if output else "")
+    if status == "done":
+        output_url = f"{base_url}{job_path}/download"
     if status == "done" and output_url:
         normalized_status = "succeeded"
     elif status in {"error", "canceled", "cancelled", "failed"} or status == "done":
@@ -24106,6 +24157,7 @@ async def query_minimax_h3_video(client, job_id: str, provider):
         "url": output_url,
         "error": str(result.get("error") or result.get("message") or ("任务完成但没有返回视频" if status == "done" else "")),
         "raw": result,
+        "_download_headers": headers,
     }
 
 
@@ -24119,7 +24171,7 @@ async def generate_minimax_h3_video(client, payload: CanvasVideoRequest, provide
         queried = await query_minimax_h3_video(client, job_id, provider)
         result = queried.get("raw") or {}
         if queried["status"] == "succeeded":
-            local_url = await save_remote_video_to_output(queried["url"], prefix="minimax_h3_")
+            local_url = await save_remote_video_to_output(queried["url"], prefix="minimax_h3_", **({"request_headers": queried["_download_headers"]} if queried.get("_download_headers") else {}))
             return {"videos": [local_url], "task_id": job_id, "raw": result, "request": submitted["request"]}
         if queried["status"] == "failed":
             raise HTTPException(status_code=502, detail=f"MiniMax H3 生成失败：{queried.get('error') or queried.get('upstream_status')}")
@@ -25120,7 +25172,7 @@ async def submit_canvas_video_upstream(payload: CanvasVideoRequest, provider: Di
             raise HTTPException(status_code=502, detail='LinkFox 提交连接中断，结果尚不明确。请核对平台任务后再试，系统不会自动重复提交。') from exc
     if is_kling_cli_provider(provider):
         return await submit_kling_cli_video(payload)
-    if is_minimax_h3_provider(provider) or is_youyun_h3_provider(provider):
+    if is_minimax_h3_provider(provider, payload.model) or is_youyun_h3_provider(provider):
         timeout = httpx.Timeout(connect=20.0, read=VIDEO_POLL_TIMEOUT, write=VIDEO_POLL_TIMEOUT, pool=20.0)
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
             return await (submit_youyun_h3_video if is_youyun_h3_provider(provider) else submit_minimax_h3_video)(client, payload, provider)
@@ -25206,7 +25258,7 @@ async def run_canvas_video_task(task_id: str):
                     return
                 update_canvas_video_task(task_id, {"status": "finalizing", "remote_url": remote_url, "message": "视频已生成，正在保存到本地", "error": ""})
                 prefix = 'linkfox_' if task.get('provider_id') == 'linkfox' else "kling_" if str(task.get("provider_id") or "") == "kling-cli" else "minimax_h3_"
-                local_url = await save_remote_video_to_output(remote_url, prefix=prefix)
+                local_url = await save_remote_video_to_output(remote_url, prefix=prefix, **({"request_headers": queried["_download_headers"]} if queried.get("_download_headers") else {}))
                 if task.get('provider_id') == 'linkfox' and (not local_url or local_url.startswith(('http://', 'https://'))):
                     raise RuntimeError('LinkFox 视频已生成但本地下载失败，将继续尝试保存')
                 result = {
@@ -25279,7 +25331,7 @@ async def create_canvas_video_task(payload: CanvasVideoTaskRequest):
             start_canvas_video_task_runner(task_id)
         return existing
     provider = get_api_provider(payload.provider_id)
-    if not (payload.provider_id == 'linkfox' or is_kling_cli_provider(provider) or is_minimax_h3_provider(provider) or is_youyun_h3_provider(provider)):
+    if not (payload.provider_id == 'linkfox' or is_kling_cli_provider(provider) or is_minimax_h3_provider(provider, payload.model) or is_youyun_h3_provider(provider)):
         raise HTTPException(status_code=400, detail="只有 LinkFox、H3 和可灵视频任务支持重启后自动续查")
     if payload.provider_id == 'linkfox' and not linkfox_configured_key():
         raise HTTPException(status_code=400, detail='请先在 API 设置中配置 LinkFox API Key')
@@ -25403,15 +25455,19 @@ async def cancel_canvas_video_task(task_id: str):
 
 
 @app.get("/api/minimax-h3/status")
-async def minimax_h3_status():
+async def minimax_h3_status(provider_id: str = "minimax-h3"):
     """Expose generation readiness without leaking the private upstream URL."""
-    provider = get_api_provider("minimax-h3")
-    base_url = normalize_minimax_h3_base_url(provider.get("base_url"))
+    provider = get_api_provider_exact(provider_id)
+    base_url = minimax_h3_service_base(provider)
+    headers = minimax_h3_auth_headers(provider)
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(connect=3.0, read=5.0, write=5.0, pool=3.0),
             follow_redirects=True,
         ) as client:
+            if headers:
+                key_response = await client.get(f"{base_url}/v1/models", headers=headers)
+                key_response.raise_for_status()
             response = await client.get(f"{base_url}/api/config")
             response.raise_for_status()
             config = response.json()
@@ -25738,7 +25794,7 @@ async def prepare_video_generation_prompt(payload: CanvasVideoRequest, provider:
     source_videos = []
     kling_omni_refs = is_kling_cli_provider(provider) and payload.model == "kling-video-v4_0_flash" and not payload.use_frame_roles and not any(ref.role in {"first_frame", "last_frame"} for ref in payload.images)
     opaque_reference_videos = bool(payload.videos) and (
-        is_minimax_h3_provider(provider) or is_youyun_h3_provider(provider)
+        is_minimax_h3_provider(provider, payload.model) or is_youyun_h3_provider(provider)
     )
     parse_images = payload.auto_parse_media or not payload.prompt.strip()
     if payload.provider_id == 'linkfox' or (is_kling_cli_provider(provider) and not kling_omni_refs and (payload.auto_adapt_prompt or payload.prompt_origin_key)):
@@ -25931,7 +25987,7 @@ async def generate_canvas_video(payload: CanvasVideoRequest):
         return await linkfox_video(LinkFoxVideoRequest(**request_data, canvas_id=payload.canvas_id, node_id=payload.node_id))
     if is_kling_cli_provider(provider):
         return await generate_kling_cli_video(payload)
-    if is_minimax_h3_provider(provider) or is_youyun_h3_provider(provider):
+    if is_minimax_h3_provider(provider, payload.model) or is_youyun_h3_provider(provider):
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(connect=20.0, read=VIDEO_POLL_TIMEOUT, write=VIDEO_POLL_TIMEOUT, pool=20.0), follow_redirects=True) as h3_client:
                 return await (generate_youyun_h3_video if is_youyun_h3_provider(provider) else generate_minimax_h3_video)(h3_client, payload, provider)

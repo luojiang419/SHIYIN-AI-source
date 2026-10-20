@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const webRoot = path.resolve(process.env.ECOMMERCE_TEST_WEB_ROOT || 'static');
 
 (async () => {
     const browser = await chromium.launch({headless:true, channel:'chrome'});
@@ -21,9 +22,9 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
             if(url.pathname === '/api/ecommerce/capabilities') return route.fulfill({json:{models:[{provider_id:'keep-provider',model:'keep-model',max_reference_images:20}],providers:[{id:'keep-provider',name:'测试平台'}],reference_slot_types:[]}});
             if(url.pathname === '/api/ecommerce/tasks') return route.fulfill({json:{tasks:[]}});
             if(url.pathname.startsWith('/api/')) return route.fulfill({json:{}});
-            if(url.pathname.startsWith('/assets/')) return route.fulfill({path:'static/images/logo.png'});
+            if(url.pathname.startsWith('/assets/')) return route.fulfill({path:path.join(webRoot,'images/logo.png')});
             if(url.pathname.startsWith('/static/')) {
-                const file = path.join(process.cwd(), decodeURIComponent(url.pathname.slice(1)));
+                const file = path.join(webRoot, decodeURIComponent(url.pathname.slice('/static/'.length)));
                 if(fs.existsSync(file) && fs.statSync(file).isFile()) return route.fulfill({path:file});
             }
             return route.fulfill({status:404});

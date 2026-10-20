@@ -86,7 +86,13 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
             </main>
         `);
 
-        for (const viewport of [{width:1280,height:720},{width:800,height:700},{width:646,height:715}]) {
+        // 使用正式富文本编辑器，覆盖 textarea 被替换后的最小高度、工具栏和长文本滚动。
+        await page.addStyleTag({content:fs.readFileSync('static/css/prompt-reference-editor.css','utf8')});
+        await page.addScriptTag({content:fs.readFileSync('static/js/prompt-reference-editor.js','utf8')});
+        await page.evaluate(() => window.PromptReferenceEditor.attach(document.querySelector('.ec-universal-instruction'), {candidates:() => []}));
+        await page.locator('.pre-editor').fill('保留人物特征与服装细节，参考街景光线。\n'.repeat(80));
+
+        for (const viewport of [{width:1600,height:1000},{width:1280,height:720},{width:1000,height:700},{width:800,height:700},{width:646,height:715}]) {
             await page.setViewportSize(viewport);
             const layout = await page.evaluate(() => {
                 const geometry = selector => {
@@ -103,13 +109,18 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
                     operation:geometry('.ec-operation-controls'),
                     result:geometry('.ec-result-panel'),
                     dock:geometry('.ec-universal-dock'),
+                    editor:geometry('.pre-editor'),
+                    toolbar:geometry('.pre-toolbar'),
                 };
             });
             assert.equal(layout.documentHeight, layout.viewportHeight, `${viewport.width}×${viewport.height}: 页面不应产生纵向滚动`);
             assert.equal(layout.bodyHeight, layout.viewportHeight, `${viewport.width}×${viewport.height}: body 不应产生纵向滚动`);
             assert.ok(Math.abs(layout.model.top - layout.result.top) <= 1, `${viewport.width}×${viewport.height}: 左侧面板应与结果区顶部对齐`);
+            assert.ok(Math.abs(layout.control.bottom - layout.result.bottom) <= 1, `${viewport.width}×${viewport.height}: 左侧完整面板应与结果区底部对齐`);
             assert.ok(layout.operation.bottom <= layout.control.bottom, `${viewport.width}×${viewport.height}: 左侧操作区应完整显示`);
             assert.ok(layout.control.scrollHeight <= layout.control.clientHeight, `${viewport.width}×${viewport.height}: 左侧面板不应需要滚动`);
+            assert.ok(layout.toolbar.bottom <= layout.control.bottom, `${viewport.width}×${viewport.height}: 引用工具栏应完整显示`);
+            assert.ok(layout.editor.scrollHeight > layout.editor.clientHeight, `${viewport.width}×${viewport.height}: 长提示词应在编辑器内部滚动`);
             assert.ok(layout.dock.top >= layout.control.bottom && layout.dock.bottom <= layout.viewportHeight, `${viewport.width}×${viewport.height}: 素材区应固定显示且不遮挡主操作区`);
         }
         console.log('ecommerce universal action layout passed');

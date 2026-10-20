@@ -4517,3 +4517,107 @@ html.studio-theme-dark .ec-batch-card-shadow {
         grid-row:2;
     }
 }
+
+/* 模型、风格与提示词共用等高面板；按面板实际高度分配控件和编辑器空间。 */
+@media (min-width:600px) {
+    html .ec-page.is-universal:not(.is-free-creation) .ec-workspace > .ec-control-panel {
+        container-type:size;
+        gap:0;
+        padding:0;
+        border:1px solid var(--ec-border) !important;
+        border-radius:20px;
+        background:var(--ec-panel-raised) !important;
+        box-shadow:var(--ec-shadow) !important;
+        overflow:auto;
+        scrollbar-gutter:auto;
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-model-panel,
+    .ec-page.is-universal:not(.is-free-creation) .ec-operation-controls {
+        border:0;
+        border-radius:0;
+        background:transparent !important;
+        box-shadow:none !important;
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-model-panel-toggle {
+        min-height:40px;
+        padding:clamp(10px,2.5cqh,18px) 16px 10px;
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-model-panel-body {
+        padding:0 16px clamp(10px,2.5cqh,18px);
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-model-panel .ec-field-grid {
+        gap:clamp(6px,1.8cqh,12px) 12px;
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-model-panel .ec-parameter-grid {
+        margin-top:clamp(6px,1.8cqh,12px);
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-model-panel .ec-field-grid label {
+        min-width:0;
+        gap:5px;
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-model-panel select {
+        min-width:0;
+        min-height:clamp(32px,8cqh,48px);
+        height:clamp(32px,8cqh,48px);
+        padding:0 10px;
+        border-radius:11px;
+        font-size:11px;
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-operation-controls {
+        flex:1 0 184px;
+        min-height:184px;
+        display:flex;
+        flex-direction:column;
+        gap:clamp(8px,2cqh,14px);
+        padding:clamp(10px,2.5cqh,16px) 16px 14px;
+        border-top:1px solid var(--ec-border);
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-generation-style-trigger {
+        flex:none;
+        min-height:38px;
+        margin:0;
+        padding:10px 12px;
+        border-radius:12px;
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-operation-controls > .ec-field,
+    .ec-page.is-universal:not(.is-free-creation) .ec-operation-controls .pre-wrap {
+        flex:1;
+        min-height:0;
+        display:flex;
+        flex-direction:column;
+        gap:6px;
+    }
+    .ec-page.is-universal:not(.is-free-creation) .ec-operation-controls .pre-editor,
+    .ec-page.is-universal:not(.is-free-creation) .ec-field textarea.ec-universal-instruction {
+        flex:1;
+        min-height:56px;
+        max-height:none;
+        height:auto;
+        padding:10px 12px;
+        line-height:1.8;
+        resize:none;
+    }
+    .ec-page.is-universal:not(.is-free-creation) .pre-toolbar {
+        flex:none;
+    }
+    @container (max-height:440px) {
+        .ec-page.is-universal:not(.is-free-creation) .ec-model-panel-toggle {
+            padding:10px 16px 8px;
+        }
+        .ec-page.is-universal:not(.is-free-creation) .ec-model-panel .ec-field-grid {
+            gap:6px 12px;
+        }
+        .ec-page.is-universal:not(.is-free-creation) .ec-model-panel .ec-parameter-grid {
+            margin-top:6px;
+        }
+        .ec-page.is-universal:not(.is-free-creation) .ec-model-panel select {
+            min-height:32px;
+            height:32px;
+        }
+        .ec-page.is-universal:not(.is-free-creation) .ec-operation-controls {
+            gap:8px;
+            padding-top:10px;
+            padding-bottom:12px;
+        }
+    }
+}

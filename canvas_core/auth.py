@@ -51,6 +51,8 @@ class AuthManager:
     ) -> None:
         raw_desktop_token = str(desktop_token or "")
         self._desktop_token_hash = token_hash(raw_desktop_token) if raw_desktop_token else ""
+        self._runtime_desktop_token_hash = self._desktop_token_hash
+        self._desktop_runtime_session = ""
         self._consumed_desktop_token_hash = ""
         self._desktop_token_consumed_at = 0.0
         self._desktop_token_replays_remaining = 0
@@ -100,6 +102,20 @@ class AuthManager:
         with self._lock:
             runtime = self._runtime_sessions.get(digest)
         return runtime
+
+    def desktop_runtime_session(self, supplied: str) -> str:
+        """验证当前宿主凭据；允许进程存活期间重复导航，不依赖一次性令牌窗口。"""
+        with self._lock:
+            if not self._runtime_desktop_token_hash or not hmac.compare_digest(
+                self._runtime_desktop_token_hash, token_hash(supplied)
+            ):
+                raise PermissionError("桌面宿主凭据无效，请重新启动软件")
+            if not self._desktop_runtime_session:
+                self._desktop_runtime_session = self.new_token()
+                self._runtime_sessions[token_hash(self._desktop_runtime_session)] = AuthIdentity(
+                    "desktop-runtime", "Canvas 桌面端", "desktop", False
+                )
+            return self._desktop_runtime_session
 
     @staticmethod
     def bearer_token(authorization: str) -> str:

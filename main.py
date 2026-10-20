@@ -86,6 +86,7 @@ from canvas_core.auth import AuthManager, SESSION_COOKIE
 from canvas_core.accounts import (
     is_account_database_busy,
     ACCOUNT_SESSION_COOKIE,
+    DESKTOP_ACCOUNT_SESSION_COOKIE,
     DESKTOP_COOKIE_TTL_SECONDS,
     SESSION_TTL_SECONDS,
     AccountIdentity,
@@ -428,7 +429,12 @@ def request_remote_address(request: Request) -> str:
 
 
 def request_account_token(request: Request) -> str:
-    return str(request.cookies.get(ACCOUNT_SESSION_COOKIE, "") or "")
+    desktop = is_desktop_account_request(request)
+    if not desktop and DESKTOP_ACCOUNT_SESSION_COOKIE in request.cookies:
+        # 宿主重启后运行凭据失效，必须重新 bootstrap，不能回退为混入的 Web 身份。
+        return ""
+    cookie = DESKTOP_ACCOUNT_SESSION_COOKIE if desktop else ACCOUNT_SESSION_COOKIE
+    return str(request.cookies.get(cookie, "") or "")
 
 
 def request_identity(request: Request) -> AccountIdentity:
@@ -875,7 +881,7 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str = None):
     connected = False
     context_token = None
     try:
-        session_token = str(websocket.cookies.get(ACCOUNT_SESSION_COOKIE, "") or "")
+        session_token = request_account_token(websocket)
         identity = ACCOUNT_STORE.resolve_session(session_token)
         if not identity:
             await websocket.close(code=4401, reason="请先登录")
@@ -3277,18 +3283,26 @@ def account_session_response(identity: AccountIdentity, token: str, status_code:
     response = (RedirectResponse("/", status_code=303, headers=DESKTOP_BOOTSTRAP_RESPONSE_HEADERS)
                 if redirect else JSONResponse({"ok": True, "account": identity.public()}, status_code=status_code))
     response.set_cookie(
-        ACCOUNT_SESSION_COOKIE,
+        DESKTOP_ACCOUNT_SESSION_COOKIE if persistent else ACCOUNT_SESSION_COOKIE,
         token,
         max_age=DESKTOP_COOKIE_TTL_SECONDS if persistent else SESSION_TTL_SECONDS,
         httponly=True,
         samesite="strict",
         path="/",
     )
+    if not persistent:
+        # 用户主动在浏览器登录时清除过期的桌面标记，避免旧 Cookie 阻止本次手动登录。
+        response.delete_cookie(DESKTOP_ACCOUNT_SESSION_COOKIE, path="/")
+        response.delete_cookie(SESSION_COOKIE, path="/")
     return response
 
 
 def is_desktop_account_request(request: Request) -> bool:
-    return RUNTIME_OPTIONS.mode == "desktop" and is_loopback_address(request_remote_address(request))
+    return (
+        RUNTIME_OPTIONS.mode == "desktop"
+        and is_loopback_address(request_remote_address(request))
+        and AUTH_MANAGER.authenticate(str(request.cookies.get(SESSION_COOKIE, "") or "")) is not None
+    )
 
 
 @app.get("/api/account/setup")
@@ -3351,8 +3365,8 @@ def current_account(request: Request):
 def logout_account(request: Request):
     ACCOUNT_STORE.logout(request_account_token(request))
     response = JSONResponse({"ok": True})
-    response.delete_cookie(ACCOUNT_SESSION_COOKIE, path="/")
-    response.delete_cookie(SESSION_COOKIE, path="/")
+    cookie = DESKTOP_ACCOUNT_SESSION_COOKIE if is_desktop_account_request(request) else ACCOUNT_SESSION_COOKIE
+    response.delete_cookie(cookie, path="/")
     return response
 
 
@@ -3460,17 +3474,35 @@ def desktop_bootstrap(request: Request, token: str = ""):
             headers=DESKTOP_BOOTSTRAP_RESPONSE_HEADERS,
         )
 
+    if RUNTIME_OPTIONS.mode == "desktop":
+        runtime_token = ""
+        if token:
+            try:
+                runtime_token = AUTH_MANAGER.desktop_runtime_session(token)
+            except PermissionError as exc:
+                raise HTTPException(status_code=401, detail=str(exc), headers=DESKTOP_BOOTSTRAP_RESPONSE_HEADERS) from exc
+        elif not is_desktop_account_request(request):
+            # 本机浏览器和反向代理都可能来自 loopback，不能恢复或改写桌面记忆。
+            return RedirectResponse("/login", status_code=303, headers=DESKTOP_BOOTSTRAP_RESPONSE_HEADERS)
+        saved_token, saved_identity = ACCOUNT_STORE.desktop_session()
+        if saved_identity:
+            if request.cookies.get(DESKTOP_ACCOUNT_SESSION_COOKIE) != saved_token:
+                # 首次迁移或 Cookie 丢失时与旧通用 Web 会话解耦。
+                saved_token = ACCOUNT_STORE.create_session(saved_identity, persistent=True)
+                ACCOUNT_STORE.remember_desktop_session(saved_token)
+            response = account_session_response(saved_identity, saved_token, persistent=True, redirect=True)
+        else:
+            response = RedirectResponse("/login", status_code=303, headers=DESKTOP_BOOTSTRAP_RESPONSE_HEADERS)
+            response.delete_cookie(DESKTOP_ACCOUNT_SESSION_COOKIE, path="/")
+        if runtime_token:
+            response.set_cookie(SESSION_COOKIE, runtime_token, httponly=True, samesite="strict", path="/")
+        return response
+
     existing_identity = ACCOUNT_STORE.resolve_session(request_account_token(request))
     if existing_identity:
         return RedirectResponse("/", status_code=303, headers=DESKTOP_BOOTSTRAP_RESPONSE_HEADERS)
 
-    if RUNTIME_OPTIONS.mode == "desktop":
-        saved_token, saved_identity = ACCOUNT_STORE.desktop_session()
-        if saved_identity:
-            return account_session_response(saved_identity, saved_token, persistent=True, redirect=True)
-
-    # 桌面模式只接受 loopback，启动页不再依赖 URL 中的一次性令牌，
-    # 避免 WebView 恢复导航时重复消费令牌。源代码/浏览器模式仍保留令牌校验。
+    # 源代码/浏览器模式保留原有的有限重放校验。
     if RUNTIME_OPTIONS.mode != "desktop":
         try:
             AUTH_MANAGER.consume_desktop_token(token)

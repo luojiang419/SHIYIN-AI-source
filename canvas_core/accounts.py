@@ -19,6 +19,7 @@ from .secrets import default_secret_protector
 
 
 ACCOUNT_SESSION_COOKIE = "canvas_account_session"
+DESKTOP_ACCOUNT_SESSION_COOKIE = "canvas_desktop_account_session"
 MAX_ACCOUNT_CHARS = 4096
 SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 DESKTOP_COOKIE_TTL_SECONDS = 400 * 24 * 60 * 60

@@ -15,7 +15,7 @@ class DesktopBootstrapTests(unittest.TestCase):
 from fastapi.testclient import TestClient
 import main
 
-url = "/api/auth/bootstrap"
+url = "/api/auth/bootstrap?token=desktop-test-token"
 with TestClient(main.app, client=("127.0.0.1", 50000)) as client:
     first = client.get(url, follow_redirects=False)
     assert first.status_code == 303, first.text
@@ -44,7 +44,7 @@ with TestClient(main.app, client=("127.0.0.1", 50080)) as exhausted_client:
 
 with TestClient(main.app, client=("127.0.0.1", 50002)) as wrong_client:
     wrong = wrong_client.get("/api/auth/bootstrap?token=wrong", follow_redirects=False)
-    assert wrong.status_code == 303, wrong.text
+    assert wrong.status_code == 401, wrong.text
     assert wrong.headers["cache-control"] == "no-store", wrong.headers
     assert wrong.headers["referrer-policy"] == "no-referrer", wrong.headers
 
@@ -53,6 +53,11 @@ with TestClient(main.app, client=("192.168.1.8", 50003)) as lan_client:
     assert denied.status_code == 403, denied.text
     assert denied.headers["cache-control"] == "no-store", denied.headers
     assert denied.headers["referrer-policy"] == "no-referrer", denied.headers
+
+with TestClient(main.app, client=("127.0.0.1", 50004)) as browser:
+    assert browser.get('/api/auth/bootstrap', follow_redirects=False).headers['location'] == '/login'
+    assert not browser.get('/api/account/setup').json()['persistent_login']
+    assert browser.get('/api/account/me').status_code == 401
 '''
         with tempfile.TemporaryDirectory() as work:
             environment = dict(os.environ)

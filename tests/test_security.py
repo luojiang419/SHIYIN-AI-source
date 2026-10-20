@@ -89,6 +89,22 @@ class SecurityTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 auth.consume_desktop_token("desktop-once")
 
+    def test_native_runtime_credential_is_repeatable_and_scoped_to_process(self):
+        with tempfile.TemporaryDirectory() as root:
+            database = self.make_database(root)
+            auth = AuthManager(database, desktop_token="native-current", desktop_replay_limit=0)
+            session = auth.desktop_runtime_session("native-current")
+            for _ in range(100):
+                self.assertEqual(auth.desktop_runtime_session("native-current"), session)
+            self.assertIsNotNone(auth.authenticate(session))
+            for invalid in ("", "wrong"):
+                with self.assertRaises(PermissionError):
+                    auth.desktop_runtime_session(invalid)
+            restarted = AuthManager(database, desktop_token="native-next")
+            self.assertIsNone(restarted.authenticate(session))
+            with self.assertRaises(PermissionError):
+                restarted.desktop_runtime_session("native-current")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,7 +18,7 @@ const candidate = {
 };
 
 const providers = [
-  { id: 'shiying', name: 'shiying', base_url: 'https://www.shiying-api.com', protocol: 'openai', enabled: true, has_key: false, image_models: ['gemini-3-pro-image-preview'], chat_models: [], video_models: [], model_protocols: {} },
+  { id: 'shiying', name: 'shiying', base_url: 'https://api.tiantoken.com', protocol: 'openai', enabled: true, has_key: false, image_models: ['gemini-3-pro-image-preview'], chat_models: [], video_models: [], model_protocols: {} },
   { id: 'ecommerce-vision', name: 'AI助手', base_url: 'http://127.0.0.1:8000/v1', protocol: 'openai', request_protocol: 'chat_completions', enabled: true, has_key: false, image_models: [], chat_models: ['qwen3.5-9b-vlm'], video_models: [], model_protocols: {} },
 ];
 

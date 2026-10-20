@@ -1315,6 +1315,9 @@ class EcommerceBackendTests(unittest.TestCase):
 
     def test_provider_list_keeps_user_added_platform_ids_and_default_presets(self):
         class FakeDatabase:
+            def get_setting(self, key, default=None):
+                return default
+
             def load_providers(self):
                 return [
                     {"id": "modelscope", "name": "ModelScope", "enabled": True, "image_models": ["Qwen-Image-Edit-2511"]},
@@ -1326,15 +1329,16 @@ class EcommerceBackendTests(unittest.TestCase):
             providers = self.main.load_api_providers()
         self.assertEqual(
             [item["id"] for item in providers],
-            ["modelscope", "grsai", "lingjing", "shiying", "local-vision", "ecommerce-vision", "minimax-h3", "kling-cli"],
+            ["modelscope", "grsai", "lingjing", "linkfox", "shiying", "local-qwen-image", "local-vision", "ecommerce-vision", "minimax-h3", "youyun-h3", "kling-cli"],
         )
-        self.assertEqual(providers[3]["base_url"], "https://www.shiying-api.com")
-        self.assertEqual(providers[3]["model_protocols"]["gemini-3-pro-image-preview"], "gemini")
-        self.assertEqual(providers[4]["chat_models"], ["qwen3.5-9b-vlm"])
-        self.assertEqual(providers[4]["image_models"], [])
-        self.assertEqual(providers[5]["name"], "AI助手")
-        self.assertEqual(providers[5]["chat_models"], ["qwen3.5-9b-vlm"])
-        self.assertEqual(providers[6]["video_models"], ["MiniMax H3"])
+        by_id = {item["id"]: item for item in providers}
+        self.assertEqual(by_id["shiying"]["base_url"], "https://api.tiantoken.com")
+        self.assertEqual(by_id["shiying"]["model_protocols"]["gemini-3-pro-image-preview"], "gemini")
+        self.assertEqual(by_id["local-vision"]["chat_models"], ["qwen3.5-9b-vlm"])
+        self.assertEqual(by_id["local-vision"]["image_models"], [])
+        self.assertEqual(by_id["ecommerce-vision"]["name"], "AI助手")
+        self.assertEqual(by_id["ecommerce-vision"]["chat_models"], ["qwen3.5-9b-vlm"])
+        self.assertEqual(by_id["minimax-h3"]["video_models"], ["MiniMax H3"])
 
     def test_grsai_builtin_provider_uses_documented_root_and_models(self):
         provider = self.main.normalize_provider({

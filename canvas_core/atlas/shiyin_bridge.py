@@ -93,7 +93,7 @@ def create_router(
         }
 
     def endpoint(value: dict, model: str, *, analysis: bool = False) -> str:
-        base = str(value.get("base_url") or "https://www.shiying-api.com").rstrip("/")
+        base = str(value.get("base_url") or "https://api.tiantoken.com").rstrip("/")
         custom = str(value.get("image_generation_endpoint") or "").strip() if not analysis else ""
         if custom:
             return custom if custom.startswith("http") else base + "/" + custom.lstrip("/")

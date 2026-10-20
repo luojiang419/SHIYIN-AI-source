@@ -91,6 +91,8 @@ def generate(prompt: str, images: list[Path], aspect: str, output: Path, setting
         settings.get("resolution", "2K"),
         "--count",
         "1",
+        "--base-url",
+        "https://api.tiantoken.com",
         "--retries",
         "0",
         "--timeout-ms",
@@ -189,7 +191,7 @@ def analyze(
         )
     try:
         response = httpx.post(
-            f"https://www.shiying-api.com/v1beta/models/{model}:generateContent",
+            f"https://api.tiantoken.com/v1beta/models/{model}:generateContent",
             headers={"Authorization": "Bearer " + key},
             json=payload,
             timeout=120,

@@ -968,7 +968,7 @@ RUNNINGHUB_DEFAULT_BASE_URL = "https://www.runninghub.cn"
 RUNNINGHUB_OPENAPI_BASE_URL = "https://www.runninghub.cn/openapi/v2"
 RUNNINGHUB_MODEL_REGISTRY_URL = "https://raw.githubusercontent.com/HM-RunningHub/ComfyUI_RH_OpenAPI/main/models_registry.json"
 RUNNINGHUB_LLM_BASE_URL = "https://llm.runninghub.cn/v1"
-SHIYING_DEFAULT_BASE_URL = "https://www.shiying-api.com"
+SHIYING_DEFAULT_BASE_URL = "https://api.tiantoken.com"
 SHIYING_DEFAULT_IMAGE_MODELS = ["gemini-3-pro-image-preview"]
 LOCAL_QWEN_IMAGE_BASE_URL = "http://127.0.0.1:8192"
 LOCAL_QWEN_IMAGE_MODEL = "qwen-image-2.1-UC-Q6_K.gguf"
@@ -1680,6 +1680,14 @@ def normalize_minimax_h3_base_url(value: Any = "") -> str:
     return normalize_api_base_url(value, default_scheme="http") or MINIMAX_H3_DEFAULT_BASE_URL
 
 
+def migrate_shiying_api_url(value: str) -> str:
+    """迁移停用域名，保留接口路径；平台 ID 和密钥存储槽保持不变。"""
+    parsed = urllib.parse.urlsplit(value)
+    if (parsed.hostname or "").lower().rstrip(".") in {"www.shiying-api.com", "shiying-api.com"}:
+        return urllib.parse.urlunsplit(("https", "api.tiantoken.com", parsed.path, parsed.query, parsed.fragment))
+    return value
+
+
 def merge_default_api_providers(providers):
     merged = [dict(item) for item in providers]
     legacy_cloud = next((item for item in merged if item.get("id") == "minimax-h3"
@@ -1758,8 +1766,7 @@ def merge_default_api_providers(providers):
         if not current:
             merged.append(shiying_default)
         else:
-            if not current.get("base_url"):
-                current["base_url"] = shiying_default["base_url"]
+            current["base_url"] = migrate_shiying_api_url(normalize_api_base_url(current.get("base_url") or shiying_default["base_url"]))
             current["image_models"] = model_list_from_values([*(current.get("image_models") or []), *SHIYING_DEFAULT_IMAGE_MODELS])
             protocols = normalize_model_protocols(current.get("model_protocols"))
             protocols.update(shiying_default["model_protocols"])
@@ -2265,15 +2272,15 @@ def normalize_provider(item):
         base_url = normalize_openai_compatible_base_url(base_url or LOCAL_VISION_DEFAULT_BASE_URL)
     if provider_id == "minimax-h3":
         base_url = normalize_minimax_h3_base_url(base_url)
-    base_url = normalize_api_base_url(base_url)
+    base_url = migrate_shiying_api_url(normalize_api_base_url(base_url or (SHIYING_DEFAULT_BASE_URL if provider_id == "shiying" else "")))
     protocol = str(item.get("protocol") or "openai").strip().lower()
     if protocol not in SUPPORTED_PROVIDER_PROTOCOLS:
         protocol = "openai"
     request_protocol = normalize_request_protocol(item.get("request_protocol"), protocol)
-    responses_endpoint = normalize_responses_endpoint(item.get("responses_endpoint"))
+    responses_endpoint = migrate_shiying_api_url(normalize_responses_endpoint(item.get("responses_endpoint")))
     image_request_mode = detect_image_request_mode(base_url, item.get("image_models") or []) or normalize_image_request_mode(item.get("image_request_mode"))
-    image_generation_endpoint = normalize_endpoint_override(item.get("image_generation_endpoint"), "文生图端口")
-    image_edit_endpoint = normalize_endpoint_override(item.get("image_edit_endpoint"), "图生图/编辑端口")
+    image_generation_endpoint = migrate_shiying_api_url(normalize_endpoint_override(item.get("image_generation_endpoint"), "文生图端口"))
+    image_edit_endpoint = migrate_shiying_api_url(normalize_endpoint_override(item.get("image_edit_endpoint"), "图生图/编辑端口"))
     volc_project = re.sub(r"\s+", " ", str(item.get("volcengine_project_name") or "").strip())[:80]
     volc_region = re.sub(r"\s+", " ", str(item.get("volcengine_region") or "").strip())[:40]
     if provider_id == "volcengine":

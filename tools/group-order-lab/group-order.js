@@ -140,6 +140,28 @@ orderedSources = function (gen, sources) {
     return ordered;
 };
 
+// 重排只换位置与编号，保留原来的图片元素、解码结果及加载状态。
+// 原生列表渲染会先清空子项；只保留图片，仍重新绑定每个输入项的交互与文案。
+function groupOrderPreserveInputImages(renderList) {
+    return function (list, ...args) {
+        const previous = document.createElement('div');
+        list?.querySelectorAll('img[data-preview-src]').forEach(img => previous.append(img));
+        const result = renderList(list, ...args);
+        reuseCanvasNodeImages(previous, list);
+        return result;
+    };
+}
+renderImageInputList = groupOrderPreserveInputImages(renderImageInputList);
+renderVideoImageInputs = groupOrderPreserveInputImages(renderVideoImageInputs);
+const groupOrderOriginalReplace = window.CanvasEngineBridge.onNodeReplace;
+window.CanvasEngineBridge.onNodeReplace = function (node, previous, fresh) {
+    groupOrderOriginalReplace(node, previous, fresh);
+    // 引擎重绘前会清除DOM索引，使用生命周期直接提供的旧元素。
+    for (const selector of ['.input-list', '.video-img-list']) {
+        reuseCanvasNodeImages(previous.querySelector(selector), fresh.querySelector(selector));
+    }
+};
+
 const groupOrderOriginalStart = startNodeDrag;
 startNodeDrag = function (event, node) {
     if (event.button === 0 && !event.altKey && ['image', 'group'].includes(node.type)) pushUndo();

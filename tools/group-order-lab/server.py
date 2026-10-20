@@ -53,26 +53,7 @@ def initial_project(canvas_id):
 
 
 def canvas_js():
-    source = (ROOT / 'static/js/canvas.js').read_text(encoding='utf-8')
-    # 注入点校验：正式画布变化后失败提示，避免静默使用错误补丁。
-    anchors = {
-        "{id:'output', label:'Output'": "{id:'output', label:'平台组'",
-        "function render(){": "function render(){\n    GroupOrderLab.prepare();",
-        "    refreshOutputTimer();\n    perfEnd?.();": "    refreshOutputTimer();\n    GroupOrderLab.badges();\n    perfEnd?.();",
-        "    const canInput = (node.type==='group'": "    const canInput = node.type === 'group' || (node.type==='group'",
-        "    scheduleMinimapNodeUpdate([dragNode.node.id, ...(dragNode.children || []).map(item => item.node.id)]);":
-            "    scheduleMinimapNodeUpdate([dragNode.node.id, ...(dragNode.children || []).map(item => item.node.id)]);\n    GroupOrderLab.live();",
-        "        if(!draggedGroup) updateGroupMembership(moved);":
-            "        if(!draggedGroup) { updateGroupMembership(moved); GroupOrderLab.settle(); }",
-        "    dragNode = null;\n    dragBoard = null;":
-            "    dragNode = null;\n    GroupOrderLab.badges();\n    dragBoard = null;",
-    }
-    for old, new in anchors.items():
-        if source.count(old) != 1:
-            raise RuntimeError(f'演示注入点数量不符：{old[:80]}')
-        source = source.replace(old, new)
-    return source + '\n' + '\n'.join((LAB / name).read_text(encoding='utf-8')
-                                    for name in ['motion.js', 'input-motion.js', 'group-order.js'])
+    return (ROOT / 'static/js/canvas.js').read_text(encoding='utf-8')
 
 
 class Handler(fixture.Handler):
@@ -99,19 +80,34 @@ class Handler(fixture.Handler):
         if path == '/static/js/canvas.js': return self.send(canvas_js().encode(), mime='application/javascript; charset=utf-8')
         if path == '/static/canvas.html':
             html = (ROOT / 'static/canvas.html').read_text(encoding='utf-8')
-            revision = hashlib.sha256(canvas_js().encode()).hexdigest()[:12]
+            revision = hashlib.sha256((canvas_js() + ''.join((ROOT / file).read_text(encoding='utf-8')
+                for file in ['static/js/canvas-platform-groups.js','static/js/canvas-group-motion.js',
+                             'static/js/canvas-input-motion.js','static/css/canvas-platform-groups.css'])).encode()).hexdigest()[:12]
+            html = html.replace('v=20261021.1', f'v=lab-{revision}')
             html = html.replace('/static/js/canvas.js?', f'/static/js/canvas.js?group-order-lab={revision}&')
             html = html.replace('</head>', f'<link rel="stylesheet" href="/group-order-lab/demo.css?v={revision}"></head>')
+            html = html.replace('</body>', f'<script defer src="/group-order-lab/demo.js?v={revision}"></script></body>')
             return self.send(html.encode(), mime='text/html; charset=utf-8')
         if path == '/group-order-lab/demo.css': return self.file(LAB / 'demo.css')
+        if path == '/group-order-lab/demo.js': return self.file(LAB / 'demo.js')
         if path.startswith('/group-media/'): return self.file(self.server.data_dir / 'media' / Path(path).name)
+        if self.server.mock_generation and path.startswith(('/api/canvas-image-tasks/','/api/canvas-video-tasks/')):
+            task_id = path.rsplit('/',1)[-1]
+            with self.server.lock:
+                task = self.server.mock_tasks.get(task_id)
+                if not task: return self.send({'detail':'模拟任务不存在'},404)
+                task['polls'] += 1
+                result = {'videos':['/static/prototypes/media-mention/motion.mp4']} if task['kind']=='video' else {'images':[f'/static/assets/camera-reference/angle-eye-front.png?task={task_id}']}
+                return self.send({'task_id':task_id,'status':'succeeded' if task['polls']>1 else 'running','result':result})
         if path.startswith('/api/canvases/'):
             try: project = self.project(path.split('/')[3])
             except ValueError as exc: return self.send({'detail': str(exc)}, 400)
             if path.endswith('/meta'): return self.send({'id': project['id'], 'updated_at': project['updated_at']})
             return self.send({'canvas': project})
         if path == '/api/group-order-lab/status':
-            return self.send({'isolated': True, 'generation_enabled': False, 'data_dir': str(self.server.data_dir)})
+            return self.send({'isolated': True, 'generation_enabled': False, 'mock_generation':self.server.mock_generation,'data_dir': str(self.server.data_dir)})
+        if path == '/api/group-order-lab/mock-tasks' and self.server.mock_generation:
+            return self.send(self.server.mock_tasks)
         return super().do_GET()
 
     def do_PUT(self):
@@ -137,6 +133,16 @@ class Handler(fixture.Handler):
         size = int(self.headers.get('Content-Length', 0))
         if size > 30 * 1024 * 1024: return self.send({'detail': '演示上传上限30MB'}, 413)
         body = self.rfile.read(size)
+        if self.server.mock_generation and path in {'/api/canvas-image-tasks','/api/canvas-video-tasks'}:
+            kind = 'video' if path.endswith('video-tasks') else 'image'
+            payload = json.loads(body)
+            task_id = payload.get('task_id') if kind == 'video' else None
+            task_id = task_id or f'fixture-{kind}-{time.time_ns()}'
+            with self.server.lock:
+                self.server.mock_tasks[task_id] = {'kind':kind,'payload':payload,'polls':0}
+            return self.send({'task_id':task_id,'status':'queued'})
+        if self.server.mock_generation and path == '/api/image-task-query':
+            return self.send({'status':'succeeded','images':['/static/assets/camera-reference/angle-eye-front.png?recovered=1']})
         if path == '/api/ai/upload':
             message = BytesParser(policy=default).parsebytes(('Content-Type: ' + self.headers.get('Content-Type', '') + '\r\nMIME-Version: 1.0\r\n\r\n').encode() + body)
             files = []
@@ -159,13 +165,16 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=3027)
     parser.add_argument('--data-dir', type=Path, default=ROOT / 'output/group-order-lab-data')
+    parser.add_argument('--mock-generation', action='store_true', help='仅回归测试：用本地素材模拟任务API，绝不调用外部生成服务')
     args = parser.parse_args()
-    canvas_js()  # 启动前验证真实画布注入点。
+    canvas_js()  # 启动前确认正式画布资源可读。
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.data_dir = args.data_dir.resolve()
     for folder in ['canvases', 'media']: (server.data_dir / folder).mkdir(parents=True, exist_ok=True)
     server.lock = threading.Lock()
     server.config_delay = server.capability_delay = 0
     server.fail_config_once = False
+    server.mock_generation = args.mock_generation
+    server.mock_tasks = {}
     print(f'平台组隔离演示：http://127.0.0.1:{args.port}/', flush=True)
     server.serve_forever()

@@ -1132,7 +1132,7 @@ const CLASSIC_QUICK_TOOLBAR_DEFS = [
     {id:'colorFidelityFit', label:'智能追色', icon:'palette', action:() => addColorFidelityFitNode()},
     {id:'resultCompare', label:'结果对比', icon:'columns-2', action:() => addResultCompareNode()},
     {id:'blenderDirector', label:'外部导演台', icon:'box', action:() => addBlenderDirectorNode()},
-    {id:'output', label:'Output', icon:'circle-dot', action:() => addOutputNode()},
+    {id:'output', label:'平台组', icon:'circle-dot', action:() => addOutputNode()},
     {id:'group', label:'分组', icon:'group', action:() => groupSelectedImages()},
     {id:'film-bridge-import', label:'导入故事板', icon:'import', action:() => importFilmBridgePackage()}
 ];
@@ -2575,7 +2575,7 @@ function scheduleClassicNodeRectMeasure(ids=[]){
             classicEngineNodeSizeIndex.set(item.id, {w:item.rect.w, h:item.rect.h});
         });
         if(resizedIds.size) window.CanvasEngine?.refreshVisibility?.();
-        nodes.filter(node => node.type === 'group' && node.autoArrangeInputGroup
+        nodes.filter(node => isCanvasPlatformGroup(node) && (node.autoArrangeInputGroup || node.platformLayoutVersion)
             && node.items?.some(id => resizedIds.has(id)))
             .forEach(group => scheduleCanvasGroupAutoFit(group.id));
         const measuredIds = measured.map(item => item.id);
@@ -3198,6 +3198,7 @@ function serializableCanvasNodes(list=nodes){
     return (list || []).map(serializableCanvasNode);
 }
 async function saveCanvas(){
+    CanvasPlatformGroups.prepare();
     if(!canvas || applyingRemoteCanvas) return;
     if(saveIdleHandle && 'cancelIdleCallback' in window){ window.cancelIdleCallback(saveIdleHandle); saveIdleHandle = 0; }
     if(savingCanvasNow){
@@ -5607,8 +5608,7 @@ async function runMsGenNode(nodeId, opts={}){
     }
 }
 function addOutputNode(point){
-    const p = point || defaultPoint(260, 0);
-    return addNode({id:uid('out'), type:'output', x:p.x, y:p.y, images:[]});
+    return addGroupNode(point);
 }
 function addStoryboardMergeNode(point){
     const p = point || defaultPoint(520, 0);
@@ -6310,7 +6310,7 @@ async function saveCanvasItemsToDirectory(title, items){
     return true;
 }
 function groupImageItems(group){
-    if(!group || group.type !== 'group') return [];
+    if(!group || !isCanvasPlatformGroup(group)) return [];
     return (group.items || [])
         .map(id => nodes.find(n => n.id === id))
         .filter(n => n?.type === 'image' && n.url && mediaKindForNode(n) === 'image' && !isMissingAssetUrl(n.url))
@@ -6434,7 +6434,7 @@ async function downloadOutputNodeImages(nodeId){
 }
 async function downloadGroupNodeImages(groupId){
     const group = nodes.find(n => n.id === groupId);
-    const items = groupImageItems(group);
+    const items = group && isCanvasPlatformGroup(group) ? CanvasPlatformGroups.media(group) : groupImageItems(group);
     if(!group || !items.length){
         alert(tr('canvas.outputDownloadEmpty'));
         return;
@@ -7096,7 +7096,7 @@ function layoutUploadedMediaNodes(created, base){
 const canvasGroupAutoFitPending = new WeakSet();
 function scheduleCanvasGroupAutoFit(groupId){
     if(!groupId) return;
-    const group = nodes.find(node => node.id === groupId && node.type === 'group');
+    const group = nodes.find(node => node.id === groupId && isCanvasPlatformGroup(node));
     if(!group || canvasGroupAutoFitPending.has(group)) return;
     canvasGroupAutoFitPending.add(group);
     // 图片/视频使用 lazy 预览时，首次 render 可能还拿不到真实内容高度。
@@ -7193,7 +7193,7 @@ async function uploadImageGroup(files, point){
     return uploadMediaFiles(files, point, false, {group:true});
 }
 function bridgeImportPoint(){
-    const selectedGroup = [...selected].map(id => nodes.find(n => n.id === id)).find(n => n?.type === 'group');
+    const selectedGroup = [...selected].map(id => nodes.find(n => n.id === id)).find(n => isCanvasPlatformGroup(n));
     if(selectedGroup) return {x:Number(selectedGroup.x || 0) + Number(selectedGroup.w || 600) + 120, y:Number(selectedGroup.y || 0)};
     const right = nodes.reduce((max, node) => Math.max(max, Number(node.x || 0) + Number(node.w || 280)), 0);
     const center = screenToWorld(window.innerWidth / 2, window.innerHeight / 2);
@@ -9533,18 +9533,18 @@ function measureCanvasOriginalImageNodes(root=nodesEl){
 const classicFilmLayoutPending = new WeakSet();
 function normalizeClassicFilmImport(){
     const byId = new Map(nodes.map(node => [node.id,node]));
-    const removeIds = nodes.filter(group => group.type === 'group' && group.workflowFunctionGroup
+    const removeIds = nodes.filter(group => isCanvasPlatformGroup(group) && group.workflowFunctionGroup
         && window.CanvasFilmWorkflow?.isStep(byId.get(group.workflowOwnerId)?.type)
         && group.items?.length === 1 && group.items[0] === group.workflowOwnerId
         && !connections.some(edge => edge.from === group.id || edge.to === group.id)
-        && !nodes.some(parent => parent.type === 'group' && parent.items?.includes(group.id))).map(group => group.id);
+        && !nodes.some(parent => isCanvasPlatformGroup(parent) && parent.items?.includes(group.id))).map(group => group.id);
     if(removeIds.length){
         nodes = nodes.filter(node => !removeIds.includes(node.id));
         removeIds.forEach(id => selected.delete(id));
         queueClassicRenderMutation({removeIds});
         scheduleSave();
     }
-    for(const group of nodes.filter(node => node.type === 'group' && node.bridgeSource === 'filmstoryboard'
+    for(const group of nodes.filter(node => isCanvasPlatformGroup(node) && node.bridgeSource === 'filmstoryboard'
         && node.bridgeDirection === 'film-to-shiyin' && node.items?.length
         && (node.bridgeLayoutPending || !node.bridgeLayoutVersion))){
         if(classicFilmLayoutPending.has(group)) continue;
@@ -9636,6 +9636,7 @@ async function runClassicLocalWorkflowShot({node,shot,assets,parameters,depth,vi
 }
 function render(){
     syncClassicFilmWorkflow();
+    CanvasPlatformGroups.prepare();
     if(window.StudioFocusGuard?.shouldDeferDomUpdate?.(nodesEl)) {
     window.StudioFocusGuard.deferDomUpdate('canvas-render', render);
     return;
@@ -9656,6 +9657,7 @@ function render(){
     refreshSelectionVisuals({syncResolution:false});
     scheduleMinimapRender();
     refreshOutputTimer();
+    CanvasPlatformGroups.badges();
     perfEnd?.();
 }
 const classicEngineVisibilityDirtyIds = new Set();
@@ -9993,7 +9995,8 @@ function selectedCanvasDownloadItems(){
     [...selected].forEach(nodeId => {
         const node = nodes.find(item => item.id === nodeId);
         if(!node) return;
-        if(node.type === 'group' || node.type === 'promptGroup') groupImageItems(node).forEach(add);
+        if(isCanvasPlatformGroup(node)) CanvasPlatformGroups.media(node).forEach(add);
+        else if(node.type === 'promptGroup') groupImageItems(node).forEach(add);
         else if(node.type === 'output') outputDownloadableItems(node).forEach(add);
         else if(node.type === 'image' && node.url && mediaKindForNode(node) === 'image' && !isMissingAssetUrl(node.url)) add({url:node.url, name:node.name || outputImageName(node.url)});
     });
@@ -12006,7 +12009,7 @@ async function runFilmStoryboardNode(node, opts={}){
 function classicFilmSourceRefs(source, visited=new Set()){
     if(!source || visited.has(source.id)) return [];
     const next=new Set([...visited,source.id]);
-    if(source.type==='group') return (source.items || []).flatMap(id=>classicFilmSourceRefs(nodes.find(item=>item.id===id),next));
+    if(isCanvasPlatformGroup(source)) return (source.items || []).flatMap(id=>classicFilmSourceRefs(nodes.find(item=>item.id===id),next));
     return mediaRefsFromNode(source);
 }
 async function runFilmNode(nodeId, opts={}){
@@ -12181,6 +12184,7 @@ function canvasTextNodeContext(){
     };
 }
 function renderNode(node){
+    if(node.type === 'output') return CanvasPlatformGroups.renderOutput(node, renderNode);
     if(node.type === 'text') return window.CanvasTextNode.render(node, canvasTextNodeContext());
     const priorNode=canvasNodeDomIndex.get(node.id);
     const previous=priorNode?.classList.contains(`${node.type}-node`) ? priorNode : null;
@@ -12225,6 +12229,7 @@ function renderNode(node){
         refreshSelectionVisuals();
     };
     el.oncontextmenu = e => {
+    if(isCanvasPlatformGroup(node)){ e.preventDefault();e.stopPropagation();CanvasPlatformGroups.openMenu(node.id,e.clientX,e.clientY);return; }
     if(!CANVAS_GENERATOR_TYPES.includes(node.type) && node.type !== 'output') return;
         e.preventDefault();
         e.stopPropagation();
@@ -12234,12 +12239,15 @@ function renderNode(node){
     const ecommerceTitle = window.CanvasEcommerceNodes?.title?.(node.type);
     const filmTitle = window.CanvasFilmWorkflow?.title(node.type) || window.CanvasFilmNodes?.title?.(node.type);
     const lookbookTitle = window.CanvasLookbookNode?.title?.(node.type);
-    const title = lookbookTitle || ecommerceTitle || filmTitle || (node.type === 'image' ? 'Image' : node.type === 'prompt' ? 'Prompt' : node.type === 'loop' ? tr('canvas.loopNode') : node.type === 'promptGroup' ? 'Prompts' : node.type === 'group' ? (node.title || 'Group') : node.type === 'output' ? 'Output' : node.type === 'storyboardMerge' ? '拼图' : node.type === 'resultCompare' ? '结果对比' : node.type === 'llm' ? 'AI助手' : node.type === 'panorama' ? '720°取景器' : node.type === 'multiView' ? '创建三视图' : node.type === 'dwpose' ? '动作提取 · DWPose' : node.type === 'autoCutout' ? '自动抠像' : node.type === 'relight' ? '重新打光' : node.type === 'depthMap' ? '深度图' : node.type === 'depthVideo' ? '深度视频' : node.type === 'director3d' ? '3D导演台' : node.type === 'poseReplicate' ? '一键复刻' : node.type === 'colorFidelityFit' ? '智能追色' : node.type === 'angle' ? '角度调整' : node.type === 'batchGenerator' ? '批量处理' : node.type === 'comfy' ? '本地生成已停用' : node.type === 'ltxDirector' ? '本地生成已停用' : node.type === 'blenderDirector' ? '外部导演台' : node.type === 'rh' ? 'RunningHub' : node.type === 'msgen' ? tr('canvas.modelscopeGenerate') : node.type === 'topazVideo' ? 'Topaz 视频超分' : node.type === 'linkfox-video' ? 'LinkFox视频生成' : node.type === 'video' ? tr('canvas.videoGenerateNode') : tr('canvas.apiGenerate'));
-    const displayTitle = node.type === 'group' ? escapeHtml(title) : (node.type === 'image' ? (node.url ? nodeTitleForMedia(node) : (langIsEn() ? 'Upload' : '上传')) : title);
-    const groupImageCount = node.type === 'group'
+    const title = lookbookTitle || ecommerceTitle || filmTitle || (node.type === 'image' ? 'Image' : node.type === 'prompt' ? 'Prompt' : node.type === 'loop' ? tr('canvas.loopNode') : node.type === 'promptGroup' ? 'Prompts' : isCanvasPlatformGroup(node) ? (node.title || '平台组') : node.type === 'output' ? 'Output' : node.type === 'storyboardMerge' ? '拼图' : node.type === 'resultCompare' ? '结果对比' : node.type === 'llm' ? 'AI助手' : node.type === 'panorama' ? '720°取景器' : node.type === 'multiView' ? '创建三视图' : node.type === 'dwpose' ? '动作提取 · DWPose' : node.type === 'autoCutout' ? '自动抠像' : node.type === 'relight' ? '重新打光' : node.type === 'depthMap' ? '深度图' : node.type === 'depthVideo' ? '深度视频' : node.type === 'director3d' ? '3D导演台' : node.type === 'poseReplicate' ? '一键复刻' : node.type === 'colorFidelityFit' ? '智能追色' : node.type === 'angle' ? '角度调整' : node.type === 'batchGenerator' ? '批量处理' : node.type === 'comfy' ? '本地生成已停用' : node.type === 'ltxDirector' ? '本地生成已停用' : node.type === 'blenderDirector' ? '外部导演台' : node.type === 'rh' ? 'RunningHub' : node.type === 'msgen' ? tr('canvas.modelscopeGenerate') : node.type === 'topazVideo' ? 'Topaz 视频超分' : node.type === 'linkfox-video' ? 'LinkFox视频生成' : node.type === 'video' ? tr('canvas.videoGenerateNode') : tr('canvas.apiGenerate'));
+    const displayTitle = isCanvasPlatformGroup(node) ? escapeHtml(title) : (node.type === 'image' ? (node.url ? nodeTitleForMedia(node) : (langIsEn() ? 'Upload' : '上传')) : title);
+    const groupImageCount = isCanvasPlatformGroup(node)
         ? (node.items || []).map(id => nodes.find(item => item.id === id)).filter(item => item?.type === 'image').length
         : 0;
-    const groupCountHtml = node.type === 'group' ? `<span class="group-image-count">${groupImageCount}张</span>` : '';
+    const groupCountUnit = isCanvasPlatformGroup(node) && (node.items || []).some(id => {
+        const item=nodes.find(n=>n.id===id);return item?.type==='image'&&mediaKindForNode(item)!=='image';
+    }) ? '项' : '张';
+    const groupCountHtml = isCanvasPlatformGroup(node) ? `<span class="group-image-count">${groupImageCount}${groupCountUnit}</span>` : '';
     // 失败徽章只在一键运行模式中显示，单节点失败已通过 alert 提示
     const showStatus = ['generator','batchGenerator','msgen','comfy','ltxDirector','llm','video','linkfox-video','topazVideo','rh','blenderDirector','ecom-compose','ecom-video','lookbook','film-storyboard','film-video','storyboardMerge'].includes(node.type) && node.runStatus
         && (node.runStatus !== 'failed' || node._cascadeFailed);
@@ -12390,12 +12398,16 @@ function renderNode(node){
         };
     }
     if(node.type === 'loop') body.appendChild(renderLoopBody(node));
-    if(node.type === 'group') {
+    if(isCanvasPlatformGroup(node)) {
         const items = (node.items || []).map(id => nodes.find(n => n.id === id)).filter(Boolean);
-        const imgCount = items.filter(n => n.type === 'image').length;
+        const imgCount = items.filter(n => n.type === 'image' && mediaKindForNode(n) === 'image').length;
+        const videoCount = items.filter(n => n.type === 'image' && mediaKindForNode(n) === 'video').length;
+        const otherCount = items.filter(n => n.type === 'image' && !['image','video'].includes(mediaKindForNode(n))).length;
         const promptCount = items.filter(n => n.type === 'prompt').length;
         const parts = [];
         if(imgCount) parts.push(`${imgCount} ${tr('canvas.imageCount')}`);
+        if(videoCount) parts.push(`${videoCount} 个视频`);
+        if(otherCount) parts.push(`${otherCount} 个文件或音频`);
         if(promptCount) parts.push(`${promptCount} ${tr('canvas.promptCount')}`);
         const text = node.workflowFunctionGroup ? '影视制作功能组' : parts.length ? `${parts.join(' · ')} ${tr('canvas.grouped')}` : tr('canvas.groupEmpty');
         body.innerHTML = `<div class="text-[11px] text-gray-400">${text}</div>`;
@@ -12528,7 +12540,7 @@ function renderNode(node){
         : videoPorts.length
             ? 'video-role-port'
             : 'pose-role-port';
-    const canInput = (node.type==='group'&&Boolean(node.relightExportSourceId)) || inputPorts.length > 0 || ['generator','batchGenerator','comfy','ltxDirector','output','llm','msgen','video','linkfox-video','topazVideo','rh','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','resultCompare','angle','storyboardMerge','lookbook'].includes(node.type) || (node.type === 'loop' && (node.imageInput || node.showPrompt));
+    const canInput = isCanvasPlatformGroup(node) || inputPorts.length > 0 || ['generator','batchGenerator','comfy','ltxDirector','output','llm','msgen','video','linkfox-video','topazVideo','rh','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','resultCompare','angle','storyboardMerge','lookbook'].includes(node.type) || (node.type === 'loop' && (node.imageInput || node.showPrompt));
     const canOutput = window.CanvasFilmWorkflow?.isStep(node.type) || window.CanvasLookbookNode?.canOutput?.(node.type) || window.CanvasEcommerceNodes?.canOutput?.(node.type) || window.CanvasFilmNodes?.canOutput?.(node.type) || ['image','prompt','loop','group','promptGroup','generator','batchGenerator','comfy','ltxDirector','llm','msgen','video','linkfox-video','topazVideo','rh','blenderDirector','director3d','output','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','director3d','poseReplicate','colorFidelityFit','angle','storyboardMerge'].includes(node.type);
     if(node.type === 'linkfox-video'){
         const ports=window.CanvasLinkfoxVideo.inputPorts(node);
@@ -12549,7 +12561,7 @@ function renderNode(node){
     if(canOutput) el.insertAdjacentHTML('beforeend', `<div class="port out" title="${tr('canvas.dragConnect')}"></div>`);
     el.insertAdjacentHTML('beforeend', `<div class="resize-handle" title="${tr('canvas.resize')}"></div>`);
     const titleEl = el.querySelector('.node-title');
-    if(titleEl && node.type === 'group'){
+    if(titleEl && isCanvasPlatformGroup(node)){
         titleEl.title = '双击重命名组';
         titleEl.ondblclick = e => {
             e.preventDefault();
@@ -12561,8 +12573,8 @@ function renderNode(node){
     el.querySelector('.node-head').onmousedown = e => {
         if(e.button !== 0) return;
         if(isNodeControl(e.target)) return;
-        if(node.type === 'group' && e.target.closest('.node-title')) return;
-        if(node.type === 'group' && e.detail >= 2 && groupImageItems(node).length){
+        if(isCanvasPlatformGroup(node) && e.target.closest('.node-title')) return;
+        if(isCanvasPlatformGroup(node) && e.detail >= 2 && groupImageItems(node).length){
             e.preventDefault();
             e.stopPropagation();
             e.stopImmediatePropagation?.();
@@ -12792,6 +12804,9 @@ function normalizedMultiViewOutputWidth(node){
     return Math.round(width);
 }
 function refreshOutputNodeContent(node){
+    return CanvasPlatformGroups.refreshOutput(node);
+}
+function refreshLegacyOutputNodeContent(node){
     const el = nodesEl.querySelector(`.output-node[data-id="${CSS.escape(node.id)}"]`);
     const body = el?.querySelector('.node-body');
     const grid = body?.querySelector('.output-grid');
@@ -13136,7 +13151,7 @@ function renderLoopPrompt(node, ctx=loopContext){
 function imageRefsFromNode(node){
     if(!node) return [];
     if(node.type === 'image' && node.url && mediaKindForNode(node) === 'image') return [{url:node.url, name:node.name || 'image', role:node.role || '', kind:'image'}];
-    if(node.type === 'group'){
+    if(isCanvasPlatformGroup(node)){
         return (node.items || [])
             .map(id => nodes.find(x => x.id === id))
             .filter(x => x?.type === 'image' && x?.url && mediaKindForNode(x) === 'image')
@@ -13167,7 +13182,7 @@ function loopInputImageRefs(node, ctx=loopContext){
 function videoRefsFromNode(node){
     if(!node) return [];
     if(node.type === 'image' && node.url && mediaKindForNode(node) === 'video') return [{url:node.url, name:node.name || 'video', role:node.role || '', kind:'video'}];
-    if(node.type === 'group'){
+    if(isCanvasPlatformGroup(node)){
         return (node.items || [])
             .map(id => nodes.find(x => x.id === id))
             .filter(x => x?.type === 'image' && x?.url && mediaKindForNode(x) === 'video')
@@ -15053,7 +15068,7 @@ function llmInputImages(node){
             const last = [...n.images].reverse().map(outputUrlValue).find(url => url && !isVideoUrl(url) && !isAudioUrl(url));
             if(last) urls.push(last);
         }
-        if(n.type === 'group'){
+        if(isCanvasPlatformGroup(n)){
             (n.items || []).map(id => nodes.find(x => x.id === id)).filter(x => x?.type === 'image' && x?.url && mediaKindForNode(x) === 'image').forEach(img => urls.push(img.url));
         }
     });
@@ -15067,7 +15082,7 @@ function llmInputVideos(node){
             const last = [...n.images].reverse().map(outputUrlValue).find(url => url && isVideoUrl(url));
             if(last) urls.push(last);
         }
-        if(n.type === 'group'){
+        if(isCanvasPlatformGroup(n)){
             (n.items || []).map(id => nodes.find(x => x.id === id)).filter(x => x?.type === 'image' && x?.url && mediaKindForNode(x) === 'video').forEach(video => urls.push(video.url));
         }
     });
@@ -17196,8 +17211,8 @@ function mediaRefsFromNode(node, context={}){
         const kind = mediaKindForNode(node);
         return [{url:node.url, name:node.name || kind, role:node.role || '', kind}];
     }
-    if(node.type === 'group'){
-        return groupImageItems(node).map(item => ({...item, __index:undefined}));
+    if(isCanvasPlatformGroup(node)){
+        return CanvasPlatformGroups.media(node);
     }
     if(node.type === 'output'){
         return (node.images || []).map((item, i) => {
@@ -17217,8 +17232,10 @@ function mediaRefsFromNode(node, context={}){
     return [];
 }
 function generatorSources(gen){
+    CanvasPlatformGroups.prepare();
     const directNodes = connections.filter(c => c.to === gen.id).map(c => nodes.find(n => n.id === c.from)).filter(Boolean);
     return directNodes.map(n => {
+        if(isCanvasPlatformGroup(n)) return CanvasPlatformGroups.sources(n);
         if(n.type === 'output' && (n.images||[]).length){
             if(gen.type === 'batchGenerator') return n.images.map((item,index) => {
                 const url=outputUrlValue(item),kind=mediaKindForOutputItem(item);
@@ -17256,7 +17273,7 @@ function generatorSources(gen){
             const kind = mediaKindForNode(n);
             return {id:n.id, type:kind, label:n.name || kind, preview:n.url, refs:[{url:n.url, name:n.name || kind, role:n.role || '', kind}], prompt:''};
         }
-        if(n.type === 'group') {
+        if(isCanvasPlatformGroup(n)) {
             const items = (n.items || []).map(id => nodes.find(x => x.id === id)).filter(Boolean);
             const sources = items.filter(x => x.type === 'image' && x.url).map(img => ({
                 id:`${n.id}:${img.id}`,
@@ -17352,7 +17369,7 @@ function ensureRelightExportConnection(node,group){
 }
 function upgradeRelightExportGroupLinks(){
     let changed=false;
-    nodes.filter(n=>n.type==='group'&&n.relightExportSourceId&&!n.relightExportLinkVersion).forEach(group=>{
+    nodes.filter(n=>isCanvasPlatformGroup(n)&&n.relightExportSourceId&&!n.relightExportLinkVersion).forEach(group=>{
         const source=nodes.find(n=>n.id===group.relightExportSourceId&&n.type==='relight');
         if(!source)return;
         ensureRelightExportConnection(source,group);changed=true;
@@ -17368,8 +17385,8 @@ function exportRelightImage(node){
         const image={id:uid('img'),type:'image',x:0,y:0,url:node.outputUrl,
             name:node.outputName||'重新打光.png',natural_w:node.outputWidth||0,natural_h:node.outputHeight||0,
             relightSourceId:node.id};
-        let group=nodes.find(n=>n.type==='group'&&n.relightExportSourceId===node.id);
-        const existingGroups=nodes.filter(n=>n.type==='group');
+        let group=nodes.find(n=>isCanvasPlatformGroup(n)&&n.relightExportSourceId===node.id);
+        const existingGroups=nodes.filter(n=>isCanvasPlatformGroup(n));
         const loose=nodes.filter(n=>n.type==='image'&&n.relightSourceId===node.id
             && !existingGroups.some(g=>(g.items||[]).includes(n.id)));
         const changedIds=new Set([...(group?[group.id,...(group.items||[])]:[]),...loose.map(n=>n.id)]);
@@ -19191,7 +19208,7 @@ function stripVideoClipAssetsFromUndoHistory(assets){
         });
         if(!removedIds.size) return;
         state.nodes.forEach(node => {
-            if((node.type === 'group' || node.type === 'promptGroup') && Array.isArray(node.items)){
+            if((isCanvasPlatformGroup(node) || node.type === 'promptGroup') && Array.isArray(node.items)){
                 node.items = node.items.filter(id => !removedIds.has(id));
             }
         });
@@ -19333,7 +19350,7 @@ function clearNodeContentBeforeDelete(id){
 function deleteNodeFromButton(id, event){
     event?.preventDefault();
     event?.stopPropagation();
-    if(clearNodeContentBeforeDelete(id)) return;
+    if(!isCanvasPlatformGroup(nodes.find(n => n.id === id)) && clearNodeContentBeforeDelete(id)) return;
     deleteNode(id, event);
 }
 function deleteConnection(id, event){
@@ -20343,7 +20360,7 @@ function outputLightboxItems(out=null){
     };
     const sourceOut = out?.id ? nodes.find(n => n.id === out.id) || out : null;
     if(sourceOut){
-        if(sourceOut.type === 'group') return groupImageItems(sourceOut).map(item => normalize(item, sourceOut)).filter(Boolean);
+        if(isCanvasPlatformGroup(sourceOut)) return groupImageItems(sourceOut).map(item => normalize(item, sourceOut)).filter(Boolean);
         if(sourceOut.type === 'image' && sourceOut.url) return [normalize({url:sourceOut.url, kind:mediaKindForNode(sourceOut)}, sourceOut)].filter(Boolean);
         return (sourceOut.images || []).map(item => normalize(item, sourceOut)).filter(Boolean);
     }
@@ -21147,7 +21164,7 @@ function openOutputLightbox(url, out){
     outputResolutionText('--', meta);
     currentOutputCompareUrl = outputCompareUrlFor(url, out);
     setOutputCompareMode(false);
-    const groupDownloadItems = out?.type === 'group' ? groupImageItems(out) : [];
+    const groupDownloadItems = isCanvasPlatformGroup(out) ? groupImageItems(out) : [];
     if(outputDownloadAllBtn){
         outputDownloadAllBtn.style.display = groupDownloadItems.length > 1 ? 'flex' : 'none';
         outputDownloadAllBtn.onclick = e => {
@@ -21318,7 +21335,7 @@ function groupSelectedImages(){
     // 组节点本身不作为子项，避免产生循环嵌套；其余节点均参与边界计算和整体移动。
     const targets = [...selected]
         .map(id => nodes.find(n => n.id === id))
-        .filter(n => n && n.type !== 'group' && n.type !== 'promptGroup');
+        .filter(n => n && !isCanvasPlatformGroup(n) && n.type !== 'promptGroup');
     let group;
     pushUndo();
     if(targets.length){
@@ -21358,8 +21375,12 @@ const CANVAS_GROUP_ARRANGE_HEADER = 58;
 // 保留节点当前的阅读顺序（先按原始行、再按原始列），避免整理后内容顺序突变。
 function arrangeCanvasGroupContents(groupId, options={}){
     const gap = globalThis.CanvasArrangeSpacing?.groupGap() ?? CANVAS_GROUP_ARRANGE_GAP;
-    const group = nodes.find(node => node.id === groupId && node.type === 'group');
+    const group = nodes.find(node => node.id === groupId && isCanvasPlatformGroup(node));
     if(!group) return false;
+    if(group.platformLayoutVersion){
+        if(!options.skipUndo)pushUndo();
+        return CanvasPlatformGroups.arrange(groupId,options);
+    }
     const members = (group.items || [])
         .map(id => nodes.find(node => node.id === id))
         .filter(Boolean);
@@ -21412,7 +21433,7 @@ function arrangeSelectedCanvasGroup(groupId){
 }
 
 function renameCanvasGroup(group, titleEl){
-    if(!group || group.type !== 'group' || !titleEl || titleEl.querySelector('input')) return;
+    if(!group || !isCanvasPlatformGroup(group) || !titleEl || titleEl.querySelector('input')) return;
     const previous = String(group.title || 'Group');
     const input = document.createElement('input');
     input.type = 'text';
@@ -21788,7 +21809,7 @@ function openVideoScreenshotEditor(nodeId){
 function removeVideoFrameDerivedResults(sourceNodeId){
     const sourceId = String(sourceNodeId || '');
     if(!sourceId) return false;
-    const derivedGroups = nodes.filter(node => node?.type === 'group' && (
+    const derivedGroups = nodes.filter(node => isCanvasPlatformGroup(node) && (
         String(node.derivedOperation || '') === 'video-frame-extraction' && String(node.derivedFromNodeId || '') === sourceId
     ));
     const removeIds = new Set(derivedGroups.map(group => group.id));
@@ -21840,7 +21861,7 @@ function createVideoFrameGroupFromResult(result, sourceNode){
     return group;
 }
 function removeGroupTransformationResults(sourceGroupId, operation=''){
-    const removeGroups = nodes.filter(node => node?.type === 'group' && String(node.derivedFromGroupId || '') === String(sourceGroupId || '')
+    const removeGroups = nodes.filter(node => isCanvasPlatformGroup(node) && String(node.derivedFromGroupId || '') === String(sourceGroupId || '')
         && (!operation || String(node.derivedOperation || '') === operation));
     const removeIds = new Set(removeGroups.map(group => group.id));
     removeGroups.forEach(group => (group.items || []).forEach(id => removeIds.add(id)));
@@ -21973,7 +21994,7 @@ function createStoryboardTransformationGroup(sourceGroup, items, operation){
     return group;
 }
 async function runGroupTransformation(operation, groupId, options={}){
-    const group = nodes.find(node => node.id === groupId && node.type === 'group');
+    const group = nodes.find(node => node.id === groupId && isCanvasPlatformGroup(node));
     const frames = groupImageItems(group);
     if(!group || !frames.length || group._transformRunning) return;
     const defaults = defaultImageGenerationSelection();
@@ -22038,7 +22059,7 @@ function syncStoryboardTransformModelOptions(preferredModel=''){
     if(storyboardTransformSubmitButton) storyboardTransformSubmitButton.disabled = !providerId || !models.length;
 }
 function openStoryboardTransformPanel(operation, groupId){
-    const group = nodes.find(node => node.id === groupId && node.type === 'group');
+    const group = nodes.find(node => node.id === groupId && isCanvasPlatformGroup(node));
     const frames = groupImageItems(group);
     if(!group || !frames.length || group._transformRunning) return;
     const defaults = defaultImageGenerationSelection();
@@ -22415,7 +22436,7 @@ function renderSelectionHub(options={}){
         anchor = nodesEl.querySelector(`.image-node[data-id="${CSS.escape(node.id)}"]`);
         if(anchor) target = {kind:'node', mediaKind:node.url ? mediaKindForNode(node) : 'image', nodeId:node.id, url:node.url || '', name:node.name || outputImageName(node.url)};
     }
-    if(!target && node.type === 'group'){
+    if(!target && isCanvasPlatformGroup(node)){
         anchor = nodesEl.querySelector(`.group-node[data-id="${CSS.escape(node.id)}"]`);
         if(anchor) target = {kind:'group', nodeId:node.id, name:'GROUP'};
     }
@@ -23421,6 +23442,16 @@ function cloneNode(n, dx, dy){
 }
 function remapRelightOwnership(copies,idMap){
     copies.forEach(copy=>{
+        if(isCanvasPlatformGroup(copy)) { copy._pending=[];copy.platformPendingCount=0; }
+        if(copy.platformOwnerId){
+            const owner=idMap.get(copy.platformOwnerId);
+            if(owner) copy.platformOwnerId=owner;
+            else {delete copy.platformOwnerId;delete copy.platformMediaKey;}
+        }
+        if(Array.isArray(copy.platformMedia)) copy.platformMedia=copy.platformMedia
+            .filter(record=>idMap.has(record.id)).map(record=>({...record,id:idMap.get(record.id)}));
+        if(copy.platformIncoming) copy.platformIncoming=Object.fromEntries(Object.entries(copy.platformIncoming)
+            .filter(([id])=>idMap.has(id)).map(([id,url])=>[idMap.get(id),url]));
         // 复制整个流程时归属随节点ID迁移；单独复制导出快照/组时解除旧归属。
         for(const key of ['relightExportSourceId','relightSourceId']){
             if(!copy[key])continue;
@@ -23447,7 +23478,7 @@ function duplicateNodesForAltDrag(node, preserveConnections=false){
         const copy = cloneNode(source, 0, 0);
         idMap.set(source.id, copy.id);
         copies.push(copy);
-        if(source.type === 'group' || source.type === 'promptGroup'){
+        if(isCanvasPlatformGroup(source) || source.type === 'promptGroup'){
             copy.items = (source.items || []).map(itemId => {
                 const child = nodes.find(item => item.id === itemId);
                 const childCopy = collect(child);
@@ -23464,7 +23495,7 @@ function duplicateNodesForAltDrag(node, preserveConnections=false){
     // 组复制和多选复制必须保留集合内部连线；Shift 仍可额外复制与集合外节点相连的连线。
     const shouldCopyConnection = conn => {
         const fromInside = sourceIds.has(conn.from), toInside = sourceIds.has(conn.to);
-        return (isMultiSelection || node.type === 'group' || node.type === 'promptGroup')
+        return (isMultiSelection || isCanvasPlatformGroup(node) || node.type === 'promptGroup')
             ? (preserveConnections ? (fromInside || toInside) : (fromInside && toInside))
             : (preserveConnections && (fromInside || toInside));
     };
@@ -23487,7 +23518,7 @@ function collectClassicClipboardNode(node, collected, collectedIds){
     if(!node || collectedIds.has(node.id)) return;
     collectedIds.add(node.id);
     collected.push(node);
-    if(node.type === 'group' || node.type === 'promptGroup'){
+    if(isCanvasPlatformGroup(node) || node.type === 'promptGroup'){
         (node.items || []).map(id => canvasNodeIndex.get(id)).forEach(child => collectClassicClipboardNode(child, collected, collectedIds));
     }
 }
@@ -23546,7 +23577,7 @@ function pasteNodes(){
     const idMap = new Map();
     const copies = clipNodes.map(n => { const c = cloneNode(n, dx, dy); idMap.set(n.id, c.id); return c; });
     copies.forEach(c => {
-        if((c.type === 'group' || c.type === 'promptGroup') && c.items)
+        if((isCanvasPlatformGroup(c) || c.type === 'promptGroup') && c.items)
             c.items = c.items.map(id => idMap.get(id)).filter(Boolean);
     });
     const newConnections = clipConnections
@@ -23767,7 +23798,7 @@ function insertWorkflowIntoCanvas(imported){
         return copy;
     });
     newNodes.forEach(node => {
-        if((node.type === 'group' || node.type === 'promptGroup') && Array.isArray(node.items)){
+        if((isCanvasPlatformGroup(node) || node.type === 'promptGroup') && Array.isArray(node.items)){
             node.items = node.items.map(id => idMap.get(id) || id).filter(id => idMap.has(id) || nodes.some(n => n.id === id));
         }
     });
@@ -23820,12 +23851,12 @@ function startNodeDrag(e, node){
         }
         render();
     }
-    const isGroup = dragTarget.type === 'group' || dragTarget.type === 'promptGroup';
+    const isGroup = isCanvasPlatformGroup(dragTarget) || dragTarget.type === 'promptGroup';
     const collected = new Map();
     const collect = n => {
         if(!n || collected.has(n.id) || n.id === dragTarget.id) return;
         collected.set(n.id, {node:n, ox:n.x, oy:n.y, el:canvasNodeDomIndex.get(n.id) || null});
-        if(n.type === 'group' || n.type === 'promptGroup'){
+        if(isCanvasPlatformGroup(n) || n.type === 'promptGroup'){
             (n.items || []).map(id => canvasNodeIndex.get(id)).forEach(collect);
         }
     };
@@ -23851,7 +23882,7 @@ function startNodeDrag(e, node){
     if(textDragNodes.some(item => item.type === 'text')){
         dragNode.textHistory = beginClassicHistoryTransaction('text-move');
         // 拖入/移出组会修改组成员列表，撤销移动时一起恢复该关系。
-        const historyNodes = new Map([...textDragNodes, ...nodes.filter(item => item.type === 'group')].map(item => [item.id,item]));
+        const historyNodes = new Map([...textDragNodes, ...nodes.filter(item => isCanvasPlatformGroup(item))].map(item => [item.id,item]));
         dragNode.textBefore = [...historyNodes.values()].map(item => ({id:item.id,before:cloneClassicHistoryValue(serializableCanvasNode(item))}));
     }
     document.body.classList.add('canvas-node-drag');
@@ -23886,6 +23917,7 @@ function onNodeDrag(e){
     scheduleSelectionHubPosition();
     if(workflowTransferModal?.classList.contains('open')) updateWorkflowTransferMeta();
     scheduleMinimapNodeUpdate([dragNode.node.id, ...(dragNode.children || []).map(item => item.node.id)]);
+    CanvasPlatformGroups.live();
 }
 function startNodeResize(e, node){
     e.preventDefault();
@@ -24042,7 +24074,7 @@ function canConnect(fromId, toId, inputRole=''){
     const from = nodes.find(n => n.id === fromId);
     const to = nodes.find(n => n.id === toId);
     if(!from || !to) return false;
-    if(to.type==='group'&&to.relightExportSourceId) return from.type==='relight'&&to.relightExportSourceId===from.id&&!wouldCreateGeneratorCycle(fromId,toId);
+    if(isCanvasPlatformGroup(to)&&to.relightExportSourceId) return from.type==='relight'&&to.relightExportSourceId===from.id&&!wouldCreateGeneratorCycle(fromId,toId);
     if(to.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && (CANVAS_MEDIA_OUTPUT_TYPES.includes(from.type) || ['image','group','output','relight','autoCutout','depthMap','panorama','dwpose','angle','poseReplicate','director3d'].includes(from.type) || mediaRefsFromNode(from).some(ref=>ref.url&&mediaKindForRef(ref)==='image'));
     if(to.type==='autoCutout')return !wouldCreateGeneratorCycle(fromId,toId) && mediaRefsFromNode(from).some(ref=>ref.url&&(ref.kind||'image')==='image');
     if(from.type==='autoCutout'){
@@ -24204,8 +24236,8 @@ function endDrag(event=null){
     if(dragNode){
         const moved = [dragNode.node, ...(dragNode.children || []).map(c => c.node)].filter(Boolean);
         // 拖动 group/promptGroup 自身时不重新评估（成员跟着一起走，包含关系不变）
-        const draggedGroup = moved.some(n => n.type === 'group' || n.type === 'promptGroup');
-        if(!draggedGroup) updateGroupMembership(moved);
+        const draggedGroup = moved.some(n => isCanvasPlatformGroup(n) || n.type === 'promptGroup');
+        if(!draggedGroup) { updateGroupMembership(moved); CanvasPlatformGroups.settle(); }
         if(dragNode.textHistory){
             const changes = dragNode.textBefore.map(change => ({...change,after:cloneClassicHistoryValue(serializableCanvasNode(nodes.find(node => node.id === change.id)))}))
                 .filter(change => JSON.stringify(change.before) !== JSON.stringify(change.after));
@@ -24213,6 +24245,7 @@ function endDrag(event=null){
         }
     }
     dragNode = null;
+    CanvasPlatformGroups.badges();
     dragBoard = null;
     resizeNode = null;
     llmPaneDrag = null;
@@ -24301,7 +24334,7 @@ function canvasArrangeAtomicIds(ids){
     let changed = true;
     while(changed){
         changed = false;
-        nodes.filter(n => (n.type === 'group' || n.type === 'promptGroup') && Array.isArray(n.items)).forEach(group => {
+        nodes.filter(n => (isCanvasPlatformGroup(n) || n.type === 'promptGroup') && Array.isArray(n.items)).forEach(group => {
             (group.items || []).forEach(itemId => {
                 if(!out.has(itemId)) return;
                 out.delete(itemId);
@@ -24317,7 +24350,7 @@ function translateCanvasNodeWithMembers(node, dx, dy, seen=new Set()){
     seen.add(node.id);
     node.x = Math.round((Number(node.x) || 0) + dx);
     node.y = Math.round((Number(node.y) || 0) + dy);
-    if(node.type === 'group' || node.type === 'promptGroup'){
+    if(isCanvasPlatformGroup(node) || node.type === 'promptGroup'){
         (node.items || []).forEach(id => translateCanvasNodeWithMembers(nodes.find(n => n.id === id), dx, dy, seen));
     }
 }
@@ -24345,7 +24378,7 @@ function canvasArrangeFlowComponents(ids){
     };
     // 选中的是组成员时，连线要提升到所属组，避免同一条流被拆开。
     const scopeById = new Map();
-    nodes.filter(node => node.type === 'group' || node.type === 'promptGroup').forEach(group => {
+    nodes.filter(node => isCanvasPlatformGroup(node) || node.type === 'promptGroup').forEach(group => {
         if(!idSet.has(group.id)) return;
         scopeById.set(group.id, group.id);
         (group.items || []).forEach(itemId => { if(idSet.has(itemId)) scopeById.set(itemId, group.id); });
@@ -24446,7 +24479,7 @@ function arrangeIdsByConnections(ids){
     const startX = Number.isFinite(Number(options.originX)) ? Number(options.originX) : Math.min(...selectedNodes.map(node => rectById.get(node.id).x));
     const startY = Number.isFinite(Number(options.originY)) ? Number(options.originY) : Math.min(...selectedNodes.map(node => rectById.get(node.id).y));
     const scopeById = new Map();
-    nodes.filter(node => node.type === 'group' || node.type === 'promptGroup').forEach(group => {
+    nodes.filter(node => isCanvasPlatformGroup(node) || node.type === 'promptGroup').forEach(group => {
         if(!idSet.has(group.id)) return;
         (group.items || []).forEach(itemId => { if(idSet.has(itemId)) scopeById.set(itemId, group.id); });
     });
@@ -24582,7 +24615,7 @@ function updateGroupMembership(movedNodes){
     ];
     let changed = false;
     const handoffGroupConnections = (group, child) => {
-        if(!group || group.type !== 'group' || !['image','prompt'].includes(child?.type)) return;
+        if(!group || !isCanvasPlatformGroup(group) || !['image','prompt'].includes(child?.type)) return;
         const directTargets = connections
             .filter(c => c.from === child.id)
             .map(c => nodes.find(n => n.id === c.to))
@@ -24603,7 +24636,7 @@ function updateGroupMembership(movedNodes){
         });
     };
     pairs.forEach(({childType, groupType}) => {
-        const groups = nodes.filter(n => n.type === groupType);
+        const groups = nodes.filter(n => groupType === 'group' ? isCanvasPlatformGroup(n) : n.type === groupType);
         const children = movedNodes.filter(n => n?.type === childType);
         if(!children.length || !groups.length) return;
         children.forEach(child => {
@@ -25351,12 +25384,12 @@ function classicShortcutSelectionTarget(){
         const url = String(selectedOutputMedia.url || '');
         if(url) return {kind:'output', nodeId:node.id, url, name:outputImageName(url)};
     }
-    if(node.type === 'group') return {kind:'group', nodeId:node.id, name:node.title || 'GROUP'};
+    if(isCanvasPlatformGroup(node)) return {kind:'group', nodeId:node.id, name:node.title || 'GROUP'};
     if(node.type === 'image' && node.url) return {kind:'node', mediaKind:mediaKindForNode(node), nodeId:node.id, url:node.url, name:node.name || outputImageName(node.url)};
     return {kind:'node-only', nodeId:node.id};
 }
 function ungroupSelectedCanvasGroups(){
-    const groups = [...selected].map(id => nodes.find(node => node.id === id)).filter(node => node?.type === 'group' || node?.type === 'promptGroup');
+    const groups = [...selected].map(id => nodes.find(node => node.id === id)).filter(node => isCanvasPlatformGroup(node) || node?.type === 'promptGroup');
     if(!groups.length) return false;
     pushUndo();
     const groupIds = new Set(groups.map(group => group.id));
@@ -25441,7 +25474,7 @@ function runClassicEditorShortcutAction(actionId){
     }
     if(actionId === 'editor.downloadAll' && lightboxOpen && currentOutputLightboxOutId){
         const source = nodes.find(node => node.id === currentOutputLightboxOutId);
-        if(source?.type === 'group') downloadGroupNodeImages(source.id);
+        if(isCanvasPlatformGroup(source)) downloadGroupNodeImages(source.id);
         else if(source?.type === 'output') downloadOutputNodeImages(source.id);
         else return false;
         return true;
@@ -25669,7 +25702,7 @@ function deleteSelectedNodes(){
         if(toDelete.has(id)) return;
         toDelete.add(id);
         const n = nodes.find(x => x.id === id);
-        if(n && (n.type === 'group' || n.type === 'promptGroup')){
+        if(n && (isCanvasPlatformGroup(n) || n.type === 'promptGroup')){
             (n.items || []).forEach(collect);
         }
     };
@@ -25849,6 +25882,8 @@ window.CanvasSessionLifecycle = {
             && !nodes.some(node => node.running || node.runStatus === 'running' || node._pending?.length)
     })
 };
+
+const CanvasPlatformGroups = window.installCanvasPlatformGroups();
 
 async function initializeCanvasPage(){
     await window.PersonalPreferences?.ready;

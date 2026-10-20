@@ -1,5 +1,5 @@
 /* 平台组的可中断位移动画；模型坐标即时更新，动画仅作用于呈现层。 */
-const GroupOrderMotion = (() => {
+const CanvasGroupMotion = (() => {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const running = new Map();
     const easing = 'cubic-bezier(.22,.78,.22,1)';
@@ -23,7 +23,7 @@ const GroupOrderMotion = (() => {
             const distance = Math.hypot(old.x - target.x, old.y - target.y);
             if (distance < .6) continue;
             const blur = Math.min(1.65, distance / 110) / visualScale;
-            el.classList.add('group-order-moving');
+            el.classList.add('canvas-group-moving');
             const animation = el.animate([
                 {transform: `translate(${dx}px,${dy}px)`, filter: 'blur(0px)', offset: 0},
                 {transform: `translate(${dx * .6}px,${dy * .6}px)`, filter: `blur(${blur}px)`, offset: .24},
@@ -33,7 +33,7 @@ const GroupOrderMotion = (() => {
             animation.finished.catch(() => {}).then(() => {
                 if (running.get(el) !== animation) return;
                 running.delete(el);
-                el.classList.remove('group-order-moving');
+                el.classList.remove('canvas-group-moving');
             });
         }
     }
@@ -45,19 +45,19 @@ const GroupOrderMotion = (() => {
         const rect = el.getBoundingClientRect();
         el.style.setProperty('--grab-x', `${Math.max(0, Math.min(100, (event.clientX - rect.x) / rect.width * 100))}%`);
         el.style.setProperty('--grab-y', `${Math.max(0, Math.min(100, (event.clientY - rect.y) / rect.height * 100))}%`);
-        el.classList.add('group-order-dragging');
+        el.classList.add('canvas-group-dragging');
     }
 
     function slot(group, index) {
         const parent = group && canvasNodeDomIndex.get(group.id);
-        nodesEl.querySelectorAll('.group-order-slot').forEach(el => {
+        nodesEl.querySelectorAll('.canvas-group-slot').forEach(el => {
             if (el.parentElement !== parent) el.remove();
         });
         if (!parent) return;
-        let el = parent.querySelector('.group-order-slot');
+        let el = parent.querySelector('.canvas-group-slot');
         if (!el) {
             el = document.createElement('div');
-            el.className = 'group-order-slot';
+            el.className = 'canvas-group-slot';
             el.setAttribute('aria-hidden', 'true');
             parent.append(el);
         }

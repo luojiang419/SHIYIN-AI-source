@@ -53,9 +53,9 @@ def main():
     checks.append('画布标识不能越界访问')
     source = request('/static/js/canvas.js')[1].decode()
     html = request('/static/canvas.html')[1].decode()
-    assert 'GroupOrderLab.prepare();' in source and 'GroupOrderLab.live();' in source
+    assert 'CanvasPlatformGroups.prepare();' in source and 'CanvasPlatformGroups.live();' in source
     assert 'group-order-lab=' in html and 'group-order-lab/demo.css' in html
-    checks.append('真实画布注入与内容版本参数正确')
+    checks.append('正式画布资源与内容版本参数正确')
     report = {'passed': len(checks), 'checks': checks, 'status': info}
     output = Path(__file__).resolve().parents[2] / 'output/group-order-lab-verification/api-result.json'
     output.parent.mkdir(parents=True, exist_ok=True)

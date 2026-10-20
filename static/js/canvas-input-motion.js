@@ -1,5 +1,5 @@
 /* 独立连线输入的指针排序：保留原缩略图和连接，仅调整当前功能节点的inputs。 */
-const InputOrderMotion = (() => {
+const CanvasInputOrderMotion = (() => {
     let active = null;
     const settling = new Set();
     const key = el => el.dataset.sourceId;
@@ -56,7 +56,7 @@ const InputOrderMotion = (() => {
         if (!target || key(target) === session.id) return;
         const ids = movable.map(key), from = ids.indexOf(session.id), to = ids.indexOf(key(target));
         ids.splice(to, 0, ids.splice(from, 1)[0]);
-        const before = GroupOrderMotion.capture(items(session.list), key);
+        const before = CanvasGroupMotion.capture(items(session.list), key);
         let index = 0;
         // 来自平台组的槽位及提示词位置保持原样。
         const allowed = new Set(ids);
@@ -72,7 +72,7 @@ const InputOrderMotion = (() => {
             else if (frame) session.ghost.firstElementChild.append(frame.cloneNode(true));
             else ghostFrame?.remove();
         }
-        GroupOrderMotion.play(before, items(session.list), {key, skip: session.id});
+        CanvasGroupMotion.play(before, items(session.list), {key, skip: session.id});
     }
 
     function lift(session) {
@@ -82,11 +82,11 @@ const InputOrderMotion = (() => {
         session.transaction = beginClassicHistoryTransaction('input-reorder');
         const r = session.item.getBoundingClientRect();
         const ghost = document.createElement('div');
-        ghost.className = 'input-order-ghost';
+        ghost.className = 'canvas-input-ghost';
         ghost.setAttribute('aria-hidden', 'true');
         const card = session.item.cloneNode(true);
-        card.classList.remove('group-order-moving');
-        card.classList.add('group-order-dragging');
+        card.classList.remove('canvas-group-moving');
+        card.classList.add('canvas-group-dragging');
         card.style.width = `${session.item.offsetWidth}px`;
         card.style.height = `${session.item.offsetHeight}px`;
         card.style.transformOrigin = '0 0';
@@ -96,7 +96,7 @@ const InputOrderMotion = (() => {
         session.width = r.width; session.height = r.height; session.ghost = ghost;
         card.style.setProperty('--grab-x', `${session.grabX / r.width * 100}%`);
         card.style.setProperty('--grab-y', `${session.grabY / r.height * 100}%`);
-        session.item.classList.add('input-order-held');
+        session.item.classList.add('canvas-input-held');
         ghostAt(session, session.startX, session.startY);
         internalDrag = true;
     }
@@ -129,10 +129,10 @@ const InputOrderMotion = (() => {
         if (!session.started) return;
         const changed = JSON.stringify(session.original) !== JSON.stringify(session.node.inputs);
         if (!commit) {
-            const before = GroupOrderMotion.capture(items(session.list), key);
+            const before = CanvasGroupMotion.capture(items(session.list), key);
             session.node.inputs = session.original.slice();
             paint(session);
-            GroupOrderMotion.play(before, items(session.list), {key, skip: session.id});
+            CanvasGroupMotion.play(before, items(session.list), {key, skip: session.id});
         }
         internalDrag = false;
         if (commit && changed) {
@@ -140,13 +140,13 @@ const InputOrderMotion = (() => {
                 before: session.before, after: cloneClassicHistoryValue(serializableCanvasNode(session.node))}]});
         }
         if (changed) { scheduleSave(); saveCanvas(); }
-        const cleanup = () => { session.item.classList.remove('input-order-held'); session.ghost.remove(); };
-        if (!session.item.isConnected || GroupOrderMotion.reduced) { cleanup(); return; }
+        const cleanup = () => { session.item.classList.remove('canvas-input-held'); session.ghost.remove(); };
+        if (!session.item.isConnected || CanvasGroupMotion.reduced) { cleanup(); return; }
         const r = slotRect(session.item, session.list);
         const animation = session.ghost.animate([
             {transform: `translate(${session.x}px,${session.y}px)`, opacity: 1},
             {transform: `translate(${r.x}px,${r.y}px)`, opacity: 1},
-        ], {duration: 230, easing: GroupOrderMotion.easing, fill: 'forwards'});
+        ], {duration: 230, easing: CanvasGroupMotion.easing, fill: 'forwards'});
         settling.add(animation);
         animation.finished.catch(() => {}).then(() => { settling.delete(animation); cleanup(); });
     }
@@ -172,8 +172,8 @@ const InputOrderMotion = (() => {
             el.draggable = false;
             el.ondragstart = event => event.preventDefault();
         });
-        if (list.classList.contains('input-order-enabled')) return;
-        list.classList.add('input-order-enabled');
+        if (list.classList.contains('canvas-input-enabled')) return;
+        list.classList.add('canvas-input-enabled');
         list.addEventListener('pointerdown', event => {
             if (event.button !== 0 || event.isPrimary === false) return;
             const item = event.target.closest('.input-item');
@@ -195,7 +195,7 @@ const InputOrderMotion = (() => {
         });
     }
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
-        if (GroupOrderMotion.reduced) for (const animation of settling) animation.cancel();
+        if (CanvasGroupMotion.reduced) for (const animation of settling) animation.cancel();
     });
     return {bind};
 })();

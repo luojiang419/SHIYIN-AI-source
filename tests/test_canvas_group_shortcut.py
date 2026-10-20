@@ -23,6 +23,7 @@ def _extract_function(source: str, name: str) -> str:
 
 def test_group_shortcut_keeps_every_original_connection():
     group = _extract_function(CANVAS_JS, "groupSelectedImages")
+    platform = _extract_function((ROOT / "static/js/canvas-platform-groups.js").read_text(encoding="utf-8"), "isCanvasPlatformGroup")
     script = f"""
 const nodes = [
     {{id:'upstream', type:'image', x:0, y:0, w:240, h:160}},
@@ -45,6 +46,7 @@ const syncGeneratorInputs = () => {{}};
 const refreshGeneratorInputViews = () => {{}};
 const render = () => {{}};
 const scheduleSave = () => {{}};
+{platform}
 {group}
 const before = JSON.stringify(connections);
 groupSelectedImages();

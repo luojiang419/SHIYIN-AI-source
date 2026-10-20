@@ -165,7 +165,7 @@
         "canvas.applyOutpaint": { zh: "应用扩图", en: "Apply Expand" },
         "canvas.outpaintImage": { zh: "扩图", en: "Expand Image" },
         "canvas.outpaintHint": { zh: "拖动红框调整画布范围，最大不超过 4K 尺寸，确认后空白区域填充白色", en: "Drag the red box to extend the canvas. It is capped at 4K size, and empty areas are filled white." },
-        "canvas.applyGrid": { zh: "切分到 Output", en: "Split to Output" },
+        "canvas.applyGrid": { zh: "切分到平台组", en: "Split to group" },
         "canvas.gridHint": { zh: "按切分线分割图片，间隔会从线两侧扣除", en: "Split image along cut lines. Gap removes pixels on each side of every line." },
         "canvas.gridCustom": { zh: "自定义", en: "Custom" },
         "canvas.gridCustomTitle": { zh: "自由放置切割线", en: "Place cut lines freely" },

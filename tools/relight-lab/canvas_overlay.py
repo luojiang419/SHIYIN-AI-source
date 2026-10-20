@@ -34,15 +34,59 @@ def canvas_js():
     source = replace_once(source, 'function syncGeneratorInputs(targetIds=null){', '''function exportRelightImage(node){
     if(!nodes.includes(node)||!node.outputUrl)return;
     const transaction=beginClassicHistoryTransaction('relight-export-image');
+    let replacedNodes=[];
+    beginCanvasMutationBatch();
     try{
         const image={id:uid('img'),type:'image',x:0,y:0,url:node.outputUrl,
             name:node.outputName||'重新打光.png',natural_w:node.outputWidth||0,natural_h:node.outputHeight||0,
             relightSourceId:node.id};
-        Object.assign(image,canvasFreeNodePoint(node,image,'downstream'));
-        selected.clear();selected.add(image.id);selectedOutputMedia=null;
+        let group=nodes.find(n=>n.type==='group'&&n.relightExportSourceId===node.id);
+        const existingGroups=nodes.filter(n=>n.type==='group');
+        const loose=nodes.filter(n=>n.type==='image'&&n.relightSourceId===node.id
+            && !existingGroups.some(g=>(g.items||[]).includes(n.id)));
+        const changedIds=new Set([...(group?[group.id,...(group.items||[])]:[]),...loose.map(n=>n.id)]);
+        const beforeNodes=nodes.filter(n=>changedIds.has(n.id)).map(n=>({id:n.id,
+            before:cloneClassicHistoryValue({...serializableCanvasNode(n),
+                ...(n.type==='image'?{preserveOutputThumbnailSize:Boolean(n.preserveOutputThumbnailSize),
+                    w:n.w||nodeRect(n).w,h:n.h||nodeRect(n).h}:{})})}));
+        if(!group){
+            const sourceRect=estimatedNodeRect(node);
+            group={id:uid('grp'),type:'group',title:'重新打光 · 导出结果',
+                x:Math.round(sourceRect.x+sourceRect.w+CANVAS_NODE_LAYOUT_GAP),y:Math.round(sourceRect.y),w:368,h:402,
+                items:[],relightExportSourceId:node.id,autoArrangeInputGroup:true};
+            addNode(group);
+        }
         addNode(image);
+        group.items=[...new Set([...(group.items||[]),...loose.map(n=>n.id),image.id])]
+            .filter(id=>nodes.some(n=>n.id===id&&n.type==='image'));
+        const members=group.items.map(id=>nodes.find(n=>n.id===id));
+        members.forEach(member=>{member.w=320;member.h=320;member.preserveOutputThumbnailSize=true;});
+        group.x=Math.round(group.x);group.y=Math.round(group.y);
+        // 先更新真实DOM尺寸，再复用画布现有网格整理与组背景自适应。
+        selected.clear();selected.add(group.id);selectedOutputMedia=null;
+        refreshNodes([...group.items,group.id]);
+        arrangeCanvasGroupContents(group.id,{skipUndo:true,preserveOrder:true});
+        const excluded=new Set([group.id,...group.items]);
+        const occupied=nodes.filter(n=>!excluded.has(n.id)).map(estimatedNodeRect);
+        const bounds={x:group.x,y:group.y,w:group.w,h:group.h};
+        if(occupied.some(rect=>canvasRectsOverlap(bounds,rect))){
+            const sourceRect=estimatedNodeRect(node);
+            let point=null;
+            for(let column=0;column<24&&!point;column++){
+                for(let row=0;row<=24;row++){
+                    const candidate={x:sourceRect.x+sourceRect.w+CANVAS_NODE_LAYOUT_GAP+column*(group.w+CANVAS_NODE_LAYOUT_GAP),
+                        y:sourceRect.y+row*(group.h+CANVAS_NODE_LAYOUT_ROW_GAP),w:group.w,h:group.h};
+                    if(!occupied.some(rect=>canvasRectsOverlap(candidate,rect))){point=candidate;break;}
+                }
+            }
+            if(point)translateCanvasNodeWithMembers(group,point.x-group.x,point.y-group.y);
+        }
+        refreshNodes([...group.items,group.id]);
+        scheduleCanvasGroupAutoFit(group.id);
+        replacedNodes=beforeNodes.map(change=>({...change,
+            after:cloneClassicHistoryValue(serializableCanvasNode(nodes.find(n=>n.id===change.id)))}));
         return image;
-    }finally{commitClassicHistoryTransaction(transaction);}
+    }finally{endCanvasMutationBatch();commitClassicHistoryTransaction(transaction,{replacedNodes});}
 }
 function syncRelightOutputs(node){
     connections.filter(c=>c.from===node.id).forEach(c=>{

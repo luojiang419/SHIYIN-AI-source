@@ -28,10 +28,30 @@ def canvas_js():
     source = replace_once(source, "if(node.type === 'depthMap') body.innerHTML", "if(node.type === 'relight') body.innerHTML = window.CanvasRelightNode.bodyHtml(node);\n    if(node.type === 'depthMap') body.innerHTML")
     source = replace_once(source, "if(node.type === 'depthMap') api.bindDepthMap?.(el, node, options);", "if(node.type === 'relight') window.CanvasRelightNode.bind(el,node,{...options,getInputImage:()=>classicSpecialInputImage(node),exportImage:()=>exportRelightImage(node),onOutput:()=>{syncRelightOutputs(node);options.onOutput();}});\n    if(node.type === 'depthMap') api.bindDepthMap?.(el, node, options);")
     source = replace_once(source, "if(type === 'depthMap') return {w:520, h:560};", "if(type === 'relight') return {w:520,h:560};\n    if(type === 'depthMap') return {w:520, h:560};")
+    source = replace_once(source, 'const canInput = inputPorts.length > 0 ||', "const canInput = (node.type==='group'&&Boolean(node.relightExportSourceId)) || inputPorts.length > 0 ||")
+    source = replace_once(source, 'await openCanvas(openId);', 'await openCanvas(openId);\n        upgradeRelightExportGroupLinks();')
     source = replace_once(source, "if(!from || !to) return false;", """if(!from || !to) return false;
+    if(to.type==='group'&&to.relightExportSourceId) return from.type==='relight'&&to.relightExportSourceId===from.id&&!wouldCreateGeneratorCycle(fromId,toId);
     if(to.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && mediaRefsFromNode(from).some(ref=>ref.url&&(ref.kind||'image')==='image');
     if(from.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && (to.type==='output'||CANVAS_GENERATOR_TYPES.includes(to.type)||['relight','autoCutout','depthMap','dwpose','angle','llm','video'].includes(to.type));""")
-    source = replace_once(source, 'function syncGeneratorInputs(targetIds=null){', '''function exportRelightImage(node){
+    source = replace_once(source, 'function syncGeneratorInputs(targetIds=null){', '''function ensureRelightExportConnection(node,group){
+    group.relightExportLinkVersion=1;
+    if(connections.some(c=>c.from===node.id&&c.to===group.id))return false;
+    if(!canConnect(node.id,group.id))return false;
+    const connection={id:uid('c'),from:node.id,to:group.id};
+    connections.push(connection);indexClassicConnectionModel(connection);
+    return true;
+}
+function upgradeRelightExportGroupLinks(){
+    let changed=false;
+    nodes.filter(n=>n.type==='group'&&n.relightExportSourceId&&!n.relightExportLinkVersion).forEach(group=>{
+        const source=nodes.find(n=>n.id===group.relightExportSourceId&&n.type==='relight');
+        if(!source)return;
+        ensureRelightExportConnection(source,group);changed=true;
+    });
+    if(changed){scheduleLinksRender();scheduleSave();}
+}
+function exportRelightImage(node){
     if(!nodes.includes(node)||!node.outputUrl)return;
     const transaction=beginClassicHistoryTransaction('relight-export-image');
     let replacedNodes=[];
@@ -56,6 +76,7 @@ def canvas_js():
                 items:[],relightExportSourceId:node.id,autoArrangeInputGroup:true};
             addNode(group);
         }
+        ensureRelightExportConnection(node,group);
         addNode(image);
         group.items=[...new Set([...(group.items||[]),...loose.map(n=>n.id),image.id])]
             .filter(id=>nodes.some(n=>n.id===id&&n.type==='image'));

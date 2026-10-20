@@ -28,7 +28,97 @@ let apiBackupMode = 'backup';
 let apiBackupReady = false;
 let apiBackupBusy = false;
 let apiEditRevision = 0;
+let apiModelDiscoveryTimer = null;
+let apiModelDiscoveryGeneration = 0;
+let apiModelKeyRevision = 0;
+let apiModelDiscoveryPromise = null;
+let apiApplyingDiscoveredProtocol = false;
+let apiModelDiscovery = {status:'idle',groups:{},signature:''};
 const apiById = id => document.getElementById(id);
+
+function apiDiscoveryScope(){ return settingsContent.dataset.modelScope || apiEditorCategory || 'all'; }
+function apiDiscoveryRequest(){
+    const item=provider();
+    if(!apiEditorOpen || !item || item.is_virtual)return null;
+    const protocol=protocolInput?.value || item.protocol || 'openai';
+    const localCli=['jimeng','codex','kling-cli'].includes(protocol);
+    const key=currentProviderApiKey(item);
+    if((!baseInput.value.trim() && !localCli) || (!key && !item.has_key && !item.has_wallet_key && !localCli))return null;
+    const base=isVisionProviderId(item.id)?normalizeOpenAiCompatibleBaseUrl(baseInput.value || LOCAL_VISION_DEFAULT_BASE_URL)
+        :normalizeApiBaseUrl(baseInput.value,item.id==='minimax-h3'||protocol==='minimax-h3'?'http':'');
+    const scope=apiDiscoveryScope();
+    return {id:item.id,scope,signature:JSON.stringify([item.id,base,protocol,scope,apiModelKeyRevision]),
+        payload:{base_url:base,api_key:key,provider_id:item.id,protocol,
+            image_request_mode:imageRequestModeInput?.value || item.image_request_mode || 'openai',model_type:scope==='all'?'':scope}};
+}
+function resetApiModelDiscovery(){
+    clearTimeout(apiModelDiscoveryTimer);apiModelDiscoveryGeneration++;
+    apiModelDiscoveryPromise=null;apiModelDiscovery={status:'idle',groups:{},signature:''};
+    lastFetchedAll=[];lastFetchedSuggestion=null;
+    const button=apiById('openPickerBtn');if(button){button.disabled=true;button.style.opacity='.55';}
+}
+function scheduleApiModelDiscovery(delay=200){
+    clearTimeout(apiModelDiscoveryTimer);
+    apiModelDiscoveryTimer=setTimeout(()=>{void discoverApiModels();},delay);
+}
+function showAvailableApiModels(data, expectedId=selectedId, signature=''){
+    if(!apiEditorOpen || selectedId!==expectedId)return;
+    const scope=apiDiscoveryScope(), groups={};
+    for(const kind of ['image','video','chat'])groups[kind]=(scope==='all'||scope===kind)?unique(data[`${kind}_models`]||[]):[];
+    lastFetchedAll=unique(Object.values(groups).flat());
+    lastFetchedSuggestion=Object.fromEntries(Object.entries(groups).map(([kind,models])=>[kind,new Set(models)]));
+    apiModelDiscovery={status:lastFetchedAll.length?'ready':'empty',groups,signature:signature || apiDiscoveryRequest()?.signature || '',
+        message:data.manual_model_required?data.message:''};
+    const button=apiById('openPickerBtn');if(button){button.disabled=!lastFetchedAll.length;button.style.opacity=lastFetchedAll.length?'1':'.55';}
+    renderAvailableApiModels();
+}
+async function discoverApiModels(force=false){
+    clearTimeout(apiModelDiscoveryTimer);
+    if(document.activeElement===baseInput)return false;
+    let request;
+    try{request=apiDiscoveryRequest();}
+    catch(error){apiModelDiscovery={status:'error',groups:{},message:error.message,signature:''};renderAvailableApiModels();return false;}
+    if(!request)return false;
+    if(!force && request.signature===apiModelDiscovery.signature)return apiModelDiscoveryPromise || apiModelDiscovery.status==='ready';
+    const generation=++apiModelDiscoveryGeneration;
+    apiModelDiscovery={status:'loading',groups:{},signature:request.signature};renderAvailableApiModels();
+    const current=()=>{
+        try{return generation===apiModelDiscoveryGeneration && request.signature===apiDiscoveryRequest()?.signature;}
+        catch(error){return false;}
+    };
+    const operation=(async()=>{
+        try{
+            const data=await apiRequest('/api/providers/fetch-models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request.payload)});
+            if(!current())return false;
+            apiApplyingDiscoveredProtocol=true;
+            try{
+                if(data.protocol)applyDetectedProtocol(data.protocol);
+                if(data.image_request_mode)applyDetectedImageRequestMode(data.image_request_mode);
+            }finally{apiApplyingDiscoveredProtocol=false;}
+            showAvailableApiModels(data,request.id);
+            apiById('apiAvailableModels')?.scrollIntoView({block:'center',behavior:'auto'});
+            return apiModelDiscovery.status==='ready';
+        }catch(error){
+            if(current()){apiModelDiscovery={status:'error',groups:{},message:error.message,signature:request.signature};renderAvailableApiModels();}
+            return false;
+        }finally{if(generation===apiModelDiscoveryGeneration)apiModelDiscoveryPromise=null;}
+    })();
+    apiModelDiscoveryPromise=operation;return operation;
+}
+function renderAvailableApiModels(){
+    const panel=apiById('apiAvailableModels');if(!panel)return;
+    const state=apiModelDiscovery, item=provider(), scope=apiDiscoveryScope();
+    panel.hidden=!apiEditorOpen || item?.is_virtual || state.status==='idle';
+    if(panel.hidden)return;
+    const label={image:'图片',video:'视频',chat:'AI 助手'};
+    const title=scope==='all'?'选择可用模型':`选择${label[scope]}模型`;
+    if(state.status!=='ready'){
+        const message=state.status==='loading'?'正在自动读取可选模型…':state.message || `该地址没有返回${scope==='all'?'可用':label[scope]}模型，可在下方手动添加。`;
+        panel.innerHTML=`<div class="api-discovery-heading"><strong>${title}</strong></div><div class="api-discovery-message" role="status">${escapeHtml(message)}</div>${state.status==='loading'?'':'<button type="button" class="ghost-btn" data-api-discovery-retry>重新读取</button>'}`;
+        return;
+    }
+    panel.innerHTML=`<div class="api-discovery-heading"><strong>${title}</strong><span>勾选即应用</span></div><input type="search" class="api-discovery-search" placeholder="搜索模型" aria-label="搜索可选模型" data-api-discovery-search><div class="api-discovery-list">${Object.entries(state.groups).filter(([,models])=>models.length).map(([kind,models])=>`<div class="api-discovery-group"><div class="api-discovery-kind">${label[kind]}</div>${models.map(model=>`<label class="api-discovery-model"><input type="checkbox" data-api-discovery-kind="${kind}" value="${escapeAttr(model)}" ${(item[`${kind}_models`]||[]).includes(model)?'checked':''}><span title="${escapeAttr(model)}">${escapeHtml(model)}</span></label>`).join('')}</div>`).join('')}</div>`;
+}
 const apiOriginalRenderEditor = renderEditor;
 const apiOriginalSyncEditor = syncEditor;
 const apiOriginalRecommend = openRecommendApi;
@@ -36,7 +126,9 @@ const apiOriginalScheduleSave = scheduleProviderAutoSave;
 const apiOriginalRecommendedSave = saveRecommendedApi;
 saveRecommendedApi = async function(index){
     apiEditorOpen=true;
-    return apiOriginalRecommendedSave(index);
+    apiEditorCategory=apiCategory;resetApiModelDiscovery();
+    const result=await apiOriginalRecommendedSave(index);
+    scheduleApiModelDiscovery();return result;
 };
 
 function apiCapabilities(item){
@@ -84,10 +176,9 @@ renderEditor = function(){
     Object.keys(item).forEach(key=>delete item[key]);
     Object.assign(item,original);
     settingsContent.dataset.modelScope = apiEditorCategory;
-    if(apiEditorCategory !== 'all'){
-        apiById('modelsDesc').textContent = `拉取并选择${{image:'图片',video:'视频',chat:'AI 助手'}[apiEditorCategory]}模型。`;
-    }
+    apiById('modelsDesc').textContent = `填写地址与 Key 后自动读取${{image:'图片',video:'视频',chat:'AI 助手',all:'可用'}[apiEditorCategory]}模型，勾选即应用。`;
     renderProviderList();
+    renderAvailableApiModels();
 };
 syncEditor = function(){
     if(!apiEditorOpen)return;
@@ -105,11 +196,14 @@ selectProvider = function(id){
     clearTimeout(apiCardClickTimer);
     selectedId=id; apiEditorOpen=true; recommendInlineOpen=false;
     apiEditorCategory=apiCategory;
+    resetApiModelDiscovery();
     document.body.classList.add('api-editor-open');
     settingsContent.setAttribute('role','dialog');settingsContent.setAttribute('aria-modal','true');
     settingsContent.setAttribute('aria-label','编辑 API 配置');
     syncRecommendView();renderEditor();settingsContent.scrollTop=0;
     nameInput?.focus();
+    const item=provider();
+    if(apiNewProviderId || !(apiEditorCategory==='all'?apiCapabilities(item).length:item[`${apiEditorCategory}_models`]?.length))scheduleApiModelDiscovery();
 };
 addProvider = function(){
     let id='custom-api', index=2;
@@ -125,15 +219,23 @@ async function closeProviderEditor(){
         providers=providers.filter(item=>item.id!==apiNewProviderId);apiNewProviderId='';apiPageDirty=false;
     } else if(apiEditorOpen && apiPageDirty){if(!await saveProviders({render:false}))return;}
     apiEditorOpen=false;document.body.classList.remove('api-editor-open');renderProviderList();
+    resetApiModelDiscovery();
     apiPageSession?.checkpoint();
 }
 async function saveProviderEditor(){
     clearTimeout(providerAutoSaveTimer);providerAutoSaveTimer=null;
+    const scope=apiDiscoveryScope(), item=provider();
+    const selected=scope==='all'?apiCapabilities(item).length:item?.[`${scope}_models`]?.length;
+    if(apiNewProviderId && !selected && await discoverApiModels()){
+        setStatus('请先勾选要使用的模型，再保存配置');
+        apiById('apiAvailableModels')?.scrollIntoView({block:'center',behavior:'auto'});return;
+    }
     apiExplicitSave=true;
     try{
         if(provider()?.id===LINKFOX_PROVIDER_ID){if(!await saveLinkfoxConfig())return;}
         else if(!await saveProviders({render:false}))return;
         apiNewProviderId='';apiEditorOpen=false;document.body.classList.remove('api-editor-open');renderProviderList();
+        resetApiModelDiscovery();
     } finally {apiExplicitSave=false;}
 }
 deleteProvider = async function(){
@@ -176,6 +278,29 @@ persistProviders=async function(){
         apiNewProviderId='';apiPageDirty=revision!==apiEditRevision;apiPageSession?.checkpoint();renderProviderList();setStatus(apiPageDirty?'正在保存后续修改…':'配置已保存');broadcastStudioApiChange();return true;
     }catch(error){setStatus(`保存失败：${error.message}`);return false;}
 };
+document.addEventListener('DOMContentLoaded',()=>{
+    baseInput?.addEventListener('input',()=>{resetApiModelDiscovery();renderAvailableApiModels();});
+    baseInput?.addEventListener('blur',()=>scheduleApiModelDiscovery());
+    keyInput?.addEventListener('input',()=>{apiModelKeyRevision++;resetApiModelDiscovery();renderAvailableApiModels();scheduleApiModelDiscovery(700);});
+    keyInput?.addEventListener('change',()=>scheduleApiModelDiscovery());
+    protocolInput?.addEventListener('change',()=>{if(apiApplyingDiscoveredProtocol)return;resetApiModelDiscovery();renderAvailableApiModels();scheduleApiModelDiscovery();});
+    apiById('apiAvailableModels')?.addEventListener('change',event=>{
+        const input=event.target.closest('[data-api-discovery-kind]');if(!input)return;
+        const item=provider(), kind=input.dataset.apiDiscoveryKind, scope=apiDiscoveryScope();
+        if(!apiEditorOpen || !item || (scope!=='all' && kind!==scope))return;
+        const models=new Set(item[`${kind}_models`]||[]);
+        if(input.checked)models.add(input.value);else models.delete(input.value);
+        item[`${kind}_models`]=[...models];renderModels(kind);scheduleProviderAutoSave(0);
+    });
+    apiById('apiAvailableModels')?.addEventListener('input',event=>{
+        if(!event.target.matches('[data-api-discovery-search]'))return;
+        const filter=event.target.value.toLowerCase();
+        apiById('apiAvailableModels').querySelectorAll('.api-discovery-model').forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(filter);});
+    });
+    apiById('apiAvailableModels')?.addEventListener('click',event=>{
+        if(event.target.closest('[data-api-discovery-retry]'))void discoverApiModels(true);
+    });
+});
 const apiOriginalDrop=handleProviderDrop;
 handleProviderDrop=async function(event,id){
     if(apiCategory!=='all')return;

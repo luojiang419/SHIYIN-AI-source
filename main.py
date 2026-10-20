@@ -17131,6 +17131,7 @@ class TestConnectionPayload(BaseModel):
     provider_id: str = ""
     protocol: str = "openai"
     image_request_mode: str = "openai"
+    model_type: str = ""
 
 def protocol_from_payload(payload):
     provider_id = str(getattr(payload, "provider_id", "") or "").strip().lower()
@@ -17399,6 +17400,28 @@ def classify_upstream_model(mid):
         return "image"
     return "chat"
 
+
+def filter_model_listing(data, model_type=""):
+    scope = str(model_type or "").strip().lower()
+    if scope in {"", "all"}:
+        return data
+    if scope not in {"image", "video", "chat"}:
+        raise HTTPException(status_code=400, detail="模型类型仅支持图片、视频或 AI 助手")
+    result = dict(data)
+    models = model_list_from_values(result.get(f"{scope}_models") or [])
+    for kind in ("image", "video", "chat"):
+        result[f"{kind}_models"] = models if kind == scope else []
+    result.update(all=models, total=len(models), model_count=len(models), model_type=scope)
+    return result
+
+
+def workbench_models_params(api_key, model_type=""):
+    # 工作台显式支持 type；通用兼容平台不附加未知查询参数。
+    scope = str(model_type or "").lower()
+    if scope in {"image", "video"} and strip_auth_scheme(api_key, "Bearer").startswith("sk-shiying-"):
+        return {"type": scope}
+    return {}
+
 def parse_upstream_models(raw, protocol="openai"):
     items = raw.get("data") if isinstance(raw, dict) else None
     if not items and isinstance(raw, dict):
@@ -17447,8 +17470,7 @@ def apply_agnes_model_defaults(base_url, grouped, ids):
     grouped["video"] = sorted(set(grouped.get("video") or []))
     return grouped, ids
 
-@app.post("/api/providers/test-connection")
-async def test_provider_connection(payload: TestConnectionPayload):
+async def _test_provider_connection(payload: TestConnectionPayload):
     """测试请求地址是否可用：调上游 /v1/models。验证通过时同时把模型清单按类别返回，避免再调一次拉取接口。"""
     protocol = protocol_from_payload(payload)
     if protocol == "codex":
@@ -17525,7 +17547,8 @@ async def test_provider_connection(payload: TestConnectionPayload):
     url = upstream_models_url(base_url, protocol)
     try:
         async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.get(url, headers=upstream_model_headers(api_key, protocol))
+            query = workbench_models_params(api_key, payload.model_type)
+            resp = await client.get(url, headers=upstream_model_headers(api_key, protocol), **({"params": query} if query else {}))
             if resp.status_code in (301, 302, 303, 307, 308):
                 location = resp.headers.get("Location") or resp.headers.get("location") or ""
                 suffix = f"：{location}" if location else ""
@@ -17574,6 +17597,12 @@ async def test_provider_connection(payload: TestConnectionPayload):
             except Exception:
                 pass
         return {"ok": False, "status": 0, "message": str(e)[:300]}
+
+@app.post("/api/providers/test-connection")
+async def test_provider_connection(payload: TestConnectionPayload):
+    filter_model_listing({}, payload.model_type)
+    return filter_model_listing(await _test_provider_connection(payload), payload.model_type)
+
 
 @app.post("/api/providers/probe-async")
 async def probe_async_endpoint(payload: TestConnectionPayload):
@@ -17754,7 +17783,7 @@ async def probe_async_endpoint(payload: TestConnectionPayload):
     except httpx.HTTPError as e:
         raise HTTPException(status_code=502, detail=str(e)[:300])
 
-async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str = "openai", image_request_mode: str = "openai"):
+async def _fetch_models_from_upstream(base_url: str, api_key: str, protocol: str = "openai", image_request_mode: str = "openai", model_type: str = ""):
     """从上游模型列表端点拉取模型，并按名称做轻量分类。"""
     protocol = protocol if protocol in SUPPORTED_PROVIDER_PROTOCOLS else "openai"
     if protocol == "codex":
@@ -17839,7 +17868,8 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
     url = upstream_models_url(base_url, protocol)
     try:
         async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.get(url, headers=upstream_model_headers(api_key, protocol))
+            query = workbench_models_params(api_key, model_type)
+            resp = await client.get(url, headers=upstream_model_headers(api_key, protocol), **({"params": query} if query else {}))
             endpoint_label = "/v1beta/models" if protocol == "gemini" else "/api/v3/models" if protocol == "volcengine" else "/openapi/v2/models" if protocol == "runninghub" else "/v1/models"
             if resp.status_code in (301, 302, 303, 307, 308):
                 location = resp.headers.get("Location") or resp.headers.get("location") or ""
@@ -17932,12 +17962,18 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
         "image_request_mode": detect_image_request_mode(base_url, ids) or normalize_image_request_mode(image_request_mode),
     }
 
+async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str = "openai", image_request_mode: str = "openai", model_type: str = ""):
+    filter_model_listing({}, model_type)  # 请求前校验用途，避免无效类型触发上游访问。
+    data = await _fetch_models_from_upstream(base_url, api_key, protocol, image_request_mode, model_type)
+    return filter_model_listing(data, model_type)
+
+
 @app.post("/api/providers/fetch-models")
 async def fetch_upstream_models_from_payload(payload: TestConnectionPayload):
     """按页面当前表单值拉取模型，支持新增平台未保存时直接使用临时 Base URL / Key。"""
     protocol = protocol_from_payload(payload)
     api_key = api_key_from_payload(payload, protocol)
-    return await fetch_models_from_upstream(payload.base_url, api_key, protocol, payload.image_request_mode)
+    return await fetch_models_from_upstream(payload.base_url, api_key, protocol, payload.image_request_mode, **({"model_type": payload.model_type} if payload.model_type else {}))
 
 @app.get("/api/providers/{provider_id}/fetch-models")
 async def fetch_upstream_models(provider_id: str):

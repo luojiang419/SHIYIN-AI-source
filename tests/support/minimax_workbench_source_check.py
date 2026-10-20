@@ -75,6 +75,10 @@ with tempfile.TemporaryDirectory(prefix='minimax-api-fixture-') as directory:
             models = await main.fetch_models_from_upstream(provider['base_url'], key)
             assert models['image_models'] == [workflow.MODEL]
             assert models['video_models'] == ['minimax-h3'] and not models['chat_models']
+            for kind, expected in [('image', [workflow.MODEL]), ('video', ['minimax-h3']), ('chat', [])]:
+                scoped = await main.fetch_models_from_upstream(provider['base_url'], key, model_type=kind)
+                assert scoped['all'] == expected
+                assert all(not scoped[f'{other}_models'] for other in ['image','video','chat'] if other != kind)
             for suffix in ['/v1','/qwen/v1']:
                 provider['base_url'] = 'http://node:7860' + suffix
                 result, _ = await main.generate_ai_image('红色陶瓷杯', '512x512', 'high', workflow.MODEL, provider_id=provider['id'])
@@ -95,7 +99,7 @@ with tempfile.TemporaryDirectory(prefix='minimax-api-fixture-') as directory:
                 for path in ['/v1/models','/api/jobs/video-fixture','/api/jobs/video-fixture/download']:
                     invalid = await client.get('http://node:7860'+path, headers={'Authorization':'Bearer invalid-fixture'})
                     assert invalid.status_code == 401, (path,invalid.status_code)
-        return {'passed':True,'realSourceRoutes':True,'modelTypes':['image','video'],'imageEndpoints':['/v1','/qwen/v1'],'h3SubmitPollAuthenticatedDownload':True,'invalidKeyRejected':True,'imageEdit':True,'gpuInvoked':False}
+        return {'passed':True,'realSourceRoutes':True,'modelTypes':['image','video'],'scopedModelReads':True,'imageEndpoints':['/v1','/qwen/v1'],'h3SubmitPollAuthenticatedDownload':True,'invalidKeyRejected':True,'imageEdit':True,'gpuInvoked':False}
     try:
         report = asyncio.run(run())
         (ROOT / '.codex-tmp').mkdir(exist_ok=True)

@@ -3060,6 +3060,8 @@ async function probeAsync(){
 }
 
 async function testConnection(){
+    if(typeof apiModelDiscoveryTimer!=='undefined')clearTimeout(apiModelDiscoveryTimer);
+    const discoveryRevision=typeof apiModelDiscoveryGeneration==='number'?apiModelDiscoveryGeneration:null;
     const item = provider();
     if(!item) return;
     const btn = document.getElementById('testUrlBtn');
@@ -3081,12 +3083,14 @@ async function testConnection(){
                 api_key: apiKey,
                 provider_id: runninghubContext ? 'runninghub' : item.id,
                 protocol: runninghubContext ? 'runninghub' : (protocolInput?.value || 'openai'),
-                image_request_mode: imageRequestModeInput?.value || item.image_request_mode || 'openai'
+                image_request_mode: imageRequestModeInput?.value || item.image_request_mode || 'openai',
+                model_type: settingsContent.dataset.modelScope === 'all' ? '' : (settingsContent.dataset.modelScope || '')
             })
         }).then(async r => {
             if(!r.ok) throw new Error((await r.json()).detail || (tr('api.urlInvalid') || '验证失败'));
             return r.json();
         });
+        if(provider() !== item || (discoveryRevision!==null && discoveryRevision!==apiModelDiscoveryGeneration))return;
         if(data.ok){
             const detectedProtocol = String(data.protocol || '').toLowerCase();
             if(detectedProtocol && detectedProtocol !== String(protocolInput?.value || '').toLowerCase()){
@@ -3119,6 +3123,10 @@ async function testConnection(){
                 : imageModeNote;
             const modelSummary = data.manual_model_required ? '模型列表不可用，可手动填写模型' : `找到 ${data.model_count || 0} 个模型`;
             showVerifyResult(`<span style="color:#15803d;font-size:11px;font-weight:800">✓ 地址验证通过 · ${modelSummary}${runninghubNote}</span>${volcengineNote}${jimengNote}${codexNote}${responsesNote}`);
+            if(typeof showAvailableApiModels==='function'){
+                showAvailableApiModels(data,item.id);
+                document.getElementById('apiAvailableModels')?.scrollIntoView({block:'center',behavior:'auto'});
+            }
         } else {
             showVerifyResult(`
                 <div style="font-size:11px;font-weight:800;color:#b45309">⚠ 地址验证未通过 (HTTP ${data.status})</div>
@@ -3134,6 +3142,8 @@ let lastFetchedAll = [];          // 全部模型 id 列表
 let lastFetchedSuggestion = null; // 后端自动分类建议
 
 async function fetchModels(){
+    if(typeof apiModelDiscoveryTimer!=='undefined')clearTimeout(apiModelDiscoveryTimer);
+    const discoveryRevision=typeof apiModelDiscoveryGeneration==='number'?apiModelDiscoveryGeneration:null;
     const item = provider();
     if(!item) return;
     try { syncEditor(); }
@@ -3156,12 +3166,14 @@ async function fetchModels(){
                 api_key:apiKey,
                 provider_id:runninghubContext ? 'runninghub' : item.id,
                 protocol:runninghubContext ? 'runninghub' : (protocolInput?.value || 'openai'),
-                image_request_mode:imageRequestModeInput?.value || item.image_request_mode || 'openai'
+                image_request_mode:imageRequestModeInput?.value || item.image_request_mode || 'openai',
+                model_type:settingsContent.dataset.modelScope === 'all' ? '' : (settingsContent.dataset.modelScope || '')
             })
         }).then(async r => {
             if(!r.ok) throw new Error((await r.json()).detail || (tr('api.urlInvalid') || '拉取失败'));
             return r.json();
         });
+        if(provider() !== item || (discoveryRevision!==null && discoveryRevision!==apiModelDiscoveryGeneration))return;
         lastFetchedAll = data.all || [];
         lastFetchedSuggestion = {
             image: new Set(data.image_models || []),
@@ -3181,12 +3193,14 @@ async function fetchModels(){
             ? ` · RunningHub OpenAPI${runninghubModelSourceNote(data)}`
             : (detectedProtocol === 'volcengine' || isVolcengineProvider(item)) ? ' · 已识别方舟协议，火山聊天建议改填 ep-... 接入点' : '';
         const imageModeExtra = normalizeImageRequestMode(imageRequestModeInput?.value || item.image_request_mode) === 'openai-json' ? ' · 图片接口已设为 OpenAI JSON' : '';
+        if(typeof showAvailableApiModels==='function')showAvailableApiModels(data,item.id);
         if(data.manual_model_required && !hasFetchedModels){
             setStatus(data.message || '该 Responses API 未提供模型列表，请在聊天模型中手动添加模型名称');
             return;
         }
-        setStatus(`已拉取 ${data.total || 0} 个模型 · 点「选择模型」勾选要导入的${extra}${imageModeExtra}`);
-        openModelPicker();
+        setStatus(`已列出 ${lastFetchedAll.length} 个可选模型，可直接勾选${extra}${imageModeExtra}`);
+        if(typeof showAvailableApiModels==='function')document.getElementById('apiAvailableModels')?.scrollIntoView({block:'center',behavior:'auto'});
+        else openModelPicker();
     } catch(e){
         alert('拉取失败：' + (e.message || e));
         setStatus('拉取失败');

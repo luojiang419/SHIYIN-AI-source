@@ -51,6 +51,18 @@ body.api-cards-page #settingsContent .model-grid {display:grid!important;grid-te
 #modelPickerOverlay[data-model-scope="chat"] :is([data-cat="image"],[data-cat="video"],#sumImage,#sumVideo) {display:none!important;}
 .api-editor-footer {position:sticky;bottom:-18px;margin-top:auto;display:flex;gap:15px;align-items:center;justify-content:space-between;background:var(--panel);padding:18px 0;border-top:1px solid var(--line);z-index:3;flex-shrink:0;}
 .api-editor-footer>span {font-size:12px;color:var(--muted);}
+.api-available-models {flex-shrink:0;padding:16px;border:1px solid var(--line-strong);border-radius:12px;background:var(--soft);color:var(--text);scroll-margin:100px;}
+.api-available-models[hidden],.api-discovery-model[hidden] {display:none!important;}
+.api-discovery-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-size:14px;}
+.api-discovery-heading>span,.api-discovery-message {color:var(--muted);font-size:12px;line-height:1.7;}
+.api-discovery-message {overflow-wrap:anywhere;}
+.api-discovery-search {width:100%;padding:10px 12px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--text);font:inherit;font-size:12px;margin-bottom:8px;}
+.api-discovery-list {max-height:300px;overflow:auto;overscroll-behavior:contain;}
+.api-discovery-kind {padding:9px 4px 5px;color:var(--muted);font-size:11px;}
+.api-discovery-model {display:flex;align-items:center;gap:10px;min-height:38px;padding:8px;border-radius:7px;cursor:pointer;}
+.api-discovery-model:hover,.api-discovery-model:has(input:checked) {background:var(--panel);}
+.api-discovery-model input {flex:0 0 auto;width:16px;height:16px;accent-color:var(--text);}
+.api-discovery-model span {min-width:0;overflow-wrap:anywhere;font-size:12px;color:var(--text);}
 .api-backup-overlay {position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:150;display:flex;align-items:center;justify-content:center;padding:24px;}
 .api-backup-overlay[hidden],[hidden]#apiBackupPreview,[hidden]#apiBackupPreviewBtn,[hidden]#apiBackupExportFields,[hidden]#apiBackupImportFields {display:none!important;}
 .api-backup-dialog {width:min(640px,94vw);max-height:92vh;overflow:auto;border:1px solid var(--line-strong);border-radius:18px;background:var(--panel);padding:26px;color:var(--text);}

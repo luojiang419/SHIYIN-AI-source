@@ -4433,6 +4433,9 @@
 
     function renderCandidateRail(){
         if(!el.candidateList) return;
+        if(el.clearAbnormalCandidates && !el.clearAbnormalCandidates.disabled) {
+            el.clearAbnormalCandidates.textContent = localizedFallback('ecommerce.clearAbnormal','清理异常','Clear invalid');
+        }
         const scrollTop = el.candidateList.scrollTop;
         const items = candidateRailItems();
         const visibleItems = items.slice(0, Math.max(ECOMMERCE_CANDIDATE_INITIAL_LIMIT, state.candidateVisibleCount));
@@ -4678,7 +4681,7 @@
         }
     }
 
-    function removeTaskLocally(taskId){
+    function removeTaskLocally(taskId, options={}){
         const id = String(taskId || '');
         if(!id) return;
         state.tasksById.delete(id);
@@ -4693,6 +4696,7 @@
             const workspace = activeWorkspace();
             workspace.currentTask = null;
             workspace.taskId = '';
+            if(options.deferRender) return;
             const fallback = state.tasks.find(task => task.operation === state.operation && taskMatchesWorkspace(task) && task.status === 'succeeded' && (task.result?.images || []).length);
             if(fallback) renderTaskResult(fallback);
             else {
@@ -4701,6 +4705,7 @@
                 renderCandidateRail();
             }
         } else {
+            if(options.deferRender) return;
             renderCandidateRail();
         }
         renderTaskList();
@@ -4712,8 +4717,10 @@
         if(button?.disabled || state.operation !== 'universal' || IS_FREE_CREATION) return;
         const ids = state.tasks.filter(task => task.operation === 'universal' && taskMatchesWorkspace(task)).map(taskIdOf);
         button.disabled = true;
-        button.textContent = t('ecommerce.clearingAbnormal');
-        const valid = pageSession?.guard() || (() => true);
+        button.textContent = localizedFallback('ecommerce.clearingAbnormal','正在清理…','Clearing…');
+        // 删除结果与账号绑定，不因等待期间的缩放、滚动或表单编辑而失效。
+        const accountId = window.StudioPageState?.accountId || '';
+        const valid = () => (window.StudioPageState?.accountId || '') === accountId;
         try {
             const response = await fetchJsonWithTimeout('/api/ecommerce/tasks/cleanup-abnormal', {
                 method:'POST',
@@ -4722,18 +4729,22 @@
             }, 30000);
             if(!valid()) return;
             (response.tasks || []).forEach(storeTask);
-            (response.removed_ids || []).forEach(removeTaskLocally);
-            const current = state.tasksById.get(taskIdOf(state.currentTask));
+            (response.removed_ids || []).forEach(id => removeTaskLocally(id, {deferRender:true}));
+            const current = state.tasksById.get(taskIdOf(state.currentTask))
+                || state.tasks.find(task => task.operation === state.operation && taskMatchesWorkspace(task) && task.status === 'succeeded' && task.result?.images?.length);
             if(current) renderTaskResult(current);
-            else renderCandidateRail();
+            else { sessionStorage.removeItem(CURRENT_TASK_KEY); hideResult(); renderCandidateRail(); }
             renderTaskList();
             persistSettings();
-            showToast(t(response.cleaned_count ? 'ecommerce.abnormalCleared' : 'ecommerce.noAbnormalCandidates', {count:response.cleaned_count}));
+            const message = response.cleaned_count
+                ? localizedFallback('ecommerce.abnormalCleared','已清理 {count} 项异常缩略图','Cleared {count} invalid thumbnails')
+                : localizedFallback('ecommerce.noAbnormalCandidates','没有需要清理的异常缩略图','No invalid thumbnails to clear');
+            showToast(message.replaceAll('{count}', String(response.cleaned_count || 0)));
         } catch(error) {
             if(valid()) showToast(error.message, true);
         } finally {
             button.disabled = false;
-            button.textContent = t('ecommerce.clearAbnormal');
+            button.textContent = localizedFallback('ecommerce.clearAbnormal','清理异常','Clear invalid');
         }
     }
 

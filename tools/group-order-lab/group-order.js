@@ -198,7 +198,10 @@ function groupOrderPreserveInputImages(renderList) {
         list?.querySelectorAll('img[data-preview-src]').forEach(img => previous.append(img));
         const result = renderList(list, ...args);
         reuseCanvasNodeImages(previous, list);
-        if (list) GroupOrderMotion.play(before, list.querySelectorAll('.input-item'), {key: el => el.dataset.sourceId});
+        if (list) {
+            GroupOrderMotion.play(before, list.querySelectorAll('.input-item'), {key: el => el.dataset.sourceId});
+            InputOrderMotion.bind(list, args[0]);
+        }
         return result;
     };
 }
@@ -244,7 +247,7 @@ reorderInput = function (gen, moved, target) {
 // 顶部只提供演示操作，所有节点及端口仍由真实画布渲染和处理。
 const groupOrderBanner = document.createElement('aside');
 groupOrderBanner.className = 'group-order-lab-banner';
-groupOrderBanner.innerHTML = '<div><strong>平台组 · 实时顺序演示</strong><span>拖动换位，卡片轻柔让位；编号与下游实时同步</span></div><select aria-label="演示主题"><option value="light">暖浅色</option><option value="dark">深色</option><option value="pure-white">纯白</option><option value="system">跟随系统</option></select><button data-lab-action="fit">查看全图</button><button data-lab-action="group">新建平台组</button><button data-lab-action="reset">重置演示</button>';
+groupOrderBanner.innerHTML = '<div><strong>平台组 · 实时顺序演示</strong><span>拖动换位，卡片轻柔让位；编号与下游实时同步</span></div><select aria-label="演示主题"><option value="light">暖浅色</option><option value="dark">深色</option><option value="pure-white">纯白</option><option value="system">跟随系统</option></select><button data-lab-action="fit">查看全图</button><button data-lab-action="direct">独立输入演示</button><button data-lab-action="group">新建平台组</button><button data-lab-action="reset">重置演示</button>';
 document.body.append(groupOrderBanner);
 const groupThemeSelect = groupOrderBanner.querySelector('select');
 groupThemeSelect.value = window.StudioTheme?.getMode() || 'light';
@@ -259,6 +262,13 @@ groupOrderBanner.querySelector('[data-lab-action="fit"]').onclick = () => {
     render(); scheduleViewportSave();
 };
 groupOrderBanner.querySelector('[data-lab-action="group"]').onclick = () => addOutputNode();
+groupOrderBanner.querySelector('[data-lab-action="direct"]').onclick = () => {
+    location.href = '/static/canvas.html?id=direct-input-' + Date.now();
+};
+if (new URLSearchParams(location.search).get('id')?.startsWith('direct-input-')) {
+    groupOrderBanner.querySelector('strong').textContent = '独立输入 · 拖动排序演示';
+    groupOrderBanner.querySelector('span').textContent = '在图片或视频节点内拖动缩略图，体验跟手排序与柔光让位';
+}
 groupOrderBanner.querySelector('[data-lab-action="reset"]').onclick = () => {
     // 使用新演示ID，避免删除用户正在操作的演示画布。
     location.href = '/static/canvas.html?id=group-demo-' + Date.now();

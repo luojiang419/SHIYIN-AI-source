@@ -21,6 +21,21 @@ spec.loader.exec_module(fixture)
 
 
 def initial_project(canvas_id):
+    if canvas_id.startswith('direct-input-'):
+        names = ['fashion-advertising', 'fw-cream-cyan-film', 'levis-adaptive-campaign',
+                 'levis-black-white', 'levis-high-key-color', 'standard-advertising',
+                 'fashion-advertising', 'levis-high-key-color']
+        media = [{'id': f'direct-{i+1}', 'type': 'image', 'x': i % 4 * 208, 'y': i // 4 * 208,
+                  'w': 180, 'h': 180, 'preserveOutputThumbnailSize': True,
+                  'url': f'/static/img/lookbook-covers/{name}.webp', 'name': f'独立素材 {i+1}'}
+                 for i, name in enumerate(names)]
+        return {'id': canvas_id, 'title': '独立输入 · 拖动排序演示', 'kind': 'classic', 'project': 'default',
+                'updated_at': int(time.time()), 'viewport': {'x': 70, 'y': 160, 'scale': .6},
+                'nodes': media + [
+                    {'id': 'direct-image', 'type': 'generator', 'x': 970, 'y': 0, 'apiProvider': 'custom', 'model': 'private-image', 'count': 1},
+                    {'id': 'direct-video', 'type': 'video', 'x': 1530, 'y': 0, 'apiProvider': 'minimax-h3', 'model': 'MiniMax H3', 'count': 1}],
+                'connections': [{'id': f'{node["id"]}-{target}', 'from': node['id'], 'to': target}
+                                for node in media for target in ['direct-image', 'direct-video']]}
     names = ['fashion-advertising', 'fw-cream-cyan-film', 'levis-adaptive-campaign',
              'levis-black-white', 'levis-high-key-color', 'standard-advertising']
     return {'id': canvas_id, 'title': '平台组 · 实时顺序演示', 'kind': 'classic', 'project': 'default',
@@ -56,7 +71,8 @@ def canvas_js():
         if source.count(old) != 1:
             raise RuntimeError(f'演示注入点数量不符：{old[:80]}')
         source = source.replace(old, new)
-    return source + '\n' + (LAB / 'motion.js').read_text(encoding='utf-8') + '\n' + (LAB / 'group-order.js').read_text(encoding='utf-8')
+    return source + '\n' + '\n'.join((LAB / name).read_text(encoding='utf-8')
+                                    for name in ['motion.js', 'input-motion.js', 'group-order.js'])
 
 
 class Handler(fixture.Handler):

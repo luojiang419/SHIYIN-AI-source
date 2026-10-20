@@ -70,5 +70,5 @@ const GroupOrderMotion = (() => {
     reduced.addEventListener('change', () => {
         if (reduced.matches) for (const animation of running.values()) animation.cancel();
     });
-    return {capture, play, begin, slot, easing};
+    return {capture, play, begin, slot, easing, get reduced() { return reduced.matches; }};
 })();

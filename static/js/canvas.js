@@ -15106,8 +15106,8 @@ function bindGeneratorInlinePrompt(wrap, node){
     const input = wrap?.querySelector?.('.generator-prompt-input');
     if(!input || !node) return;
     window.CanvasPromptReferences?.mount(input,node,{video:node.type==='video',refs:()=>generatorSources(node).flatMap(source=>source.refs||[]),save:scheduleSave,error:message=>toast(message)});
-    // 视频节点保持紧凑自适应高度，长文本只在 textarea 内滚动，避免提示词再次拉长整个节点。
-    const fitPrompt = () => node.type === 'video' ? false : fitAutoTextNode(node, wrap.closest('.node'), [input], {
+    // 图片/视频提示词由 CSS 限高并内部滚动；引用编辑器挂载后 textarea 已隐藏，不能再用它测量节点高度。
+    const fitPrompt = () => node.type === 'video' || node.type === 'generator' ? false : fitAutoTextNode(node, wrap.closest('.node'), [input], {
         minLines:3,
         maxLines:12,
         allowShrink:true
@@ -15176,6 +15176,7 @@ function renderGeneratorBody(node){
         <div class="input-list"></div>
         </div>
         <div class="node-bottom-controls">
+        ${isBatch ? '' : '<div class="generator-settings-scroll">'}
         <div class="gen-settings">
             <div class="gen-settings-row">
                 <select class="select-lite provider-select">${providerOptions(node.apiProvider)}</select>
@@ -15235,6 +15236,7 @@ function renderGeneratorBody(node){
         </div>
         ${isBatch ? `<div class="batch-process-hint"><i data-lucide="layers-3"></i><span>${escapeHtml(tr('canvas.batchProcessHint'))}</span></div>` : ''}
         ${generatorInlinePromptHtml(node, promptInputs.length)}
+        ${isBatch ? '' : '</div>'}
         <div class="gen-run-row">
             <button class="gen-btn ${node.running ? 'running' : ''}" ${node.running ? 'disabled' : ''}><i data-lucide="${isBatch ? 'layers-3' : 'zap'}" class="w-4 h-4"></i>${runLabel}</button>
             ${isBatch ? '' : cascadeBtnHtml(node)}

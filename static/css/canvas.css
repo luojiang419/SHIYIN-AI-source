@@ -840,6 +840,17 @@ body.studio-theme-dark .rh-prompt-field textarea,
 .generator-prompt-input { display:block; width:100%; min-height:76px; max-height:260px; resize:none; box-sizing:border-box; padding:10px 11px; border:1px solid var(--line); border-radius:12px; outline:none; background:var(--soft); color:var(--text); font:inherit; font-size:12px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; transition:border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease); }
 .generator-prompt-input:focus { border-color:var(--strong); background:var(--card-solid); box-shadow:0 0 0 3px color-mix(in srgb,var(--strong) 12%,transparent); }
 .node.sized.generator-node .generator-inline-prompt { flex:0 0 auto; }
+/* 普通图片生成：长提示词在编辑器中滚动，固定尺寸下设置可滚动、操作按钮始终留在底部。 */
+.generator-settings-scroll { display:flex; flex-direction:column; gap:8px; min-width:0; min-height:0; }
+.generator-node:not(.batch-generator-node) .generator-prompt-input,
+.canvas-reference-page .generator-node:not(.batch-generator-node) .generator-inline-prompt .pre-editor { height:112px; min-height:76px; max-height:112px; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; line-height:1.6; }
+.node.sized.generator-node:not(.batch-generator-node) .node-body { overflow:hidden; }
+.node.sized.generator-node:not(.batch-generator-node) .node-body > .generator-body { flex:1 1 0; min-height:0; }
+.node.sized.generator-node:not(.batch-generator-node) .generator-canvas-content { min-height:32px; }
+.node.sized.generator-node:not(.batch-generator-node) .node-bottom-controls { flex:0 1 auto; min-height:0; overflow:hidden; }
+.node.sized.generator-node:not(.batch-generator-node) .generator-settings-scroll { flex:0 1 auto; overflow:auto; overscroll-behavior:contain; }
+.node.sized.generator-node:not(.batch-generator-node) .gen-run-row,
+.node.sized.generator-node:not(.batch-generator-node) .node-retry-bar { flex-shrink:0; }
 .setting-title { color:var(--faint); font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; }
 .setting-input { width:100%; height:32px; border:1px solid var(--line-2); border-radius:12px; background:var(--card-solid); color:var(--text); outline:none; padding:0 10px; font-size:12px; font-weight:700; }
 .comfy-random-field { display:grid; grid-template-columns:minmax(0,1fr) 34px; gap:7px; align-items:end; width:100%; }

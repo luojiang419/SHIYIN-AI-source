@@ -9,6 +9,7 @@ let providers=[{id:'mixed',name:'已有混合配置',base_url:'http://127.0.0.1:
 let writes=0,failNext=false,held=null;
 const reads=[];
 const catalog={all:['image-one','image-two','minimax-h3','assistant-model'],image_models:['image-one','image-two'],video_models:['minimax-h3'],chat_models:['assistant-model'],total:4,ok:true,model_count:4};
+const keylessCatalog=process.env.KEYLESS_MODEL_REPORT?JSON.parse(fs.readFileSync(process.env.KEYLESS_MODEL_REPORT,'utf8')).catalog:catalog;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://localhost');
  if(url.pathname.startsWith('/api/')){
@@ -18,12 +19,13 @@ const server=http.createServer((req,res)=>{
    else if(url.pathname==='/api/account/me')data={account:{is_admin:true,role:'admin'}};
    else if(url.pathname==='/api/linkfox-config')data={configured:false,installed:false};
    else if(['/api/providers/fetch-models','/api/providers/test-connection'].includes(url.pathname)){
-    const input=JSON.parse(body);reads.push({endpoint:url.pathname,scope:input.model_type,base:input.base_url});
+    const input=JSON.parse(body);reads.push({endpoint:url.pathname,scope:input.model_type,base:input.base_url,hasKey:Boolean(input.api_key)});
     if(failNext){failNext=false;res.statusCode=401;return res.end(JSON.stringify({detail:'API Key 无效，请检查后重试'}));}
     if(input.base_url.includes('slow.example')){held=res;return;}
     // 故意返回全部类型，验证前端在旧后端环境下也不显示其他用途。
     data=input.base_url.includes('empty.example')?{all:[],image_models:[],video_models:[],chat_models:[]}:catalog;
     if(input.base_url.includes('detected.example'))data={...catalog,protocol:'responses'};
+    if(input.base_url.includes('115.231.35.105:7866'))data={...keylessCatalog,ok:true};
    }else if(url.pathname.startsWith('/api/providers/cards/')){
     writes++;const input=JSON.parse(body),id=decodeURIComponent(url.pathname.split('/').pop());
     const index=providers.findIndex(item=>item.id===id);
@@ -95,8 +97,29 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(()=>Promise.resolve());
   assert.equal(await page.locator('[data-api-discovery-kind="chat"]').count(),1);
   assert.equal(await page.locator('[data-api-discovery-kind="image"],[data-api-discovery-kind="video"]').count(),0);
-  await close();assert.deepEqual(errors,[]);
-  fs.writeFileSync(path.join(output,'report.json'),JSON.stringify({passed:true,reads:reads.map(({scope,endpoint})=>({scope,endpoint})),writes,staleResponseIgnored:true,preservedOtherTypes:true,errors},null,2));
+   await close();
+   // 只填模糊地址，API Key 留空，自动读取并按用途列出；新增配置仍只在明确保存时写入。
+   for(const kind of ['image','video']){
+    await page.locator(`[data-api-category="${kind}"]`).click();await page.locator('.api-add-card').click();
+    await page.locator('#nameInput').fill(`免 Key ${kind==='image'?'图片':'视频'}算力`);
+    const beforeRead=reads.length,beforeWrite=writes;
+    await page.locator('#baseInput').fill('115.231.35.105:7866');await page.locator('#nameInput').focus();
+    await page.locator(`[data-api-discovery-kind="${kind}"]`).first().waitFor();
+    assert.equal(reads.length,beforeRead+1);assert.equal(reads.at(-1).hasKey,false);
+    assert.equal(reads.at(-1).base,'http://115.231.35.105:7866');assert.equal(reads.at(-1).scope,kind);
+    assert.equal(await page.locator('#keyInput').inputValue(),'');assert.match(await page.locator('#keyHint').textContent(),/免 Key/);
+    assert.equal(writes,beforeWrite);assert.equal(await page.locator(`[data-api-discovery-kind="${kind==='image'?'video':'image'}"]`).count(),0);
+    const selected=keylessCatalog[`${kind}_models`][0];
+    await page.locator(`[data-api-discovery-kind="${kind}"]`).first().check();
+    await page.locator('#keyInput').scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(output,`keyless-${kind}-dark.png`)});
+    await save();await page.waitForFunction(()=>!apiEditorOpen);
+    const item=providers.find(item=>item.name===`免 Key ${kind==='image'?'图片':'视频'}算力`);
+    assert.equal(item.has_key,false);assert.deepEqual(item[`${kind}_models`],[selected]);
+    assert.match(await page.locator(`[data-config-id="${item.id}"] .api-card-status`).textContent(),/已配置/);
+   }
+   assert.deepEqual(errors,[]);
+   fs.writeFileSync(path.join(output,'report.json'),JSON.stringify({passed:true,reads:reads.map(({scope,endpoint,hasKey})=>({scope,endpoint,hasKey})),writes,keylessImageAndVideo:true,staleResponseIgnored:true,preservedOtherTypes:true,errors},null,2));
   console.log(JSON.stringify({passed:true,reads:reads.length,writes,output}));
  }finally{if(held)held.end('{}');await browser.close();server.close();}
 })().catch(error=>{console.error(error);server.close();process.exitCode=1;});

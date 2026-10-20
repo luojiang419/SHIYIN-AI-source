@@ -116,7 +116,7 @@ class ApiProviderPriorityTests(unittest.TestCase):
         self.assertEqual(selection["model"], "image-c")
         self.assertFalse(selection["fallback_used"])
 
-    def test_remote_provider_without_key_is_not_ready(self):
+    def test_remote_provider_without_key_can_be_attempted(self):
         provider = self.provider(
             "remote",
             models=["image-a"],
@@ -125,8 +125,8 @@ class ApiProviderPriorityTests(unittest.TestCase):
         with patch.object(self.main, "provider_env_key_value", return_value=""):
             readiness = self.main.image_generation_readiness(provider)
 
-        self.assertFalse(readiness["ready"])
-        self.assertEqual(readiness["reason"], "未配置 API Key")
+        self.assertTrue(readiness["ready"])
+        self.assertEqual(readiness["reason"], "")
 
     def test_raises_clear_error_when_no_image_provider_is_ready(self):
         providers = [

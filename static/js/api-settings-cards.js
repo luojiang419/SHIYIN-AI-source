@@ -43,7 +43,7 @@ function apiDiscoveryRequest(){
     const protocol=protocolInput?.value || item.protocol || 'openai';
     const localCli=['jimeng','codex','kling-cli'].includes(protocol);
     const key=currentProviderApiKey(item);
-    if((!baseInput.value.trim() && !localCli) || (!key && !item.has_key && !item.has_wallet_key && !localCli))return null;
+    if(!baseInput.value.trim() && !localCli)return null;
     const base=isVisionProviderId(item.id)?normalizeOpenAiCompatibleBaseUrl(baseInput.value || LOCAL_VISION_DEFAULT_BASE_URL)
         :normalizeApiBaseUrl(baseInput.value,item.id==='minimax-h3'||protocol==='minimax-h3'?'http':'');
     const scope=apiDiscoveryScope();
@@ -153,7 +153,7 @@ renderProviderList = function(){
     providerList.innerHTML = items.map(item => {
         const defaultLabels = apiCapabilities(item).filter(([kind])=>apiDefaultProviderIds[kind]===item.id && (apiCategory==='all'||apiCategory===kind)).map(([,label])=>label);
         const models = apiCategory === 'all' ? unique([...(item.image_models||[]),...(item.video_models||[]),...(item.chat_models||[])]) : (item[`${apiCategory}_models`] || []);
-        const ready = item.has_key || item.has_wallet_key || item.configured;
+        const ready = item.has_key || item.has_wallet_key || item.configured || (item.base_url && apiCapabilities(item).length);
         const state = item.enabled === false ? '已停用' : ready ? '已配置' : ['jimeng','codex','kling-cli'].includes(item.protocol) ? '本机连接' : '待配置';
         return `<article class="api-config-card ${defaultLabels.length?'is-default':''}" tabindex="0" role="button" aria-pressed="${Boolean(defaultLabels.length)}" data-config-id="${escapeAttr(item.id)}" aria-label="${escapeAttr(item.name||item.id)}，点击设为默认 API">
             <div class="api-card-head"><strong>${escapeHtml(item.name||item.id)}</strong><span class="api-card-protocol">${escapeHtml(item.protocol||'OpenAI')}</span></div>
@@ -176,7 +176,11 @@ renderEditor = function(){
     Object.keys(item).forEach(key=>delete item[key]);
     Object.assign(item,original);
     settingsContent.dataset.modelScope = apiEditorCategory;
-    apiById('modelsDesc').textContent = `填写地址与 Key 后自动读取${{image:'图片',video:'视频',chat:'AI 助手',all:'可用'}[apiEditorCategory]}模型，勾选即应用。`;
+    apiById('modelsDesc').textContent = `填写地址后自动读取${{image:'图片',video:'视频',chat:'AI 助手',all:'可用'}[apiEditorCategory]}模型，勾选即应用。免 Key 服务可留空 API Key。`;
+    if(!item.has_key && ['openai','responses','gemini'].includes(protocolInput?.value || item.protocol || 'openai')){
+        keyInput.placeholder = '可选：服务需要鉴权时填写';
+        keyHint.textContent = '免 Key 服务可留空；是否需要鉴权由上游服务决定。';
+    }
     renderProviderList();
     renderAvailableApiModels();
 };

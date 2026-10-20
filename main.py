@@ -23068,6 +23068,63 @@ async def ecommerce_task_status(payload: EcommerceTaskStatusRequest):
             tasks.append(update)
     return {"tasks": tasks, "missing": missing}
 
+@app.post("/api/ecommerce/tasks/cleanup-abnormal")
+async def cleanup_abnormal_ecommerce_tasks(payload: EcommerceTaskStatusRequest):
+    ensure_ecommerce_tasks_loaded()
+    ids = list(dict.fromkeys(str(item or "").strip() for item in payload.ids if str(item or "").strip()))
+    removed_ids = []
+    tasks = []
+    cleaned_count = 0
+    with ECOMMERCE_TASK_LOCK:
+        for task_id in ids:
+            task = current_account_task(ECOMMERCE_TASKS, task_id)
+            if not task:
+                removed_ids.append(task_id)
+                cleaned_count += 1
+                continue
+            options = task.get("options") or (task.get("request") or {}).get("options") or {}
+            if task.get("operation") != "universal" or options.get("prompt_policy") == "free":
+                continue
+            if task.get("status") in ECOMMERCE_ACTIVE_STATUSES:
+                tasks.append(public_ecommerce_task(task))
+                continue
+            # 先尝试导出副本恢复，再核对可确定的本地路径；远程地址不按本地缺失处理。
+            recovered = recover_ecommerce_exported_outputs(normalize_local_media_origins(task))
+            result = recovered.get("result") or {}
+            images = list(result.get("images") or [])
+            keep = [index for index, url in enumerate(images) if str(url or "").strip()
+                    and (not internal_media_request_path(url) or output_file_from_url(url))]
+            failed = task.get("status") in {"failed", "interrupted"}
+            if failed or not keep:
+                ECOMMERCE_TASKS.pop(task_id, None)
+                if hasattr(DATABASE, "delete_task"):
+                    DATABASE.delete_task("ecommerce", task_id)
+                else:
+                    DATABASE.save_tasks("ecommerce", current_account_tasks(ECOMMERCE_TASKS))
+                removed_ids.append(task_id)
+                cleaned_count += max(1, len(images))
+                continue
+            if len(keep) != len(images) or recovered != task:
+                updated = {**recovered, "result": {**result, "images": [images[index] for index in keep]}}
+                for key in ("image_items", "saved_images"):
+                    if isinstance(result.get(key), list):
+                        updated["result"][key] = [result[key][index] for index in keep if index < len(result[key])]
+                approval = updated.get("approval") or {}
+                if "output_index" in approval:
+                    selected = approval["output_index"]
+                    updated["approval"] = ({**approval, "output_index": keep.index(selected)}
+                                           if selected in keep else {"status": "pending"})
+                updated["updated_at"] = time.time()
+                ECOMMERCE_TASKS[task_id] = updated
+                write_ecommerce_task_locked(updated)
+                cleaned_count += len(images) - len(keep)
+                task = updated
+            tasks.append(public_ecommerce_task(task))
+    if removed_ids:
+        publish_entity_changed("task", "ecommerce")
+    return {"removed_ids": removed_ids, "tasks": tasks, "cleaned_count": cleaned_count}
+
+
 @app.get("/api/ecommerce/tasks/{task_id}")
 async def get_ecommerce_task(task_id: str):
     ensure_ecommerce_task_loaded(task_id)

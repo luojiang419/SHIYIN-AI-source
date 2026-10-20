@@ -1139,7 +1139,23 @@ html.studio-theme-dark body .ec-result-frame {
     opacity:1;
     transform:none;
     transition:none;
+    grid-template-rows:minmax(0,1fr) auto;
 }
+.ec-clear-abnormal { display:none; }
+.ec-page.is-universal:not(.is-free-creation) .ec-clear-abnormal {
+    display:block;
+    margin:0 8px 8px;
+    padding:8px 2px;
+    border:1px solid var(--ec-border);
+    border-radius:8px;
+    background:var(--ec-control);
+    color:var(--ec-text);
+    font:inherit;
+    font-size:12px;
+    cursor:pointer;
+}
+.ec-clear-abnormal:hover { filter:brightness(1.12); }
+.ec-clear-abnormal:disabled { opacity:.55; cursor:wait; }
 .ec-page.is-universal .ec-candidate-list {
     min-height:0;
     height:100%;
@@ -4406,6 +4422,17 @@ html.studio-theme-dark .ec-batch-card-shadow {
 }
 
 @media (min-width:600px) and (max-width:860px) {
+    .ec-page.is-universal .ec-result-body {
+        container-type:size;
+        display:grid;
+    }
+    .ec-page.is-universal #resultWorkspace {
+        height:100%;
+        display:grid;
+    }
+    .ec-page.is-universal .ec-result-frame-wrap {
+        display:grid;
+    }
     html,
     body {
         overflow:hidden;

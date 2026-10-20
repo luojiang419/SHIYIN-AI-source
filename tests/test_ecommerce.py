@@ -2324,6 +2324,72 @@ class EcommerceBackendTests(unittest.TestCase):
         self.assertIn("ecommerce_running", self.main.ECOMMERCE_TASKS)
         self.main.ECOMMERCE_TASKS.clear()
 
+    def test_cleanup_abnormal_keeps_active_other_modes_and_valid_outputs(self):
+        records = {
+            "failed": {"status": "failed"},
+            "gone": {"status": "succeeded", "result": {"images": ["/assets/output/gone.png"]}},
+            "empty": {"status": "succeeded"},
+            "running": {"status": "running"},
+            "queued": {"status": "queued"},
+            "good": {"status": "succeeded", "result": {"images": ["/assets/output/good.png"]}},
+            "remote": {"status": "succeeded", "result": {"images": ["https://example.com/image.png"]}},
+            "other": {"operation": "try_on", "status": "failed"},
+            "free": {"status": "failed", "options": {"prompt_policy": "free"}},
+            "mixed": {"status": "succeeded", "result": {
+                "images": ["/assets/output/gone.png", "/assets/output/good.png"],
+                "image_items": [{"url": "gone"}, {"url": "good"}],
+                "saved_images": [{"name": "gone"}, {"name": "good"}]},
+                "approval": {"status": "approved", "output_index": 1}},
+        }
+        records = {key: {"id": key, "operation": "universal", **value} for key, value in records.items()}
+        def local_file(url):
+            return "/existing/good.png" if url.endswith("good.png") else None
+        with (patch.object(self.main, "ECOMMERCE_TASKS", records),
+              patch.object(self.main, "ensure_ecommerce_tasks_loaded"),
+              patch.object(self.main, "output_file_from_url", side_effect=local_file),
+              patch.object(self.main, "ecommerce_export_recovery_url", return_value=""),
+              patch.object(self.main, "DATABASE") as database,
+              patch.object(self.main, "publish_entity_changed")):
+            response = asyncio.run(self.main.cleanup_abnormal_ecommerce_tasks(
+                self.main.EcommerceTaskStatusRequest(ids=[*records, "missing"])))
+            self.assertEqual(set(response["removed_ids"]), {"failed", "gone", "empty", "missing"})
+            self.assertEqual(response["cleaned_count"], 5)
+            self.assertEqual(set(records), {"running", "queued", "good", "remote", "other", "free", "mixed"})
+            self.assertEqual(records["mixed"]["result"]["images"], ["/assets/output/good.png"])
+            self.assertEqual(records["mixed"]["result"]["image_items"], [{"url": "good"}])
+            self.assertEqual(records["mixed"]["result"]["saved_images"], [{"name": "good"}])
+            self.assertEqual(records["mixed"]["approval"]["output_index"], 0)
+            database.upsert_task.assert_called_once()
+            self.assertEqual(database.delete_task.call_count, 3)
+            again = asyncio.run(self.main.cleanup_abnormal_ecommerce_tasks(
+                self.main.EcommerceTaskStatusRequest(ids=list(records))))
+            self.assertEqual(again["cleaned_count"], 0)
+
+    def test_cleanup_abnormal_recovers_export_and_preserves_other_account(self):
+        with tempfile.TemporaryDirectory() as root:
+            root_path = Path(root)
+            generated = root_path / "exports" / "generated"
+            generated.mkdir(parents=True)
+            exported = generated / "recover.png"
+            exported.write_bytes(b"exported-image")
+            records = {
+                "recover": {"id": "recover", "operation": "universal", "status": "succeeded",
+                            "result": {"images": ["/assets/output/gone.png"], "saved_images": [{"path": str(exported)}]}},
+                "private": {"id": "private", "_account_id": "someone-else", "operation": "universal", "status": "failed"},
+            }
+            with (patch.object(self.main, "ECOMMERCE_TASKS", records),
+                  patch.object(self.main, "ensure_ecommerce_tasks_loaded"),
+                  patch.object(self.main, "OUTPUT_DIR", str(root_path / "exports")),
+                  patch.object(self.main, "OUTPUT_OUTPUT_DIR", str(root_path / "media")),
+                  patch.object(self.main, "DATABASE") as database,
+                  patch.object(self.main, "publish_entity_changed")):
+                response = asyncio.run(self.main.cleanup_abnormal_ecommerce_tasks(
+                    self.main.EcommerceTaskStatusRequest(ids=list(records))))
+                self.assertEqual(records["recover"]["result"]["images"], ["/output/generated/recover.png"])
+                self.assertIn("private", records)
+                self.assertNotIn("private", [task["id"] for task in response["tasks"]])
+                database.delete_task.assert_not_called()
+
     def test_generation_history_exposes_stable_work_ids_and_favorites(self):
         with tempfile.TemporaryDirectory() as root:
             database = CanvasDatabase(Path(root) / "canvas.db")

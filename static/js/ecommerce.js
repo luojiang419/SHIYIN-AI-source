@@ -197,7 +197,7 @@
             'operationControls','advancedSettings','modelPanelToggle','modelPanelBody',
             'modelPanelSelection','providerSelect','modelSelect','ratioSelect','resolutionSelect','qualitySelect','countSelect',
             'addUniversalReference','formError','analysisPreview','analysisPreviewTitle','analysisPreviewMode','analysisPreviewMessage','analysisPreviewOrder','analysisPreviewPrompt','generateButton','emptyResult','emptyResultNotice','emptyResultNoticeTitle','emptyResultNoticeMessage',
-            'resultWorkspace','compareReset','historyToggle',
+            'resultWorkspace','compareReset','historyToggle','clearAbnormalCandidates',
             'compareStage','afterClip','compareHandle','beforeBackdrop','beforeImage','afterBackdrop','afterImage','compareBeforeLabel','candidateList','resultMeta',
             'generationOverlay','generationTimer','generationMessage','resultErrorOverlay','resultErrorTitle','resultErrorMessage','resultErrorClear',
             'taskDrawer','taskList','drawerBackdrop','closeHistory',
@@ -4707,6 +4707,36 @@
         persistSettings();
     }
 
+    async function clearAbnormalCandidates(){
+        const button = el.clearAbnormalCandidates;
+        if(button?.disabled || state.operation !== 'universal' || IS_FREE_CREATION) return;
+        const ids = state.tasks.filter(task => task.operation === 'universal' && taskMatchesWorkspace(task)).map(taskIdOf);
+        button.disabled = true;
+        button.textContent = t('ecommerce.clearingAbnormal');
+        const valid = pageSession?.guard() || (() => true);
+        try {
+            const response = await fetchJsonWithTimeout('/api/ecommerce/tasks/cleanup-abnormal', {
+                method:'POST',
+                headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({ids}),
+            }, 30000);
+            if(!valid()) return;
+            (response.tasks || []).forEach(storeTask);
+            (response.removed_ids || []).forEach(removeTaskLocally);
+            const current = state.tasksById.get(taskIdOf(state.currentTask));
+            if(current) renderTaskResult(current);
+            else renderCandidateRail();
+            renderTaskList();
+            persistSettings();
+            showToast(t(response.cleaned_count ? 'ecommerce.abnormalCleared' : 'ecommerce.noAbnormalCandidates', {count:response.cleaned_count}));
+        } catch(error) {
+            if(valid()) showToast(error.message, true);
+        } finally {
+            button.disabled = false;
+            button.textContent = t('ecommerce.clearAbnormal');
+        }
+    }
+
     async function clearTask(taskId){
         const id = String(taskId || '').trim();
         if(!id) return;
@@ -5132,6 +5162,7 @@
             persistSettings();
         });
         el.resultErrorClear?.addEventListener('click', () => clearTask(el.resultErrorClear.dataset.clearTask || ''));
+        el.clearAbnormalCandidates?.addEventListener('click', clearAbnormalCandidates);
         el.historyToggle.addEventListener('click', () => setHistoryOpen(true));
         el.closeHistory.addEventListener('click', () => setHistoryOpen(false));
         el.drawerBackdrop.addEventListener('click', () => setHistoryOpen(false));

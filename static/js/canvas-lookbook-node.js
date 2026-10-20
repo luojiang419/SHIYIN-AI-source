@@ -428,7 +428,7 @@
             <div class="lookbook-style-row"><div class="lookbook-style-cover ${node.lookbookStyleCover?'has-cover':''}">${node.lookbookStyleCover?`<img src="${esc(node.lookbookStyleCover)}" alt="${esc(node.lookbookStyleName)}">`:'<i data-lucide="palette"></i>'}</div><div class="lookbook-style-copy"><span>智能故事大片</span><strong>${esc(node.lookbookStyleName)}</strong><small>AI 自动理解故事、拆解连续分镜并生成组图</small></div><button type="button" class="lookbook-style-button" data-lookbook-choose><i data-lucide="sparkles"></i>选择风格</button></div>
             <label class="ecom-node-field"><span>故事 / 广告需求</span><textarea data-lookbook-field="lookbookPrompt" rows="5" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="可留空：AI 先综合参考图，生成以服装为主的自然情境与立意，再编写多机位提示词">${esc(node.lookbookPrompt)}</textarea></label>
             ${node.lookbookStoryNotice&&node.lookbookStoryNotice!=='AI 已根据参考图生成服装展示故事，可继续编辑。'?`<p class="lookbook-brief-hint" data-lookbook-story-notice>${esc(node.lookbookStoryNotice)}</p>`:''}
-            ${node.lookbookStory?`<details class="lookbook-brief-hint" data-lookbook-original ${node.lookbookOriginalExpanded?'open':''}><summary>查看原始需求</summary><p style="white-space:pre-wrap">${esc(node.lookbookStoryInput||'未填写，依据参考图创作')}</p><button type="button" data-lookbook-restore-brief>恢复原始需求</button></details>`:''}
+            ${node.lookbookStory?`<details class="lookbook-brief-hint" data-lookbook-original ${node.lookbookOriginalExpanded?'open':''}><summary>查看原始需求<button type="button" class="lookbook-original-copy" data-lookbook-copy-brief title="${node.lookbookStoryInput?'复制原始需求':'未填写原始需求'}" aria-label="复制原始需求" ${node.lookbookStoryInput?'':'disabled'}><i data-lucide="clipboard" aria-hidden="true"></i></button><span class="lookbook-original-copy-status" data-lookbook-copy-status role="status" aria-live="polite"></span></summary><p style="white-space:pre-wrap">${esc(node.lookbookStoryInput||'未填写，依据参考图创作')}</p><button type="button" data-lookbook-restore-brief>恢复原始需求</button></details>`:''}
             <label class="lookbook-search-toggle"><input type="checkbox" data-lookbook-field="lookbookSearch" ${node.lookbookSearch?'checked':''}><span>联网研究杂志与品牌时尚大片（可选，最多30秒，优先执行已选风格）</span></label>${node.lookbookSearch&&node.lookbookResearchNote?`<p class="lookbook-brief-hint">${esc(node.lookbookResearchNote)}</p>`:''}
             <button type="button" class="lookbook-layout-button" data-lookbook-layout><i data-lucide="layout-grid"></i><span><small>拼图版式</small><strong>${esc(layoutSummary(node))}</strong></span><em>子图 ${esc(node.aspectRatio)} · 输出 ${esc(layoutOutputAspectRatio(node))}</em><i data-lucide="chevron-right"></i></button>
             <section class="lookbook-settings ${node.lookbookGenerationExpanded?'expanded':''}" data-lookbook-settings>
@@ -521,6 +521,21 @@
         bindGenerationChoices(root,node,options);
         const originalDetails=root.querySelector('[data-lookbook-original]');
         ['pointerdown','mousedown','dblclick'].forEach(type=>originalDetails?.addEventListener(type,event=>event.stopPropagation()));
+        const copyBrief=root.querySelector('[data-lookbook-copy-brief]');
+        let copyStatusTimer;
+        copyBrief?.addEventListener('click',async event=>{
+            event.preventDefault();event.stopPropagation();
+            const text=String(node.lookbookStoryInput||'');
+            if(!text)return;
+            let copied=false;
+            try{copied=await window.copyTextToClipboard(text);}catch(_){}
+            const status=root.querySelector('[data-lookbook-copy-status]');
+            if(status){
+                clearTimeout(copyStatusTimer);
+                status.textContent=copied?'已复制':'复制失败，请重试';
+                copyStatusTimer=setTimeout(()=>{status.textContent='';},2000);
+            }
+        });
         originalDetails?.querySelector('summary')?.addEventListener('click',event=>{
             event.preventDefault();event.stopPropagation();
             originalDetails.open=!originalDetails.open;

@@ -47,7 +47,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
             api.renderTaskResult(state.currentTask);
             api.renderInputs();api.renderOperationControls();api.persistSettings();
         });
-        const visibleButton = () => page.locator('.ec-clear-inputs:visible');
+        const visibleButton = () => page.locator('.ec-clear-inputs:not([data-batch-clear-inputs]):visible');
         const settings = () => page.evaluate(() => JSON.parse(localStorage.getItem('studio_ecommerce_settings_v2')));
         const checkButton = async selector => {
             assert.equal(await visibleButton().count(),1);
@@ -106,6 +106,25 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
             EcommerceBatchOutfit.hydrate({groups:['one','two'].map(id => ({id,style_name:'款号 '+id,instruction:'换款提示词',instruction_mentions:[{id:'ref'}],status:'succeeded',inputs:{scene:{url:'/assets/scene.png'},target_image:[{url:'/assets/garment.png'}]},fabric_details:{'/assets/garment.png':{url:'/assets/fabric.png'}},control_map:{url:'/assets/depth.png'},works:[{url:'/assets/work.png',name:'已有作品'}]})),selected_group_id:'two'});
         });
         await checkButton('#clearBatchOutfitInputs');
+        const otherGroupBefore = (await page.evaluate(() => EcommerceBatchOutfit.snapshot())).groups[1];
+        await page.evaluate(() => {window.otherGroupEditor=document.querySelector('[data-batch-group="two"] .pre-editor');});
+        await page.locator('[data-batch-clear-inputs="one"]').click();
+        const singleCleared = await page.evaluate(() => EcommerceBatchOutfit.snapshot());
+        assert.deepEqual(singleCleared.groups[0].inputs,{});assert.equal(singleCleared.groups[0].instruction,'');
+        assert.deepEqual(singleCleared.groups[0].instruction_mentions,[]);assert.deepEqual(singleCleared.groups[0].fabric_details,{});
+        assert.equal(singleCleared.groups[0].control_map,null);assert.equal(singleCleared.groups[0].works[0].url,'/assets/work.png');
+        assert.deepEqual(singleCleared.groups[1],otherGroupBefore);assert.equal(singleCleared.selected_group_id,'two');
+        assert.equal(await page.locator('[data-batch-group="one"] .pre-editor').textContent(),'');
+        assert.equal(await page.evaluate(() => window.otherGroupEditor===document.querySelector('[data-batch-group="two"] .pre-editor')),true);
+        await page.locator('[data-batch-group="one"] .pre-editor').focus();await page.keyboard.press('Control+z');
+        assert.equal(await page.locator('[data-batch-group="one"] .pre-editor').textContent(),'');
+        await page.evaluate(() => StudioPageState.flushAll());
+        await page.reload();
+        await page.waitForFunction(() => window.EcommerceStudio && !EcommerceStudio.state.initializing && window.EcommerceBatchOutfit);
+        const singleRestored = await page.evaluate(() => EcommerceBatchOutfit.snapshot());
+        assert.deepEqual(singleRestored.groups[0].inputs,{});assert.equal(singleRestored.groups[0].instruction,'');
+        assert.deepEqual(singleRestored.groups[1],otherGroupBefore);
+        await page.locator('[data-batch-group="two"] header strong').click();
         await page.locator('#clearBatchOutfitInputs').click();
         let batch = await page.evaluate(() => EcommerceBatchOutfit.snapshot());
         assert.ok((await page.locator('#batchOutfitGroups .pre-editor').allTextContents()).every(value => value === ''));
@@ -124,7 +143,13 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         assert.equal(batch.groups.length,2);assert.deepEqual(batch.groups[0].inputs,{});assert.equal(batch.groups[1].instruction,'');
         await page.evaluate(() => {const value=EcommerceBatchOutfit.snapshot();value.groups[0].status='uploading';value.groups[0].instruction='保留处理中输入';EcommerceBatchOutfit.hydrate(value);});
         assert.equal(await page.locator('#clearBatchOutfitInputs').isDisabled(),true);
+        assert.equal(await page.locator('[data-batch-clear-inputs="one"]').isDisabled(),true);
+        assert.equal(await page.locator('[data-batch-clear-inputs="two"]').isEnabled(),true);
         await page.evaluate(() => EcommerceBatchOutfit.clearInputs());
+        assert.equal((await page.evaluate(() => EcommerceBatchOutfit.snapshot())).groups[0].instruction,'保留处理中输入');
+        await page.evaluate(() => EcommerceBatchOutfit.clearGroupInputs('one'));
+        assert.equal((await page.evaluate(() => EcommerceBatchOutfit.snapshot())).groups[0].instruction,'保留处理中输入');
+        await page.locator('[data-batch-clear-inputs="two"]').click();
         assert.equal((await page.evaluate(() => EcommerceBatchOutfit.snapshot())).groups[0].instruction,'保留处理中输入');
         await page.evaluate(() => {const value=EcommerceBatchOutfit.snapshot();value.groups[0].status='succeeded';EcommerceBatchOutfit.hydrate(value);});
 
@@ -135,6 +160,16 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
                 const selector = operation === 'batch_outfit' ? '#clearBatchOutfitInputs' : operation === 'pose_transfer' ? '#inputModule [data-clear-inputs]' : '.ec-model-clear-inputs';
                 await page.locator(selector).scrollIntoViewIfNeeded();
                 await checkButton(selector);
+                if(operation === 'batch_outfit') {
+                    for(const button of await page.locator('[data-batch-clear-inputs]').all()) {
+                        const geometry = await button.evaluate(clear => {
+                            const group = clear.closest('header').getBoundingClientRect(), box = clear.getBoundingClientRect(), run = clear.nextElementSibling.getBoundingClientRect();
+                            return {left:box.left,right:box.right,top:box.top,bottom:box.bottom,groupLeft:group.left,groupRight:group.right,groupTop:group.top,groupBottom:group.bottom,runLeft:run.left};
+                        });
+                        assert.ok(geometry.left>=geometry.groupLeft && geometry.right<=geometry.runLeft && geometry.right<=geometry.groupRight,JSON.stringify(geometry));
+                        assert.ok(geometry.top>=geometry.groupTop && geometry.bottom<=geometry.groupBottom,JSON.stringify(geometry));
+                    }
+                }
             }
             await page.setViewportSize({width:1440,height:980});
             await page.evaluate(() => document.documentElement.classList.add('studio-theme-dark'));
@@ -143,6 +178,6 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         }
         saved = await settings();assert.ok(saved.workspaces.try_on.inputs.source.url);assert.equal(saved.options.try_on.instruction,'try_on 提示词');
         assert.deepEqual(errors,[]);
-        console.log('PASS: 三处按钮、子页面输入隔离、提示词与引用清理、上传竞态、刷新恢复、作品保留、批量忙碌保护、9 种模式/视口布局；页面脚本错误 0。');
+        console.log('PASS: 页面/单款清空、其他款与编辑器隔离、提示词与引用清理、上传竞态、刷新恢复、作品保留、按款忙碌保护、9 种模式/视口布局；页面脚本错误 0。');
     } finally {await browser.close();}
 })().catch(error => {console.error(error);process.exitCode=1;});

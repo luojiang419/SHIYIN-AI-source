@@ -348,6 +348,7 @@
             <header class="ec-batch-group-head">
                 <span class="ec-batch-group-number">${String(index + 1).padStart(2,'0')}</span>
                 <div><strong>${escapeHtml(group.styleName)}</strong><small class="status-${escapeHtml(group.status)}">${escapeHtml(statusText(group))}</small></div>
+                <button type="button" class="ec-clear-inputs" data-batch-clear-inputs="${escapeHtml(group.id)}" ${running ? 'disabled' : ''} title="仅清空该款的参考图和提示词">${escapeHtml(api()?.t?.('ecommerce.clearInputs') || '清空输入')}</button>
                 <button type="button" data-batch-run="${escapeHtml(group.id)}" ${canGenerate ? '' : 'disabled'}>${running ? '生成中' : '生成'}</button>
                 <button type="button" class="danger" data-batch-remove-group="${escapeHtml(group.id)}" ${running ? 'disabled' : ''} aria-label="删除换款任务">×</button>
             </header>
@@ -627,24 +628,41 @@
         return state.groups.some(group => ACTIVE_STATUSES.has(group.status) || ['uploading','preparing'].includes(group.status));
     }
 
+    function resetGroupInputs(group){
+        for(const value of Object.values(group.inputs)) (Array.isArray(value) ? value : [value]).forEach(revokePreview);
+        Object.values(group.fabricDetails || {}).forEach(revokePreview);
+        group.inputs = {};
+        group.fabricDetails = {};
+        group.instruction = '';
+        group.instructionMentions = [];
+        group.controlMap = null;
+        group.baseControlMap = null;
+        group.controlSourceUrl = '';
+        group.controlSettingsSignature = '';
+        group.targetImageIndex = 0;
+        group.error = '';
+        group.status = group.works.length ? 'succeeded' : 'draft';
+        group.updatedAt = Date.now();
+    }
+
+    function clearGroupInputs(identifier){
+        const group = groupById(identifier);
+        if(!isActive() || !group || ACTIVE_STATUSES.has(group.status) || ['uploading','preparing'].includes(group.status)) return;
+        resetGroupInputs(group);
+        const article = [...(el.groups?.querySelectorAll('[data-batch-group]') || [])].find(node => node.dataset.batchGroup === identifier);
+        if(article) global.PromptReferenceEditor?.detach(article);
+        if(state.uploadTarget?.groupId === identifier) {
+            state.uploadTarget = null;
+            if(el.fileInput) el.fileInput.value = '';
+        }
+        persist();
+        render();
+        showToast(`已清空「${group.styleName}」的参考图和提示词`);
+    }
+
     function clearInputs(){
         if(!isActive() || inputsBusy()) return;
-        for(const group of state.groups) {
-            for(const value of Object.values(group.inputs)) (Array.isArray(value) ? value : [value]).forEach(revokePreview);
-            Object.values(group.fabricDetails || {}).forEach(revokePreview);
-            group.inputs = {};
-            group.fabricDetails = {};
-            group.instruction = '';
-            group.instructionMentions = [];
-            group.controlMap = null;
-            group.baseControlMap = null;
-            group.controlSourceUrl = '';
-            group.controlSettingsSignature = '';
-            group.targetImageIndex = 0;
-            group.error = '';
-            group.status = group.works.length ? 'succeeded' : 'draft';
-            group.updatedAt = Date.now();
-        }
+        state.groups.forEach(resetGroupInputs);
         state.uploadTarget = null;
         global.PromptReferenceEditor?.detach(el.groups);
         if(el.fileInput) el.fileInput.value = '';
@@ -1362,6 +1380,8 @@
             if(stepButton) { event.preventDefault(); event.stopPropagation(); stepInput(groupId, stepButton.dataset.batchInputRole, Number(stepButton.dataset.batchInputStep || 0)); return; }
             const upload = event.target.closest('[data-batch-upload]');
             if(upload) { event.preventDefault(); event.stopPropagation(); chooseUpload(groupId, upload.dataset.batchUpload); return; }
+            const clear = event.target.closest('[data-batch-clear-inputs]');
+            if(clear) { event.preventDefault(); event.stopPropagation(); clearGroupInputs(clear.dataset.batchClearInputs); return; }
             const run = event.target.closest('[data-batch-run]');
             if(run) { event.preventDefault(); event.stopPropagation(); runGroup(run.dataset.batchRun); return; }
             const remove = event.target.closest('[data-batch-remove-group]');
@@ -1490,6 +1510,6 @@
         resumeDepthMaps();
     }
 
-    global.EcommerceBatchOutfit = {init, activate, render, hydrate, snapshot, runGroup, clearInputs};
+    global.EcommerceBatchOutfit = {init, activate, render, hydrate, snapshot, runGroup, clearInputs, clearGroupInputs};
     document.addEventListener('DOMContentLoaded', init, {once:true});
 })(window);

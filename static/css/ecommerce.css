@@ -3334,7 +3334,7 @@ html.theme-pure-white:not(.studio-theme-dark):not(.theme-dark) .ec-compare-handl
 .ec-batch-group-head {
     min-width:0;
     display:grid;
-    grid-template-columns:38px minmax(0,1fr) auto 30px;
+    grid-template-columns:38px minmax(0,1fr) auto auto 30px;
     align-items:center;
     gap:9px;
     margin-bottom:10px;

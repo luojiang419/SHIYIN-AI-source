@@ -142,27 +142,52 @@ function resetView(){
 
 /* ===== Board pan & zoom ===== */
 let panState = null;
+let panClickPending = false;
+let panClickTimer = null;
+function updateBoardGestureHint(){
+    const hint = document.getElementById('boardGestureHint');
+    if(hint) hint.textContent = L('按住中键 / Ctrl + 左键拖动平移 · 滚轮缩放', 'Middle drag / Ctrl + left drag to pan · Scroll to zoom');
+}
 function onBoardPanStart(e){
-    if(e.button !== 0) return;
-    if(e.target.closest('.ws-card') || e.target.closest('.ws-create-card') || e.target.closest('.ws-card-pop') || e.target.closest('button,input,textarea,select')) return;
+    const shortcutPan = e.button === 1 || (e.button === 0 && e.ctrlKey);
+    if(panState || (e.button !== 0 && !shortcutPan)) return;
+    if(e.target.closest('.ws-create-card,.ws-card-pop,button,input,textarea,select,a,[contenteditable]:not([contenteditable="false"])')) return;
+    if(!shortcutPan && e.target.closest('.ws-card')) return;
+    // 捕获阶段先接管平移手势，避免卡片将 Ctrl + 左键解释成移动或打开工程。
+    e.preventDefault();
+    e.stopPropagation();
     closeCardMenu();
-    panState = { startX: e.clientX, startY: e.clientY, ox: viewport.x, oy: viewport.y, moved: false };
+    panState = { button: e.button, startX: e.clientX, startY: e.clientY, ox: viewport.x, oy: viewport.y };
     board.classList.add('panning');
 }
 function onBoardPanMove(e){
     if(!panState) return;
+    // 鼠标在窗口外松开后返回时，不能继续粘着视图拖动。
+    const buttonMask = panState.button === 1 ? 4 : 1;
+    if(!(e.buttons & buttonMask)){ onBoardPanEnd(); return; }
+    e.preventDefault();
     viewport.x = panState.ox + (e.clientX - panState.startX);
     viewport.y = panState.oy + (e.clientY - panState.startY);
-    if(Math.abs(e.clientX - panState.startX) > 3 || Math.abs(e.clientY - panState.startY) > 3) panState.moved = true;
     applyViewport();
 }
-function onBoardPanEnd(){
+function onBoardPanEnd(e){
     if(!panState) return;
+    if(e?.type === 'mouseup' && e.button !== panState.button) return;
     panState = null;
     board.classList.remove('panning');
+    // mouseup 后的原生 click/auxclick 属于同一次手势，不能触发卡片或按钮。
+    panClickPending = true;
+    clearTimeout(panClickTimer);
+    panClickTimer = setTimeout(() => { panClickPending = false; }, 0);
+}
+function suppressBoardPanClick(e){
+    if(!panClickPending && e.button !== 1) return;
+    e.preventDefault();
+    e.stopPropagation();
 }
 function onBoardWheel(e){
     e.preventDefault();
+    if(panState) return;
     const rect = board.getBoundingClientRect();
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
     // world point under cursor before zoom
@@ -1046,11 +1071,15 @@ async function purgeCanvas(id){
 }
 
 /* ===== Event bindings ===== */
-board.addEventListener('mousedown', onBoardPanStart);
+board.addEventListener('mousedown', onBoardPanStart, true);
+board.addEventListener('click', suppressBoardPanClick, true);
+board.addEventListener('auxclick', suppressBoardPanClick, true);
 document.addEventListener('mousemove', onBoardPanMove);
 document.addEventListener('mouseup', onBoardPanEnd);
+window.addEventListener('blur', onBoardPanEnd);
 board.addEventListener('wheel', onBoardWheel, { passive: false });
 board.addEventListener('dblclick', e => {
+    if(e.button !== 0 || e.ctrlKey || panClickPending) return;
     if(e.target.closest('.ws-card') || e.target.closest('.ws-create-card')) return;
     openCreateCard(screenToWorld(e.clientX, e.clientY));
 });
@@ -1119,6 +1148,7 @@ window.addEventListener('message', event => {
     if(event.data?.type === 'studio-lang'){
         if(event.data.lang && window.StudioI18n) StudioI18n.set(event.data.lang);
         window.StudioI18n?.apply?.();
+        updateBoardGestureHint();
         renderProjects();
         renderBoard();
         if(trashPanel.classList.contains('active')) renderTrash();
@@ -1135,11 +1165,13 @@ function handleCanvasListSync(message){
 window.addEventListener('canvas-realtime-message', event => handleCanvasListSync(event.detail));
 window.addEventListener('focus', () => handleCanvasListSync({type:'sync.reconnected'}));
 document.addEventListener('visibilitychange', () => {
+    if(document.hidden) onBoardPanEnd();
     if(!document.hidden) handleCanvasListSync({type:'sync.reconnected'});
 });
 
 /* ===== Boot ===== */
 window.StudioI18n?.apply?.();
+updateBoardGestureHint();
 applyViewport();
 listPageSession?.watch(()=>({projects,canvases,currentProjectId,viewport:{...viewport}}));
 void (async()=>{

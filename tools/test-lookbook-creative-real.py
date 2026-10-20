@@ -30,6 +30,8 @@ def main():
     parser.add_argument("--review-image", help="配合--prepared，仅使用正式视觉终审复核现有图片，不生图")
     parser.add_argument("--vision-provider", help="仅本次隔离实测使用的已配置视觉平台；不修改安装版设置")
     parser.add_argument("--instruction", help="以新用户需求验证正式规划入口；清除旧派生方案，不手改模型返回镜头")
+    parser.add_argument("--count", type=int, choices=range(1, 21), help="仅在隔离实测中设置节点图片数量")
+    parser.add_argument("--layout", choices=("single-frame", "grid-2x2", "grid-3x3"), help="仅在隔离实测中设置节点版式")
     parser.add_argument("--replay-story", help="复用保存的第一阶段原始响应，仅供定位格式兼容问题；分镜仍真实调用，不修改响应内容")
     args = parser.parse_args()
     if args.review_image and (not args.prepared or args.plan_only):
@@ -107,6 +109,17 @@ def main():
                                        if k not in app.LOOKBOOK_DERIVED_OPTION_KEYS and k != "lookbook_context_signature"}
                 snapshot["options"]["instruction"] = args.instruction
                 report.update(instruction=args.instruction, method="同一原始参考，使用指定的新用户需求；正式两阶段规划、生图与终审，不手改模型镜头")
+            if args.count is not None:
+                snapshot["count"] = args.count
+                snapshot["options"]["lookbook_manual_overrides"] = {**snapshot["options"].get("lookbook_manual_overrides", {}), "count": args.count}
+            if args.layout:
+                snapshot["options"]["lookbook_layout_selection"] = {"preset_id": args.layout}
+            if args.count is not None or args.layout:
+                # 模拟用户改变控件后重新创作，不能沿用旧故事或旧分镜。
+                snapshot["options"] = {k: v for k, v in snapshot["options"].items()
+                                       if k not in app.LOOKBOOK_DERIVED_OPTION_KEYS and k != "lookbook_context_signature"}
+                report.update(count=args.count, layout=args.layout,
+                              method="原始参考及所选风格不变，使用指定数量/版式进行隔离实测；正式故事、分镜、生图与终审，不改安装版数据或模型返回镜头")
             for index, ref in enumerate(snapshot["inputs"], 1):
                 prefix, filename = ref["url"].rsplit("/", 1)
                 is_output = prefix.endswith("output")

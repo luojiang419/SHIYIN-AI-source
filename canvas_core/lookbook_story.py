@@ -245,7 +245,7 @@ def resolve_lookbook_layout_intent(
     }
 
 
-def parse_explicit_lookbook_settings(text: str) -> Dict[str, Any]:
+def parse_explicit_lookbook_settings(text: str, *, layout_selection: Any = None) -> Dict[str, Any]:
     """从用户文本中提取高置信度的生成设置。
 
     只提取明确字段，不负责理解故事，也不把 LLM 的猜测当作参数。
@@ -263,6 +263,12 @@ def parse_explicit_lookbook_settings(text: str) -> Dict[str, Any]:
             flags=re.IGNORECASE,
         )
     )
+    # 成品张数优先于镜头/画面数：一张四宫格的“四个画面”不是四张成品。
+    image_counts = [match for match in count_matches if match.group("unit") in {"张", "张图", "幅", "帧"}]
+    if image_counts:
+        count_matches = image_counts
+    elif resolve_lookbook_layout_intent(raw, layout_selection).get("explicit"):
+        count_matches = []
     if count_matches:
         match = count_matches[-1]
         count = chinese_number(match.group("value"))
@@ -373,6 +379,7 @@ def resolve_lookbook_settings(
     node_settings: Optional[Dict[str, Any]] = None,
     manual_overrides: Optional[Dict[str, Any]] = None,
     ai_settings: Optional[Dict[str, Any]] = None,
+    layout_selection: Any = None,
 ) -> Dict[str, Any]:
     """合并 Lookbook 设置。
 
@@ -380,7 +387,7 @@ def resolve_lookbook_settings(
     当前数量（包括旧版保存下来的 ``lookbook_manual_overrides.count``）。其余
     字段仍保持“手动控件 > 文本明确值 > AI 理解值 > 节点默认值”的兼容规则。
     """
-    parsed = parse_explicit_lookbook_settings(text)
+    parsed = parse_explicit_lookbook_settings(text, layout_selection=layout_selection)
     ai_values = normalize_ai_lookbook_settings(ai_settings)
     node = dict(LOOKBOOK_DEFAULTS)
     node.update(node_settings or {})

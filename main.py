@@ -268,6 +268,7 @@ from canvas_core.lookbook_brief import (
     bold_direction_active as lookbook_bold_direction_active, DEFAULT_BOLD_DIRECTION as LOOKBOOK_DEFAULT_BOLD_DIRECTION,
     remove_json_trailing_commas as remove_lookbook_json_trailing_commas,
     DEFAULT_CREATIVE_BRIEF as LOOKBOOK_DEFAULT_CREATIVE_BRIEF,
+    delivery_story_rules as lookbook_delivery_story_rules,
 )
 from canvas_core.video_upload import VIDEO_EXTENSIONS, browser_playback_proxy
 from canvas_core.lookbook_story import (
@@ -19756,6 +19757,7 @@ def prepare_ecommerce_request(payload: EcommerceTaskRequest) -> Dict[str, Any]:
         try:
             brief_settings = resolve_lookbook_settings(
                 str(options.get("instruction") or ""),
+                layout_selection=options.get("lookbook_layout_selection"),
                 node_settings={
                     "count": payload.count or 4,
                     "aspect_ratio": (
@@ -21220,23 +21222,32 @@ async def enrich_lookbook_story_brief(snapshot: Dict[str, Any]) -> Tuple[Dict[st
     route = configured_ecommerce_vision_route()
     if not route:
         return snapshot, {"status": "failed", "reason": "Lookbook 故事创作需要配置可用的AI助手视觉模型"}
+    story_settings = resolve_lookbook_settings(
+        str(options.get("instruction") or ""), node_settings={"count": snapshot.get("count") or 1},
+        manual_overrides=options.get("lookbook_manual_overrides") or {},
+        layout_selection=options.get("lookbook_layout_selection"),
+    )["values"]
+    story_layout = resolve_lookbook_layout_intent(
+        str(options.get("instruction") or ""), options.get("lookbook_layout_selection"),
+        str(options.get("lookbook_cell_aspect_ratio") or snapshot.get("aspect_ratio") or "16:9"),
+    )
     request = CanvasLLMRequest(
-        message=("综合全部参考图，为本次Lookbook提出原创视觉概念与开放拍摄情境，不按格数写商品部位覆盖或固定动作流程。\n"
+        message=("综合全部参考图，为本次Lookbook按交付画面容量提出原创视觉概念与拍摄情境，不写商品部位覆盖或固定动作流程。\n"
                  "用户原始需求：" + str(options.get("instruction") or "（空，请从人物现有穿着或指定商品自然延展）")[:6000]
                  + "\n节点设置（明确参数优先）：" + json.dumps({
-                     "count": snapshot.get("count"), "aspect_ratio": options.get("lookbook_cell_aspect_ratio") or snapshot.get("aspect_ratio"),
+                     "count": story_settings["count"], "aspect_ratio": options.get("lookbook_cell_aspect_ratio") or snapshot.get("aspect_ratio"),
                      "resolution": snapshot.get("resolution"), "quality": snapshot.get("quality"),
                      "manual_overrides": options.get("lookbook_manual_overrides") or {},
                      "bold_editorial": options.get("lookbook_bold_editorial", True),
-                     "layout": resolve_lookbook_layout_intent(
-                         str(options.get("instruction") or ""), options.get("lookbook_layout_selection"),
-                         str(options.get("lookbook_cell_aspect_ratio") or snapshot.get("aspect_ratio") or "16:9")),
+                     "layout": story_layout,
                  }, ensure_ascii=False)
                  + "\n选定风格：" + json.dumps(options.get("lookbook_style") or {}, ensure_ascii=False)
                  + ("\n用户要求探索新方向。上一轮概念仅供避免重复，不是本轮约束：" + str(options.get("lookbook_previous_concept"))[:1600] if options.get("lookbook_previous_concept") else "")
                  + "\n自动风格可选ID（仅id=auto时使用）：" + json.dumps(sorted(LOOKBOOK_AUTO_STYLE_IDS))
                  + ("\n节点默认创作要求（不是用户原文）：" + LOOKBOOK_DEFAULT_CREATIVE_BRIEF if lookbook_bold_direction_active(options) else "")),
-        system_prompt=LOOKBOOK_STORY_SYSTEM + "\n" + lookbook_camera_intent_rules(options, stage="story"), provider=route["provider_id"], model=route["model"],
+        system_prompt=(LOOKBOOK_STORY_SYSTEM + "\n" + lookbook_camera_intent_rules(options, stage="story")
+                       + "\n" + lookbook_delivery_story_rules(story_settings["count"], story_layout)),
+        provider=route["provider_id"], model=route["model"],
         images=[str(ref["url"]) for ref in references],
         image_labels=[f"R{i} [{ref.get('lookbook_role') or ref.get('reference_type') or '商品'}] {ref.get('label') or ref.get('name') or ''}" for i, ref in enumerate(references, 1)],
         web_search=False, retry_524=1,
@@ -21323,6 +21334,7 @@ async def enrich_lookbook_brief_settings(snapshot: Dict[str, Any]) -> Tuple[Dict
         node_settings=node_settings,
         manual_overrides=options.get("lookbook_manual_overrides") if isinstance(options.get("lookbook_manual_overrides"), dict) else {},
         ai_settings=ai_settings,
+        layout_selection=options.get("lookbook_layout_selection"),
     )
     values = resolved["values"]
     layout_intent = resolve_lookbook_layout_intent(

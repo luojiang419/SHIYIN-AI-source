@@ -145,6 +145,10 @@ def normalize_plan(data: dict, output_count: int, layout: dict, *, compiled: boo
         if not isinstance(output, dict) or output.get("index") != index:
             raise ValueError("时尚广告输出编号必须连续")
         panels = output.get("panel_cards")
+        if compiled and expected == 1 and "panel_cards" not in output:
+            # 紧凑协议的独立照片直接使用输出级镜头字段。内部统一为一格，
+            # 不能要求模型重写有效单图，也不能从多格响应中擅自截取第一格。
+            panels = [{**output, "index": 1}]
         if not isinstance(panels, list) or len(panels) != expected:
             raise ValueError(f"第 {index} 个输出必须包含 {expected} 个独立镜头")
         render_prompt = "" if compiled else output.get("render_prompt")

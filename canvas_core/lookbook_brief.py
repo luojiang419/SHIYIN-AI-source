@@ -11,7 +11,7 @@ from .lookbook_camera_intent import camera_direction, camera_intent_rules, norma
 from .lookbook_performance import PERFORMANCE_EXECUTION_RULES, PERFORMANCE_PLANNING_RULES
 
 STORY_VERSION = "lookbook-editorial-story-v5"
-DIRECTING_REVISION = "editorial-performance-v8"
+DIRECTING_REVISION = "editorial-delivery-v9"
 REFERENCE_LIMIT = 14  # 与现有图片路由及通用参考契约一致；解析不能静默截为12张。
 
 STORY_SYSTEM = """你是 Lookbook 时尚创意总监。这是第一次独立会话，只综合参考图片并确定故事与立意，下一次会话才编写生图分镜。
@@ -29,12 +29,12 @@ Lookbook是穿着的人有生活、服装自然成为视觉中心，不是道具
 指定卖什么就围绕什么创作：用户主推牛仔裤时，wardrobe.focus_mode必须为product，target必须指向参考图的牛仔裤，不能回退成整体造型或黑色上衣。服装细节的触碰也应落在主推商品。人物表情可以服务广告态度，但不能用一堆脸部和上衣特写占掉牛仔裤的主视觉。
 摄影意图是本次作品的原创摄影观点，不是通用技巧清单。先在内部比较2–3种真正不同的摄影方向，比较依据必须来自本次服装形态、材质、场景空间、人物气质、用户意图与所选风格；选择最能表达本次立意的一种，只返回选定方向。不能仅更换地点名或风格形容词来复用相同镜头配方。
 camera_intent建议60–100中文字符，只写整组摄影观点，不用“先、随后、最后”排定逐格镜头。说明参考特征启发的空间/形体关系、相机距离与透视、物理光源及整组变化原则。缺少环境证据时明确是创作设定，不把未知天气/时段当成事实；不默认硬光、午后阳光或墙面反弹光。
-额外输出creative_concept对象：premise为选定的视觉命题；visual_hook用一句不含镜头参数的语言描述最吸引人的可见画面；progression说明整组如何改变视觉关系而不重复；avoid写本次最容易落入的具体俗套。它不是商品展示部位清单。beats仅写2–4个开放的视觉/事件发展方向，不按格数逐一安排站姿与验货部位；用户已有逐镜要求则忠实保留。
+额外输出creative_concept对象：premise为选定的视觉命题；visual_hook用一句不含镜头参数的语言描述最吸引人的可见画面；progression在单图时说明同一瞬间的画面关系，多幅时说明如何变化而不重复；avoid写本次最容易落入的具体俗套。它不是商品展示部位清单。beats数量遵从本次交付容量：一张单幅只写1个摄影瞬间，多幅给出不超过可用画面数的简要方向，不按格数逐一安排站姿与验货部位；用户已有逐镜要求则忠实保留。
 额外输出identity_regions数组：人物参考中脸部可见且全身图的人脸较小时，最多为两个人物给出reference_index与box=[left,top,right,bottom]，坐标为原图0–1比例，紧凑包含完整脸、发际与两侧头发，少带衣服背景。它只用于提供原图的身份局部，不修改人脸；无可见脸或无必要时为空数组。不得把场景海报人物或商品图中的模特当成本次身份。
 节点开启大胆时尚时，相机要有独立于人物动作的摄影观点：本组必须存在一眼成立的主视觉和真实空间视点变化，不能只靠坐蹲、笑容、侧背、普通特写来解释“大胆”。摄影意图须为强俯仰或近距空间层次留下执行空间，避免整组退化为平视中景生活照；第二阶段负责具体机位，不在此预排固定顺序。用户明确要求克制、长焦、统一机位或无畸变时优先照办；神态安静不构成摄影限制。camera_constraints只在用户明确限制摄影时返回restrained与对应原文quote，其他情况返回bold与空quote。无论使用何种透视，保留商品真实版型和结构。
 只返回严格JSON（所有图片逐一列reference_index，不遗漏）：
 {"title":"","story":"","intent":"","wardrobe":{"focus_mode":"product或outfit","target":"整体造型或用户明确主推的商品","visible_features":[""],"coverage":[""]},"reference_facts":[{"reference_index":1,"facts":"","preserve":"","not_locked":""}],"creative_extensions":[""],"beats":[{"event":"","motivation":"","garment_value":""}],"camera_intent":"","camera_constraints":{"mode":"bold或restrained","quote":"用户明确摄影限制原文，没有则空"},"settings":{"count":4,"aspect_ratio":"16:9","resolution":"2k","quality":"high"},"auto_decision":{"selected_style_id":"仅自动风格时选择给定ID","rationale":"","art_direction":""}}
-返回交接摘要，不写导演说明书：intent约30–50字，creative_concept每项约15–30字，beats仅2–3项且每个文本约10–20字，wardrobe只列真正关键的可见结构与展示价值，creative_extensions无必要返回空数组。camera_direction.goal约15–30字、visual_strategy约30–60字；不把camera_intent再复述一遍。用户必要细节和限制原文不受这些建议字数约束，不截断、不省略参考图或指定要求。
+返回交接摘要，不写导演说明书：intent约30–50字，creative_concept每项约15–30字，beats按交付容量写1–3项且每个文本约10–20字，wardrobe只列真正关键的可见结构与展示价值，creative_extensions无必要返回空数组。camera_direction.goal约15–30字、visual_strategy约30–60字；不把camera_intent再复述一遍。用户必要细节和限制原文不受这些建议字数约束，不截断、不省略参考图或指定要求。
 输出前自查：是否有一眼可见的原创吸引点、是否摆脱商品覆盖图、是否保留原衣物结构、是否给第二阶段留出创作空间。""" + "\n" + CREATIVE_DIRECTION
 
 EXECUTION_RULES = """WARDROBE-FIRST LOOKBOOK EXECUTION — EDITORIAL FREEDOM:
@@ -60,6 +60,25 @@ Make a distinctive photographic choice grounded in this subject, garment, settin
 """
 
 DEFAULT_CREATIVE_BRIEF = """本节点鼓励主动的时尚摄影创作：先从本次参考与需求找出独有的视觉矛盾或吸引点，比较不同摄影思路再选定一个有依据的概念。摄影意图应说明这次为何这样拍，并由分镜具体实现；不复述通用技巧清单。大胆指观点鲜明，不绑定广角、鱼眼、低机位或硬光。镜头、光线和节奏由服装材质、场景条件、人物气质、所选风格与用户意图共同决定。若用户指定主推商品，以该商品的轮廓、结构和材质为视觉主体。未提供剧情时可以设计互补的时尚广告画面，不套默认动作流程。用户明确的摄影限制、剧情、数量与版式优先。"""
+
+
+def delivery_story_rules(output_count: int, layout: dict) -> str:
+    """用实际可交付画面数限定情境，地点数与画面数并无强制对应。"""
+    outputs = max(1, int(output_count))
+    panels = int(layout.get("panel_count") or 1) if layout.get("explicit") else 1
+    capacity = outputs * panels
+    rules = (f"本次交付容量：{outputs}张成品，每张{panels}个画面，共{capacity}个可见瞬间。"
+             "图片张数、每张宫格数与地点数量分别处理；多宫格不等于多个场景。"
+             "用户指定单场景或同一地点时保持该空间，靠构图、动作或光影关系产生变化，不擅自换地点。"
+             "始终保留用户选定风格与参考事实，按可交付容量设计内容，不为故事增加图片或宫格。")
+    if capacity == 1:
+        return rules + ("单图情境约束：story只描述同一地点、同一时刻能拍成一张照片的画面，beats恰好1项。"
+                        "creative_concept.progression写这个瞬间内部的视觉关系，不写先后流程。"
+                        "不强编抵达、行走、转场、离开等多阶段剧情，不为单图安排多景别覆盖或多张照片。"
+                        "若用户提供完整故事，从中选择最能表达立意的决定性瞬间，背景动机不作为额外画面。"
+                        "生图只执行这个瞬间，禁止拼图、分屏、同一人物的多时刻重复。")
+    return rules + (f"多幅情境约束：beats写1–{min(3, capacity)}项简要方向，故事复杂度须能在{capacity}个画面内表达。"
+                    "可以用同一场景的互补摄影瞬间形成系列，不强制多地点、剧情转折或逐格新事件；每个画面要能独立拍成照片。")
 
 
 def product_direction(options: dict) -> dict:

@@ -5,7 +5,7 @@ import copy
 import json
 import re
 
-from .lookbook_brief import bold_direction_active, product_direction
+from .lookbook_brief import bold_direction_active, product_direction, delivery_story_rules
 from .lookbook_camera import CAMERA_DESIGN_RULES, CAMERA_GEOMETRY_RULES
 from .lookbook_camera_intent import camera_direction, camera_intent_rules
 from .lookbook_creativity import IMAGE_DESIGN_RULES
@@ -101,6 +101,7 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
     system += "\n已完成的本次情境与参考事实：" + json.dumps(context, ensure_ascii=False, separators=(",", ":"))
     system += "\n" + camera_intent_rules(options)
     system += "\n" + PERFORMANCE_PLANNING_RULES
+    system += "\n" + delivery_story_rules(count, layout)
     message = (f"交付恰好{count}个shot_cards，每个输出恰好{panels}格，输出及格内index均从1连续编号。"
                "单幅不嵌套panel_cards，多格必须使用panel_cards。保持一次联合设计，不输出render_prompt、风险自评分或每格重复的公共设定。"
                "camera.perspective_effect无需另写，其可见结果统一写入visible_geometry；特殊光线或慢门如确有必要，可额外写lighting/capture_method，否则省略。"

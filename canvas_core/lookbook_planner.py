@@ -11,9 +11,56 @@ from .lookbook_camera_intent import camera_direction, camera_intent_rules
 from .lookbook_creativity import IMAGE_DESIGN_RULES
 from .lookbook_performance import PERFORMANCE_PLANNING_RULES
 
-PLANNER_VERSION = "lookbook-compact-plan-v2"
+PLANNER_VERSION = "lookbook-compact-plan-v3"
 CAMERA_FIELDS = ("lens_mm", "projection", "distance_m", "height_m", "pitch_deg", "roll_deg", "shot_size", "position", "visible_geometry")
 DESIGN_FIELDS = ("visible_idea", "body_state", "frame_pattern")
+CAMERA_NUMBERS = {"lens_mm", "distance_m", "height_m", "pitch_deg", "roll_deg"}
+CAMERA_LABELS = set(CAMERA_FIELDS) | {"perspective_effect", "angle", "height", "tilt", "framing", "focus_strategy"}
+
+
+class CompactCameraFormatError(ValueError):
+    """携带所有异常机位位置，让唯一一次纠正只补缺失的摄影决定。"""
+
+    def __init__(self, issues: list[dict]):
+        self.issues = issues
+        super().__init__("；".join(f"输出{item['output_index']}镜头{item['panel_index']}：{item['problem']}" for item in issues))
+
+
+def normalize_compact_camera(value, *, required: bool) -> dict:
+    """只按字段名或完整旧位置表还原，绝不猜漏项、截断或填默认机位。"""
+    if isinstance(value, list):
+        labeled = [re.fullmatch(r"\s*([a-z_]+)\s*[:：]\s*(.*)", item, re.S) if isinstance(item, str) else None for item in value]
+        if labeled and all(match and match[1] in CAMERA_LABELS for match in labeled):
+            camera = {}
+            for match in labeled:
+                if match[1] in camera:
+                    raise ValueError(f"camera字段{match[1]}重复，无法确定机位")
+                camera[match[1]] = match[2].strip()
+        else:
+            if len(value) != len(CAMERA_FIELDS):
+                raise ValueError(f"紧凑镜头camera数组必须恰好{len(CAMERA_FIELDS)}项，实际{len(value)}项；请用具名camera补全，不能猜测缺失位置")
+            camera = {}
+            for field, item, match in zip(CAMERA_FIELDS, value, labeled):
+                if match and match[1] in CAMERA_LABELS:
+                    if match[1] != field:
+                        raise ValueError(f"camera数组字段错位：{field}位置收到{match[1]}，请用具名camera修正")
+                    item = match[2].strip()
+                camera[field] = item
+    elif isinstance(value, dict):
+        camera = dict(value)
+    elif required:
+        raise ValueError("camera必须为包含完整拍摄决定的具名对象")
+    else:
+        return value
+    if required:
+        missing = [field for field in CAMERA_FIELDS if camera.get(field) is None or camera.get(field) == ""]
+        if missing:
+            raise ValueError("camera缺少明确字段：" + ", ".join(missing))
+    for field in CAMERA_NUMBERS:
+        number = camera.get(field)
+        if isinstance(number, str) and re.fullmatch(r"-?\d+(?:\.\d+)?", number):
+            camera[field] = json.loads(number)
+    return camera
 
 
 def remove_duplicate_json_closer(value: str) -> str:
@@ -57,7 +104,7 @@ PLANNER_SYSTEM = """你是Lookbook时尚摄影导演。仅输出紧凑JSON，不
 保真是整组连续性要求，不是每格验货；商品被明确主推时至少三分之二格dominant，并由计划说明实际可见证据，覆盖真实廓形。未指定商品时允许脸部和局部。服装体积、开口、搭配与配饰不随动作改版。
 共同身份、衣着、环境、物理光源与摄影表面只写campaign_bible一次；用真实光源和肤质，保留用户指定的胶片影调/颗粒，不默认硬光、暖滤镜或虚假光晕。镜头变化保留场景结构和运动/视线轴，不凭空换店铺或复制人物。反射要有真实光学来源。
 每格只写独有的可见画面、动作、表情、重心接触、机位和构图。动作要具体，接触要有衣料受力；脸不可见就明确写不可见。普通站姿的角度换词不能算新画面。角度在照片内部执行，拼图分隔线保持端正。
-字段不要互相复述：image_design的visible_idea写画面吸引点；action_chain写动作；composition写取景裁切；camera的visible_geometry写近远尺度和上下平面的证据。每个文本字段尽量8–20个汉字，必要的用户细节可以延长。camera和image_design按示例固定顺序输出数组，字段名不逐格重写，不省略数组项；程序会无损展开为具名字段。每格不要增加未列出的说明字段。九格整份JSON目标3500–5000字符，紧凑书写；不靠删掉真实视觉决定凑字数。
+字段不要互相复述：image_design的visible_idea写画面吸引点；action_chain写动作；composition写取景裁切；camera的visible_geometry写近远尺度和上下平面的证据。每个文本字段尽量8–20个汉字，必要的用户细节可以延长。camera使用示例中的具名对象，九个必要字段逐个填写，禁止用位置数组、把两个字段合成一项或返回null。image_design仍按示例固定顺序输出三项数组。每格不要增加未列出的说明字段。九格整份JSON目标4500–6500字符，紧凑书写；不靠删掉真实视觉决定凑字数。
 """
 
 
@@ -78,7 +125,9 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
         "index": 1,
         "image_design": ["可见画面吸引点", "本格body_state枚举值", "本格frame_pattern枚举值"],
         "action_chain": "动作", "micro_expression": "反应缘由与被捕捉的眼眉/嘴颊变化；脸不可见则说明", "weight_and_contact": "重心接触与受力",
-        "camera": [None, "rectilinear或fisheye", None, None, None, None, "景别", "摄影师位置与看向", "近远尺度与上下平面"],
+        "camera": {"lens_mm": None, "projection": "rectilinear或fisheye", "distance_m": None,
+                   "height_m": None, "pitch_deg": None, "roll_deg": None, "shot_size": "景别",
+                   "position": "摄影师位置与看向", "visible_geometry": "近远尺度与上下平面"},
         "composition": "画框关系与裁切", "wardrobe_visibility": "本格衣物可见范围",
     }
     if product:
@@ -111,7 +160,7 @@ def compact_planning_request(snapshot: dict, layout: dict) -> tuple[str, str]:
                + "\n版式：" + json.dumps({key: layout[key] for key in ("explicit", "rows", "columns", "panel_count", "cell_aspect_ratio", "output_aspect_ratio", "gap_prompt") if key in layout}, ensure_ascii=False, separators=(",", ":"))
                + "\n明确主推商品：" + json.dumps(product, ensure_ascii=False, separators=(",", ":"))
                + ("\n用户开启的研究摘要：" + str(options["search_context"]) if options.get("search_context") else "")
-               + "\n数组只填值，不带字段名前缀；camera固定顺序=" + json.dumps(CAMERA_FIELDS)
+               + "\ncamera必须用具名对象，必要字段=" + json.dumps(CAMERA_FIELDS)
                + "；image_design固定顺序=" + json.dumps(DESIGN_FIELDS)
                + "。示例null表示由你按本格设计填写的真实数字，不能原样返回null；镜头距离为距强调的前景平面，机位高度为距地面，pitch_deg正仰负俯，roll_deg仅影响照片内部。"
                + "\nJSON结构：" + json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
@@ -130,9 +179,10 @@ def expand_compact_plan(data: dict, snapshot: dict, *, expected_compact: bool = 
     if not isinstance(data, dict):
         return data
     version = data.get("plan_version")
-    if version not in {PLANNER_VERSION, "lookbook-compact-plan-v1"} and not (expected_compact and not version):
+    versions = {PLANNER_VERSION, "lookbook-compact-plan-v2", "lookbook-compact-plan-v1"}
+    if version not in versions and not (expected_compact and not version):
         return data
-    strict_visual = version in {PLANNER_VERSION, "lookbook-compact-plan-v1"} or (expected_compact and isinstance(data.get("campaign_bible"), dict)
+    strict_visual = version in versions or (expected_compact and isinstance(data.get("campaign_bible"), dict)
                     and "reference_roles" not in data["campaign_bible"]
                     and all(data["campaign_bible"].get(key) for key in ("identity", "wardrobe", "environment", "physical_light", "photographic_surface")))
     data = copy.deepcopy(data)
@@ -153,13 +203,21 @@ def expand_compact_plan(data: dict, snapshot: dict, *, expected_compact: bool = 
         # 第一阶段已有的语义强度直接继承，不能因漏抄元数据重写整个摄影方案。
         bible.setdefault("camera_intensity", direction["expression_level"])
     data.setdefault("logline", story.get("title") or "")
-    for output in data.get("shot_cards") or []:
+    camera_issues = []
+    for output_index, output in enumerate(data.get("shot_cards") or [], 1):
         if not isinstance(output, dict):
             continue
-        for panel in output.get("panel_cards") or [output]:
+        for panel_index, panel in enumerate(output.get("panel_cards") or [output], 1):
             if not isinstance(panel, dict):
                 continue
-            for key, fields in (("camera", CAMERA_FIELDS), ("image_design", DESIGN_FIELDS)):
+            camera_invalid = False
+            try:
+                if "camera" in panel or strict_visual:
+                    panel["camera"] = normalize_compact_camera(panel.get("camera"), required=strict_visual)
+            except ValueError as exc:
+                camera_invalid = True
+                camera_issues.append({"output_index": output_index, "panel_index": panel_index, "problem": str(exc)})
+            for key, fields in (("image_design", DESIGN_FIELDS),):
                 values = panel.get(key)
                 if isinstance(values, list):
                     if len(values) != len(fields):
@@ -170,12 +228,12 @@ def expand_compact_plan(data: dict, snapshot: dict, *, expected_compact: bool = 
                         # 与当前位置完全匹配的标签，不猜测字段顺序或改写视觉决定。
                         if isinstance(value, str) and value.startswith(field + ":"):
                             value = value[len(field) + 1:].strip()
-                        if field in {"lens_mm", "distance_m", "height_m", "pitch_deg", "roll_deg"} and isinstance(value, str) and re.fullmatch(r"-?\d+(?:\.\d+)?", value):
-                            value = json.loads(value)
                         normalized[field] = value
                     panel[key] = normalized
             if strict_visual:
                 for key in ("image_design", "action_chain", "micro_expression", "weight_and_contact", "camera", "composition", "wardrobe_visibility"):
+                    if key == "camera" and camera_invalid:
+                        continue
                     if not panel.get(key):
                         raise ValueError(f"紧凑镜头缺少实际视觉决定：{key}")
             idea = (panel.get("image_design") or {}).get("visible_idea") or ""
@@ -198,6 +256,8 @@ def expand_compact_plan(data: dict, snapshot: dict, *, expected_compact: bool = 
             for key in ("beat", "story_purpose", "continuity_in", "wardrobe_focus", "wardrobe_visibility", "camera", "action_chain", "micro_expression", "weight_and_contact", "composition", "lighting"):
                 output.setdefault(key, panels[0].get(key))
             output.setdefault("continuity_out", panels[-1].get("continuity_out"))
+    if camera_issues:
+        raise CompactCameraFormatError(camera_issues)
     return data
 
 
@@ -207,8 +267,15 @@ def can_patch_plan(data, count: int) -> bool:
             and all(isinstance(card, dict) and card.get("index") == i for i, card in enumerate(data["shot_cards"], 1)))
 
 
-def patch_message(error: str) -> str:
-    return ("分镜校验失败：" + error[:600]
+def patch_message(error: str | ValueError) -> str:
+    if isinstance(error, CompactCameraFormatError):
+        return ("仅下列机位格式无效：" + json.dumps(error.issues, ensure_ascii=False, separators=(",", ":"))
+                + "。不重写整份方案，不改动作、表情、构图或其他正确格；只补这些位置的完整camera具名对象，"
+                "以原设计与参考为依据填写真实拍摄决定，不猜默认数值，不返回数组。"
+                "只输出JSON：{\"camera_patches\":[{\"output_index\":1,\"panel_index\":1,\"camera\":{}}]}。"
+                "两个index是输出/格内位置，独立照片的panel_index固定为1。每个camera必要字段为"
+                + json.dumps(CAMERA_FIELDS) + "，不能遗漏。")
+    return ("分镜校验失败：" + str(error)[:600]
             + "。保留原方案已正确的格子，只修复导致失败的少数格或共享字段，不重写整份方案。"
             "若只缺一个强机位，就重新导演一格的真实机位、构图和可见几何，不得只虚报角度数字。"
             "只输出紧凑JSON：{\"campaign_bible_patch\":{},\"panel_patches\":[{\"output_index\":1,\"panel_index\":1,\"panel\":{}}]}。"
@@ -224,7 +291,8 @@ def apply_plan_patch(original: dict, patch: dict) -> dict:
         return patch
     bible_patch = patch.get("campaign_bible_patch") or {}
     changes = patch.get("panel_patches") or []
-    if not isinstance(bible_patch, dict) or not isinstance(changes, list) or not (bible_patch or changes):
+    camera_changes = patch.get("camera_patches") or []
+    if not isinstance(bible_patch, dict) or not isinstance(changes, list) or not isinstance(camera_changes, list) or not (bible_patch or changes or camera_changes):
         raise ValueError("分镜补丁缺少有效的共享字段或镜头修改")
     result = copy.deepcopy(original)
     result["campaign_bible"].update(bible_patch)
@@ -256,4 +324,28 @@ def apply_plan_patch(original: dict, patch: dict) -> dict:
             result["shot_cards"][output_index - 1] = panel
         else:
             raise ValueError("独立单幅没有额外分格")
+    for change in camera_changes:
+        if not isinstance(change, dict):
+            raise ValueError("机位补丁条目必须为对象")
+        output_index, panel_index = change.get("output_index"), change.get("panel_index")
+        if (type(output_index) is not int or type(panel_index) is not int
+                or not 1 <= output_index <= len(result["shot_cards"]) or panel_index < 1):
+            raise ValueError("机位补丁的输出或格号超出范围")
+        key = (output_index, panel_index)
+        if key in seen:
+            raise ValueError("分镜补丁重复修改同一格")
+        seen.add(key)
+        output = result["shot_cards"][output_index - 1]
+        panels = output.get("panel_cards")
+        if isinstance(panels, list):
+            if panel_index > len(panels):
+                raise ValueError("机位补丁不能新增或跳过格号")
+            panel = panels[panel_index - 1]
+        elif panel_index == 1:
+            panel = output
+        else:
+            raise ValueError("独立单幅没有额外分格")
+        if not isinstance(change.get("camera"), dict) or not isinstance(panel, dict):
+            raise ValueError("机位补丁必须提供camera具名对象和有效镜头")
+        panel["camera"] = change["camera"]
     return result

@@ -21545,7 +21545,7 @@ async def enrich_lookbook_storyboard(snapshot: Dict[str, Any]) -> Tuple[Dict[str
                     raise
                 request.messages = [{"role": "assistant", "content": raw_text}]
                 patch_mode = bool(lookbook_story_handoff(options)) and can_patch_plan(raw_plan, count)
-                request.message = patch_message(str(exc)) if patch_mode else f"分镜校验失败：{str(exc)[:600]}。仅修复缺失或重复镜头，保留正确参考事实，重新输出完整JSON方案。"
+                request.message = patch_message(exc) if patch_mode else f"分镜校验失败：{str(exc)[:600]}。仅修复缺失或重复镜头，保留正确参考事实，重新输出完整JSON方案。"
         cards = enforce_lookbook_shot_scale_contract(cards, count)
         cards = enforce_lookbook_story_rhythm_contract(cards, count)
         bible = data.get("campaign_bible")
@@ -21619,7 +21619,7 @@ async def enrich_fashion_director_storyboard(snapshot: Dict[str, Any]) -> Tuple[
                 # 仅针对明确的结构问题纠正一次，不重试网络错误或退回旧模板。
                 request.messages = [{"role": "assistant", "content": raw_text}]
                 patch_mode = bool(lookbook_story_handoff(options)) and can_patch_plan(raw_plan, count)
-                request.message = patch_message(str(exc)) if patch_mode else f"方案校验失败：{str(exc)[:600]}。修正缺失字段、PANEL 编号或长度预算，保留正确参考事实和导演设计，重新输出完整 JSON。"
+                request.message = patch_message(exc) if patch_mode else f"方案校验失败：{str(exc)[:600]}。修正缺失字段、PANEL 编号或长度预算，保留正确参考事实和导演设计，重新输出完整 JSON。"
         options.update(lookbook_bible=bible, lookbook_shot_cards=cards,
                        lookbook_plan=json.dumps(bible, ensure_ascii=False),
                        lookbook_story_summary=str(data.get("logline") or ""),

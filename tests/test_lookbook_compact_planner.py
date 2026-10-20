@@ -18,6 +18,7 @@ def compact_plan():
         for key in ("beat", "story_purpose", "continuity_in", "continuity_out", "wardrobe_focus"):
             shot.pop(key)
         camera = shot["camera"]
+        camera["projection"] = "rectilinear"
         for key in ("angle", "perspective_effect"):
             camera.pop(key)
         letter = "甲乙丙丁戊己庚辛壬"[index]

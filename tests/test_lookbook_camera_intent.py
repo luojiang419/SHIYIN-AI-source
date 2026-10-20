@@ -78,7 +78,7 @@ def test_first_model_direction_is_preserved_once_for_compact_plan_and_execution(
     schema = json.loads(message.split("JSON结构：")[-1])
     assert schema["campaign_bible"]["camera_intensity"] == 5
     camera = schema["shot_cards"][0]["panel_cards"][0]["camera"]
-    assert all(camera[index] is None for index in (0, 2, 3, 4, 5))  # 不预设实际机位数字。
+    assert all(camera[field] is None for field in ("lens_mm", "distance_m", "height_m", "pitch_deg", "roll_deg"))  # 不预设实际机位数字。
     assert "本次机位数量请准确核对" not in message
     assert "规划至少向上取整的一半格" not in system
     assert len(system + message) < 9500  # 仍为紧凑两阶段，不恢复整篇技能。

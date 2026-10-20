@@ -1,10 +1,10 @@
 # 最新源码 GitHub 同步与子项目索引
 
-- 当前状态：2026-10-16 已将最新源码完整推送至 GitHub `main` 和 `feat/atlas-local-edit-demo`，远程源码树核验通过。
-- 下一步：后续开发继续沿用功能分支，GitHub 默认入口直接提供最新源码。
-- TODO：无开发遗留；本记录的收尾提交随即同步至上述两个分支。
-- 最近验证：两条远程分支均为源码同步提交 `a3d33fc3`；通过 GitHub API 读取该提交的完整源码树，六组项目文件数与本地一致，关键 worker、Rust 入口及局部编辑文件存在。增量历史 5,372 个文本 blob 的常见密钥特征扫描零命中，5,502 个新增 blob 无超过 50 MiB 的文件；补交 Python/PowerShell 脚本语法和 `git diff --check` 通过。
-- branch/commit：`feat/atlas-local-edit-demo`；源码同步提交 `a3d33fc3`，本文件收尾提交可由 Git 日志查询。
+- 当前状态：2026-10-20 已完成当前全部源码与增量历史的同步前检查，准备快进推送 GitHub `main` 和 `feat/media-mention-demo`。
+- 下一步：推送后核对两条远程分支 SHA 与完整源码树。
+- TODO：完成推送、远端文件核验及本记录收尾同步。
+- 最近验证：工作区干净；当前跟踪 1,986 个文件，远程 `main` 落后当前分支 93 个提交。当前源码与新增历史共 2,138 个文本 blob 的常见密钥特征扫描仅命中两个已确认的本地测试占位凭据；未发现私钥或真实 token 特征、敏感凭据路径、超过 50 MiB 的 blob。`git diff --check` 通过。
+- branch/commit：`feat/media-mention-demo`；业务源码提交 `08b1a6e7`，同步记录提交可由 Git 日志查询。
 - 阻塞：无。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
@@ -24,3 +24,11 @@ README 增加源码入口，补交工作区原有的 Lookbook 教程构建脚本
 ## 推送结果
 
 使用 `git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/feat/atlas-local-edit-demo` 成功快进远程 `main` 并创建功能分支，无 force push。远程默认分支仍为 `main`，仓库保持原有公开属性。`git ls-remote` 验证两条分支 SHA 一致，GitHub API 源码树未截断。此次未重跑各项目的完整功能测试；只检查同步范围、脚本语法、差异格式和远程文件完整性。
+
+## 2026-10-20 全部源码再次同步
+
+用户明确要求立即上传全部源代码，沿用 `luojiang419/SHIYIN-AI-source` 现有公开仓库。保持当前功能分支，将完整提交历史快进同步到默认 `main`，不改写远程历史。同步前工作区没有未提交或未跟踪文件，当前功能分支尚有两个本地提交未上传。
+
+当前源码覆盖：`src/` 7，`static/` 220，`canvas_core/` 130，`src-tauri/` 77，`atlas-reconstruct-vision/` 102，`person_depth_worker/` 3，`tools/` 325，`distribution/` 16，`tests/` 395 个文件；其余已跟踪文档、配置和必要资产一并同步。现有忽略规则继续排除依赖、构建产物、模型、用户数据、本地凭据与缓存。
+
+安全扫描覆盖当前源码和相对于远程 `main` 新增的全部历史 blob；两处通用凭据正则命中分别来自隔离 UI 测试账号密码和本地 mock gateway 的测试 key，均已复核上下文。本次仅同步现有源码，不修改业务代码，不运行构建、安装包发布或付费生成，也未重跑完整功能测试。

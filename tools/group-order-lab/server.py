@@ -56,7 +56,7 @@ def canvas_js():
         if source.count(old) != 1:
             raise RuntimeError(f'演示注入点数量不符：{old[:80]}')
         source = source.replace(old, new)
-    return source + '\n' + (LAB / 'group-order.js').read_text(encoding='utf-8')
+    return source + '\n' + (LAB / 'motion.js').read_text(encoding='utf-8') + '\n' + (LAB / 'group-order.js').read_text(encoding='utf-8')
 
 
 class Handler(fixture.Handler):

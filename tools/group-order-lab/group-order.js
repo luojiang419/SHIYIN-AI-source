@@ -1,6 +1,7 @@
 /* 仅由隔离服务器注入真实画布；正式页面不加载本文件。 */
 const GroupOrderLab = (() => {
     let preparing = false;
+    let dragSession = null;
     const mediaMembers = group => (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n?.type === 'image');
     const groups = () => nodes.filter(n => n.type === 'group');
     const contains = (group, node) => {
@@ -31,15 +32,18 @@ const GroupOrderLab = (() => {
         return true;
     }
 
-    function grid(group) {
+    function grid(group, skip = '') {
         const members = mediaMembers(group);
         group.groupOrderLabGrid = 1;
         if (!members.length) return;
         const columns = Math.max(1, Math.ceil(Math.sqrt(members.length)));
         members.forEach((n, index) => {
             n.w = 240; n.h = 240; n.preserveOutputThumbnailSize = true;
+            if (n.id === skip) return;
             moveCanvasNodeAtom(n, group.x + 24 + (index % columns) * 268,
                 group.y + 58 + Math.floor(index / columns) * 268);
+            const element = canvasNodeDomIndex.get(n.id);
+            if (element) { element.style.left = `${n.x}px`; element.style.top = `${n.y}px`; }
         });
         // 提示词等普通节点保留在图片网格下面，避免压住图片。
         let bottom = group.y + 58 + Math.ceil(members.length / columns) * 268 - 28;
@@ -50,6 +54,10 @@ const GroupOrderLab = (() => {
         group.w = Math.max(300, columns * 268 + 20,
             ...(group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n && n.type !== 'image').map(n => (n.w || defaultNodeSize(n.type).w || 260) + 48));
         group.h = Math.max(180, bottom - group.y + 24);
+        const element = canvasNodeDomIndex.get(group.id);
+        if (element) { element.style.width = `${group.w}px`; element.style.height = `${group.h}px`; }
+        invalidateCanvasGeometry([group.id, ...members.map(n => n.id)]);
+        markClassicConnectionsDirtyForNodes([group.id, ...members.map(n => n.id)]);
         group.groupOrderLabGrid = 1;
         // 图片尺寸异步测量不应触发旧输入组整理器覆盖本演示的顺序。
         group.autoArrangeInputGroup = false;
@@ -85,12 +93,16 @@ const GroupOrderLab = (() => {
             groups().forEach(group => {
                 group.title = group.title === 'Group' || !group.title ? '平台组' : group.title;
                 if (!group.groupOrderLabGrid) { syncOrder(group); grid(group); }
-                else syncOrder(group);
+                else if (!dragSession) syncOrder(group);
             });
         } finally { preparing = false; }
     }
 
     function badges() {
+        if (!dragNode) {
+            dragSession = null;
+            GroupOrderMotion.slot(null);
+        }
         const numbered = new Map();
         groups().forEach(group => mediaMembers(group).filter(n => contains(group, n)).forEach((n, i) => numbered.set(n.id, i + 1)));
         nodesEl.querySelectorAll('.node.image-node').forEach(el => {
@@ -104,26 +116,63 @@ const GroupOrderLab = (() => {
         });
     }
 
+    function begin(event) {
+        if (dragNode?.node?.type !== 'image' || dragNode.children?.length) return;
+        dragSession = {id: dragNode.node.id};
+        GroupOrderMotion.begin(dragNode.node, event);
+        badges();
+        const group = groups().find(g => g.items?.includes(dragSession.id));
+        if (group) GroupOrderMotion.slot(group, mediaMembers(group).findIndex(n => n.id === dragSession.id));
+    }
+
     function live() {
+        const before = GroupOrderMotion.capture(nodesEl.querySelectorAll('.node.image-node'));
+        const oldOrder = JSON.stringify(groups().map(g => [g.id, g.items]));
         if (dragNode?.node?.type === 'image' && !dragNode.children?.length) {
             updateGroupMembership([dragNode.node]);
             dragNode.el = canvasNodeDomIndex.get(dragNode.node.id) || null;
         }
-        const changed = groups().map(syncOrder).some(Boolean);
+        if (dragSession && dragNode?.node.id === dragSession.id) {
+            const dragged = dragNode.node;
+            let targetGroup = null, targetIndex = 0;
+            groups().forEach(group => {
+                const members = mediaMembers(group);
+                if (members.some(n => n.id === dragged.id)) {
+                    const columns = Math.max(1, Math.ceil(Math.sqrt(members.length)));
+                    const col = Math.max(0, Math.min(columns - 1, Math.round((dragged.x - group.x - 24) / 268)));
+                    const row = Math.max(0, Math.round((dragged.y - group.y - 58) / 268));
+                    targetIndex = Math.min(members.length - 1, row * columns + col);
+                    const ids = members.filter(n => n.id !== dragged.id).map(n => n.id);
+                    ids.splice(targetIndex, 0, dragged.id);
+                    group.items = [...ids, ...(group.items || []).filter(id => !members.some(n => n.id === id))];
+                    targetGroup = group;
+                }
+                grid(group, dragged.id);
+            });
+            GroupOrderMotion.slot(targetGroup, targetIndex);
+        } else groups().forEach(syncOrder);
+        const changed = oldOrder !== JSON.stringify(groups().map(g => [g.id, g.items]));
         badges();
-        if (changed) { syncGeneratorInputs(); refreshGeneratorInputViews(); }
+        if (changed) {
+            GroupOrderMotion.play(before, nodesEl.querySelectorAll('.node.image-node'), {skip: dragNode?.node.id});
+            syncGeneratorInputs(); refreshGeneratorInputViews();
+            scheduleLinksRender();
+        }
     }
 
     function settle() {
-        groups().forEach(group => { syncOrder(group); grid(group); });
+        const before = GroupOrderMotion.capture(nodesEl.querySelectorAll('.node.image-node'));
+        groups().forEach(group => { if (!dragSession) syncOrder(group); grid(group); });
         syncGeneratorInputs();
         window.CanvasEngine.invalidate(nodes.map(n => n.id));
         render(); refreshGeneratorInputViews(); scheduleSave();
+        GroupOrderMotion.slot(null);
+        GroupOrderMotion.play(before, nodesEl.querySelectorAll('.node.image-node'));
         // 松手即发起保存，不等待正式画布的空闲期防抖。
         saveCanvas();
     }
 
-    return {prepare, badges, live, settle, readingOrder};
+    return {prepare, badges, begin, live, settle, readingOrder};
 })();
 
 // inputs 仍保留不同连接块的相对位置；每个组占用的槽位始终遵从当前组内顺序。
@@ -144,10 +193,12 @@ orderedSources = function (gen, sources) {
 // 原生列表渲染会先清空子项；只保留图片，仍重新绑定每个输入项的交互与文案。
 function groupOrderPreserveInputImages(renderList) {
     return function (list, ...args) {
+        const before = GroupOrderMotion.capture(list?.querySelectorAll('.input-item') || [], el => el.dataset.sourceId);
         const previous = document.createElement('div');
         list?.querySelectorAll('img[data-preview-src]').forEach(img => previous.append(img));
         const result = renderList(list, ...args);
         reuseCanvasNodeImages(previous, list);
+        if (list) GroupOrderMotion.play(before, list.querySelectorAll('.input-item'), {key: el => el.dataset.sourceId});
         return result;
     };
 }
@@ -165,7 +216,9 @@ window.CanvasEngineBridge.onNodeReplace = function (node, previous, fresh) {
 const groupOrderOriginalStart = startNodeDrag;
 startNodeDrag = function (event, node) {
     if (event.button === 0 && !event.altKey && ['image', 'group'].includes(node.type)) pushUndo();
-    return groupOrderOriginalStart(event, node);
+    const result = groupOrderOriginalStart(event, node);
+    if (event.button === 0) GroupOrderLab.begin(event);
+    return result;
 };
 const groupOrderOriginalConnect = canConnect;
 canConnect = function (from, to, role = '') {
@@ -191,8 +244,11 @@ reorderInput = function (gen, moved, target) {
 // 顶部只提供演示操作，所有节点及端口仍由真实画布渲染和处理。
 const groupOrderBanner = document.createElement('aside');
 groupOrderBanner.className = 'group-order-lab-banner';
-groupOrderBanner.innerHTML = '<div><strong>平台组 · 实时顺序演示</strong><span>拖动组内图片换位或跨行，松手自动排齐；右侧两个生成节点同步顺序</span></div><button data-lab-action="fit">查看全图</button><button data-lab-action="group">新建平台组</button><button data-lab-action="reset">重置演示</button>';
+groupOrderBanner.innerHTML = '<div><strong>平台组 · 实时顺序演示</strong><span>拖动换位，卡片轻柔让位；编号与下游实时同步</span></div><select aria-label="演示主题"><option value="light">暖浅色</option><option value="dark">深色</option><option value="pure-white">纯白</option><option value="system">跟随系统</option></select><button data-lab-action="fit">查看全图</button><button data-lab-action="group">新建平台组</button><button data-lab-action="reset">重置演示</button>';
 document.body.append(groupOrderBanner);
+const groupThemeSelect = groupOrderBanner.querySelector('select');
+groupThemeSelect.value = window.StudioTheme?.getMode() || 'light';
+groupThemeSelect.onchange = () => window.StudioTheme?.apply(groupThemeSelect.value);
 groupOrderBanner.querySelector('[data-lab-action="fit"]').onclick = () => {
     board.scrollTop = 0; board.scrollLeft = 0;
     window.scrollTo(0, 0);

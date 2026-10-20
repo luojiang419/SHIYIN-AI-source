@@ -2,11 +2,11 @@
 
 [CODEX_LONG_TASK_CONTINUE_V3]
 
-- 当前状态：已完成并发布
+- 当前状态：原流程已发布；2026-10-20 已完成图片 Key 后续启动不重复提醒的源码修复与验证，未发布
 - 下一步：无
 - TODO：无
 - 最近验证：2026-09-22 专项测试 `69 passed`；三步引导完成深色桌面、浅色桌面和 `390x844` 窄屏截图检查；打包后端独立启动并通过 `/api/health`；完整热更新 `20260922101959` 已由分发中心标记为 `published`
-- branch/commit：`feat/video-depth-batch-delivery` / 未提交、未推送（工作区存在大量其他任务的重叠未提交改动）
+- branch/commit：本次修复 `fix/image-key-startup-reminder` / 本地提交见 Git；当日同步标记为 2026-10-20，不重复自动推送
 - 阻塞：无
 
 ## 目标
@@ -60,3 +60,12 @@
 - 缓存：`.build` 约 `0.59 GiB`，`.codex-tmp` 约 `7.18 GiB`，均低于 `20 GiB`
 
 全套 pytest 结果为 `1919 passed, 40 failed`。失败集中在本次任务开始前已存在的画布增量渲染、媒体队列、主题缓存版本和构建契约等未提交改动；本任务专项与直接受影响测试为 `69 passed`。
+
+## 2026-10-20 图片 Key 仅首次提醒
+
+- 用户明确保留首次启动的图片 Key 步骤，仅取消后续启动重复要求输入。首次实际展示后，按账号 ID 在本机 localStorage 保存提醒标记，选择“稍后设置”也生效。后续缺少 Key 不再锁住助手和保存方式步骤；API 设置仍可手动配置。
+- 已完成旧版保存方式引导的用户直接视为无需再次提醒，避免升级后因缺少本地新标记重复弹出。提醒记录不写入任何平台 Key，不改变平台配置。
+- 修改 `static/index.html`；扩充既有 `tests/support/startup_onboarding_ui_check.cjs`，同步 `tests/test_ecommerce.py` 的相关契约。
+- `node tests/support/startup_onboarding_ui_check.cjs` 通过：首次图片页和原保存流程、跳过后刷新及新窗口不重复、后续助手与保存可继续、旧用户不弹窗、不同账号互不影响、深浅主题与 390px 窄屏布局；跳过流程无平台 PUT、无页面异常。
+- `python -m pytest tests/test_ccswitch_onboarding.py -q`：9 passed。电商契约单项在 setUpClass 遇到仓库现有 `static/gpt-chat.html` 缺失，无法执行；未扩展修改无关模块。`git diff --check` 通过。
+- 未构建安装包、未发布热更新、未覆盖本地安装版。用户数据和其他任务的未提交文档保持原样。

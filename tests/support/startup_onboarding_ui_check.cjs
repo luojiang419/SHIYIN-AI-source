@@ -1,4 +1,5 @@
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const http = require('http');
 const path = require('path');
 const { chromium } = require('playwright');
@@ -94,6 +95,49 @@ const server = http.createServer((request, response) => {
     await modal.waitFor({ state: 'hidden', timeout: 3000 });
     const closedBox = await desktop.locator('.startup-onboarding-panel').boundingBox();
     if (closedBox !== null) throw new Error('onboarding panel should close after save mode confirmation');
+
+    // 未保存图片 Key，点击稍后设置后，刷新和同一账号新窗口都不能重复提示。
+    const skippedContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const skipped = await skippedContext.newPage();
+    const pageErrors = [];
+    skipped.on('pageerror', error => pageErrors.push(error.message));
+    let providerWrites = 0;
+    skipped.on('request', request => {
+      if (request.url().endsWith('/api/providers') && request.method() === 'PUT') providerWrites++;
+    });
+    const origin = `http://127.0.0.1:${port}`;
+    await skipped.goto(origin);
+    await skipped.locator('#startupImagePage.active').waitFor({ state: 'visible' });
+    await skipped.getByRole('button', { name: '稍后设置', exact: true }).click();
+    await skipped.locator('#shiying-api-key-modal').waitFor({ state: 'hidden' });
+    await skipped.reload();
+    await skipped.locator('#startupAssistantPage.active').waitFor({ state: 'visible' });
+    assert.equal(await skipped.locator('#startupImagePage.active').count(), 0);
+    assert.equal(await skipped.locator('#startupAssistantStep').isDisabled(), false);
+    await skipped.locator('#startupAssistantConfirmBtn').click();
+    await skipped.locator('#startupSavePage.active').waitFor({ state: 'visible' });
+    await skipped.locator('#startupManualSaveOption').click();
+    await skipped.locator('#startupSaveConfirmBtn').click();
+    await skipped.locator('#shiying-api-key-modal').waitFor({ state: 'hidden' });
+    assert.equal(providerWrites, 0);
+    // 模拟已经配置其余步骤的老用户；即使没有本地提醒标记，也不应因缺少图片 Key 弹窗。
+    const returning = await browser.newPage();
+    for (const page of [skipped, returning]) {
+      await page.route('**/api/onboarding/ai-assistant', route => route.fulfill({ json: { status: 'configured' } }));
+      await page.route('**/api/onboarding/save-mode', route => route.fulfill({ json: { status: 'configured' } }));
+      await page.goto(origin);
+      await page.locator('#studio-boot-screen').waitFor({ state: 'hidden' });
+      assert.equal(await page.locator('#shiying-api-key-modal').isVisible(), false);
+    }
+    const reopened = await skipped.context().newPage();
+    await reopened.goto(origin);
+    await reopened.locator('#startupAssistantPage.active').waitFor({ state: 'visible' });
+    assert.equal(await reopened.locator('#startupImagePage.active').count(), 0);
+    // 其他账号仍然保留首次提示，提醒记录不能跨账号污染。
+    await reopened.route('**/api/account/me', route => route.fulfill({ json: { account: { account_id: 'other-admin', account: 'other', role: 'admin', is_admin: true } } }));
+    await reopened.reload();
+    await reopened.locator('#startupImagePage.active').waitFor({ state: 'visible' });
+    assert.deepEqual(pageErrors, []);
 
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
     await mobile.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });

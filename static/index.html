@@ -2895,13 +2895,23 @@
             renderStartupOnboarding();
         }
 
+        function startupImageKeyReminderStorageKey() {
+            return `studio_image_key_onboarding_seen_v1:${currentStudioAccount.account_id}`;
+        }
+
+        function shouldShowStartupImageStep(providers, saveState) {
+            const shiying = providers.find(item => item.id === 'shiying');
+            // 已完成旧版引导的用户也不再重复提醒；记录只表示已展示，不修改平台配置。
+            return !shiying?.has_key && saveState?.status !== 'configured'
+                && localStorage.getItem(startupImageKeyReminderStorageKey()) !== '1';
+        }
+
         function showShiyingApiKeyModal(providers, assistantState, saveState) {
             shiyingApiKeyProviders = Array.isArray(providers) ? providers : [];
             const modal = document.getElementById('shiying-api-key-modal');
             const input = document.getElementById('shiyingApiKeyInput');
             if(!modal || !input) return;
-            const shiying = shiyingApiKeyProviders.find(item => item.id === 'shiying');
-            const imageRequired = !shiying?.has_key;
+            const imageRequired = shouldShowStartupImageStep(shiyingApiKeyProviders, saveState);
             const assistantStatus = assistantState?.status || 'not_found';
             const saveStatus = saveState?.status || 'pending';
             startupOnboardingState = {
@@ -2919,6 +2929,7 @@
             modal.classList.remove('is-closing');
             modal.hidden = false;
             renderStartupOnboarding();
+            if(imageRequired) localStorage.setItem(startupImageKeyReminderStorageKey(), '1');
             if(startupOnboardingState.step === 'image') setTimeout(() => input.focus(), 80);
         }
 
@@ -2946,8 +2957,7 @@
                 const saveState = await saveResponse.json().catch(() => ({status:'configured'}));
                 if(!saveResponse.ok) throw new Error(saveState.detail || `HTTP ${saveResponse.status}`);
                 const providers = Array.isArray(data.providers) ? data.providers : [];
-                const shiying = providers.find(item => item.id === 'shiying');
-                if(shiying?.has_key && assistant.status === 'configured' && saveState.status === 'configured') return false;
+                if(!shouldShowStartupImageStep(providers, saveState) && assistant.status === 'configured' && saveState.status === 'configured') return false;
                 showShiyingApiKeyModal(providers, assistant, saveState);
                 return true;
             } catch(error) {

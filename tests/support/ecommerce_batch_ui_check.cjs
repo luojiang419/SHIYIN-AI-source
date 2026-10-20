@@ -170,9 +170,10 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
             EcommerceStudio.state.capabilities.models = [{provider_id:'fixture',model:'fixture-image',max_reference_images:3}];
         });
         await page.locator('[data-batch-group]').first().locator('[data-batch-run]').click();
-        await page.waitForFunction(() => EcommerceBatchOutfit.snapshot().groups[0].status === 'failed');
+        // 校验失败不覆盖已成功作品的状态；此前两轮已提交 4+2 个任务。
+        await page.waitForFunction(() => EcommerceBatchOutfit.snapshot().groups[0].error.includes('4 张参考图'));
         assert.match(await page.locator('.ec-batch-group-error').first().textContent(), /4 张参考图/);
-        assert.equal(submittedPayloads.length, 4);
+        assert.equal(submittedPayloads.length, 6);
 
         await page.locator('#addBatchOutfit').click();
         await page.locator('#batchOutfitStyleName').fill('SS26-002');
@@ -264,6 +265,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         await page.locator('[data-batch-preview-step="-1"]').click();
         assert.equal((await page.locator('#batchOutfitPreviewCount').textContent()).trim(), '1 / 2');
         await page.locator('#closeBatchOutfitPreview').click();
+        await page.waitForFunction(() => !document.getElementById('batchOutfitPreview').open);
         assert.equal(await page.locator('#batchOutfitPreview').getAttribute('open'), null);
         assert.equal((await page.locator('.ec-batch-works-shell > header > strong').textContent()).trim(), '1 / 2');
         const garmentCard = page.locator('[data-batch-group]').first().locator('[data-batch-upload="target_image"]');

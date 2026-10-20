@@ -1868,7 +1868,8 @@
         currentOptions().guide_step = Math.max(0, Math.min(3, next));
         persistSettings();
         renderInputs();
-        if(el.controlInputMount) el.controlInputMount.scrollTop = 0;
+        window.EcommerceMotion.enter(el.inputSlots);
+        window.EcommerceMotion.scrollTo(el.controlInputMount, {top:0});
     }
 
     function tryOnPreviewItems(){
@@ -1947,7 +1948,7 @@
 
     function openTryOnResultViewer(url, title, opener){
         if(!url) return;
-        byId('tryOnResultViewer')?.close();
+        window.EcommerceMotion.closeDialog(byId('tryOnResultViewer'));
         const dialog = document.createElement('dialog');
         dialog.id = 'tryOnResultViewer';
         dialog.className = 'ec-tryon-result-viewer';
@@ -2007,7 +2008,7 @@
         zoomOut.addEventListener('click', () => setZoom(view.scale - .25));
         zoomIn.addEventListener('click', () => setZoom(view.scale + .25));
         reset.addEventListener('click', () => setZoom(1));
-        dialog.querySelector('[data-viewer-close]').addEventListener('click', () => dialog.close());
+        dialog.querySelector('[data-viewer-close]').addEventListener('click', () => window.EcommerceMotion.closeDialog(dialog));
         stage.addEventListener('wheel', event => { event.preventDefault(); setZoom(view.scale * (event.deltaY < 0 ? 1.15 : 1 / 1.15), event); }, {passive:false});
         stage.addEventListener('dblclick', event => { event.preventDefault(); setZoom(view.scale > 1 ? 1 : 2, event); });
         stage.addEventListener('pointerdown', event => {
@@ -2032,7 +2033,7 @@
         stage.addEventListener('pointerup', finishDrag);
         stage.addEventListener('pointercancel', finishDrag);
         dialog.addEventListener('keydown', event => {
-            if(event.key === 'Escape') { event.preventDefault(); dialog.close(); }
+            if(event.key === 'Escape') { event.preventDefault(); window.EcommerceMotion.closeDialog(dialog); }
             else if(['+','='].includes(event.key)) { event.preventDefault(); setZoom(view.scale + .25); }
             else if(event.key === '-') { event.preventDefault(); setZoom(view.scale - .25); }
             else if(event.key === '0') { event.preventDefault(); setZoom(1); }
@@ -2047,7 +2048,7 @@
         observer.observe(stage);
         image.addEventListener('load', applyView, {once:true});
         dialog.addEventListener('close', () => { observer.disconnect(); dialog.remove(); opener?.focus({preventScroll:true}); }, {once:true});
-        dialog.showModal();
+        window.EcommerceMotion.openDialog(dialog);
         applyView();
         stage.focus({preventScroll:true});
     }
@@ -2831,7 +2832,7 @@
 
     function openStudioDialog(){
         renderStudioDialog();
-        if(el.studioDialog && !el.studioDialog.open) el.studioDialog.showModal();
+        if(el.studioDialog && !el.studioDialog.open) window.EcommerceMotion.openDialog(el.studioDialog);
     }
 
     function selectStudioReference(id){
@@ -2850,7 +2851,7 @@
         renderInputs();
         validateForm(false);
         showToast(t('ecommerce.studioReferenceSelected', {name:item.label}));
-        el.studioDialog?.close();
+        window.EcommerceMotion.closeDialog(el.studioDialog);
     }
 
     function clearStudioReference(){
@@ -2859,7 +2860,7 @@
         renderInputs();
         validateForm(false);
         showToast(t('ecommerce.studioReferenceCleared'));
-        el.studioDialog?.close();
+        window.EcommerceMotion.closeDialog(el.studioDialog);
     }
 
     function bindStudioReferenceControls(root=el.inputSlots){
@@ -2879,18 +2880,18 @@
         dialog.innerHTML = `<header><div><small>CREATIVE DIRECTION</small><h2 id="ecGenerationStyleTitle">${escapeHtml(t('ecommerce.generationStyle'))}</h2></div><button type="button" data-close-style aria-label="${escapeHtml(t('ecommerce.styleClose'))}">×</button></header><div class="ec-generation-style-grid">${[['standard_product','styleStandard','styleStandardHint','01'],['lookbook','styleLookbook','styleLookbookHint','02']].map(([id,title,hint,number]) => `<button type="button" data-generation-style="${id}" aria-pressed="${(currentOptions().generation_style || 'standard_product') === id}" class="ec-generation-style-card"><span class="ec-style-number">${number}</span><span class="ec-style-art ec-style-art-${id}" aria-hidden="true"><i></i><i></i><i></i></span><strong>${escapeHtml(t('ecommerce.'+title))}</strong><p>${escapeHtml(t('ecommerce.'+hint))}</p><span class="ec-style-selected" aria-hidden="true">✓</span></button>`).join('')}</div>`;
         document.body.appendChild(dialog);
         dialog.addEventListener('close', () => dialog.remove(), {once:true});
-        dialog.querySelector('[data-close-style]').addEventListener('click', () => dialog.close());
-        dialog.addEventListener('click', event => { if(event.target === dialog) { const box=dialog.getBoundingClientRect(); if(event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) dialog.close(); } });
+        dialog.querySelector('[data-close-style]').addEventListener('click', () => window.EcommerceMotion.closeDialog(dialog));
+        dialog.addEventListener('click', event => { if(event.target === dialog) { const box=dialog.getBoundingClientRect(); if(event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) window.EcommerceMotion.closeDialog(dialog); } });
         dialog.querySelectorAll('[data-generation-style]').forEach(button => button.addEventListener('click', () => {
             currentOptions().generation_style = button.dataset.generationStyle;
             persistSettings();
-            dialog.close();
+            window.EcommerceMotion.closeDialog(dialog);
             renderOperationControls();
             renderInputs();
             validateForm(false);
             el.operationControls.querySelector('[data-open-generation-style]')?.focus();
         }));
-        dialog.showModal();
+        window.EcommerceMotion.openDialog(dialog);
     }
 
     function openTryOnGuideStyleDialog(){
@@ -2906,22 +2907,22 @@
         dialog.innerHTML = `<header><div><small>OUTFIT CARD STYLE</small><h2 id="tryOnStyleTitle">选择生成内容</h2><p>${tryOnOutfitCount()} 件单品逐件换装；搭配卡为可选附加作品</p></div><button type="button" data-close-tryon-style aria-label="关闭">×</button></header><div class="ec-tryon-style-grid">${styles.map(([id,title,hint,src]) => `<button type="button" data-tryon-guide-style="${id}" aria-pressed="${selected === id}"><img src="${src}" alt="${title}样式示例"><strong>${title}</strong><span>${hint}</span></button>`).join('')}</div><button type="button" data-tryon-only class="ec-btn ec-btn-primary">仅生成换衣图（推荐）</button>`;
         document.body.appendChild(dialog);
         dialog.addEventListener('close', () => { dialog.remove(); el.generateButton.focus(); }, {once:true});
-        dialog.querySelector('[data-close-tryon-style]').addEventListener('click', () => dialog.close());
-        dialog.addEventListener('click', event => { if(event.target === dialog) dialog.close(); });
+        dialog.querySelector('[data-close-tryon-style]').addEventListener('click', () => window.EcommerceMotion.closeDialog(dialog));
+        dialog.addEventListener('click', event => { if(event.target === dialog) window.EcommerceMotion.closeDialog(dialog); });
         dialog.querySelector('[data-tryon-only]').addEventListener('click', () => {
             currentOptions().guide_style = 'none';
             persistSettings();
-            dialog.close();
+            window.EcommerceMotion.closeDialog(dialog);
             void createTask('', 'none');
         });
         dialog.querySelectorAll('[data-tryon-guide-style]').forEach(button => button.addEventListener('click', () => {
             const style = button.dataset.tryonGuideStyle;
             currentOptions().guide_style = style;
             persistSettings();
-            dialog.close();
+            window.EcommerceMotion.closeDialog(dialog);
             void createTask('',style);
         }));
-        dialog.showModal();
+        window.EcommerceMotion.openDialog(dialog);
     }
 
     function bindOperationControls(){
@@ -2979,6 +2980,7 @@
     function switchOperation(operation){
         if(IS_FREE_CREATION && operation !== DEFAULT_OPERATION) return;
         if(!OPERATION_CONFIG[operation] || operation === state.operation) return;
+        window.EcommerceMotion.cancel(el.advancedSettings);
         captureWorkspace();
         state.operation = operation;
         state.modelPanelCollapsed = state.modelPanelCollapsedByOperation[operation]
@@ -2999,6 +3001,10 @@
         updateRouteSummary();
         persistSettings();
         clearFormError();
+        window.EcommerceMotion.enter(el.inputSlots);
+        window.EcommerceMotion.enter(el.operationControls);
+        window.EcommerceMotion.enter(el.batchOutfitControl);
+        window.EcommerceMotion.enter(el.resultWorkspace);
     }
 
     function switchMode(mode){
@@ -3066,7 +3072,7 @@
         state.activeUploadRole = '';
         state.activeUploadModelIndex = -1;
         byId('fileInput').value = '';
-        el.referencePreview?.close();
+        window.EcommerceMotion.closeDialog(el.referencePreview);
         renderInputs();
         renderOperationControls();
         clearFormError();
@@ -3509,7 +3515,7 @@
         selectReferenceVersion(preview.selectedIndex);
         setReferenceCropRatio('free');
         setReferencePreviewMode('preview');
-        if(!el.referencePreview.open) el.referencePreview.showModal();
+        if(!el.referencePreview.open) window.EcommerceMotion.openDialog(el.referencePreview);
     }
 
     function setReferencePreviewMode(mode){
@@ -3523,6 +3529,7 @@
         el.referenceCropRatios.classList.toggle('hidden', !cropping);
         el.applyReferenceCrop.classList.toggle('hidden', !cropping);
         if(cropping) resetReferenceCropBox();
+        if(el.referencePreview.open) window.EcommerceMotion.enter(cropping ? el.referenceCropStage : el.referencePreviewStage);
     }
 
     function cropRatioValue(ratio=state.referencePreview.ratio){
@@ -3868,7 +3875,7 @@
                         renderOperationControls();
                         preparePoseDepthInBackground();
                     }
-                    el.assetDialog.close();
+                    window.EcommerceMotion.closeDialog(el.assetDialog);
                     renderInputs();
                     validateForm(false);
                     persistSettings();
@@ -3888,7 +3895,7 @@
             const response = await fetchJson('/api/asset-library');
             state.assetLibrary = response.library || {};
             renderAssetLibrarySelectors();
-            el.assetDialog.showModal();
+            window.EcommerceMotion.openDialog(el.assetDialog);
         } catch(error) {
             showToast(`${t('ecommerce.taskLoadFailed')}：${error.message}`, true);
         }
@@ -3903,7 +3910,7 @@
             const response = await fetchJson('/api/asset-library');
             state.assetLibrary = response.library || {};
             renderAssetLibrarySelectors();
-            el.assetDialog.showModal();
+            window.EcommerceMotion.openDialog(el.assetDialog);
         } catch(error) {
             showToast(error.message, true);
         }
@@ -4430,6 +4437,7 @@
         activeWorkspace().selectedOutput = state.selectedOutput;
         renderTaskResult(task);
         if(options.focus !== false) focusCandidateButton(item.id, item.index);
+        window.EcommerceMotion.enter(el.resultWorkspace);
         if(options.persist !== false) persistSettings();
         return true;
     }
@@ -4852,7 +4860,7 @@
     function setHistoryOpen(open){
         el.taskDrawer.classList.toggle('open', !!open);
         el.taskDrawer.setAttribute('aria-hidden', open ? 'false' : 'true');
-        el.drawerBackdrop.classList.toggle('hidden', !open);
+        window.EcommerceMotion.reveal(el.drawerBackdrop, !!open);
         if(open) loadTasks();
     }
 
@@ -4878,13 +4886,13 @@
             <span>${escapeHtml(localizedLabel(item))}</span>
         </label>`).join('');
         el.qualityNote.value = approved ? (task.approval?.note || '') : '';
-        el.qualityDialog.showModal();
+        window.EcommerceMotion.openDialog(el.qualityDialog);
     }
 
     async function approveSelectedCandidate(event){
         event.preventDefault();
         if(event.submitter?.value === 'cancel') {
-            el.qualityDialog.close();
+            window.EcommerceMotion.closeDialog(el.qualityDialog);
             return;
         }
         const inputs = Array.from(el.qualityChecks.querySelectorAll('[data-quality-id]'));
@@ -4902,7 +4910,7 @@
             state.currentTask.approval = response.approval;
             const stored = state.tasks.find(item => item.id === state.currentTask.id);
             if(stored) stored.approval = response.approval;
-            el.qualityDialog.close();
+            window.EcommerceMotion.closeDialog(el.qualityDialog);
             renderTaskList();
             showToast(t('ecommerce.approved'));
         } catch(error) {
@@ -4960,7 +4968,7 @@
                 }),
             });
             state.assetLibrary = response.library || state.assetLibrary;
-            el.assetDialog.close();
+            window.EcommerceMotion.closeDialog(el.assetDialog);
             showToast(t('ecommerce.saved'));
         } catch(error) {
             showToast(error.message, true);
@@ -5171,7 +5179,7 @@
         el.modelPanelToggle.addEventListener('click', () => {
             state.modelPanelCollapsed = !state.modelPanelCollapsed;
             state.modelPanelCollapsedByOperation[state.operation] = state.modelPanelCollapsed;
-            updateModelPanelSelection();
+            window.EcommerceMotion.collapse(el.advancedSettings, updateModelPanelSelection);
             persistSettings();
         });
         el.generateButton.addEventListener('click', () => state.operation === 'try_on' ? openTryOnGuideStyleDialog() : createTask());
@@ -5210,7 +5218,7 @@
         el.closeHistory.addEventListener('click', () => setHistoryOpen(false));
         el.drawerBackdrop.addEventListener('click', () => setHistoryOpen(false));
         el.qualityForm.addEventListener('submit', approveSelectedCandidate);
-        el.cancelQuality.addEventListener('click', () => el.qualityDialog.close());
+        el.cancelQuality.addEventListener('click', () => window.EcommerceMotion.closeDialog(el.qualityDialog));
         el.assetSaveConfirm.addEventListener('click', saveApprovedAsset);
         el.assetLibrarySelect.addEventListener('change', renderAssetLibrarySelectors);
         el.assetCategorySelect.addEventListener('change', renderAssetGrid);

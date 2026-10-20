@@ -291,6 +291,7 @@
         ui.art.classList.toggle('hidden',tab==='review');ui.reviewStage.classList.toggle('hidden',tab!=='review');
         document.querySelectorAll('[data-pose-calibration-mode],[data-pose-calibration-toggle]').forEach(button=>button.classList.toggle('hidden',tab==='review'));
         ui.stageTitle.textContent=tab==='review'?'标定细节 · 成品像素核对':'保留款原图 · 重点区域';
+        window.EcommerceMotion.enter(tab==='review'?ui.reviewStage:ui.art);
         if(tab==='review'){
             if(!reviewContext) setReviewFromTask(state()?.currentTask,state()?.selectedOutput||0);
             if(!reviewContext){
@@ -313,7 +314,7 @@
         lastReviewRegionId='';nativeCrop=null;
     }
 
-    function openDialog(){ if(!ui.dialog.open) ui.dialog.showModal(); }
+    function openDialog(){ if(!ui.dialog.open) window.EcommerceMotion.openDialog(ui.dialog); }
     function openSource(){
         const source=sourceInput();if(!source?.url){studio()?.showToast?.('请先上传保留款原图',true);return;}
         reconcileSource(source,true);reviewContext=null;ui.sourceImage.src=source.url;selectedId=currentCalibration().regions[0]?.id||'';boxesVisible=true;openDialog();setTab('source');setMode(currentCalibration().regions.length?'select':'draw');
@@ -333,7 +334,7 @@
         const ids={dialog:'poseCalibrationDialog',close:'poseCalibrationClose',sourceImage:'poseCalibrationSourceImage',boxes:'poseCalibrationBoxes',art:'poseCalibrationArt',stageTitle:'poseCalibrationStageTitle',status:'poseCalibrationStatus',size:'poseCalibrationSize',count:'poseCalibrationCount',list:'poseCalibrationList',reviewStage:'poseCalibrationReviewStage',compare:'poseCalibrationCompare',before:'poseCalibrationBefore',after:'poseCalibrationAfter',afterClip:'poseCalibrationAfterClip',beforeImage:'poseCalibrationBeforeImage',afterImage:'poseCalibrationAfterImage',handle:'poseCalibrationHandle',reviewEmpty:'poseCalibrationReviewEmpty',reviewTitle:'poseCalibrationReviewTitle',reviewPixels:'poseCalibrationReviewPixels',alignment:'poseCalibrationAlignment',resultX:'poseCalibrationResultX',resultY:'poseCalibrationResultY',reviewReset:'poseCalibrationReviewReset',customResult:'poseCalibrationCustomResult',resultFile:'poseCalibrationResultFile',reviewButton:'poseCalibrationReview'};
         Object.entries(ids).forEach(([key,id])=>ui[key]=document.getElementById(id));
         if(!ui.dialog) return;
-        ui.close.addEventListener('click',()=>{ui.dialog.close();studio()?.renderInputs?.();});
+        ui.close.addEventListener('click',()=>{window.EcommerceMotion.closeDialog(ui.dialog);studio()?.renderInputs?.();});
         ui.dialog.addEventListener('cancel',()=>studio()?.renderInputs?.());
         document.querySelectorAll('[data-pose-calibration-tab]').forEach(button=>button.addEventListener('click',()=>setTab(button.dataset.poseCalibrationTab)));
         document.querySelectorAll('[data-pose-calibration-mode]').forEach(button=>button.addEventListener('click',()=>setMode(button.dataset.poseCalibrationMode)));

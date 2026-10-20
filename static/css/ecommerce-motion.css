@@ -1,0 +1,36 @@
+:root {
+    --ec-ease:cubic-bezier(.22,.75,.25,1);
+    --ec-ease-exit:cubic-bezier(.4,0,.7,.2);
+    --ec-motion-fast:160ms;
+    --ec-motion-normal:280ms;
+}
+
+/* 只补间视觉反馈，不平滑拖拽坐标、裁切边界和划像滑杆。 */
+body :where(button,select,textarea,input:not([type="range"]),summary,[role="tab"],.ec-task-item,.ec-asset-item,.ec-generation-style-card,.ec-tryon-style-card) {
+    transition-property:background-color,border-color,color,box-shadow,opacity,transform;
+    transition-duration:var(--ec-motion-fast);
+    transition-timing-function:var(--ec-ease);
+}
+body :where(button:not(:disabled)):active { scale:.98; }
+body button { transition:background-color var(--ec-motion-fast) var(--ec-ease),border-color var(--ec-motion-fast) var(--ec-ease),color var(--ec-motion-fast) var(--ec-ease),box-shadow var(--ec-motion-fast) var(--ec-ease),opacity var(--ec-motion-fast) var(--ec-ease),transform var(--ec-motion-fast) var(--ec-ease),scale var(--ec-motion-fast) var(--ec-ease); }
+body [role="slider"],body .ec-pose-calibration-box,body .ec-reference-crop-box,body .ec-batch-preview-compare-handle { transition:none !important; scale:none !important; }
+.ec-drawer { transition:transform 320ms var(--ec-ease); }
+.ec-drawer:not(.open) { pointer-events:none; }
+.ec-model-panel-body { box-sizing:border-box; }
+dialog.ec-motion-closing { pointer-events:none; }
+dialog[open]::backdrop { animation:ec-motion-backdrop-in var(--ec-motion-normal) var(--ec-ease) both; }
+dialog.ec-motion-closing::backdrop { animation:ec-motion-backdrop-out var(--ec-motion-fast) var(--ec-ease-exit) both; }
+.ec-depth-adjust-overlay { animation:ec-motion-backdrop-in var(--ec-motion-normal) var(--ec-ease) both; }
+.ec-depth-adjust-dialog { animation:ec-motion-panel-in var(--ec-motion-normal) var(--ec-ease) both; }
+.ec-inline-error:not(.hidden),.ec-analysis-preview:not(.hidden) { animation:ec-motion-panel-in 220ms var(--ec-ease) both; }
+details[open] > :not(summary) { animation:ec-motion-panel-in 220ms var(--ec-ease); }
+.pre-picker:not([hidden]),.pre-preview:not([hidden]) { animation:ec-motion-panel-in 180ms var(--ec-ease); }
+
+@keyframes ec-motion-panel-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@keyframes ec-motion-backdrop-in { from { opacity:0; } to { opacity:1; } }
+@keyframes ec-motion-backdrop-out { from { opacity:1; } to { opacity:0; } }
+
+@media (prefers-reduced-motion:reduce) {
+    *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
+    body button:active { scale:none; }
+}

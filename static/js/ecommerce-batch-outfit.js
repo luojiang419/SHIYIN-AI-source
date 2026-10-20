@@ -270,7 +270,7 @@
         el.dialogError?.classList.add('hidden');
         if(el.dialogError) el.dialogError.textContent = '';
         el.styleName.value = '';
-        el.dialog.showModal();
+        window.EcommerceMotion.openDialog(el.dialog);
         requestAnimationFrame(() => el.styleName.focus());
     }
 
@@ -281,14 +281,16 @@
         state.selectedImageIndex = 0;
         persist();
         render();
-        requestAnimationFrame(() => el.groups?.querySelector(`[data-batch-group="${CSS.escape(group.id)}"]`)?.scrollIntoView({behavior:'smooth', block:'nearest'}));
+        const card = el.groups?.querySelector(`[data-batch-group="${CSS.escape(group.id)}"]`);
+        window.EcommerceMotion.enter(card);
+        requestAnimationFrame(() => window.EcommerceMotion.scrollIntoView(card));
     }
 
     function submitAddDialog(event){
         event.preventDefault();
         try {
             addGroup(validateStyleName(el.styleName.value));
-            el.dialog.close();
+            window.EcommerceMotion.closeDialog(el.dialog);
         } catch(error) {
             el.dialogError.textContent = error.message;
             el.dialogError.classList.remove('hidden');
@@ -512,7 +514,7 @@
         const group = selectedGroup();
         const work = currentWork(group);
         if(!group || !work) {
-            if(el.preview.open) el.preview.close();
+            if(el.preview.open) window.EcommerceMotion.closeDialog(el.preview);
             return;
         }
         el.previewTitle.textContent = group.styleName;
@@ -539,8 +541,13 @@
         state.selectedImageIndex = nextIndex;
         if(changed) resetPreviewView();
         persist();
-        if(previewIsOpen()) renderWorkPreview();
-        else renderWorks();
+        if(previewIsOpen()) {
+            renderWorkPreview();
+            if(changed) window.EcommerceMotion.enter(el.previewMedia);
+        } else {
+            renderWorks();
+            if(changed) window.EcommerceMotion.enter(el.works);
+        }
         return true;
     }
 
@@ -553,12 +560,12 @@
         if(!currentWork(group) || !el.preview) return;
         resetPreviewView();
         renderWorkPreview();
-        if(!el.preview.open) el.preview.showModal();
+        if(!el.preview.open) window.EcommerceMotion.openDialog(el.preview);
         requestAnimationFrame(() => el.previewStage?.focus());
     }
 
     function closeWorkPreview(){
-        if(el.preview?.open) el.preview.close();
+        if(el.preview?.open) window.EcommerceMotion.closeDialog(el.preview);
     }
 
     function renderWorks(){
@@ -678,6 +685,7 @@
         state.selectedImageIndex = 0;
         persist();
         render();
+        window.EcommerceMotion.enter(el.works);
     }
 
     function removeGroup(id){
@@ -1035,7 +1043,14 @@
         const controls=normalizeDepthControls(group.depthControls); const canvas=overlay.querySelector('[data-depth-preview]');
         let image;
         const sync=()=>{ overlay.querySelectorAll('[data-depth-field]').forEach(input=>{const key=input.dataset.depthField; input.type==='checkbox' ? input.checked=controls[key] : input.value=controls[key];}); overlay.querySelectorAll('[data-depth-value]').forEach(output=>output.textContent=controls[output.dataset.depthValue]); if(image) renderAdjustedDepth(image,controls,canvas); };
-        const close=()=>{ overlay.remove(); state.depthDialog=null; trigger?.focus?.(); };
+        const close=()=>{
+            if(state.depthDialog !== overlay) return;
+            state.depthDialog=null;
+            const animation=window.EcommerceMotion.animate(overlay,[{opacity:1},{opacity:0}],{duration:160});
+            if(animation) animation.finished.then(()=>overlay.remove()).catch(()=>overlay.remove());
+            else overlay.remove();
+            trigger?.focus?.();
+        };
         overlay.querySelectorAll('[data-depth-field]').forEach(input=>input.addEventListener(input.type==='checkbox'?'change':'input',()=>{const key=input.dataset.depthField; controls[key]=input.type==='checkbox'?input.checked:Number(input.value); Object.assign(controls,normalizeDepthControls(controls)); sync();}));
         overlay.querySelector('[data-depth-reset]').addEventListener('click',()=>{Object.assign(controls,DEFAULT_DEPTH_CONTROLS); sync();});
         overlay.querySelector('[data-depth-save]').addEventListener('click',async()=>{const button=overlay.querySelector('[data-depth-save]'); const status=overlay.querySelector('[data-depth-status]'); button.disabled=true; status.textContent='正在保存深度图…'; try { let adjusted=group.baseControlMap; if(!depthControlsAreDefault(controls)){const fullCanvas=document.createElement('canvas'); renderAdjustedDepth(image,controls,fullCanvas,Number.POSITIVE_INFINITY); adjusted=await uploadBlob(await canvasBlob(fullCanvas),`batch-outfit-depth-adjusted-${Date.now()}.png`);} group.controlMap=adjusted; group.depthControls=normalizeDepthControls(controls); group.updatedAt=Date.now(); persist(); render(); close(); showToast('深度图参数已应用'); } catch(error){status.textContent=error.message||'深度图保存失败'; button.disabled=false;} });
@@ -1354,7 +1369,7 @@
         el.form?.addEventListener('submit', submitAddDialog);
         el.dialog?.querySelectorAll('[value="cancel"]').forEach(button => button.addEventListener('click', event => {
             event.preventDefault();
-            el.dialog.close();
+            window.EcommerceMotion.closeDialog(el.dialog);
         }));
         el.fileInput?.addEventListener('change', event => {
             const files = Array.from(event.target.files || []);

@@ -37,6 +37,10 @@ def audit_web_source(source, candidate):
             data = data.replace(b'\r\n', b'\n')
         if path.suffix == '.html':
             data = re.sub(rb'([?&]v=)[^\s\"\'&<>]+', rb'\1VERSION', data)
+        elif path.suffix == '.js':
+            # 与安装器的 stamp-web-cache-version.mjs 使用同一 URL 范围，
+            # 只忽略静态资源缓存号，不掩盖业务参数或压缩后的条件表达式。
+            data = re.sub(rb'(["\'`][^"\'`]*\/static\/[^"\'`]*[?&])v=[0-9A-Za-z._-]+', rb'\1v=VERSION', data)
         return data
 
     sources, targets = inventory(source), inventory(candidate)

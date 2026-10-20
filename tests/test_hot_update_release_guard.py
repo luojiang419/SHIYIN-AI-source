@@ -51,6 +51,20 @@ def test_publish_guard_rejects_a_release_that_skips_connected_clients():
         BUILD_HOT_UPDATE.assert_active_client_compatibility(status, "2.0.2")
 
 
+def test_web_audit_ignores_installer_js_cache_stamp_but_detects_real_changes(tmp_path):
+    source, candidate = tmp_path/'source', tmp_path/'candidate'
+    source.mkdir(); candidate.mkdir()
+    original = 'const url="/static/canvas.html?id=1&v=2.0.10";const value=flag?v=1:v=2;'
+    (source/'navigation.js').write_text(original, encoding='utf-8')
+    stamped = original.replace('&v=2.0.10', '&v=2.0.11')
+    (candidate/'navigation.js').write_text(stamped, encoding='utf-8')
+    assert BUILD_HOT_UPDATE.audit_web_source(source, candidate)['matches_source']
+    for changed in [stamped.replace('canvas.html', 'old.html'), stamped.replace('id=1', 'id=2'),
+                    stamped.replace('flag?v=1', 'flag?v=9')]:
+        (candidate/'navigation.js').write_text(changed, encoding='utf-8')
+        assert BUILD_HOT_UPDATE.audit_web_source(source, candidate)['changed'] == ['navigation.js']
+
+
 def test_try_on_depth_guard_rejects_overlay_missing_helpers():
     base = compile("async def prepare_universal_pose_depth(snapshot):\n    return snapshot\n", "main.py", "exec")
     overlay = "async def prepare_universal_pose_depth(snapshot):\n    return await render_try_on_depth('pose.png', {})\n"

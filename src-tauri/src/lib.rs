@@ -868,6 +868,8 @@ pub fn run() {
                 .min_inner_size(960.0, 640.0)
                 .inner_size(1440.0, 900.0)
                 .disable_drag_drop_handler()
+                // 宿主直接允许读取剪贴板，避免 WebView2 弹出文本/图片访问确认。
+                .enable_clipboard_access()
                 .on_download(native_download_handler);
             #[cfg(target_os = "windows")]
             let (webview_root, webview_data_root) = {

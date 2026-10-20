@@ -289,7 +289,7 @@
     $('#artboard').style.display='none';
     $('.canvas-toolbar .title span').textContent='未打开原图';
     $('#canvasArea .view-hint').textContent='点击 ＋ 添加设计图，或拖入原图';
-    build();window.atlasHistory?.activate(null);lock(false);document.dispatchEvent(new Event('atlas-document-changed'));
+    build();policyToUI();window.atlasHistory?.activate(null);lock(false);document.dispatchEvent(new Event('atlas-document-changed'));
   }
   async function closeDocument(identifier){
     if(busy||tabsBusy)return;
@@ -650,19 +650,22 @@
     lock(true);
     try{
       const saved=localStorage.getItem('atlas-ai-document');
-      if(localStorage.getItem(tabsKey)==='[]'&&!saved)showEmptyDocument();
-      else{
-        let result;
-        if(saved){try{result=await api('/documents/'+saved);}catch{}}
-        if(!result)result=await api('/documents/default',{method:'POST'});
+      const identifiers=[...new Set([saved,...documentTabs.map(item=>item.id)].filter(Boolean))];
+      const restored=await Promise.all(identifiers.map(async identifier=>{
+        try{return {identifier,data:await api('/documents/'+identifier)};}catch(error){return {identifier,error};}
+      }));
+      // 旧版自动创建的示例仅关闭标签，服务端文档与生成历史继续保留。
+      // 同名的用户图片须同时匹配内置底图像素指纹，才视为此示例。
+      const available=restored.map(item=>item.data).filter(data=>data&&!(data.name==='Collage-03'&&data.source_image_id==='c290d057e26c6f7f6e02b50ea3b325df82d95f544f401f7b3a9207a036135040'));
+      const unavailable=restored.filter(item=>item.error&&item.error.status!==404);
+      documentTabs=documentTabs.filter(item=>available.some(data=>data.document_id===item.id)||unavailable.some(data=>data.identifier===item.id));
+      const result=available.find(data=>data.document_id===saved)||available[0];
+      if(!result&&unavailable.length)throw unavailable[0].error;
+      if(result){
         setDocument(result);
         await hydrateReferences(result);cacheCurrent();
-        const checked=await Promise.all(documentTabs.map(async item=>{
-          if(item.id===result.document_id)return item;
-          try{await api('/documents/'+item.id);return item;}catch(error){return error.status===404?null:item;}
-        }));
-        documentTabs=checked.filter(Boolean);persistTabs();renderTabs();
-      }
+      }else showEmptyDocument();
+      persistTabs();renderTabs();
       const cap=await api('/capabilities');generationCapabilities=cap;if(!cap.configured||!cap.generator_available)message('AI 服务未配置完整，可先编辑槽位和设置生成参数');
     }catch(error){message(error.message);}finally{lock(false);}
     const last=localStorage.getItem('atlas-ai-job');

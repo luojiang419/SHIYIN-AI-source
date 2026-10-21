@@ -23890,6 +23890,7 @@ function startNodeDrag(e, node){
         node: dragTarget,
         children,
         el:canvasNodeDomIndex.get(dragTarget.id) || null,
+        moved:false,
         sx:e.clientX,
         sy:e.clientY,
         ox:dragTarget.x,
@@ -23908,6 +23909,9 @@ function startNodeDrag(e, node){
 }
 function onNodeDrag(e){
     if(!dragNode) return;
+    // 单击及轻微手抖不进入拖动结算，保留原节点以接收随后的 click 选择事件。
+    if(!dragNode.moved && Math.hypot(e.clientX - dragNode.sx, e.clientY - dragNode.sy) <= 4) return;
+    dragNode.moved = true;
     const dx = (e.clientX - dragNode.sx) / viewport.scale;
     const dy = (e.clientY - dragNode.sy) / viewport.scale;
     dragNode.node.x = dragNode.ox + dx;
@@ -24244,13 +24248,13 @@ function sanitizeConnections(){
     if(changed) scheduleSave();
 }
 function endDrag(event=null){
-    const hadContentDrag = Boolean(dragNode || resizeNode || llmPaneDrag || knifeChanged || tempLink);
+    const hadContentDrag = Boolean(dragNode?.moved || resizeNode || llmPaneDrag || knifeChanged || tempLink);
     const hadViewportDrag = Boolean(dragBoard || minimapDrag);
     if(dragNode) window.CanvasPerformance?.markPaintFrom?.('classic.node-drag', 'classic.node-drag', {nodes:1 + (dragNode.children || []).length, total:nodes.length});
     if(dragBoard) window.CanvasPerformance?.markPaintFrom?.('classic.pan', 'classic.pan', {nodes:nodes.length});
     if(minimapDrag) window.CanvasPerformance?.markPaintFrom?.('classic.minimap-drag', 'classic.minimap-drag', {nodes:nodes.length});
     if(tempLink) window.CanvasPerformance?.markPaintFrom?.('classic.port-link', 'classic.port-link', {nodes:nodes.length, connections:connections.length});
-    if(dragNode){
+    if(dragNode?.moved){
         const moved = [dragNode.node, ...(dragNode.children || []).map(c => c.node)].filter(Boolean);
         // 拖动 group/promptGroup 自身时不重新评估（成员跟着一起走，包含关系不变）
         const draggedGroup = moved.some(n => isCanvasPlatformGroup(n) || n.type === 'promptGroup');

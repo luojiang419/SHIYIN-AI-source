@@ -2365,6 +2365,44 @@ class EcommerceBackendTests(unittest.TestCase):
                 self.main.EcommerceTaskStatusRequest(ids=list(records))))
             self.assertEqual(again["cleaned_count"], 0)
 
+    def test_tryon_pose_cleanup_and_single_output_removal(self):
+        for operation in ("try_on", "pose_transfer"):
+            records = {
+                "bad": {"id": "bad", "operation": operation, "status": "failed"},
+                "other": {"id": "other", "operation": "universal", "status": "failed"},
+                "running": {"id": "running", "operation": operation, "status": "running"},
+                "private": {"id": "private", "_account_id": "someone-else", "operation": operation, "status": "failed"},
+                "good": {"id": "good", "operation": operation, "status": "succeeded",
+                         "result": {"images": ["https://example.com/a.png", "https://example.com/b.png"],
+                                    "image_items": [{"name": "a"}, {"name": "b"}],
+                                    "saved_images": [{"name": "a"}, {"name": "b"}]},
+                         "approval": {"status": "approved", "output_index": 1}},
+            }
+            with (patch.object(self.main, "ECOMMERCE_TASKS", records),
+                  patch.object(self.main, "ensure_ecommerce_tasks_loaded"),
+                  patch.object(self.main, "ensure_ecommerce_task_loaded"),
+                  patch.object(self.main, "DATABASE") as database,
+                  patch.object(self.main, "publish_entity_changed")):
+                response = asyncio.run(self.main.cleanup_abnormal_ecommerce_tasks(
+                    self.main.EcommerceTaskStatusRequest(ids=list(records)), operation))
+                self.assertEqual(response["removed_ids"], ["bad", "private"])
+                self.assertIn("private", records)
+                self.assertIn("other", records)
+                self.assertIn("running", records)
+                response = asyncio.run(self.main.remove_ecommerce_output("good", 0))
+                self.assertFalse(response["deleted"])
+                self.assertEqual(records["good"]["result"]["images"], ["https://example.com/b.png"])
+                self.assertEqual(records["good"]["result"]["saved_images"], [{"name": "b"}])
+                self.assertEqual(records["good"]["approval"]["output_index"], 0)
+                database.upsert_task.assert_called_once()
+                with self.assertRaises(self.main.HTTPException):
+                    asyncio.run(self.main.remove_ecommerce_output("running", 0))
+                with self.assertRaises(self.main.HTTPException):
+                    asyncio.run(self.main.remove_ecommerce_output("private", 0))
+                response = asyncio.run(self.main.remove_ecommerce_output("good", 0))
+                self.assertTrue(response["deleted"])
+                self.assertNotIn("good", records)
+
     def test_cleanup_abnormal_recovers_export_and_preserves_other_account(self):
         with tempfile.TemporaryDirectory() as root:
             root_path = Path(root)

@@ -789,7 +789,7 @@
     }
 
     function syncUniversalPromptModeUi(){
-        if(state.operation !== 'universal' || IS_FREE_CREATION) return;
+        if(!['universal','try_on','pose_transfer'].includes(state.operation) || IS_FREE_CREATION) return;
         const plan = resolveUniversalReferencePlan();
         el.inputSlots?.querySelectorAll('.ec-detail-target').forEach(node => node.classList.remove('hidden'));
     }
@@ -2041,6 +2041,11 @@
         if(!resultPanel) return;
         const resultBody = resultPanel.querySelector('.ec-result-body');
         const resultHead = resultPanel.querySelector('.ec-result-head');
+        const footer = el.candidateList?.closest('.ec-result-footer');
+        if(footer) {
+            if(state.operation === 'try_on') resultBody.after(footer);
+            else resultPanel.querySelector('.ec-result-frame')?.appendChild(footer);
+        }
         let panel = byId('tryOnGuidePanel');
         let finalPanel = byId('tryOnFinalPanel');
         let gallery = byId('tryOnResultGallery');
@@ -4453,12 +4458,14 @@
             el.clearAbnormalCandidates.textContent = localizedFallback('ecommerce.clearAbnormal','清理异常','Clear invalid');
         }
         const scrollTop = el.candidateList.scrollTop;
+        const scrollLeft = el.candidateList.scrollLeft;
         const items = candidateRailItems();
         const visibleItems = items.slice(0, Math.max(ECOMMERCE_CANDIDATE_INITIAL_LIMIT, state.candidateVisibleCount));
         const hasMore = visibleItems.length < items.length;
         el.candidateList.innerHTML = visibleItems.map(item => {
             const selected = item.id === taskIdOf(state.currentTask) && (item.index < 0 || item.index === state.selectedOutput);
             const status = String(item.status || 'queued');
+            const removable = ['try_on','pose_transfer'].includes(state.operation) && Boolean(item.url) && !isTaskActive(item.task);
             const clearable = ['failed','interrupted'].includes(status);
             const running = ['queued','running'].includes(status);
             const sequence = Number(item.display_index || item.index + 1);
@@ -4467,12 +4474,13 @@
                 : `<span class="ec-candidate-state"><i></i><b>${escapeHtml(t(`ecommerce.${status}`))}</b>${running ? `<em class="ec-candidate-time" data-task-candidate-time="${escapeHtml(item.id)}">${escapeHtml(formatTaskElapsed(item.task))}</em>` : ''}</span>`;
             return `<div class="ec-candidate-shell">
                 <button type="button" class="ec-candidate ${selected ? 'active':''} ${item.url ? '' : `status-${escapeHtml(status)}`}" data-task-candidate="${escapeHtml(item.id)}" data-candidate-index="${item.index}" data-candidate-sequence="${sequence}" aria-label="${escapeHtml(item.url ? t('ecommerce.generatedSequence',{count:sequence}) : t(`ecommerce.${status}`))}">${content}</button>
-                ${clearable ? `<button type="button" class="ec-candidate-clear" data-clear-task="${escapeHtml(item.id)}" title="${escapeHtml(t('ecommerce.clearFailedTask'))}" aria-label="${escapeHtml(t('ecommerce.clearFailedTask'))}">×</button>` : ''}
+                ${removable ? `<button type="button" class="ec-candidate-clear" data-remove-output="${escapeHtml(item.id)}" data-output-index="${item.index}" title="${escapeHtml(localizedFallback('ecommerce.removeImage','移除图片','Remove image'))}" aria-label="${escapeHtml(localizedFallback('ecommerce.removeImage','移除图片','Remove image'))}">×</button>` : clearable ? `<button type="button" class="ec-candidate-clear" data-clear-task="${escapeHtml(item.id)}" title="${escapeHtml(t('ecommerce.clearFailedTask'))}" aria-label="${escapeHtml(t('ecommerce.clearFailedTask'))}">×</button>` : ''}
             </div>`;
         }).join('') + (hasMore
             ? `<button type="button" class="ec-candidate-more" data-candidate-more>${escapeHtml(localizedFallback('ecommerce.loadMore','更多','More'))}</button>`
             : '');
-        if(scrollTop > 0) requestAnimationFrame(() => { if(el.candidateList) el.candidateList.scrollTop = scrollTop; });
+        el.candidateList.scrollTop = scrollTop;
+        el.candidateList.scrollLeft = scrollLeft;
         syncCandidateTimer();
     }
 
@@ -4730,15 +4738,16 @@
 
     async function clearAbnormalCandidates(){
         const button = el.clearAbnormalCandidates;
-        if(button?.disabled || state.operation !== 'universal' || IS_FREE_CREATION) return;
-        const ids = state.tasks.filter(task => task.operation === 'universal' && taskMatchesWorkspace(task)).map(taskIdOf);
+        if(button?.disabled || !['universal','try_on','pose_transfer'].includes(state.operation) || IS_FREE_CREATION) return;
+        const operation = state.operation;
+        const ids = state.tasks.filter(task => task.operation === operation && taskMatchesWorkspace(task)).map(taskIdOf);
         button.disabled = true;
         button.textContent = localizedFallback('ecommerce.clearingAbnormal','正在清理…','Clearing…');
         // 删除结果与账号绑定，不因等待期间的缩放、滚动或表单编辑而失效。
         const accountId = window.StudioPageState?.accountId || '';
         const valid = () => (window.StudioPageState?.accountId || '') === accountId;
         try {
-            const response = await fetchJsonWithTimeout('/api/ecommerce/tasks/cleanup-abnormal', {
+            const response = await fetchJsonWithTimeout(`/api/ecommerce/tasks/cleanup-abnormal?operation=${encodeURIComponent(operation)}`, {
                 method:'POST',
                 headers:{'Content-Type':'application/json'},
                 body:JSON.stringify({ids}),
@@ -4762,6 +4771,29 @@
             button.disabled = false;
             button.textContent = localizedFallback('ecommerce.clearAbnormal','清理异常','Clear invalid');
         }
+    }
+
+    async function removeCandidateOutput(button){
+        if(button.disabled) return;
+        button.disabled = true;
+        const accountId = window.StudioPageState?.accountId || '';
+        const removedIndex = Number(button.dataset.outputIndex);
+        try {
+            const response = await fetchJson(`/api/ecommerce/tasks/${encodeURIComponent(button.dataset.removeOutput)}/outputs/${Number(button.dataset.outputIndex)}`, {method:'DELETE'});
+            if((window.StudioPageState?.accountId || '') !== accountId) return;
+            if(response.deleted) removeTaskLocally(response.task_id, {deferRender:true});
+            else if(response.task) storeTask(response.task);
+            const current = state.tasksById.get(taskIdOf(state.currentTask))
+                || state.tasks.find(task => task.operation === state.operation && taskMatchesWorkspace(task) && task.result?.images?.length);
+            if(current) {
+                if(taskIdOf(current) === button.dataset.removeOutput && state.selectedOutput > removedIndex) state.selectedOutput--;
+                state.selectedOutput = Math.min(state.selectedOutput, Math.max(0, (current.result?.images?.length || 1) - 1));
+                renderTaskResult(current);
+            } else { sessionStorage.removeItem(CURRENT_TASK_KEY); hideResult(); renderCandidateRail(); }
+            renderTaskList();
+            persistSettings();
+        } catch(error) { showToast(error.message, true); }
+        finally { button.disabled = false; }
     }
 
     async function clearTask(taskId){
@@ -5161,7 +5193,17 @@
         });
         el.generateButton.addEventListener('click', () => state.operation === 'try_on' ? openTryOnGuideStyleDialog() : createTask());
         document.addEventListener('keydown', handleResultNavigationKeydown);
+        el.candidateList?.addEventListener('wheel', event => {
+            if(!['try_on','pose_transfer'].includes(state.operation) || event.ctrlKey || event.metaKey) return;
+            const list = el.candidateList;
+            if(list.scrollWidth <= list.clientWidth || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+            const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientWidth : 1);
+            list.scrollLeft += delta;
+            event.preventDefault();
+        }, {passive:false});
         el.candidateList?.addEventListener('click', event => {
+            const removeButton = event.target.closest('[data-remove-output]');
+            if(removeButton) { event.stopPropagation(); removeCandidateOutput(removeButton); return; }
             const moreButton = event.target.closest('[data-candidate-more]');
             if(moreButton){
                 state.candidateVisibleCount += ECOMMERCE_CANDIDATE_PAGE_SIZE;

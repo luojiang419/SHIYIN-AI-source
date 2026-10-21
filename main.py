@@ -23085,7 +23085,9 @@ async def ecommerce_task_status(payload: EcommerceTaskStatusRequest):
     return {"tasks": tasks, "missing": missing}
 
 @app.post("/api/ecommerce/tasks/cleanup-abnormal")
-async def cleanup_abnormal_ecommerce_tasks(payload: EcommerceTaskStatusRequest):
+async def cleanup_abnormal_ecommerce_tasks(payload: EcommerceTaskStatusRequest, operation: str = "universal"):
+    if operation not in {"universal", "try_on", "pose_transfer"}:
+        raise HTTPException(status_code=400, detail="不支持的清理模式")
     ensure_ecommerce_tasks_loaded()
     ids = list(dict.fromkeys(str(item or "").strip() for item in payload.ids if str(item or "").strip()))
     removed_ids = []
@@ -23099,7 +23101,7 @@ async def cleanup_abnormal_ecommerce_tasks(payload: EcommerceTaskStatusRequest):
                 cleaned_count += 1
                 continue
             options = task.get("options") or (task.get("request") or {}).get("options") or {}
-            if task.get("operation") != "universal" or options.get("prompt_policy") == "free":
+            if task.get("operation") != operation or options.get("prompt_policy") == "free":
                 continue
             if task.get("status") in ECOMMERCE_ACTIVE_STATUSES:
                 tasks.append(public_ecommerce_task(task))
@@ -23169,6 +23171,45 @@ async def delete_ecommerce_task(task_id: str):
             DATABASE.save_tasks("ecommerce", current_account_tasks(ECOMMERCE_TASKS))
     publish_entity_changed("task", "ecommerce")
     return {"task_id": task_id, "deleted": True}
+
+@app.delete("/api/ecommerce/tasks/{task_id}/outputs/{output_index}")
+async def remove_ecommerce_output(task_id: str, output_index: int):
+    ensure_ecommerce_task_loaded(task_id)
+    with ECOMMERCE_TASK_LOCK:
+        task = current_account_task(ECOMMERCE_TASKS, task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="电商任务不存在或已过期")
+        if task.get("operation") not in {"try_on", "pose_transfer"} or task.get("status") in ECOMMERCE_ACTIVE_STATUSES:
+            raise HTTPException(status_code=409, detail="当前任务不能移除图片")
+        result = task.get("result") or {}
+        images = list(result.get("images") or [])
+        if output_index < 0 or output_index >= len(images):
+            raise HTTPException(status_code=404, detail="图片不存在或已移除")
+        keep = [index for index in range(len(images)) if index != output_index]
+        if not keep:
+            ECOMMERCE_TASKS.pop(task_id, None)
+            if hasattr(DATABASE, "delete_task"):
+                DATABASE.delete_task("ecommerce", task_id)
+            else:
+                DATABASE.save_tasks("ecommerce", current_account_tasks(ECOMMERCE_TASKS))
+            response = {"task_id": task_id, "deleted": True}
+        else:
+            updated = {**task, "result": {**result, "images": [images[index] for index in keep]}}
+            for key in ("image_items", "saved_images"):
+                if isinstance(result.get(key), list):
+                    updated["result"][key] = [result[key][index] for index in keep if index < len(result[key])]
+            approval = updated.get("approval") or {}
+            if "output_index" in approval:
+                selected = approval["output_index"]
+                updated["approval"] = ({**approval, "output_index": keep.index(selected)}
+                                       if selected in keep else {"status": "pending"})
+            updated["updated_at"] = time.time()
+            ECOMMERCE_TASKS[task_id] = updated
+            write_ecommerce_task_locked(updated)
+            response = {"task_id": task_id, "deleted": False, "task": public_ecommerce_task(updated)}
+    publish_entity_changed("task", "ecommerce")
+    return response
+
 
 @app.post("/api/ecommerce/tasks/{task_id}/approve")
 async def approve_ecommerce_task(task_id: str, payload: EcommerceApprovalRequest):

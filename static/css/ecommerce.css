@@ -1155,7 +1155,9 @@ html.studio-theme-dark body .ec-result-frame {
     grid-template-rows:minmax(0,1fr) auto;
 }
 .ec-clear-abnormal { display:none; }
-.ec-page.is-universal:not(.is-free-creation) .ec-clear-abnormal {
+.ec-page.is-universal:not(.is-free-creation) .ec-clear-abnormal,
+.ec-page.is-try-on .ec-clear-abnormal,
+.ec-page.is-pose-transfer .ec-clear-abnormal {
     display:block;
     margin:0 8px 8px;
     padding:8px 2px;
@@ -4596,3 +4598,18 @@ html.studio-theme-dark .ec-batch-card-shadow {
     height:100%;
     min-height:0;
 }
+
+/* 换衣与动作迁移保留横向作品栏，清理操作固定在末尾。 */
+.ec-page:is(.is-try-on,.is-pose-transfer) .ec-result-footer {
+    grid-template-columns:minmax(0,1fr) auto;
+}
+.ec-page:is(.is-try-on,.is-pose-transfer) .ec-clear-abnormal {
+    align-self:center;
+    margin:8px;
+    padding:10px 8px;
+    white-space:nowrap;
+}
+.ec-page:is(.is-try-on,.is-pose-transfer) .ec-candidate-list { min-height:96px; }
+.ec-page:is(.is-try-on,.is-pose-transfer) .ec-candidate-clear { opacity:1; transform:none; }
+.ec-page.is-try-on .ec-result-panel { grid-template-rows:auto minmax(0,1fr) 96px auto; }
+.ec-page.is-try-on .ec-result-frame { grid-template-rows:52px minmax(0,1fr); }

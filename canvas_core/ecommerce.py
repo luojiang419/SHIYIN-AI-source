@@ -28,6 +28,24 @@ QUALITIES = ("auto", "low", "medium", "high")
 FREE_CREATION_PROMPT_POLICY = "free"
 LOOKBOOK_PROMPT_POLICY = "lookbook"
 
+
+def normalize_universal_generation_options(operation: str, options: dict[str, Any]) -> dict[str, Any]:
+    """显式页面风格决定链路；无页面风格的画布协议保持兼容。"""
+    options = dict(options)
+    if operation != "universal" or "generation_style" not in options:
+        return options
+    if str(options.get("prompt_policy") or "").strip().lower() == FREE_CREATION_PROMPT_POLICY:
+        return options
+    if options["generation_style"] not in {"standard_product", "lookbook"}:
+        raise ValueError("无效的生成风格，请重新选择标准产品图或Lookbook")
+    stale_director = str(options.get("prompt_policy") or "").strip().lower() == LOOKBOOK_PROMPT_POLICY or any(
+        key.startswith("lookbook_") for key in options)
+    return {key: value for key, value in options.items()
+            if not key.startswith("lookbook_") and key not in {
+                "prompt_policy", "search_context",
+            } and not (stale_director and key == "reference_analysis")}
+
+
 LEVIS_BRAND_PERFORMANCE_DIRECTIVE = (
     "LEVI'S BRAND PERSONALITY AND HUMAN PERFORMANCE LOCK: treat the brand as an unofficial uniform of progress—rugged individuality, authentic self-expression, optimism, inclusion, utility and a restless pioneering spirit—not as a static denim catalog. "
     "Every frame must show a person living in the clothes while pursuing one concrete objective in the supplied world: moving toward something, making a choice, handling an object, meeting or responding to someone, taking a risk, recovering from a surprise, or claiming space with purpose. "
@@ -1666,6 +1684,7 @@ def build_pose_depth_prompt(inputs: Iterable[dict[str, Any]], options: dict[str,
 def build_prompt(operation: str, inputs: Iterable[dict[str, Any]], options: dict[str, Any] | None = None) -> str:
     operation = validate_operation(operation)
     options = options if isinstance(options, dict) else {}
+    options = normalize_universal_generation_options(operation, options)
     normalized = validate_input_roles(operation, inputs, options)
     if operation == "pose_transfer" and any(item["role"] == "pose" for item in normalized):
         options = {**options, "pose_source": "reference"}

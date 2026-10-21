@@ -368,7 +368,7 @@
             if(saved.options && typeof saved.options === 'object') {
                 Object.keys(DEFAULT_OPTIONS).forEach(key => {
                     if(saved.options[key] && typeof saved.options[key] === 'object') {
-                        state.options[key] = {...state.options[key], ...saved.options[key]};
+                        state.options[key] = workspaceGenerationOptions(key, {...state.options[key], ...saved.options[key]});
                     }
                 });
             }
@@ -570,6 +570,20 @@
 
     function currentConfig(){ return OPERATION_CONFIG[state.operation]; }
     function currentOptions(){ return state.options[state.operation]; }
+
+    function workspaceGenerationOptions(operation, options){
+        if(operation !== 'universal') return {...options};
+        // 历史任务可能来自画布；工作区只使用自己的风格，不能携带导演内部协议。
+        const clean = Object.fromEntries(Object.entries(options).filter(([key]) =>
+            !key.startsWith('lookbook_') && !['prompt_policy','search_context','reference_analysis'].includes(key)));
+        if(IS_FREE_CREATION) {
+            delete clean.generation_style;
+            clean.prompt_policy = 'free';
+        } else {
+            clean.generation_style = ['standard_product','lookbook'].includes(clean.generation_style) ? clean.generation_style : 'standard_product';
+        }
+        return clean;
+    }
 
     function syncGenerateButtonState(){
         if(!el.generateButton) return;
@@ -2869,6 +2883,7 @@
         dialog.addEventListener('click', event => { if(event.target === dialog) { const box=dialog.getBoundingClientRect(); if(event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) window.EcommerceMotion.closeDialog(dialog); } });
         dialog.querySelectorAll('[data-generation-style]').forEach(button => button.addEventListener('click', () => {
             currentOptions().generation_style = button.dataset.generationStyle;
+            state.options[state.operation] = workspaceGenerationOptions(state.operation, currentOptions());
             persistSettings();
             window.EcommerceMotion.closeDialog(dialog);
             renderOperationControls();
@@ -4102,7 +4117,7 @@
             operation:state.operation,
             mode:'standard',
             inputs:taskInputsForRequest(),
-            options:{...currentOptions()},
+            options:workspaceGenerationOptions(state.operation, currentOptions()),
             provider_id:state.providerId,
             model:state.model,
             aspect_ratio:state.aspectRatio,
@@ -4690,6 +4705,7 @@
                 const sameGuideOwner = task.operation === 'try_on' && existingGuide.guide_source_task_id === taskIdOf(task);
                 state.options[task.operation] = {...DEFAULT_OPTIONS[task.operation], ...task.options,
                     ...(sameGuideOwner ? {guide_source_task_id:existingGuide.guide_source_task_id, guide_task_id:existingGuide.guide_task_id, guide_style:existingGuide.guide_style} : {})};
+                state.options[task.operation] = workspaceGenerationOptions(task.operation, state.options[task.operation]);
                 if(task.operation === 'try_on' && !sameGuideOwner) {
                     clearTimeout(state.tryOnGuide.timer);
                     state.tryOnGuide.timer = null;

@@ -223,6 +223,7 @@ from canvas_core.ecommerce import (
     STUDIO_REFERENCE_PRESETS as ECOMMERCE_STUDIO_REFERENCE_PRESETS,
     build_universal_style_prompt as build_ecommerce_universal_style_prompt,
     universal_style_references,
+    normalize_universal_generation_options,
     QUALITY_CHECKS as ECOMMERCE_QUALITY_CHECKS,
     build_model_catalog as build_ecommerce_model_catalog,
     build_prompt as build_ecommerce_prompt,
@@ -19706,7 +19707,7 @@ def prepare_ecommerce_request(payload: EcommerceTaskRequest) -> Dict[str, Any]:
         options_limit = 512 * 1024 if str((payload.options or {}).get("prompt_policy") or "").lower() == "lookbook" else 20 * 1024
         if len(options_json.encode("utf-8")) > options_limit:
             raise ValueError("功能参数过大")
-        options = json.loads(options_json)
+        options = normalize_universal_generation_options(operation, json.loads(options_json))
         if options.get("instruction_mentions") or "⟦ref:" in str(options.get("instruction") or ""):
             options["instruction_mentions"] = validate_prompt_mention_inputs(str(options.get("instruction") or ""), options.get("instruction_mentions"))
         if operation == "pose_transfer" and str(options.get("studio_reference") or "").strip() not in {
@@ -22769,7 +22770,7 @@ async def prepare_ecommerce_analysis(payload: EcommerceAnalyzeRequest) -> Dict[s
         options_limit = 512 * 1024 if str((payload.options or {}).get("prompt_policy") or "").lower() == "lookbook" else 20 * 1024
         if len(options_json.encode("utf-8")) > options_limit:
             raise ValueError("功能参数过大")
-        options = json.loads(options_json)
+        options = normalize_universal_generation_options(operation, json.loads(options_json))
         if operation == "universal":
             options.pop("reference_analysis", None)
         normalized = validate_ecommerce_input_roles(

@@ -8,6 +8,48 @@ import pytest
 from canvas_core.ecommerce import build_prompt, universal_style_references
 
 
+@pytest.mark.parametrize('style', ['standard_product', 'lookbook'])
+def test_explicit_workspace_style_removes_stale_canvas_director_options(style):
+    from canvas_core.ecommerce import normalize_universal_generation_options
+    stale = {'generation_style': style, 'prompt_policy': 'lookbook',
+             'lookbook_mode': 'story-campaign', 'lookbook_shot_cards': [{'grid': '3x3'}],
+             'search_context': 'old story', 'reference_analysis': {'old': True}, 'instruction': ''}
+    clean = normalize_universal_generation_options('universal', stale)
+    assert clean == {'generation_style': style, 'instruction': ''}
+    assert stale['prompt_policy'] == 'lookbook'
+    assert build_prompt('universal', references(), stale) == build_prompt('universal', references(), clean)
+    assert normalize_universal_generation_options('universal', clean) == clean
+
+
+def test_canvas_lookbook_without_workspace_style_and_free_protocol_unchanged():
+    from canvas_core.ecommerce import normalize_universal_generation_options
+    for options in [{'prompt_policy': 'lookbook', 'lookbook_mode': 'story-campaign'},
+                    {'prompt_policy': 'free', 'generation_style': 'standard_product', 'instruction': 'exact brief'}]:
+        assert normalize_universal_generation_options('universal', options) == options
+
+
+def test_clean_standard_options_preserve_server_reference_analysis():
+    from canvas_core.ecommerce import normalize_universal_generation_options
+    options = {'generation_style': 'standard_product', 'reference_analysis': {'subject': {'status': 'succeeded'}}}
+    assert normalize_universal_generation_options('universal', options) == options
+
+
+@pytest.mark.parametrize('entry', ['generation', 'analysis'])
+def test_api_entry_normalizes_conflicting_style_before_input_validation(entry):
+    import main
+    options = {'generation_style': 'standard_product', 'prompt_policy': 'lookbook', 'lookbook_plan': 'stale'}
+    cls = main.EcommerceTaskRequest if entry == 'generation' else main.EcommerceAnalyzeRequest
+    payload = cls(operation='universal', options=options, inputs=references())
+    # 在角色验证处截断，检查真实入口交给下游的参数，而非仅检查工具函数。
+    with patch.object(main, 'validate_ecommerce_input_roles', side_effect=ValueError('stop')) as validate:
+        with pytest.raises(main.HTTPException):
+            if entry == 'generation':
+                main.prepare_ecommerce_request(payload)
+            else:
+                asyncio.run(main.prepare_ecommerce_analysis(payload))
+    assert validate.call_args.args[2] == {'generation_style': 'standard_product'}
+
+
 def references():
     return [dict(role=role, reference_type=role, reference_id=role, url=f"/assets/input/{role}.jpg",
                  **({"detail_target_id": "lower_garment", "label": "后腰细节"} if role == "detail" else {}))

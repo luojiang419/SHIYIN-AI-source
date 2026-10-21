@@ -115,7 +115,7 @@ def main():
     import pystray
     from PIL import Image
 
-    config = request()['settings']
+    config = request('desktop-status')['settings']
     hide_on_start = '--background' in sys.argv or ('--startup' in sys.argv and config.get('start_hidden', True))
     quitting = threading.Event()
     state_path = DEFAULT_DATA / 'control-panel.json'
@@ -133,6 +133,7 @@ def main():
         window.show()
         window.restore()
         visible = True
+        set_panel_background(False)
         record()
 
     def background(*_):
@@ -141,7 +142,15 @@ def main():
             return
         window.hide()
         visible = False
+        set_panel_background(True)
         record()
+
+    def set_panel_background(hidden):
+        try:
+            window.evaluate_js('window.setPanelBackground(' + json.dumps(hidden) + ')')
+        except Exception:
+            # 页面尚未加载时由 loaded 事件同步，不影响托盘操作。
+            pass
 
     def exit_panel(*_):
         quitting.set()
@@ -172,6 +181,7 @@ def main():
         background_color='#0d1115' if resolve_dark(config.get('theme', 'system')) else '#f4f7f9')
     window.events.closing += closing
     window.events.closed += closed
+    window.events.loaded += lambda: set_panel_background(not visible)
 
     def desktop_loop():
         nonlocal config, tray, theme_status, hwnd
@@ -184,12 +194,11 @@ def main():
             pystray.MenuItem('退出控制面板（分发服务继续运行）', exit_panel)))
         try:
             tray.run_detached()
-            sequence = request()['desktop_action']['sequence']
+            sequence = request('desktop-status')['desktop_action']['sequence']
             last_dark = None
             while not quitting.wait(1):
                 try:
-                    probe_service(request)
-                    state = request()
+                    state = request('desktop-status')
                     watchdog.succeeded()
                     config = state['settings']
                     if window.native is not None:

@@ -175,7 +175,6 @@ from canvas_core.video_frame_extraction import (
     validate_extraction_options,
 )
 from canvas_core.video_depth import VideoDepthTaskService, VideoDepthUnavailable
-from canvas_core.bug_reporter import BugReporter, BugLogHandler
 from canvas_core.bridge_package import BridgePackageError, read_bridge_package, write_bridge_package
 from canvas_core.bridge_media import materialize_bridge_frames
 from canvas_core.bridge_direct import DirectBridgeError, materialize_direct_bridge_frames
@@ -373,12 +372,6 @@ app.mount("/api/cutout", cutout_api_app)
 @app.exception_handler(Exception)
 async def report_unhandled_error(request: Request, error: Exception):
     logging.exception("Unhandled backend error: %s", error)
-    reporter = globals().get("BUG_REPORTER")
-    if reporter:
-        reporter.report("error", "后端未处理异常", {
-            "path": request.url.path, "method": request.method,
-            "type": type(error).__name__, "error": str(error)[:3000],
-        }, user_id=current_account_id())
     return JSONResponse({"detail": "软件运行出错，请稍后重试"}, status_code=500)
 
 PUBLIC_HTTP_PATHS = {
@@ -551,9 +544,6 @@ async def account_authentication_middleware(request: Request, call_next):
             return RedirectResponse("/login", status_code=303)
         return JSONResponse({"detail": "请先登录或注册账号"}, status_code=401)
     request.state.account_identity = identity
-    reporter = globals().get("BUG_REPORTER")
-    if reporter:
-        reporter.mark_user_active(identity.account_id)
     if (
         not identity.is_admin
         and (path in ADMIN_ONLY_HTTP_PATHS or any(path.startswith(prefix) for prefix in ADMIN_ONLY_HTTP_PREFIXES))
@@ -2811,10 +2801,8 @@ os.makedirs(OUTPUT_INPUT_DIR, exist_ok=True)
 os.makedirs(OUTPUT_OUTPUT_DIR, exist_ok=True)
 os.makedirs(ASSET_LIBRARY_DIR, exist_ok=True)
 os.makedirs(LOCAL_UPLOAD_DIR, exist_ok=True)
-BUG_REPORTER = BugReporter(APP_PATHS.data_root)
-logging.getLogger().addHandler(BugLogHandler(BUG_REPORTER))
 VIDEO_DEPTH_TASKS = VideoDepthTaskService(
-    APP_PATHS.app_root, VIDEO_DEPTH_MODEL_MANAGER, BUG_REPORTER, VIDEO_DEPTH_RUNTIME_MANAGER
+    APP_PATHS.app_root, VIDEO_DEPTH_MODEL_MANAGER, runtime_manager=VIDEO_DEPTH_RUNTIME_MANAGER
 )
 # static 和内置 workflows 属于只读程序资源，不在运行时创建或改写。
 

@@ -148,7 +148,6 @@ class Center:
         self.job = {'running': False, 'message': '', 'error': ''}
         self.started = time.time()
         self.desktop_action = {'sequence': 0, 'action': ''}
-        self.bug_upload_times = {}
         token_path = self.data / 'admin-token'
         if not token_path.exists():
             token_path.write_text(secrets.token_urlsafe(36), 'ascii')
@@ -165,17 +164,14 @@ class Center:
                     manifest TEXT, state TEXT, created REAL);
                 CREATE TABLE IF NOT EXISTS clients (ip TEXT PRIMARY KEY, seen REAL, version TEXT);
                 CREATE TABLE IF NOT EXISTS logs (created REAL, message TEXT);
-                CREATE TABLE IF NOT EXISTS bug_reports (id TEXT PRIMARY KEY, created REAL, client_id TEXT,
-                    ip TEXT, kind TEXT, summary TEXT, file TEXT, user_id TEXT);
-                CREATE TABLE IF NOT EXISTS bug_devices (user_id TEXT, client_id TEXT, updated REAL,
-                    ip TEXT, file TEXT, PRIMARY KEY(user_id,client_id));
+                CREATE TABLE IF NOT EXISTS release_summaries (id TEXT PRIMARY KEY, notes TEXT NOT NULL);
+                CREATE TRIGGER IF NOT EXISTS release_summary_insert AFTER INSERT ON releases
+                    BEGIN DELETE FROM release_summaries WHERE id=NEW.id; END;
+                CREATE TRIGGER IF NOT EXISTS release_summary_update AFTER UPDATE OF manifest,id ON releases
+                    BEGIN DELETE FROM release_summaries WHERE id=OLD.id OR id=NEW.id; END;
+                CREATE TRIGGER IF NOT EXISTS release_summary_delete AFTER DELETE ON releases
+                    BEGIN DELETE FROM release_summaries WHERE id=OLD.id; END;
             ''')
-            if 'user_id' not in [row['name'] for row in db.execute('PRAGMA table_info(bug_reports)')]:
-                db.execute('ALTER TABLE bug_reports ADD COLUMN user_id TEXT')
-            device_columns = {row['name'] for row in db.execute('PRAGMA table_info(bug_devices)')}
-            for column in ('computer_user', 'computer_name'):
-                if column not in device_columns:
-                    db.execute(f"ALTER TABLE bug_devices ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
             # Keep the service log bounded so long-running installations cannot
             # exhaust disk space. This also trims logs accumulated by older builds.
             db.execute('DELETE FROM logs WHERE rowid NOT IN '
@@ -217,94 +213,6 @@ class Center:
             db.execute('DELETE FROM logs WHERE rowid NOT IN '
                        '(SELECT rowid FROM logs ORDER BY created DESC, rowid DESC LIMIT ?)',
                        (MAX_SERVICE_LOGS,))
-
-    def receive_bug_report(self, body, ip):
-        if not isinstance(body, dict):
-            raise ValueError('日志格式无效')
-        client_id = str(body.get('clientId') or '').strip()
-        if not re.fullmatch(r'[A-Za-z0-9_-]{8,64}', client_id):
-            raise ValueError('客户端标识无效')
-        user_id = str(body.get('userId') or 'admin').strip()
-        if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', user_id):
-            raise ValueError('账号标识无效')
-        kind = str(body.get('kind') or '')
-        if kind not in ('heartbeat', 'error', 'runtime'):
-            raise ValueError('日志类型无效')
-        with self.lock:
-            now = time.time()
-            recent = [stamp for stamp in self.bug_upload_times.get(ip, []) if now - stamp < 60]
-            if len(recent) >= 120:
-                raise ValueError('日志发送过于频繁')
-            recent.append(now)
-            self.bug_upload_times[ip] = recent
-        summary = str(body.get('summary') or '')[:240]
-        report_id = f"{time.strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(6)}"
-        folder = self.data / 'bug-logs' / user_id / client_id
-        folder.mkdir(parents=True, exist_ok=True)
-        report = {'id': report_id, 'receivedAt': time.time(), 'ip': ip,
-                  'clientId': client_id, 'userId': user_id, 'kind': kind, 'summary': summary,
-                  'version': str(body.get('version') or '')[:80],
-                  'details': body.get('details')}
-        machine = body.get('machine')
-        if machine is not None:
-            if not isinstance(machine, dict) or len(json.dumps(machine, ensure_ascii=False)) > 40000:
-                raise ValueError('设备信息格式无效或过大')
-        def identity_text(key):
-            value = body.get(key)
-            return ''.join(c for c in value.strip() if c.isprintable())[:128] if isinstance(value, str) else ''
-        computer_user, computer_name = identity_text('computerUser'), identity_text('computerName')
-        device_file = folder / 'device.json'
-        with self.lock:
-            previous = json.loads(device_file.read_text('utf-8')) if device_file.exists() else {}
-            atomic_json(device_file, {'userId': user_id, 'clientId': client_id,
-                'computerUser': computer_user or previous.get('computerUser', ''),
-                'computerName': computer_name or previous.get('computerName', ''),
-                'ip': ip, 'updatedAt': report['receivedAt'],
-                'machine': machine if machine is not None else previous.get('machine', {})})
-            with self.db() as db:
-                db.execute('INSERT INTO bug_devices (user_id,client_id,updated,ip,file,computer_user,computer_name) '
-                    'VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,client_id) '
-                    'DO UPDATE SET updated=excluded.updated,ip=excluded.ip,file=excluded.file,'
-                    "computer_user=CASE WHEN excluded.computer_user!='' THEN excluded.computer_user ELSE bug_devices.computer_user END,"
-                    "computer_name=CASE WHEN excluded.computer_name!='' THEN excluded.computer_name ELSE bug_devices.computer_name END",
-                    (user_id, client_id, report['receivedAt'], ip, str(device_file), computer_user, computer_name))
-        file = folder / f'{report_id}.json'
-        atomic_json(file, report)
-        with self.db() as db:
-            db.execute('INSERT INTO bug_reports VALUES (?,?,?,?,?,?,?,?)',
-                       (report_id, report['receivedAt'], client_id, ip, kind, summary, str(file), user_id))
-        self.touch_client(ip, report['version'])
-        return {'id': report_id}
-
-    def bug_reports(self, client_id='', limit=100):
-        with self.db() as db:
-            if client_id:
-                rows = db.execute('SELECT id,created,client_id,ip,kind,summary,user_id FROM bug_reports '
-                                  'WHERE client_id=? ORDER BY created DESC LIMIT ?', (client_id, limit))
-            else:
-                rows = db.execute('SELECT id,created,client_id,ip,kind,summary,user_id FROM bug_reports '
-                                  'ORDER BY created DESC LIMIT ?', (limit,))
-            return [dict(row) for row in rows]
-
-    def bug_report(self, report_id):
-        with self.db() as db:
-            row = db.execute('SELECT file FROM bug_reports WHERE id=?', (report_id,)).fetchone()
-        if not row:
-            raise ValueError('日志不存在')
-        return json.loads(Path(row['file']).read_text('utf-8'))
-
-    def bug_devices(self):
-        with self.db() as db:
-            return [dict(row) for row in db.execute('SELECT user_id,client_id,updated,ip,computer_user,computer_name '
-                'FROM bug_devices ORDER BY updated DESC')]
-
-    def bug_device(self, user_id, client_id):
-        with self.db() as db:
-            row = db.execute('SELECT file FROM bug_devices WHERE user_id=? AND client_id=?',
-                             (user_id, client_id)).fetchone()
-        if not row:
-            raise ValueError('设备信息不存在')
-        return json.loads(Path(row['file']).read_text('utf-8'))
 
     def start(self):
         with self.lock:
@@ -366,13 +274,18 @@ class Center:
             self.log('mDNS 不可用，使用 UDP/IP：' + str(exc))
 
     def status(self):
-        with self.db() as db:
-            releases = [dict(r) for r in db.execute('SELECT id,kind,version,state,created,manifest FROM releases ORDER BY created DESC')]
+        # 历史清单只在首次读取或内容变更时解析；外部管理脚本更新也由触发器失效。
+        with self.lock, self.db() as db:
+            releases = [dict(r) for r in db.execute('''SELECT r.id,r.kind,r.version,r.state,r.created,s.notes
+                FROM releases r LEFT JOIN release_summaries s ON s.id=r.id ORDER BY r.created DESC''')]
+            for release in releases:
+                if release['notes'] is None:
+                    raw = db.execute('SELECT manifest FROM releases WHERE id=?', (release['id'],)).fetchone()[0]
+                    release['notes'] = str(json.loads(json.loads(raw)['payload']).get('notes') or '')
+                    db.execute('INSERT OR REPLACE INTO release_summaries VALUES (?,?)',
+                               (release['id'], release['notes']))
             clients = [dict(r) for r in db.execute('SELECT * FROM clients ORDER BY seen DESC')]
             logs = [dict(r) for r in db.execute('SELECT * FROM logs ORDER BY created DESC LIMIT 100')]
-        for release in releases:
-            envelope = json.loads(release.pop('manifest'))
-            release['notes'] = str(json.loads(envelope['payload']).get('notes') or '')
         target = next((release['version'] for release in releases
             if release['kind'] == 'hot' and release['state'] == 'published'), '')
         for client in clients:
@@ -385,9 +298,11 @@ class Center:
                 'settings': self.config, 'releases': releases, 'clients': clients, 'logs': logs,
                 'job': dict(self.job), 'data': str(self.data), 'uptime': int(time.time() - self.started),
                 'desktop_action': dict(self.desktop_action), 'traffic': self.traffic.snapshot(),
-                'target_version': target, 'bug_reports': self.bug_reports(),
-                'bug_devices': self.bug_devices(),
-                'bug_log_root': str(self.data / 'bug-logs')}
+                'target_version': target}
+
+    def desktop_status(self):
+        return {'running': bool(self.server), 'settings': dict(self.config),
+                'desktop_action': dict(self.desktop_action)}
 
     def launch_job(self, action):
         with self.lock:
@@ -644,14 +559,7 @@ class Center:
             def do_POST(self):
                 path = urlsplit(self.path).path
                 if not admin and path == '/v1/bug-reports':
-                    try:
-                        size = int(self.headers.get('Content-Length', 0))
-                        if not 0 < size <= 65536:
-                            raise ValueError('日志大小无效')
-                        body = json.loads(self.rfile.read(size))
-                        return self.json(owner.receive_bug_report(body, self.client_address[0]), 201)
-                    except (ValueError, OSError, json.JSONDecodeError) as exc:
-                        return self.json({'error': str(exc)}, 400)
+                    return self.json({'error': '客户端反馈与运行状态收集已停用'}, 410)
                 if not admin or not self.authenticated():
                     return self.json({'error': '需要本机管理授权'}, 403)
                 try:
@@ -711,20 +619,12 @@ class Center:
                 try:
                     path = unquote(urlsplit(self.path).path)
                     if admin:
-                        if path == '/api/bug-reports':
-                            if not self.authenticated(): return self.json({'error': '需要管理授权'}, 403)
-                            return self.json(owner.bug_reports())
-                        if path.startswith('/api/bug-devices/'):
-                            if not self.authenticated(): return self.json({'error': '需要管理授权'}, 403)
-                            parts = path.split('/')
-                            if len(parts) != 5: return self.json({'error': '设备标识无效'}, 400)
-                            return self.json(owner.bug_device(parts[3], parts[4]))
-                        if path.startswith('/api/bug-reports/'):
-                            if not self.authenticated(): return self.json({'error': '需要管理授权'}, 403)
-                            return self.json(owner.bug_report(path.rsplit('/', 1)[-1]))
                         if path == '/api/health':
                             if not self.authenticated(): return self.json({'error': '需要管理授权'}, 403)
                             return self.json({'ok': True})
+                        if path == '/api/desktop-status':
+                            if not self.authenticated(): return self.json({'error': '需要管理授权'}, 403)
+                            return self.json(owner.desktop_status())
                         if path == '/api/status':
                             if not self.authenticated(): return self.json({'error': '需要管理授权'}, 403)
                             return self.json(owner.status())
@@ -842,7 +742,7 @@ class Center:
                             self.end_headers()
                             return self.wfile.write(raw)
                     return self.json({'error': '不存在'}, 404)
-                except (BrokenPipeError, ConnectionResetError):
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
                 except Exception as exc:
                     self.json({'error': str(exc)}, 400)

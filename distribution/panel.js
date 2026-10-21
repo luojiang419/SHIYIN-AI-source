@@ -6,7 +6,8 @@ document.querySelectorAll('[data-icon]').forEach(n=>n.replaceWith(icon(n.dataset
 const $ = s => document.querySelector(s);
 let token = location.hash.slice(1) || sessionStorage.getItem('distribution-token') || '';
 if(token){sessionStorage.setItem('distribution-token', token); history.replaceState(null,'',location.pathname);}
-let state, busy = false;
+let state, busy = false, panelBackground = false;
+window.setPanelBackground = hidden => {panelBackground=hidden;if(!hidden)refresh();};
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(theme='system') {
   document.documentElement.dataset.theme = theme==='system' ? (systemTheme.matches?'dark':'light') : theme;
@@ -23,26 +24,16 @@ const names={hot:'应用增量包','hot-depth-batch':'批量深度提取器增�
 const states={published:'已发布',paused:'已暂停',archived:'历史版本'};
 function element(tag,text,className){const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el;}
 function bytes(value){let n=Math.max(0,Number(value)||0),i=0;const units=['B','KB','MB','GB','TB'];while(n>=1024&&i<4){n/=1024;i++;}return n.toFixed(i?1:0)+' '+units[i];}
-function clientLabel(ip,usernames){
-  const known=usernames.get(ip),username=known?.size===1?[...known][0]:'';
-  return username?username+' · '+ip:ip;
-}
-function transferRow(t,usernames){
+function transferRow(t){
   const row=element('div','','transfer');
   const state={downloading:'正在发送',completed:'发送完成',interrupted:'连接中断 / 未完成'}[t.state]||t.state;
-  row.append(element('strong',clientLabel(t.ip,usernames)+' · '+state),element('p',t.resource,'resource'));
+  row.append(element('strong',t.ip+' · '+state),element('p',t.resource,'resource'));
   const progress=element('progress');progress.max=t.total||1;progress.value=t.sent;progress.setAttribute('aria-label','当前文件/断点请求发送进度');
   row.append(progress,element('small',bytes(t.sent)+' / '+bytes(t.total)+' · 当前请求 '+(t.total?Math.min(100,t.sent/t.total*100).toFixed(1):'100')+'%'+(t.offset?' · 断点偏移 '+bytes(t.offset):'')+' · '+new Date(t.started*1000).toLocaleTimeString(),'muted'));
   return row;
 }
 function renderTraffic(data){
   const t=data.traffic;if(!t)return;
-  const usernames=new Map();
-  for(const group of bugClientGroups(data)){
-    if(!group.username||!group.ip)continue;
-    if(!usernames.has(group.ip))usernames.set(group.ip,new Set());
-    usernames.get(group.ip).add(group.username);
-  }
   $('#downloadCount').textContent=t.active_count;$('#downloadClients').textContent=t.downloading_clients+' 台客户端下载中';
   $('#downloadSpeed').textContent=bytes(t.speed_bps)+'/s';$('#todayTraffic').textContent=bytes(t.today_bytes);
   $('#peakSpeed').textContent='今日峰值 '+bytes(t.peak_bps)+'/s（1秒采样）';
@@ -50,19 +41,19 @@ function renderTraffic(data){
   $('#trafficLine').setAttribute('points',t.history.map((p,i)=>(i*720/59).toFixed(1)+','+(116-p.speed_bps/max*108).toFixed(1)).join(' '));
   $('#trafficCaption').textContent=t.day+' · 曲线上限 '+bytes(max)+'/s · 每秒刷新'+(t.persistence_error?' · 流量保存暂时失败，正在重试':'');
   for(const [selector,items,empty] of [['#activeDownloads',t.active,'当前没有下载请求'],['#recentDownloads',t.recent,'暂无下载记录']]){
-    $(selector).replaceChildren(...items.map(item=>transferRow(item,usernames)));if(!items.length)$(selector).append(element('p',empty,'empty'));
+    $(selector).replaceChildren(...items.map(item=>transferRow(item)));if(!items.length)$(selector).append(element('p',empty,'empty'));
   }
   const clients=new Map(data.clients.map(c=>[c.ip,c]));
   for(const ip of Object.keys(t.clients))if(!clients.has(ip))clients.set(ip,{ip,seen:0,version:''});
   $('#clientList').replaceChildren(...Array.from(clients.values()).map(c=>{
     const stats=t.clients[c.ip]||{},active=t.active.filter(a=>a.ip===c.ip),row=element('article','','client');
     const head=element('div','','client-head'),name=element('div','','client-name');
-    name.append(icon('Monitor'),element('strong',clientLabel(c.ip,usernames)));
+    name.append(icon('Monitor'),element('strong',c.ip));
     const status=active.length?'下载中':c.update_state==='outdated'?'待补齐':c.update_state==='current'?'已是最新':Date.now()/1000-c.seen<300?'近期连接':'暂无活动';
     head.append(name,element('span',status,'badge '+(active.length?'cyan':c.update_state==='outdated'?'orange':c.update_state==='current'?'green':'')));row.append(head);
     const updateState={current:'已是最新',outdated:'待补齐',unknown:'未报告'}[c.update_state]||'未报告';
     const details=element('dl');for(const [label,value] of [['应用版本',c.version||'未报告'],['更新状态',updateState],['目标序号',c.target_version||'—'],['实时速度',bytes(stats.speed_bps)+'/s'],['今日流量',bytes(stats.today_bytes)],['今日峰值',bytes(stats.peak_bps)+'/s'],['下载请求',String(active.length)],['最近连接',c.seen?new Date(c.seen*1000).toLocaleTimeString():'—']]){const cell=element('div');cell.append(element('dt',label),element('dd',value));details.append(cell);}row.append(details);
-    active.forEach(a=>row.append(transferRow(a,usernames)));return row;
+    active.forEach(a=>row.append(transferRow(a)));return row;
   }));
   if(!clients.size)$('#clientList').append(element('p','尚无客户端连接记录','muted'));
 }
@@ -104,7 +95,6 @@ function render(data){
   $('#activityList').replaceChildren(...data.logs.slice(0,4).map(l=>{const row=element('div','','activity'),copy=element('div');copy.append(element('strong',l.message));row.append(element('i'),copy,element('time',new Date(l.created*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})));return row;}));
   if(!data.logs.length)$('#activityList').append(element('p','暂无活动记录','empty'));
   $('#dataRoot').textContent=data.data;$('#publicKey').textContent=data.public_key;
-  renderBugs(data);
   renderTraffic(data);
   if(!$('#settings').contains(document.activeElement)){
     $('#ip').value=data.settings.address;$('#port').value=data.settings.port;$('#autostart').checked=data.settings.auto_start;
@@ -115,107 +105,9 @@ function render(data){
   if(data.job.running)message(data.job.message);else if(data.job.error)message(data.job.error,true);
 }
 let refreshing=false;
-async function refresh(){if(refreshing||busy)return;refreshing=true;try{render(await api('status'));if(!state.job.running&&!state.job.error&&$('#notice').classList.contains('error')){$('#notice').hidden=true;$('#notice').classList.remove('error');}}catch(e){message('监控连接失败，当前显示为上次数据：'+e.message,true);}finally{refreshing=false;}}
+async function refresh(){if(refreshing||busy||panelBackground||document.hidden)return;refreshing=true;try{render(await api('status'));if(!state.job.running&&!state.job.error&&$('#notice').classList.contains('error')){$('#notice').hidden=true;$('#notice').classList.remove('error');}}catch(e){message('监控连接失败，当前显示为上次数据：'+e.message,true);}finally{refreshing=false;}}
 async function act(name,body={}){if(busy)return;busy=true;try{render(await api(name,body));message(name==='import'?'导入已开始，可在日志中查看结果':'操作完成');}catch(e){message(e.message,true);}finally{busy=false;}}
-let selectedBugClient='', selectedBugReport='';
-function renderHardware(detail){
-  const root=$('#bugHardware'), machine=detail.machine||{};
-  const labels={system:'操作系统',os:'Windows 系统',cpu:'处理器',memory:'内存',disks:'磁盘',displayAdapters:'显示适配器',nvidiaGpus:'NVIDIA 显卡',name:'名称',Name:'型号',release:'系统版本',version:'版本号',architecture:'架构',caption:'系统名称',build:'内部版本',NumberOfCores:'核心数',NumberOfLogicalProcessors:'逻辑处理器',totalBytes:'总容量',Model:'型号',Size:'容量',InterfaceType:'接口类型',DriverVersion:'驱动版本',driverVersion:'驱动版本',AdapterRAM:'显存（系统报告）',memoryMiB:'显存',computeCapability:'计算能力',windowsDiagnostics:'Windows 诊断'};
-  function valueText(key,value){
-    if(value===null||value===undefined||value==='')return '未提供';
-    if(['totalBytes','Size','AdapterRAM','memoryMiB'].includes(key)&&Number.isFinite(Number(value))&&Number(value)>=0){
-      const bytes=Number(value)*(key==='memoryMiB'?1048576:1);
-      return bytes>=1073741824?(bytes/1073741824).toLocaleString('zh-CN',{maximumFractionDigits:2})+' GB':(bytes/1048576).toLocaleString('zh-CN',{maximumFractionDigits:1})+' MB';
-    }
-    return typeof value==='boolean'?(value?'是':'否'):String(value);
-  }
-  function fields(value){
-    const list=element('dl','','hardware-fields');
-    for(const [key,item] of Object.entries(value)){
-      const row=element('div','','hardware-row');
-      row.append(element('dt',labels[key]||key));
-      const cell=element('dd');
-      if(item&&typeof item==='object')cell.append(fields(item));else cell.textContent=valueText(key,item);
-      row.append(cell);list.append(row);
-    }
-    if(!list.children.length)list.append(element('p','未提供','hardware-empty'));
-    return list;
-  }
-  const stamp=Number(detail.updatedAt);
-  root.replaceChildren(element('div',stamp>0?'更新于 '+new Date(stamp*1000).toLocaleString():'更新时间未知','hardware-updated'));
-  for(const [key,value] of Object.entries(machine)){
-    const section=element('section','','hardware-group'),items=Array.isArray(value)?value:[value];
-    const header=element('div','','hardware-heading');header.append(element('h4',labels[key]||key));
-    if(Array.isArray(value))header.append(element('span',items.length+' 项','badge'));
-    section.append(header);
-    items.forEach((item,index)=>{
-      const block=element('div','','hardware-device');
-      if(items.length>1)block.append(element('div',String(index+1).padStart(2,'0'),'hardware-index'));
-      block.append(item&&typeof item==='object'?fields(item):element('p',valueText(key,item)));section.append(block);
-    });
-    if(!items.length)section.append(element('p','未检测到或未上报','hardware-empty'));
-    root.append(section);
-  }
-  if(!Object.keys(machine).length)root.append(element('p','尚无设备快照','hardware-empty'));
-}
-function bugClientGroups(data){
-  const records=new Map();
-  const memberKey=(user,client)=>JSON.stringify([user||'admin',client]);
-  for(const d of data.bug_devices||[]){
-    records.set(memberKey(d.user_id,d.client_id),{user:d.user_id||'admin',client:d.client_id,ip:d.ip,seen:Number(d.updated)||0,username:d.computer_user||'',hostname:d.computer_name||''});
-  }
-  for(const r of data.bug_reports||[]){
-    const key=memberKey(r.user_id,r.client_id),previous=records.get(key);
-    if(!previous)records.set(key,{user:r.user_id||'admin',client:r.client_id,ip:r.ip,seen:Number(r.created)||0,username:'',hostname:''});
-    else if(Number(r.created)>previous.seen){previous.seen=Number(r.created);previous.ip=r.ip;}
-  }
-  const identity=r=>JSON.stringify([r.hostname.toLowerCase()||r.ip,r.username.toLowerCase()]);
-  const knownByIp=new Map();
-  for(const r of records.values())if(r.username){if(!knownByIp.has(r.ip))knownByIp.set(r.ip,new Set());knownByIp.get(r.ip).add(identity(r));}
-  const groups=new Map();
-  for(const [member,r] of records){
-    const matches=knownByIp.get(r.ip);
-    const key=r.username?identity(r):matches?.size===1?[...matches][0]:JSON.stringify(['legacy',r.ip]);
-    let group=groups.get(key);
-    if(!group){group={key,members:[],seen:-1,username:'',hostname:''};groups.set(key,group);}
-    group.members.push(member);
-    if(r.username){group.username=r.username;group.hostname=r.hostname;}
-    if(r.seen>group.seen)Object.assign(group,{user:r.user,client:r.client,ip:r.ip,seen:r.seen});
-  }
-  return [...groups.values()].sort((a,b)=>b.seen-a.seen);
-}
-function renderBugs(data){
-  $('#bugRoot').textContent=data.bug_log_root||'';
-  const reports=data.bug_reports||[],clients=bugClientGroups(data);
-  const selected=clients.find(c=>c.key===selectedBugClient||c.members.includes(selectedBugClient));
-  if(selected)selectedBugClient=selected.key;
-  $('#bugClients').replaceChildren(...clients.map(c=>{
-    const b=element('button','','bug-item');
-    const top=element('div','','bug-client-heading'),online=Date.now()/1000-c.seen<300;
-    top.append(element('strong',c.username||'未上报用户名'),element('span',online?'在线':'离线','badge '+(online?'green':'')));
-    b.append(top,element('span',c.ip+(c.hostname?' · '+c.hostname:'')),element('small','最近活跃 '+new Date(c.seen*1000).toLocaleString()));
-    b.classList.toggle('active',selectedBugClient===c.key);b.onclick=async()=>{
-      selectedBugClient=selectedBugClient===c.key?'':c.key;renderBugs(state);
-      if(!selectedBugClient){$('#bugHardware').textContent='选择客户端查看设备信息';return;}
-      const requestedClient=selectedBugClient;
-      $('#bugHardware').textContent='正在加载设备信息…';
-      try{const detail=await api('bug-devices/'+encodeURIComponent(c.user)+'/'+encodeURIComponent(c.client));
-        if(selectedBugClient===requestedClient)renderHardware(detail);
-      }catch(e){if(selectedBugClient===requestedClient)$('#bugHardware').textContent='设备信息加载失败：'+e.message;}
-    };return b;
-  }));
-  if(!clients.length)$('#bugClients').append(element('p','暂无客户端记录','empty'));
-  const members=new Set(selected?.members||[]);
-  const shown=reports.filter(r=>!selectedBugClient||members.has(JSON.stringify([r.user_id||'admin',r.client_id])));
-  $('#bugReports').replaceChildren(...shown.map(r=>{
-    const b=element('button','','bug-item');
-    b.append(element('strong',r.kind==='error'?'错误':r.kind==='heartbeat'?'运行状态':'运行日志'),element('span',r.summary||r.client_id),element('small',new Date(r.created*1000).toLocaleString()));
-    b.classList.toggle('active',selectedBugReport===r.id);
-    b.onclick=async()=>{selectedBugReport=r.id;renderBugs(state);try{$('#bugDetail').textContent=JSON.stringify(await api('bug-reports/'+encodeURIComponent(r.id)),null,2);}catch(e){message(e.message,true);}};return b;
-  }));
-  if(!shown.length)$('#bugReports').append(element('p','暂无报告','empty'));
-}
-function navigate(view){document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!==view);document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('active',n.dataset.view===view));$('#title').textContent={overview:'服务总览',releases:'资源与发布',clients:'客户端',bugs:'BUG反馈',logs:'服务日志',settings:'服务设置'}[view];window.scrollTo(0,0);}
+function navigate(view){document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!==view);document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('active',n.dataset.view===view));$('#title').textContent={overview:'服务总览',releases:'资源与发布',clients:'客户端',logs:'服务日志',settings:'服务设置'}[view];window.scrollTo(0,0);}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.view));
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));
 $('#toggle').onclick=()=>act(state?.running?'stop':'start');$('#restart').onclick=()=>act('restart');$('#refresh').onclick=refresh;
@@ -228,4 +120,5 @@ $('#backgroundPanel').onclick=()=>act('desktop-action',{action:'background'});
 $('#importOpen').onclick=()=>$('#importDialog').showModal();$('#cancelImport').onclick=()=>$('#importDialog').close();
 $('#browse').onclick=async()=>{if(window.pywebview?.api){const path=await window.pywebview.api.choose_source($('#kind').value);if(path)$('#source').value=path;}else{message('浏览器模式请填写服务器本机路径；桌面控制面板支持选择文件。');}};
 $('#importForm').onsubmit=e=>{e.preventDefault();const source=$('#source').value.trim();if(!source)return;$('#importDialog').close();act('import',{source,kind:$('#kind').value,notes:$('#notes').value});};
-refresh();setInterval(refresh,1000);
+refresh();setInterval(()=>{if(!document.hidden)refresh();},1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});

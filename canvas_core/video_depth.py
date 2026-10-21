@@ -78,11 +78,10 @@ class VideoDepthTaskService:
 
     def __init__(
         self, project_root: str | Path, model_manager: Any = None,
-        bug_reporter: Any = None, runtime_manager: Any = None,
+        runtime_manager: Any = None,
     ):
         self.project_root = Path(project_root).resolve()
         self.model_manager = model_manager
-        self.bug_reporter = bug_reporter
         self.runtime_manager = runtime_manager
         self.lab_root = self.project_root / "tools" / "video-depth-lab"
         self.worker = self.lab_root / "worker" / "main.py"
@@ -445,28 +444,6 @@ class VideoDepthTaskService:
         except BaseException as error:
             self.close()
             self._update(task_id, status="failed", error=str(error)[:1000], message=str(error)[:240])
-            if self.bug_reporter:
-                from canvas_core.bug_reporter import gpu_diagnostics
-                worker_status = {}
-                try:
-                    diagnostic = subprocess.run([*runtime['command'], 'status'], cwd=runtime['cwd'],
-                        env=runtime['env'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=8,
-                        creationflags=flags)
-                    for line in diagnostic.stdout.splitlines():
-                        event = json.loads(line)
-                        if event.get('type') == 'result':
-                            worker_status = {key: event['result'].get(key) for key in (
-                                'torchVersion', 'cudaVersion', 'cudaArchitectures',
-                                'gpu', 'gpuComputeCapability', 'cudaAvailable')}
-                except (OSError, ValueError, subprocess.TimeoutExpired):
-                    pass
-                self.bug_reporter.report('error', '深度视频生成失败', {
-                    'taskId': task_id, 'error': str(error)[:3000],
-                    'runtimeMode': runtime['mode'], 'workerStderr': stderr[-6000:] if 'stderr' in locals() else '',
-                    'outputDirectory': str(output_dir),
-                    'reportedOutputPath': str((result or {}).get('outputVideoPath') or '') if 'result' in locals() else '',
-                    'gpu': gpu_diagnostics(), 'worker': worker_status, 'inputSuffix': source.suffix,
-                }, user_id=self.get(task_id).get('userId', 'admin'))
 
     def _ensure_model(self, task_id: str) -> None:
         if not self.model_manager:

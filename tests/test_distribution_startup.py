@@ -78,6 +78,17 @@ def test_health_is_lightweight_authenticated_and_icon_is_served(tmp_path):
         req = urllib.request.Request(url + '/api/health', headers={'Authorization': 'Bearer ' + center.token})
         with opener.open(req) as response:
             assert json.load(response) == {'ok': True}
+        with pytest.raises(urllib.error.HTTPError) as error:
+            opener.open(url + '/api/desktop-status')
+        assert error.value.code == 403
+        req = urllib.request.Request(url + '/api/desktop-status', headers={'Authorization': 'Bearer ' + center.token})
+        with opener.open(req) as response:
+            assert json.load(response) == center.desktop_status()
+        for path in ('/api/bug-reports', '/api/bug-reports/old', '/api/bug-devices/admin/old'):
+            req = urllib.request.Request(url + path, headers={'Authorization': 'Bearer ' + center.token})
+            with pytest.raises(urllib.error.HTTPError) as error:
+                opener.open(req)
+            assert error.value.code == 404
         with opener.open(url + '/distribution.png') as response:
             assert response.read(8) == b'\x89PNG\r\n\x1a\n'
         assert service.existing_service_healthy(center)

@@ -104,6 +104,77 @@ def test_status_includes_notes_for_archived_releases(tmp_path):
         ('published', '新版说明'), ('archived', '首版说明')]
 
 
+def test_release_summary_cache_survives_restart_and_external_edits(tmp_path):
+    center = Center(tmp_path/'data')
+    center.import_release(package_snapshot(tmp_path/'first'), 'hot', '首版说明')
+    first = center.status()['releases'][0]
+    restarted = Center(center.data)
+    queries = []
+    original_db = restarted.db
+
+    def tracked_db():
+        db = original_db()
+        db.set_trace_callback(queries.append)
+        return db
+
+    restarted.db = tracked_db
+    assert restarted.status()['releases'][0] == first
+    assert not any('SELECT manifest' in sql for sql in queries)
+    with center.db() as db:
+        envelope = json.loads(db.execute('SELECT manifest FROM releases').fetchone()[0])
+        manifest = json.loads(envelope['payload'])
+        manifest['notes'] = '外部更新说明'
+        envelope['payload'] = json.dumps(manifest)
+        db.execute('UPDATE releases SET manifest=?', (json.dumps(envelope),))
+    assert restarted.status()['releases'][0]['notes'] == '外部更新说明'
+    with center.db() as db:
+        db.execute("UPDATE releases SET state='paused'")
+    assert restarted.status()['releases'][0]['state'] == 'paused'
+    with center.db() as db:
+        db.execute('DELETE FROM releases')
+        assert db.execute('SELECT COUNT(*) FROM release_summaries').fetchone()[0] == 0
+    assert restarted.status()['releases'] == []
+
+
+def test_retired_telemetry_rejects_old_clients_without_reading_or_writing_history(server):
+    center, url = server
+    # 旧数据库和历史文件原样保留，状态轮询不得再访问它们。
+    with center.db() as db:
+        db.execute('CREATE TABLE bug_reports (id TEXT, summary TEXT)')
+        db.execute("INSERT INTO bug_reports VALUES ('historical', 'retain')")
+    history = center.data/'bug-logs'/'old.json'
+    history.parent.mkdir()
+    history.write_text('historical report', encoding='utf-8')
+    request = urllib.request.Request(url+'/v1/bug-reports', data=b'not-json',
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+    with pytest.raises(urllib.error.HTTPError) as error:
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request)
+    assert error.value.code == 410
+    assert '已停用' in json.load(error.value)['error']
+    queries = []
+    original_db = center.db
+
+    def tracked_db():
+        db = original_db()
+        db.set_trace_callback(queries.append)
+        return db
+
+    center.db = tracked_db
+    state = center.status()
+    assert not any(key.startswith('bug_') for key in state)
+    assert not any('bug_reports' in sql or 'bug_devices' in sql for sql in queries)
+    assert history.read_text('utf-8') == 'historical report'
+    with center.db() as db:
+        assert db.execute('SELECT * FROM bug_reports').fetchall()[0]['summary'] == 'retain'
+
+
+def test_new_install_does_not_create_telemetry_tables(tmp_path):
+    center = Center(tmp_path)
+    with center.db() as db:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert 'bug_reports' not in tables and 'bug_devices' not in tables
+
+
 def test_v2_baseline_replaces_legacy_upgrade_chain(server,tmp_path):
     c,url=server
     c.import_release(package_snapshot(tmp_path/'package'),'hot','2.0完整更新')
@@ -201,48 +272,6 @@ def test_public_api_cannot_mutate(server):
     assert err.value.code==403
 
 
-def test_bug_reports_are_partitioned_and_admin_only(server, tmp_path):
-    center, url = server
-    payload = {'clientId': 'client_12345678', 'kind': 'error', 'summary': 'CUDA failed',
-               'version': '1.0.447', 'details': {'error': 'no kernel image'},
-               'machine': {'cpu': [{'Name': 'Test CPU'}], 'nvidiaGpus': ['Test GPU, 555.55, 8192, 7.5']}}
-    request = urllib.request.Request(url+'/v1/bug-reports', data=json.dumps(payload).encode(),
-                                     headers={'Content-Type': 'application/json'}, method='POST')
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request) as response:
-        assert response.status == 201
-        report_id = json.load(response)['id']
-    file = center.data/'bug-logs/admin/client_12345678'/f'{report_id}.json'
-    assert json.loads(file.read_text('utf-8'))['details']['error'] == 'no kernel image'
-    assert center.bug_reports('client_12345678')[0]['summary'] == 'CUDA failed'
-    device = center.bug_device('admin', 'client_12345678')
-    assert device['machine']['nvidiaGpus'][0].startswith('Test GPU')
-    assert (file.parent/'device.json').is_file()
-    bad = dict(payload, clientId='../secret')
-    request = urllib.request.Request(url+'/v1/bug-reports', data=json.dumps(bad).encode(), method='POST')
-    with pytest.raises(urllib.error.HTTPError) as error:
-        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request)
-    assert error.value.code == 400
-    with pytest.raises(urllib.error.HTTPError) as error: get(url+'/api/bug-reports/'+report_id)
-    assert error.value.code == 404
-
-
-def test_bug_device_admin_endpoint_requires_token(tmp_path):
-    center = Center(tmp_path/'data')
-    center.receive_bug_report({'clientId': 'client_12345678', 'userId': 'user_abc',
-        'kind': 'heartbeat', 'machine': {'memory': {'totalBytes': 123}}}, '127.0.0.1')
-    http = ThreadingHTTPServer(('127.0.0.1', 0), center.handler(True))
-    thread = threading.Thread(target=http.serve_forever, daemon=True)
-    thread.start()
-    try:
-        url = f'http://127.0.0.1:{http.server_port}/api/bug-devices/user_abc/client_12345678'
-        with pytest.raises(urllib.error.HTTPError) as error: get(url)
-        assert error.value.code == 403
-        with get(url, {'Authorization': 'Bearer '+center.token}) as response:
-            assert json.load(response)['machine']['memory']['totalBytes'] == 123
-    finally:
-        http.shutdown(); http.server_close(); thread.join()
-
-
 def test_import_rejects_corruption_without_changing_active(tmp_path):
     c=Center(tmp_path/'data');first=snapshot(tmp_path/'one');c.import_release(first,'hot')
     before=c.active('hot')['id']
@@ -280,35 +309,3 @@ def test_admin_requires_token_and_restart_preserves_data(tmp_path):
         c.import_release(snapshot(tmp_path/'snapshot'),'hot')
         restored=Center(tmp_path/'data');assert restored.public_key==c.public_key and restored.active('hot')
     finally:http.shutdown();http.server_close();thread.join()
-
-
-def test_computer_identity_and_heartbeat_preserve_hardware(tmp_path):
-    center = Center(tmp_path/'data')
-    payload = {'clientId': 'client_identity01', 'userId': 'admin', 'kind': 'heartbeat',
-               'computerUser': '江同学', 'computerName': 'OFFICE-PC',
-               'machine': {'memory': {'totalBytes': 1024}}}
-    center.receive_bug_report(payload, '192.168.0.24')
-    first = center.bug_devices()[0]['updated']
-    center.receive_bug_report({'clientId': 'client_identity01', 'kind': 'heartbeat'}, '192.168.0.25')
-    row = center.bug_devices()[0]
-    assert row['computer_user'] == '江同学'
-    assert row['computer_name'] == 'OFFICE-PC'
-    assert row['ip'] == '192.168.0.25'
-    assert row['updated'] >= first
-    assert center.bug_device('admin', 'client_identity01')['machine']['memory']['totalBytes'] == 1024
-    # New installation IDs remain available for historical logs; the UI groups them.
-    center.receive_bug_report(dict(payload, clientId='client_identity02'), '192.168.0.25')
-    assert len(center.bug_devices()) == 2
-
-
-def test_legacy_device_table_migrates_without_losing_records(tmp_path):
-    import sqlite3
-    root = tmp_path/'data'
-    root.mkdir()
-    with sqlite3.connect(root/'index.db') as db:
-        db.execute('CREATE TABLE bug_devices (user_id TEXT,client_id TEXT,updated REAL,ip TEXT,file TEXT,PRIMARY KEY(user_id,client_id))')
-        db.execute("INSERT INTO bug_devices VALUES ('admin','old_client_id',123,'192.168.0.53','old.json')")
-    center = Center(root)
-    row = center.bug_devices()[0]
-    assert row['client_id'] == 'old_client_id'
-    assert row['computer_user'] == row['computer_name'] == ''

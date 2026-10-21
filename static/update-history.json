@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261021125722",
+      "version": "20261021125722",
+      "kind": "hot",
+      "updated_at": "2026-10-21T12:57:22+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "修复全能模式标准产品图误走Lookbook链路；清理历史任务与设置中的跨模式残留参数，保证风格切换、刷新与连续生成按所选模式执行。已完成21次页面提交回归及2轮真实生成验证。"
+        }
+      ]
+    },
+    {
       "id": "baseline:2.0.13:20261021093244",
       "version": "2.0.13",
       "kind": "baseline",

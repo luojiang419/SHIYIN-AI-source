@@ -1,10 +1,10 @@
 # 最新源码 GitHub 同步与子项目索引
 
-- 当前状态：2026-10-21正在同步全部源码；远程main可快进，剩余3项脚本/任务记录改动已查阅。
-- 下一步：提交存量源码和文档，原子推送main与当前功能分支，并核对远端源码树。
-- TODO：提交、推送及远端完整性验证。
-- 最近验证：当前变更158个路径和新增历史287个blob的常见高置信密钥特征扫描无命中；未发现敏感凭据路径或超过50MiB的新blob；验收脚本Python语法与差异格式检查通过。
-- branch/commit：`feat/canvas-purpose-menu`；画布菜单正式提交 `ebcc0d32`；沿用已配置GitHub公开源码仓库。
+- 当前状态：2026-10-21全部源码已成功推送GitHub，main与feat/canvas-purpose-menu均同步；远端完整源码树核验通过。
+- 下一步：后续继续在功能分支开发；GitHub默认分支已提供当前完整源码。
+- TODO：无；本记录收尾提交同步至相同两条远程分支，并核对最终提交及根tree SHA。
+- 最近验证：源码提交87ac1e03两条远程SHA一致；GitHub API文件树未截断，2,069个文件的路径、模式、对象类型和blob SHA与本地逐项一致；新增历史287个blob的常见密钥特征扫描无命中，无敏感凭据路径或超过50MiB的新blob。
+- branch/commit：`feat/canvas-purpose-menu`；画布菜单正式提交 `ebcc0d32`，存量源码与任务归档提交 `87ac1e03`；收尾文档提交见Git日志。
 - 阻塞：无。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
@@ -43,3 +43,8 @@ README 增加源码入口，补交工作区原有的 Lookbook 教程构建脚本
 当前全部已跟踪源码及必要资产包括最新平台组、右键用途分类、重新打光、桌面登录隔离及其他已提交功能。补交工作区存量 `tools/relight-lab/verify_production.py` 与260/264任务进度，不改变其中尚未完成的安装版验收状态；忽略规则排除用户data、模型、凭据、依赖、缓存和本地构建产物。本次只同步源代码，不构建或发布软件更新。
 
 预检：158个变更路径、287个新增历史blob；私钥、GitHub/OpenAI/AWS/Google常见特征无命中，无敏感凭据路径，无超过50MiB的新blob。`python -m py_compile tools/relight-lab/verify_production.py`、`git diff --check`通过；本轮不重复运行各功能完整测试。审计保存在 `output/github-source-sync-20261021/audit.json`，该目录不提交。
+
+
+同步结果：`git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/feat/canvas-purpose-menu`成功，默认main从 `1a198d25` 快进到 `87ac1e03`，功能分支同时创建，无force。`git ls-remote`核对两条分支的完整SHA与本地一致，工作区无待提交文件。GitHub Git Trees API未截断，2,069个文件逐项核对一致，报告保存在 `output/github-source-sync-20261021/tree-verification.json`。已更新 `.git/codex-last-github-sync-date` 为2026-10-21。
+
+此收尾文档和268任务同步状态记录随后提交并推送至相同两条分支；提交后以远程SHA与根tree SHA再次核对最终快照。用户可直接从默认main获取全部源码；本次没有发布软件更新，也不把未完成的其他任务验收标记为完成。

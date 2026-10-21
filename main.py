@@ -59,7 +59,7 @@ from canvas_core.api_config_backup import (
     seal_api_backup,
 )
 from canvas_core.universal_photography import MATERIAL_IN_SCENE, build_universal_photography_contract
-from canvas_core.runtime import RUNTIME_OPTIONS, request_shutdown, run_uvicorn
+from canvas_core.runtime import RUNTIME_OPTIONS, active_port, request_shutdown, run_uvicorn
 from canvas_core.qwen_image_prompt import (
     is_qwen21, align_reference_canvas as qwen_align_reference_canvas,
     lookbook_prompt as qwen_lookbook_prompt, compile_optimizer_prompt as qwen_compile_optimizer_prompt,
@@ -4066,7 +4066,7 @@ def runtime_info():
         "version": current_app_version(),
         "pid": os.getpid(),
         "host": RUNTIME_OPTIONS.host,
-        "port": RUNTIME_OPTIONS.port,
+        "port": active_port(),
         "runtime_mode": RUNTIME_OPTIONS.mode,
         "parent_pid": RUNTIME_OPTIONS.parent_pid,
         "data_writable": bool(data_writable),
@@ -14786,7 +14786,7 @@ async def film_bridge_capabilities(request: Request):
         "app": "shiyin-ai",
         "schema": "shiyin-film-bridge",
         "schema_version": 2,
-        "port": RUNTIME_OPTIONS.port,
+        "port": active_port(),
         "automatic_receive": True,
         "incremental_sync": True,
         "file_fallback": True,

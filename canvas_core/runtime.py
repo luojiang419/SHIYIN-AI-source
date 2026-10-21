@@ -37,8 +37,10 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
     parser.add_argument("--runtime-mode", default=os.getenv("CANVAS_RUNTIME_MODE", "source"))
     parsed, _unknown = parser.parse_known_args(list(argv) if argv is not None else sys.argv[1:])
 
-    if not (1 <= parsed.port <= 65535):
-        raise ValueError(f"端口必须位于 1-65535：{parsed.port}")
+    # 桌面宿主在首选端口冲突时传入 0，让操作系统原子地分配临时端口。
+    # 其他调用方仍可继续使用显式的 1-65535 端口。
+    if not (0 <= parsed.port <= 65535):
+        raise ValueError(f"端口必须位于 0-65535：{parsed.port}")
 
     env_updates = {
         "CANVAS_HOST": parsed.host,
@@ -69,6 +71,11 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
 RUNTIME_OPTIONS = bootstrap_runtime()
 
 _ACTIVE_SERVER = None
+_ACTIVE_PORT = RUNTIME_OPTIONS.port
+
+
+def active_port() -> int:
+    return _ACTIVE_PORT
 
 
 def request_shutdown() -> bool:
@@ -79,14 +86,14 @@ def request_shutdown() -> bool:
     return True
 
 
-def _write_runtime_state(status: str) -> None:
+def _write_runtime_state(status: str, port: Optional[int] = None) -> None:
     root = Path(RUNTIME_OPTIONS.data_dir or os.getenv("CANVAS_DATA_DIR", "data")) / "run"
     root.mkdir(parents=True, exist_ok=True)
     payload = {
         "pid": os.getpid(),
         "parent_pid": RUNTIME_OPTIONS.parent_pid,
         "host": RUNTIME_OPTIONS.host,
-        "port": RUNTIME_OPTIONS.port,
+        "port": RUNTIME_OPTIONS.port if port is None else port,
         "mode": RUNTIME_OPTIONS.mode,
         "status": status,
         "updated_at": int(time.time() * 1000),
@@ -125,7 +132,7 @@ def _watch_parent() -> None:
 
 def run_uvicorn(app) -> None:
     import uvicorn
-    global _ACTIVE_SERVER
+    global _ACTIVE_PORT, _ACTIVE_SERVER
     config = uvicorn.Config(
         app,
         host=RUNTIME_OPTIONS.host,
@@ -139,8 +146,22 @@ def run_uvicorn(app) -> None:
     _write_runtime_state("starting")
     if RUNTIME_OPTIONS.parent_pid:
         threading.Thread(target=_watch_parent, name="canvas-parent-watch", daemon=True).start()
+    def publish_bound_port() -> None:
+        global _ACTIVE_PORT
+        while not server.started and not server.should_exit:
+            time.sleep(0.02)
+        if not server.started:
+            return
+        for instance in getattr(server, "servers", []):
+            for socket in getattr(instance, "sockets", []) or []:
+                address = socket.getsockname()
+                if len(address) >= 2 and isinstance(address[1], int):
+                    _ACTIVE_PORT = address[1]
+                    _write_runtime_state("running", _ACTIVE_PORT)
+                    return
+
     try:
-        _write_runtime_state("running")
+        threading.Thread(target=publish_bound_port, name="canvas-port-publish", daemon=True).start()
         server.run()
     finally:
         _write_runtime_state("stopped")
@@ -149,4 +170,5 @@ def run_uvicorn(app) -> None:
             pid_file.unlink()
         except FileNotFoundError:
             pass
+        _ACTIVE_PORT = RUNTIME_OPTIONS.port
         _ACTIVE_SERVER = None

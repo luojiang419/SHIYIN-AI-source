@@ -56,6 +56,10 @@ class RuntimeOptionsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bootstrap_runtime(["--port", "70000"])
 
+    def test_automatic_port_is_accepted_for_desktop_fallback(self):
+        options = bootstrap_runtime(["--port", "0"])
+        self.assertEqual(options.port, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

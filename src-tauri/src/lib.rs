@@ -328,6 +328,13 @@ struct DesktopState {
     update_busy: Arc<Mutex<bool>>,
 }
 
+#[derive(Debug, Deserialize)]
+struct BackendRuntimeState {
+    pid: u32,
+    port: u16,
+    status: String,
+}
+
 fn discover_portable_root() -> Result<PathBuf, String> {
     if let Ok(root) = std::env::var("CANVAS_DEV_ROOT") {
         return Ok(PathBuf::from(root)
@@ -497,31 +504,25 @@ fn rotate_log(path: &Path, max_bytes: u64, backups: u8) {
     let _ = fs::rename(path, path.with_extension("log.1"));
 }
 
-fn ensure_port_available(port: u16, config_path: &Path) -> Result<(), String> {
+fn port_available(port: u16) -> bool {
     // Windows 允许 127.0.0.1 与 0.0.0.0 同时存在监听器；只检查通配地址
     // 会让桌面 sidecar 与源码后端并存，随后 WebView 可能命中错误的数据目录。
-    let port_conflict = ["0.0.0.0", "127.0.0.1"]
+    !["0.0.0.0", "127.0.0.1"]
         .iter()
-        .any(|address| TcpListener::bind((*address, port)).is_err());
-    if port_conflict {
-        let message = format!(
-            "端口 {port} 已被占用（{}）。\n\n请在以下文件修改端口后重新启动：\n{}",
-            port_owner(port),
-            config_path.display()
-        );
-        MessageDialog::new()
-            .set_level(MessageLevel::Error)
-            .set_title(APP_DISPLAY_NAME)
-            .set_description(&message)
-            .set_buttons(MessageButtons::Ok)
-            .show();
-        #[cfg(target_os = "windows")]
-        let _ = Command::new("notepad.exe").arg(config_path).spawn();
-        #[cfg(not(target_os = "windows"))]
-        let _ = open::that(config_path);
-        Err(message)
+        .any(|address| TcpListener::bind((*address, port)).is_err())
+}
+
+fn launch_port(preferred_port: u16) -> u16 {
+    if port_available(preferred_port) {
+        preferred_port
     } else {
-        Ok(())
+        // 端口 0 由操作系统在绑定时原子地替换为一个可用临时端口，避免探测后到
+        // sidecar 真正监听之间被其他进程抢占。实际端口会由 backend.json 回传。
+        eprintln!(
+            "首选端口 {preferred_port} 已被占用（{}），将使用系统分配的临时端口",
+            port_owner(preferred_port)
+        );
+        0
     }
 }
 
@@ -650,13 +651,31 @@ fn spawn_backend(
         .map_err(|e| format!("启动后端失败：{e}"))
 }
 
-fn wait_for_health(port: u16, child: &mut Child) -> Result<(), String> {
+fn published_backend_port(data_root: &Path, child: &Child) -> Option<u16> {
+    let state = fs::read_to_string(data_root.join("run").join("backend.json")).ok()?;
+    let state: BackendRuntimeState = serde_json::from_str(&state).ok()?;
+    (state.pid == child.id() && state.status == "running" && state.port > 0).then_some(state.port)
+}
+
+fn wait_for_health(
+    data_root: &Path,
+    requested_port: u16,
+    child: &mut Child,
+) -> Result<u16, String> {
     let deadline = Instant::now() + Duration::from_secs(30);
-    let url = format!("http://127.0.0.1:{port}/api/health");
+    let mut port = requested_port;
     while Instant::now() < deadline {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             return Err(format!("后端提前退出：{status}"));
         }
+        if port == 0 {
+            port = published_backend_port(data_root, child).unwrap_or(0);
+            if port == 0 {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+        }
+        let url = format!("http://127.0.0.1:{port}/api/health");
         if ureq::get(&url)
             .config()
             .timeout_global(Some(Duration::from_millis(500)))
@@ -665,7 +684,7 @@ fn wait_for_health(port: u16, child: &mut Child) -> Result<(), String> {
             .map(|r| r.status().as_u16() == 200)
             .unwrap_or(false)
         {
-            return Ok(());
+            return Ok(port);
         }
         thread::sleep(Duration::from_millis(100));
     }
@@ -846,19 +865,23 @@ pub fn run() {
         .setup(|app| {
             let root = discover_portable_root().map_err(boxed_error)?;
             let data_root = discover_data_root(&root);
-            let config = read_config(&data_root).map_err(boxed_error)?;
-            ensure_port_available(config.port, &data_root.join("config").join("app.json")).map_err(boxed_error)?;
+            let mut config = read_config(&data_root).map_err(boxed_error)?;
+            let preferred_port = config.port;
+            config.port = launch_port(preferred_port);
             let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
             let mut child = spawn_backend(&root, &data_root, &config, &token).map_err(boxed_error)?;
-            if let Err(error) = wait_for_health(config.port, &mut child) {
-                let _ = child.kill();
-                MessageDialog::new().set_level(MessageLevel::Error).set_title(APP_DISPLAY_NAME).set_description(&error).show();
-                return Err(boxed_error(error));
-            }
-            app.manage(DesktopState { backend: Mutex::new(Some(child)), quitting: AtomicBool::new(false), data_root: data_root.clone(), desktop_token: token.clone(), port: config.port, portable_root: root, update_busy: Arc::new(Mutex::new(false)) });
+            let active_port = match wait_for_health(&data_root, config.port, &mut child) {
+                Ok(port) => port,
+                Err(error) => {
+                    let _ = child.kill();
+                    MessageDialog::new().set_level(MessageLevel::Error).set_title(APP_DISPLAY_NAME).set_description(&error).show();
+                    return Err(boxed_error(error));
+                }
+            };
+            app.manage(DesktopState { backend: Mutex::new(Some(child)), quitting: AtomicBool::new(false), data_root: data_root.clone(), desktop_token: token.clone(), port: active_port, portable_root: root, update_busy: Arc::new(Mutex::new(false)) });
             // 用每进程宿主凭据建立桌面专用会话，不能仅凭 loopback 信任 Web 请求。
             // 后端允许当前进程重复交换，重定向同时清除页面地址中的凭据。
-            let url: tauri::Url = format!("http://127.0.0.1:{}/api/auth/bootstrap?token={}", config.port, token).parse().map_err(|e| boxed_error(format!("URL 错误：{e}")))?;
+            let url: tauri::Url = format!("http://127.0.0.1:{active_port}/api/auth/bootstrap?token={}", token).parse().map_err(|e| boxed_error(format!("URL 错误：{e}")))?;
             let placement_path = data_root.join("config").join("window.json");
             let placement = fs::read_to_string(placement_path).ok().and_then(|raw| serde_json::from_str::<WindowPlacement>(&raw).ok()).unwrap_or_default();
             // 按版本隔离 WebView 配置，避免 WebView2 会话恢复旧版本中包含一次性
@@ -997,10 +1020,12 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        fullscreen_shortcut, is_legacy_webview_version_dir, prune_legacy_webview_profiles,
-        should_toggle_fullscreen, suggested_download_name, write_download_file,
+        fullscreen_shortcut, is_legacy_webview_version_dir, launch_port, port_available,
+        prune_legacy_webview_profiles, should_toggle_fullscreen, suggested_download_name,
+        write_download_file,
     };
     use std::fs;
+    use std::net::TcpListener;
     use std::path::Path;
     use tauri_plugin_global_shortcut::{Code, Shortcut, ShortcutState};
 
@@ -1160,5 +1185,16 @@ mod tests {
             ShortcutState::Pressed,
             true
         ));
+    }
+
+    #[test]
+    fn occupied_preferred_port_uses_system_assigned_port() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test listener");
+        let occupied = listener
+            .local_addr()
+            .expect("read test listener port")
+            .port();
+        assert!(!port_available(occupied));
+        assert_eq!(launch_port(occupied), 0);
     }
 }

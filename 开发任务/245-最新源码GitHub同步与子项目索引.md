@@ -1,10 +1,10 @@
 # 最新源码 GitHub 同步与子项目索引
 
-- 当前状态：2026-10-20 已将当前全部源码快进推送至 GitHub `main` 和 `feat/media-mention-demo`，远程完整源码树核验通过。
-- 下一步：后续开发继续沿用功能分支；GitHub 默认分支已提供最新源码。
-- TODO：无；本文件收尾记录随即提交并同步至上述两条分支。
-- 最近验证：两条远程分支均为 `97b33be8`；GitHub API 完整源码树未截断，1,986 个文件的路径、模式和 blob SHA 与本地逐项一致。当前源码与新增历史共 2,138 个文本 blob 的常见密钥特征扫描仅命中两个已确认的本地测试占位凭据；未发现私钥或真实 token 特征、敏感凭据路径、超过 50 MiB 的 blob。`git diff --check` 通过。
-- branch/commit：`feat/media-mention-demo`；业务源码提交 `08b1a6e7`，源码同步检查提交 `97b33be8`，最终收尾提交可由 Git 日志查询。
+- 当前状态：2026-10-21正在同步全部源码；远程main可快进，剩余3项脚本/任务记录改动已查阅。
+- 下一步：提交存量源码和文档，原子推送main与当前功能分支，并核对远端源码树。
+- TODO：提交、推送及远端完整性验证。
+- 最近验证：当前变更158个路径和新增历史287个blob的常见高置信密钥特征扫描无命中；未发现敏感凭据路径或超过50MiB的新blob；验收脚本Python语法与差异格式检查通过。
+- branch/commit：`feat/canvas-purpose-menu`；画布菜单正式提交 `ebcc0d32`；沿用已配置GitHub公开源码仓库。
 - 阻塞：无。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
@@ -34,3 +34,12 @@ README 增加源码入口，补交工作区原有的 Lookbook 教程构建脚本
 安全扫描覆盖当前源码和相对于远程 `main` 新增的全部历史 blob；两处通用凭据正则命中分别来自隔离 UI 测试账号密码和本地 mock gateway 的测试 key，均已复核上下文。本次仅同步现有源码，不修改业务代码，不运行构建、安装包发布或付费生成，也未重跑完整功能测试。
 
 已执行 `git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/feat/media-mention-demo`，两条分支均成功快进至 `97b33be8`。随后通过 `git ls-remote` 确认 SHA，并通过 GitHub Git Trees API 将完整远端文件的路径、模式与 blob SHA 同本地逐项比较，1,986 个文件完全一致。本文件收尾提交继续使用相同推送方式同步，并核对最终两条远程分支 SHA。
+
+
+## 2026-10-21 全部源码同步
+
+用户明确要求“推送全部源代码到github”。沿用 `luojiang419/SHIYIN-AI-source`；依据既有同步约定，将当前完整源码快进至默认 `main` 和 `feat/canvas-purpose-menu`，不使用force，不推送其他历史开发分支。远程main经ls-remote确认与本地origin/main一致，是当前HEAD的祖先，待同步40个现有本地提交。
+
+当前全部已跟踪源码及必要资产包括最新平台组、右键用途分类、重新打光、桌面登录隔离及其他已提交功能。补交工作区存量 `tools/relight-lab/verify_production.py` 与260/264任务进度，不改变其中尚未完成的安装版验收状态；忽略规则排除用户data、模型、凭据、依赖、缓存和本地构建产物。本次只同步源代码，不构建或发布软件更新。
+
+预检：158个变更路径、287个新增历史blob；私钥、GitHub/OpenAI/AWS/Google常见特征无命中，无敏感凭据路径，无超过50MiB的新blob。`python -m py_compile tools/relight-lab/verify_production.py`、`git diff --check`通过；本轮不重复运行各功能完整测试。审计保存在 `output/github-source-sync-20261021/audit.json`，该目录不提交。

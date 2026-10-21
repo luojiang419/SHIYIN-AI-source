@@ -19,8 +19,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=3027)
     parser.add_argument('--serve', action='store_true')
+    parser.add_argument('--backend', type=Path, help='使用构建或安装目录中的冻结后端测试')
+    parser.add_argument('--report-dir', type=Path, help='专用隔离验收目录，不得指向用户data')
     args = parser.parse_args()
-    work = ROOT / 'output/relight-production-verification'
+    work = (args.report_dir or ROOT / 'output/relight-production-verification').resolve()
+    protected = (ROOT / 'data').resolve()
+    if work == protected or work.is_relative_to(protected) or protected.is_relative_to(work):
+        raise RuntimeError('验收目录必须与正式data隔离')
     work.mkdir(parents=True, exist_ok=True)
     data = work / 'data'
     data.mkdir(parents=True, exist_ok=True)
@@ -48,7 +53,11 @@ def main():
     else:
         raise RuntimeError('验证端口已占用，请选择其他端口')
     log = (work / 'backend.log').open('wb')
-    process = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', str(args.port)],
+    command = [str(args.backend.resolve())] if args.backend else [sys.executable, '-m', 'uvicorn', 'main:app']
+    command += ['--host', '127.0.0.1', '--port', str(args.port)]
+    if args.backend:
+        command += ['--data-dir', str(data), '--app-root', str(ROOT), '--portable-root', str(work), '--runtime-mode', 'desktop']
+    process = subprocess.Popen(command,
         cwd=ROOT, env=env, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
     try:
         for _ in range(200):
@@ -121,7 +130,7 @@ def main():
         r=session.put(base+'/api/canvases/'+canvas_id,json=project,timeout=15);r.raise_for_status()
         saved=session.get(base+'/api/canvases/'+canvas_id).json()['canvas']
         check('正式账号工程保存节点和连线',len(saved['nodes'])==3 and len(saved['connections'])==2)
-        report={'checks':checks,'count':len(checks),'data_dir':str(data),'pid':process.pid,'canvas_id':canvas_id,
+        report={'checks':checks,'count':len(checks),'data_dir':str(data),'backend':str(args.backend.resolve()) if args.backend else 'source', 'pid':process.pid,'canvas_id':canvas_id,
             'canvas_url':base+'/static/canvas.html?id='+canvas_id,'first_depth_ms':first_ms,'cached_depth_ms':cache_ms,'depth_std':float(depth.std())}
         (work/'api-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print(json.dumps(report,ensure_ascii=False,indent=2),flush=True)

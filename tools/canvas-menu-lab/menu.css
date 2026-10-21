@@ -1,41 +1,8 @@
-/* 使用正式画布主题 token；只影响演示菜单和演示工具条。 */
+/* 演示工具条；菜单样式直接使用正式模块。 */
 .cm-lab-banner { position:fixed; z-index:100; left:50%; top:18px; transform:translateX(-50%); display:flex; align-items:center; gap:10px; max-width:calc(100vw - 440px); padding:9px 12px; background:var(--card-solid); color:var(--text); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px var(--shadow); font-size:11px; white-space:nowrap; }
 .cm-lab-banner strong { font-weight:700; }
 .cm-lab-banner > span { color:var(--muted); }
 .cm-lab-banner label { display:flex; align-items:center; gap:5px; }
 .cm-lab-banner button,.cm-lab-banner select { color:var(--text); background:var(--soft); border:1px solid var(--line); border-radius:6px; padding:5px 7px; cursor:pointer; font:inherit; }
-#createMenu.cm-purpose-menu { width:210px; padding:0; border-radius:14px; border-color:var(--line); color:var(--text); background:var(--card-solid); overflow:visible; box-shadow:0 16px 46px var(--shadow); }
-#createMenu.cm-purpose-menu.open { display:flex; gap:0; flex-direction:row; }
-#createMenu.cm-purpose-menu .cm-main { width:208px; flex-shrink:0; padding:8px; }
-#createMenu.cm-purpose-menu .cm-heading { display:flex; align-items:center; justify-content:space-between; padding:8px 7px 12px; font-size:13px; font-weight:700; }
-#createMenu.cm-purpose-menu .cm-heading > span { color:var(--muted); font-size:10px; font-weight:400; }
-#createMenu.cm-purpose-menu .cm-quick { display:grid; grid-template-columns:1fr 1fr; gap:5px; padding-bottom:9px; border-bottom:1px solid var(--line); }
-#createMenu.cm-purpose-menu .cm-quick .menu-btn { justify-content:center; padding:0 5px; font-size:11px; background:var(--soft); border-radius:7px; }
-#createMenu.cm-purpose-menu .menu-btn { color:var(--text); height:36px; border:0; background:transparent; box-shadow:none; border-radius:7px; font-size:12px; font-weight:500; gap:9px; padding:0 9px; cursor:pointer; }
-#createMenu.cm-purpose-menu .menu-btn:hover,#createMenu.cm-purpose-menu .cm-category.active { background:var(--soft-2); color:var(--text); }
-#createMenu.cm-purpose-menu .menu-btn svg { width:15px; height:15px; color:var(--muted); flex-shrink:0; }
-#createMenu.cm-purpose-menu .menu-btn span { white-space:normal; overflow:visible; text-align:left; }
-#createMenu.cm-purpose-menu .cm-categories { padding-top:7px; display:flex; flex-direction:column; gap:3px; }
-#createMenu.cm-purpose-menu .cm-category svg:last-child { margin-left:auto; width:13px; height:13px; }
-#createMenu.cm-purpose-menu .cm-selection { display:flex; flex-wrap:wrap; gap:5px; padding-bottom:8px; margin-bottom:8px; border-bottom:1px solid var(--line); }
-#createMenu.cm-purpose-menu .cm-selection .menu-btn { flex:1; font-size:11px; padding:0 4px; background:var(--soft); justify-content:center; }
-/* 统一主题把菜单项强制绘制成按钮，此处恢复菜单行，并保留统一主题颜色。 */
-#createMenu.cm-purpose-menu .menu-btn { background:transparent !important; border:0 !important; color:var(--studio-text,var(--text)) !important; box-shadow:none !important; }
-#createMenu.cm-purpose-menu .cm-quick .menu-btn,#createMenu.cm-purpose-menu .cm-selection .menu-btn { background:var(--studio-control,var(--soft)) !important; }
-#createMenu.cm-purpose-menu .menu-btn:hover,#createMenu.cm-purpose-menu .cm-category.active { background:var(--studio-control-hover,var(--soft-2)) !important; }
-#createMenu.cm-purpose-menu [hidden] { display:none !important; }
-#createMenu.cm-purpose-menu .cm-details { position:absolute; left:calc(100% + 5px); top:-1px; width:206px; max-height:calc(100vh - 24px); overflow-y:auto; padding:10px 7px 8px; background:var(--card-solid); border:1px solid var(--line); border-radius:13px; box-shadow:0 16px 46px var(--shadow); }
-#createMenu.cm-purpose-menu .cm-details::before { content:''; position:absolute; left:-8px; top:0; width:8px; height:100%; }
-#createMenu.cm-purpose-menu.cm-flip .cm-details { left:auto; right:calc(100% + 5px); }
-#createMenu.cm-purpose-menu .cm-detail-heading { display:flex; justify-content:space-between; padding:3px 8px 9px; color:var(--muted); font-size:11px; }
-#createMenu.cm-purpose-menu .cm-phase { padding:10px 9px 4px; font-size:10px; color:var(--muted); }
-#createMenu.cm-purpose-menu[data-layout="split"] { width:398px; }
-#createMenu.cm-purpose-menu[data-layout="split"] .cm-main { width:184px; }
-#createMenu.cm-purpose-menu[data-layout="split"] .cm-details { position:static; flex:1; width:auto; max-height:calc(100vh - 24px); border:0; border-left:1px solid var(--line); border-radius:0 13px 13px 0; box-shadow:none; }
-#createMenu.cm-purpose-menu[data-layout="split"] .cm-quick { grid-template-columns:1fr 1fr; }
-#createMenu.cm-purpose-menu.cm-stacked { width:min(360px,calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow:auto; flex-direction:column; }
-#createMenu.cm-purpose-menu.cm-stacked .cm-main { width:auto; }
-#createMenu.cm-purpose-menu.cm-stacked .cm-categories { display:grid; grid-template-columns:1fr 1fr; }
-#createMenu.cm-purpose-menu.cm-stacked .cm-details { position:static; width:auto; border:0; border-top:1px solid var(--line); border-radius:0; box-shadow:none; max-height:none; overflow:visible; }
 @media(max-width:1400px){ .cm-lab-banner { top:78px; max-width:calc(100vw - 40px); } }
 @media(max-width:850px){ .cm-lab-banner { gap:6px; flex-wrap:wrap; white-space:normal; width:max-content; } .cm-lab-banner > span { display:none; } }

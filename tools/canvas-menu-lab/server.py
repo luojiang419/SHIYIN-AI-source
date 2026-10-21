@@ -54,6 +54,8 @@ class Handler(fixture.Handler):
             return
         if path == '/static/canvas.html':
             html = (ROOT / 'static/canvas.html').read_text(encoding='utf-8')
+            if self.server.production:
+                return self.send(html.encode(), mime='text/html; charset=utf-8')
             revision = hashlib.sha256((LAB / 'menu.js').read_bytes() + (LAB / 'menu.css').read_bytes()).hexdigest()[:12]
             html = html.replace('</head>', f'<link rel="stylesheet" href="/menu-lab/menu.css?v={revision}"></head>')
             html = html.replace('</body>', f'<script defer src="/menu-lab/menu.js?v={revision}"></script></body>')
@@ -137,9 +139,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=3033)
     parser.add_argument('--data-dir', type=Path, default=ROOT / 'output/canvas-menu-lab-data')
+    parser.add_argument('--production', action='store_true', help='仅加载正式画布资源，不注入演示工具条')
     args = parser.parse_args()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.data_dir = args.data_dir.resolve()
+    server.production = args.production
     server.data_dir.mkdir(parents=True, exist_ok=True)
     server.lock = threading.Lock()
     server.config_delay = server.capability_delay = 0

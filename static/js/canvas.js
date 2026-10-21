@@ -407,6 +407,7 @@ const linksEl = document.getElementById('links');
 const linkControlsEl = document.getElementById('linkControls');
 const dropOverlay = document.getElementById('dropOverlay');
 const createMenu = document.getElementById('createMenu');
+let classicPurposeMenu = null;
 const canvasArrangeMenuBtn = document.getElementById('canvasArrangeMenuBtn');
 const canvasDownloadSelectedMenuBtn = document.getElementById('canvasDownloadSelectedMenuBtn');
 const canvasArrangeMenuDivider = createMenu?.querySelector('.canvas-arrange-menu-divider');
@@ -5633,6 +5634,21 @@ function estimateClassicCreateMenuSingleColumnHeight(){
 }
 function openCreateMenu(clientX, clientY){
     menuPoint = screenToWorld(clientX, clientY);
+    closeCreateMenu();
+    if(window.CanvasPurposeMenu){
+        if(!classicPurposeMenu){
+            classicPurposeMenu = window.CanvasPurposeMenu.create({
+                menu:createMenu, extraRoots:[filmSubmenu, lookbookSubmenu],
+                arrangeButton:canvasArrangeMenuBtn, downloadButton:canvasDownloadSelectedMenuBtn,
+                allows:canvasWorkModeAllows, refreshIcons, closeMenu:closeCreateMenu
+            });
+        }
+        classicPurposeMenu.open(clientX, clientY, {
+            multiple:selected.size > 1, canDownload:selectedCanvasDownloadItems().length > 0
+        });
+        return;
+    }
+    // 分类模块加载失败时保留原菜单，避免功能入口不可用。
     closeLinkCreateMenu();
     const canArrangeSelection = selected.size > 1;
     if(canvasArrangeMenuBtn) canvasArrangeMenuBtn.hidden = !canArrangeSelection;
@@ -5669,6 +5685,7 @@ function openCreateMenu(clientX, clientY){
     refreshIcons(createMenu);
 }
 function closeCreateMenu(){
+    classicPurposeMenu?.close();
     createMenu.classList.remove('open');
     createMenu.classList.remove('create-menu-two-column');
     filmMenuHost?.classList.remove('submenu-open','submenu-flip');

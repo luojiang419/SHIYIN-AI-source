@@ -96,16 +96,20 @@
             const margin = 12;
             if (innerWidth < 590 || innerHeight < 500) menu.classList.add('cm-stacked');
             const rect = menu.getBoundingClientRect();
-            const submenuWidth = details.getBoundingClientRect().width;
+            const submenuRect = details.getBoundingClientRect();
+            const cascade = layout === 'cascade' && !menu.classList.contains('cm-stacked');
             let left = Math.max(margin, Math.min(anchor.x, innerWidth - rect.width - margin));
-            if (layout === 'cascade' && !menu.classList.contains('cm-stacked')) {
-                if (left + rect.width + submenuWidth + 6 > innerWidth - margin) {
-                    if (left >= submenuWidth + margin + 6) menu.classList.add('cm-flip');
-                    else left = Math.max(margin, innerWidth - rect.width - submenuWidth - 6 - margin);
+            if (cascade) {
+                if (left + rect.width + submenuRect.width + 6 > innerWidth - margin) {
+                    if (left >= submenuRect.width + margin + 6) menu.classList.add('cm-flip');
+                    else left = Math.max(margin, innerWidth - rect.width - submenuRect.width - 6 - margin);
                 }
             }
-            const height = Math.max(rect.height, details.getBoundingClientRect().height);
+            // 悬浮子菜单单独避让视口，不能因分类高度变化移动鼠标下的主菜单。
+            const height = cascade ? rect.height : Math.max(rect.height, submenuRect.height);
             const top = Math.max(margin, Math.min(anchor.y, innerHeight - height - margin));
+            const submenuTop = Math.max(margin, Math.min(top, innerHeight - submenuRect.height - margin));
+            details.style.top = cascade ? `${submenuTop - top - menu.clientTop}px` : '';
             // createMenu 位于 board 内；使用相同的可视坐标系，避免顶栏和画布偏移。
             const parent = menu.offsetParent?.getBoundingClientRect() || {left:0,top:0};
             menu.style.left = `${left - parent.left}px`;

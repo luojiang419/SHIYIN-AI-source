@@ -151,6 +151,10 @@ Remove-BuildPath $stageRoot (Join-Path $projectRoot 'dist')
 New-Item -ItemType Directory -Force (Join-Path $stageRoot 'app\backend') | Out-Null
 Copy-Item -LiteralPath $desktopExe -Destination (Join-Path $stageRoot 'SHIYIN AI.exe')
 Copy-Item -LiteralPath $backendSource -Destination (Join-Path $stageRoot 'app\backend\canvas-backend') -Recurse
+$workerPython = Join-Path $projectRoot 'python\python.exe'
+if (-not (Test-Path -LiteralPath $workerPython -PathType Leaf)) { $workerPython = 'python' }
+& $workerPython (Join-Path $PSScriptRoot 'prepare-person-depth-worker.py') --backend-dir (Join-Path $stageRoot 'app\backend\canvas-backend')
+if ($LASTEXITCODE -ne 0) { throw 'Staged person-depth worker is missing or invalid.' }
 Copy-Item -LiteralPath (Join-Path $projectRoot 'static') -Destination (Join-Path $stageRoot 'app\web') -Recurse
 
 # 深度视频运行时由 tools/build-video-depth-runtime.ps1 独立构建并按设备下载。

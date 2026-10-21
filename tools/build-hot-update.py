@@ -228,7 +228,7 @@ def main():
     cache=ROOT/'.build/hot-build.json'
     state=json.loads(cache.read_text('utf-8')) if cache.exists() else {}
     desktop_files=list((ROOT/'src-tauri/src').rglob('*.rs'))+list((ROOT/'src-tauri').glob('*.toml'))+list((ROOT/'src-tauri').glob('*.json'))+list((ROOT/'desktop-placeholder').rglob('*'))+[ROOT/'src-tauri/distribution-public-key.hex',ROOT/'src-tauri/build.rs']
-    backend_files=list((ROOT/'canvas_core').rglob('*.py'))+list((ROOT/'canvas_core').glob('*.json'))+[ROOT/'main.py',ROOT/'backend_entry.py',ROOT/'canvas-backend.spec',ROOT/'canvas_core/distribution-public-key.hex']
+    backend_files=list((ROOT/'canvas_core').rglob('*.py'))+list((ROOT/'canvas_core').glob('*.json'))+[ROOT/'main.py',ROOT/'backend_entry.py',ROOT/'canvas-backend.spec',ROOT/'canvas_core/distribution-public-key.hex',ROOT/'tools/prepare-person-depth-worker.py']
     desktop_files.append(ROOT/'src-tauri/distribution-baseline.txt')
     backend_files += list((ROOT/'tools/video-depth-lab/worker').glob('*.py')) + [ROOT/'tools/video-depth-lab/scripts/build-worker-overlays.py']
     desktop_hash=fingerprint(desktop_files); backend_hash=fingerprint(backend_files)
@@ -306,6 +306,9 @@ def main():
         roots=['app/web']
         if not args.web_only:
             shutil.copytree(backend,files/'app/backend/canvas-backend')
+            # 缓存及显式后端也须补齐；仅修改候选，保护已发布底包。
+            run([sys.executable, 'tools/prepare-person-depth-worker.py', '--backend-dir',
+                 str(files/'app/backend/canvas-backend')])
             shutil.copy2(desktop,files/'SHIYIN AI.exe')
             roots.append('app/backend/canvas-backend')
     if not args.bootstrap and not args.updater_only:

@@ -135,3 +135,8 @@ coll = COLLECT(
     upx=False,
     name="canvas-backend",
 )
+
+# 人物深度客户端从 EXE 同级查找覆盖程序，不能仅放入 _internal。
+# 常规构建必须携带与客户端摘要一致的显存释放版 worker。
+person_depth_builder = runpy.run_path('tools/prepare-person-depth-worker.py')
+person_depth_builder['prepare_worker'](Path(coll.name))

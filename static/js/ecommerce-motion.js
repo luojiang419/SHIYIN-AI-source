@@ -35,6 +35,14 @@
         ]);
     }
 
+    function switchPreview(element, direction = 1) {
+        if(!element?.getClientRects().length) return null;
+        return animate(element, [
+            {opacity:.35, transform:`translateX(${direction < 0 ? -12 : 12}px)`},
+            {opacity:1, transform:'translateX(0)'},
+        ], {duration:320});
+    }
+
     function openDialog(dialog) {
         if(!dialog) return;
         const pending = closing.get(dialog);
@@ -216,5 +224,5 @@
         collapse(details, () => { details.open = !details.open; });
     });
 
-    window.EcommerceMotion = {enter, animate, cancel, openDialog, closeDialog, reveal, collapse, scrollTo, scrollIntoView};
+    window.EcommerceMotion = {enter, switchPreview, animate, cancel, openDialog, closeDialog, reveal, collapse, scrollTo, scrollIntoView};
 })();

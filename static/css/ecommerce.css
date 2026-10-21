@@ -322,6 +322,7 @@ svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8;
 .ec-page.is-universal .ec-candidate img,
 .ec-page.is-pose-transfer .ec-candidate img { object-fit:contain; object-position:center; }
 .ec-candidate > span { position:absolute; left:6px; bottom:6px; min-width:20px; max-width:calc(100% - 12px); height:20px; display:flex; align-items:center; justify-content:center; padding:0 6px; border-radius:7px; background:rgba(20,22,18,.78); color:#fff; font-size:8px; }
+.ec-candidate { transition:border-color .24s var(--ec-ease),box-shadow .24s var(--ec-ease); }
 .ec-candidate.active { border-color:var(--ec-accent); box-shadow:0 0 0 2px color-mix(in srgb,var(--ec-accent) 18%,transparent); }
 .ec-candidate .ec-candidate-state { position:absolute; inset:0; width:auto; height:auto; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:7px; padding:8px; border-radius:0; background:var(--ec-result-soft-bg); color:var(--ec-muted); }
 .ec-candidate-state i { width:18px; height:18px; border:2px solid color-mix(in srgb,var(--ec-muted) 25%,transparent); border-top-color:var(--ec-accent); border-radius:50%; animation:ec-spin .8s linear infinite; }
@@ -4613,3 +4614,7 @@ html.studio-theme-dark .ec-batch-card-shadow {
 .ec-page:is(.is-try-on,.is-pose-transfer) .ec-candidate-clear { opacity:1; transform:none; }
 .ec-page.is-try-on .ec-result-panel { grid-template-rows:auto minmax(0,1fr) 96px auto; }
 .ec-page.is-try-on .ec-result-frame { grid-template-rows:52px minmax(0,1fr); }
+.ec-tryon-result-gallery button,
+.ec-batch-work-thumbs button {
+    transition:border-color .24s var(--ec-ease),background-color .24s var(--ec-ease),box-shadow .24s var(--ec-ease);
+}

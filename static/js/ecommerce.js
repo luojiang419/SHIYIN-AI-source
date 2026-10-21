@@ -2135,9 +2135,11 @@
             gallery.querySelectorAll('[data-tryon-result-view]').forEach(button => {
                 button.addEventListener('click', () => {
                     if(button.dataset.tryonResultView === 'guide' && !image) return;
+                    const changed = guide.view !== button.dataset.tryonResultView || guide.compare;
                     guide.view = button.dataset.tryonResultView;
                     guide.compare = false;
                     syncTryOnGuidePanel();
+                    if(changed) animateSelectedWork(guide.view === 'guide' ? -1 : 1);
                     gallery.querySelector(`[data-tryon-result-view="${guide.view}"]`)?.focus({preventScroll:true});
                 });
                 button.addEventListener('dblclick', () => {
@@ -4415,13 +4417,26 @@
     function selectCandidateItem(item, options={}){
         const task = state.tasksById.get(String(item?.id || ''));
         if(!task || !item?.url) return false;
+        const previous = currentCompletedCandidateIndex(completedCandidateItems());
+        const next = completedCandidateItems().findIndex(candidate => candidate.id === item.id && candidate.index === item.index);
+        const changed = taskIdOf(state.currentTask) !== item.id || state.selectedOutput !== Number(item.index || 0);
         state.selectedOutput = Math.max(0, Number(item.index || 0));
         activeWorkspace().selectedOutput = state.selectedOutput;
         renderTaskResult(task);
         if(options.focus !== false) focusCandidateButton(item.id, item.index);
-        window.EcommerceMotion.enter(el.resultWorkspace);
+        if(changed) animateSelectedWork(next < previous ? -1 : 1);
         if(options.persist !== false) persistSettings();
         return true;
+    }
+
+    function animateSelectedWork(direction = 1){
+        const panel = el.emptyResult?.closest('.ec-result-panel');
+        const preview = state.operation === 'try_on' && panel?.classList.contains('is-showing-guide')
+            ? byId('tryOnGuidePanel')?.querySelector('.ec-tryon-guide-result')
+            : state.operation === 'try_on' && panel?.classList.contains('is-showing-final')
+                ? byId('tryOnFinalPanel')?.querySelector('.ec-tryon-final-art')
+                : el.compareStage;
+        window.EcommerceMotion.switchPreview(preview, direction);
     }
 
     function currentCompletedCandidateIndex(items){
@@ -5229,6 +5244,7 @@
             state.selectedOutput = Math.max(0, item.index);
             activeWorkspace().selectedOutput = state.selectedOutput;
             renderTaskResult(task);
+            animateSelectedWork();
             persistSettings();
         });
         el.resultErrorClear?.addEventListener('click', () => clearTask(el.resultErrorClear.dataset.clearTask || ''));

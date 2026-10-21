@@ -538,15 +538,16 @@
         if(!count) return false;
         const nextIndex = Math.max(0, Math.min(count - 1, Number(index || 0)));
         const changed = nextIndex !== state.selectedImageIndex;
+        const direction = nextIndex < state.selectedImageIndex ? -1 : 1;
         state.selectedImageIndex = nextIndex;
         if(changed) resetPreviewView();
         persist();
         if(previewIsOpen()) {
             renderWorkPreview();
-            if(changed) window.EcommerceMotion.enter(el.previewMedia);
+            if(changed) window.EcommerceMotion.switchPreview(el.previewMedia, direction);
         } else {
             renderWorks();
-            if(changed) window.EcommerceMotion.enter(el.works);
+            if(changed) window.EcommerceMotion.switchPreview(el.works.querySelector('[data-batch-work-stage]'), direction);
         }
         return true;
     }
@@ -685,7 +686,7 @@
         state.selectedImageIndex = 0;
         persist();
         render();
-        window.EcommerceMotion.enter(el.works);
+        window.EcommerceMotion.switchPreview(el.works.querySelector('[data-batch-work-stage]'));
     }
 
     function removeGroup(id){

@@ -152,7 +152,6 @@
         assetDialogMode:'select',
         referenceSlotTypes:[],
         referencePreview:{key:'', versions:[], selectedIndex:0, mode:'preview', ratio:'free', cropRect:{x:.05,y:.05,w:.9,h:.9}, drag:null},
-        tryOnSwitches:{},
         tryOnPromptPreview:null,
         tryOnGuide:{task:null, submitting:false, loading:false, error:'', timer:null, view:'guide', compare:false},
         compareViewer:null,
@@ -1363,15 +1362,6 @@
         return Math.max(0, Math.min(candidates.length - 1, Number.isFinite(raw) ? raw : 0));
     }
 
-    function tryOnSwitchMeta(direction, fromItem){
-        const from = cleanInputCandidate(fromItem);
-        return {
-            direction:Number(direction || 0) < 0 ? -1 : 1,
-            token:Date.now(),
-            from:referenceDisplayUrl(from) ? from : null,
-        };
-    }
-
     function buildTryOnInput(role, base={}, candidates=[], selectedIndex=0){
         const safeIndex = Math.max(0, Math.min(candidates.length - 1, Number(selectedIndex) || 0));
         const selected = candidates[safeIndex] || {};
@@ -1399,15 +1389,12 @@
         if(!normalizedKey) return null;
         const existing = state.inputs[role] || {};
         const candidates = tryOnReferenceCandidates(existing);
-        const currentIndex = tryOnSelectedReferenceIndex(existing, candidates);
-        const fromCandidate = candidates[currentIndex] || cleanInputCandidate(existing);
         let nextIndex = candidates.findIndex(item => (item.url || item.preview_url) === normalizedKey || (normalized.upload_token && item.upload_token === normalized.upload_token));
         if(nextIndex >= 0) candidates[nextIndex] = {...candidates[nextIndex], ...normalized};
         else {
             candidates.push(normalized);
             nextIndex = candidates.length - 1;
         }
-        state.tryOnSwitches[role] = tryOnSwitchMeta(nextIndex >= currentIndex ? 1 : -1, fromCandidate);
         state.inputs[role] = buildTryOnInput(role, existing, candidates, nextIndex);
         return state.inputs[role];
     }
@@ -1454,13 +1441,10 @@
                 original_height:0,
                 crop_history:[],
             };
-            delete state.tryOnSwitches[role];
             return true;
         }
-        const fromCandidate = candidates[selectedIndex] || cleanInputCandidate(existing);
         candidates.splice(removeIndex, 1);
         const nextIndex = removeIndex < selectedIndex ? selectedIndex - 1 : Math.min(selectedIndex, candidates.length - 1);
-        if(removeIndex === selectedIndex) state.tryOnSwitches[role] = tryOnSwitchMeta(-1, fromCandidate);
         state.inputs[role] = buildTryOnInput(role, existing, candidates, nextIndex);
         return true;
     }
@@ -1473,7 +1457,7 @@
         });
     }
 
-    function selectTryOnReference(role, index, direction=0){
+    function selectTryOnReference(role, index){
         if(state.operation !== 'try_on' || !isTryOnReferenceRole(role)) return false;
         const existing = state.inputs[role];
         const candidates = tryOnReferenceCandidates(existing);
@@ -1481,7 +1465,6 @@
         const currentIndex = tryOnSelectedReferenceIndex(existing, candidates);
         const nextIndex = ((Number(index) || 0) % candidates.length + candidates.length) % candidates.length;
         if(nextIndex === currentIndex) return false;
-        state.tryOnSwitches[role] = tryOnSwitchMeta(direction || (nextIndex > currentIndex ? 1 : -1), candidates[currentIndex] || existing);
         state.inputs[role] = buildTryOnInput(role, existing, candidates, nextIndex);
         if(role === 'source') state.tryOnPromptPreview = null;
         renderInputs();
@@ -1496,7 +1479,7 @@
         const candidates = tryOnReferenceCandidates(item);
         if(candidates.length <= 1) return false;
         const currentIndex = tryOnSelectedReferenceIndex(item, candidates);
-        return selectTryOnReference(role, currentIndex + Number(step || 0), Number(step || 0));
+        return selectTryOnReference(role, currentIndex + Number(step || 0));
     }
 
     function tryOnReferenceTypeRow(role){
@@ -2547,9 +2530,7 @@
         const candidates = tryOnStack ? tryOnReferenceCandidates(asset) : [];
         const selectedIndex = tryOnStack ? tryOnSelectedReferenceIndex(asset, candidates) : 0;
         const hasStack = candidates.length > 1;
-        const switchMeta = tryOnStack ? state.tryOnSwitches[input.role] : null;
-        const switchClass = switchMeta ? `is-switch-${switchMeta.direction < 0 ? 'prev' : 'next'}` : '';
-        const slotClass = ['ec-upload-slot', requiredClass, hasStack ? 'has-reference-stack' : '', switchClass].filter(Boolean).join(' ');
+        const slotClass = ['ec-upload-slot', requiredClass, hasStack ? 'has-reference-stack' : ''].filter(Boolean).join(' ');
         const actionButton = (action, label) => tryOnStack
             ? `<button type="button" data-action="${escapeHtml(action)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><span aria-hidden="true">${escapeHtml(action === 'upload' ? '+' : action === 'assets' ? '库' : 'x')}</span></button>`
             : `<button type="button" data-action="${escapeHtml(action)}">${escapeHtml(label)}</button>`;
@@ -2568,14 +2549,11 @@
                 <span>${selectedIndex + 1}/${candidates.length}</span>
                 <button type="button" data-tryon-stack-step="1" aria-label="${escapeHtml(t('ecommerce.nextReference'))}">›</button>
             </div>` : '';
-            const outgoingUrl = referenceDisplayUrl(switchMeta?.from);
-            const outgoingCard = hasStack && outgoingUrl ? `<div class="ec-tryon-transition-card is-outgoing" aria-hidden="true"><img src="${escapeHtml(outgoingUrl)}" alt=""></div>` : '';
             const uploadActionLabel = tryOnStack ? t('ecommerce.addReferenceImage') : t('ecommerce.replace');
-            return `<article class="${slotClass}" data-role="${escapeHtml(input.role)}" ${tryOnStack ? `tabindex="0" data-tryon-stack-role="${escapeHtml(input.role)}" data-tryon-selected-index="${selectedIndex}" data-switch-token="${escapeHtml(switchMeta?.token || '')}"` : ''}>
+            return `<article class="${slotClass}" data-role="${escapeHtml(input.role)}" ${tryOnStack ? `tabindex="0" data-tryon-stack-role="${escapeHtml(input.role)}" data-tryon-selected-index="${selectedIndex}"` : ''}>
                 <div class="ec-upload-preview ${hasStack ? 'ec-tryon-stack-preview' : ''}">
                     <div class="ec-tryon-card-stack" aria-label="${escapeHtml(displayLabel)}">
                         ${hasStack ? '<span class="ec-tryon-card-shadow one"></span><span class="ec-tryon-card-shadow two"></span>' : ''}
-                        ${outgoingCard}
                         <button type="button" class="ec-upload-image-trigger ec-tryon-active-card" data-preview-reference="${escapeHtml(input.role)}" title="${escapeHtml(t('ecommerce.openReferencePreview'))}"><img src="${escapeHtml(displayUrl)}" decoding="async" alt="${escapeHtml(displayLabel)}"></button>
                         ${stackControls}
                     </div>
@@ -3067,7 +3045,6 @@
         if(state.operation === 'try_on') {
             options.model_pending_cards = [];
             state.tryOnPromptPreview = null;
-            state.tryOnSwitches = {};
         }
         state.activeUploadRole = '';
         state.activeUploadModelIndex = -1;

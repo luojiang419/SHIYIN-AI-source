@@ -1,0 +1,98 @@
+const fs=require('node:fs');
+const path=require('node:path');
+let chromium;
+try{({chromium}=require('playwright'));}catch{({chromium}=require(path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')));}
+const origin='http://127.0.0.1:3031';
+const out=path.resolve(__dirname,'../../output/batch-outfit-lab-verification');
+(async()=>{
+ fs.mkdirSync(out,{recursive:true});
+ const browserOptions={headless:true};
+ if(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE)browserOptions.executablePath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+ else if(process.platform==='win32'){
+  const cache=path.join(process.env.LOCALAPPDATA,'ms-playwright');
+  const installed=fs.readdirSync(cache).filter(n=>/^chromium_headless_shell-\d+$/.test(n)).sort((a,b)=>Number(b.split('-').pop())-Number(a.split('-').pop()));
+  if(installed.length)browserOptions.executablePath=path.join(cache,installed[0],'chrome-headless-shell-win64/chrome-headless-shell.exe');
+ }
+ const browser=await chromium.launch(browserOptions);
+ const page=await browser.newPage({viewport:{width:1800,height:1200}});
+ const errors=[],checks=[],external=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('request',r=>{if(/\/api\/(canvas-image-tasks|online-image)/.test(r.url()))external.push(r.url());});
+ const check=(name,value)=>{if(!value)throw Error(name);checks.push(name);console.log('PASS '+name);};
+ const id='verify-'+Date.now();
+ await page.goto(origin+'/static/canvas.html?id='+id);
+ await page.locator('[data-id="outfit-batch"] .bo-body').waitFor({timeout:30000});
+ const node=()=>page.locator('[data-id="outfit-batch"]');
+ const getPlan=()=>page.evaluate(()=>BatchOutfitDemo.plan(nodes.find(n=>n.id==='outfit-batch')));
+ let p=await getPlan();check('真实双输入5项与4/4/4/4/3附件',p.taskCount===5&&p.tasks.map(t=>t.reference_images.length).join(',')==='4,4,4,4,3');
+ check('两个真实端口',await node().locator('.bo-role-port').count()===2);
+ await page.evaluate(()=>{viewport={x:-600,y:20,scale:.8};applyViewport();});
+ await node().locator('[data-detail="4"]').click();
+ check('第5项默认排除鞋靴',await page.locator('[data-task-ref="boots"]').isChecked()===false);
+ check('最终提示词无鞋靴指令',!(await page.locator('[data-final-prompt]').innerText()).includes('鞋靴'));
+ await page.locator('[data-task-ref="boots"]').check();
+ check('启用靴子立即变4附件',(await getPlan()).tasks[4].reference_images.length===4);
+ await page.locator('[data-task-ref="boots"]').uncheck();
+ await page.locator('[data-task-note]').fill('只保留这张的白墙');await page.locator('[data-framing]').focus();
+ check('逐项补充只作用第五项',(await getPlan()).tasks[4].prompt.includes('白墙')&&!(await getPlan()).tasks[0].prompt.includes('白墙'));
+ await page.screenshot({path:path.join(out,'fifth-task-preview.png'),fullPage:true});
+ await page.locator('[data-close]').click();
+ await node().locator('[data-role="skirt"]').selectOption('top');
+ check('重复角色禁用执行',await node().locator('[data-run]').isDisabled());
+ await node().locator('[data-role="skirt"]').selectOption('bottom');
+ await page.evaluate(async()=>{await saveCanvas();});await page.reload();await page.waitForFunction(()=>typeof canvas!=='undefined'&&canvas&&nodes.some(n=>n.id==='outfit-batch'));
+ await page.evaluate(()=>{viewport={x:-600,y:20,scale:.8};applyViewport();render();});await node().locator('.bo-body').waitFor();
+ check('刷新恢复逐项例外',(await getPlan()).tasks[4].reference_images.length===3&&(await getPlan()).tasks[4].prompt.includes('白墙'));
+ // Use actual mouse drag to detach and reconnect B from the garment group.
+ await page.evaluate(()=>{viewport={x:30,y:70,scale:.5};applyViewport();});
+ let port=await node().locator('[data-input-role="batch-shared"]').boundingBox();
+ await page.mouse.move(port.x+port.width/2,port.y+port.height/2);await page.mouse.down();await page.mouse.move(1500,800,{steps:10});await page.mouse.up();
+ await page.waitForTimeout(250);
+ check('B端口拖离断开不影响A目标',(await getPlan()).targets.length===5&&(await getPlan()).shared.length===0);
+ let source=await page.locator('[data-id="garments"] > .port.out').boundingBox();port=await node().locator('[data-input-role="batch-shared"]').boundingBox();
+ await page.mouse.move(source.x+source.width/2,source.y+source.height/2);await page.mouse.down();await page.mouse.move(port.x+port.width/2,port.y+port.height/2,{steps:20});await page.mouse.up();
+ await page.waitForTimeout(250);
+ check('真实拖线重新连接B恢复5项',(await getPlan()).taskCount===5&&(await getPlan()).shared.length===3);
+ // Additional image can connect to the same B port without replacing the existing group.
+ await page.evaluate(()=>{const n={id:'extra-shared',type:'image',url:'/batch-outfit-lab/assets/top.png?extra',name:'额外参考',x:300,y:1800,w:240,h:240,preserveOutputThumbnailSize:true};addNode(n);});
+ await page.evaluate(()=>{viewport={x:20,y:-300,scale:.5};applyViewport();});
+ source=await page.locator('[data-id="extra-shared"] > .port.out').boundingBox();port=await node().locator('[data-input-role="batch-shared"]').boundingBox();
+ await page.mouse.move(source.x+source.width/2,source.y+source.height/2);await page.mouse.down();await page.mouse.move(port.x+port.width/2,port.y+port.height/2,{steps:20});await page.mouse.up();await page.waitForTimeout(200);
+ check('B支持多条入线不替换原组',(await getPlan()).shared.length===4);
+ await page.evaluate(()=>{connections=connections.filter(c=>c.from!=='extra-shared');nodes=nodes.filter(n=>n.id!=='extra-shared');render();scheduleSave();});
+ // Scrambled completion must retain target order and only retry failures.
+ await page.evaluate(async()=>{await BatchOutfitDemo.run(nodes.find(n=>n.id==='outfit-batch'));});
+ await page.waitForFunction(()=>document.querySelector('[data-id="outfit-batch"] fieldset')?.disabled);
+ check('执行期间配置冻结',await node().locator('[data-role="top"]').isDisabled());
+ const frozenRunId=await page.evaluate(()=>nodes.find(n=>n.id==='outfit-batch').batchDemoRun.id);
+ await page.evaluate(async()=>{await saveCanvas();});await page.reload();
+ await page.waitForFunction(()=>typeof canvas!=='undefined'&&canvas&&nodes.some(n=>n.id==='outfit-batch'));
+ await page.evaluate(()=>{viewport={x:-600,y:20,scale:.8};applyViewport();render();});
+ await page.waitForFunction(()=>nodes.find(n=>n.id==='outfit-batch').batchDemoRun?.status==='complete');
+ let run=await page.evaluate(()=>nodes.find(n=>n.id==='outfit-batch').batchDemoRun);
+ check('运行中刷新恢复原任务不重复创建',run.id===frozenRunId&&run.tasks.every(t=>t.attempt===1));
+ check('快照包含实际size与最终参考请求',run.tasks.every(t=>typeof t.payload.size==='string'&&t.payload.size&&t.payload.reference_images.length===t.reference_images.length));
+ check('部分失败4成功1失败',run.tasks.filter(t=>t.status==='succeeded').length===4&&run.tasks[2].status==='failed');
+ check('乱序完成仍保留输入顺序',run.tasks.map(t=>t.target.id).join(',')==='person-01,person-02,person-03,person-04,person-05');
+ await page.evaluate(async()=>{await BatchOutfitDemo.retry(nodes.find(n=>n.id==='outfit-batch'));});
+ await page.waitForFunction(()=>nodes.find(n=>n.id==='outfit-batch').batchDemoRun?.status==='complete');
+ run=await page.evaluate(()=>nodes.find(n=>n.id==='outfit-batch').batchDemoRun);
+ check('只失败项增加attempt',run.tasks.every((t,i)=>t.status==='succeeded'&&t.attempt===(i===2?2:1)));
+ await page.evaluate(async()=>{await saveCanvas();});await page.reload();await page.waitForFunction(()=>typeof canvas!=='undefined'&&canvas&&nodes.some(n=>n.id==='outfit-batch'));
+ await page.evaluate(()=>{viewport={x:-600,y:20,scale:.8};applyViewport();render();});await node().locator('.bo-body').waitFor();
+ check('刷新保留执行结果与快照',(await page.evaluate(()=>nodes.find(n=>n.id==='outfit-batch').batchDemoRun.tasks[2].attempt))===2);
+ await page.evaluate(()=>fitAllNodesViewport());await page.screenshot({path:path.join(out,'canvas-overview.png'),fullPage:true});
+ await page.evaluate(()=>{viewport={x:-620,y:30,scale:.75};applyViewport();});await page.screenshot({path:path.join(out,'batch-node-detail.png'),fullPage:true});
+ await node().locator('[data-detail="4"]').click();
+ for(const width of [1056,422,352]){await page.setViewportSize({width,height:1000});const bounds=await page.locator('.bo-dialog').evaluate(e=>({left:e.getBoundingClientRect().left,right:e.getBoundingClientRect().right,scroll:e.scrollWidth,client:e.clientWidth}));check('预览适配视口'+width,bounds.left>=0&&bounds.right<=width&&bounds.scroll<=bounds.client+1);}
+ await page.setViewportSize({width:1800,height:1200});await page.evaluate(()=>applyTheme('dark'));
+ await page.screenshot({path:path.join(out,'fifth-task-dark.png'),fullPage:true});
+ check('深色演示使用项目主题色',await page.locator('.bo-dialog').evaluate(e=>getComputedStyle(e).backgroundColor!=='rgb(252, 247, 241)'));
+ await page.evaluate(()=>applyTheme('light'));
+ await page.locator('[data-close]').click();
+ await page.setViewportSize({width:1800,height:1200});await page.goto(origin+'/static/canvas.html?id=legacy-batch');await page.locator('[data-id="outfit-batch"] .batch-input-count').waitFor();
+ check('旧节点保持原8张逐图处理',await page.locator('[data-id="outfit-batch"] .batch-input-count strong').innerText()==='8');
+ check('无付费生成请求',external.length===0);check('页面脚本异常0',errors.length===0);
+ fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify({checks,errors,external,plan:p,run},null,2));
+ console.log(JSON.stringify({passed:checks.length,checks,errors,external},null,2));await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});

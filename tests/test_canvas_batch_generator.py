@@ -20,13 +20,13 @@ def test_batch_generator_is_a_first_class_image_generator_variant():
     assert "'batchGenerator-node batch-generator-node generator-node'" in JAVASCRIPT
     assert "node.type === 'generator' || node.type === 'batchGenerator'" in JAVASCRIPT
     assert '"canvas.batchProcess"' in I18N
-    assert "type:'batchGenerator', x:p.x, y:p.y, title:'批量处理'" in JAVASCRIPT
-    assert "node.type === 'batchGenerator' ? '批量处理'" in JAVASCRIPT
+    assert "type:'batchGenerator', x:p.x, y:p.y, title:'批量换装', batchMode:'shared-outfit'" in JAVASCRIPT
+    assert "node.batchMode==='shared-outfit'?'批量换装':'批量处理'" in JAVASCRIPT
     assert ".batch-process-hint" in STYLES
 
 
 def test_batch_toolbar_action_is_available_for_image_and_group_targets():
-    assert JAVASCRIPT.count("{id:'batchGenerator', label:'批量处理', icon:'layers-3'}") >= 3
+    assert JAVASCRIPT.count("{id:'batchGenerator', label:'批量换装', icon:'layers-3'}") >= 3
     body = function_body("runMediaQuickAction(action, target)", "startSelectionLink(e, kind)")
     assert "action === 'batchGenerator' && target?.kind === 'group'" in body
     assert "addQuickActionNode(sourceNode, action)" in body

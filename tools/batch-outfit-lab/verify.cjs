@@ -22,14 +22,14 @@ const out=path.resolve(__dirname,'../../output/batch-outfit-lab-verification');
  let earlyLegacy=false;
  await page.route('**/batch-outfit-lab/demo.js',async route=>{
   await new Promise(resolve=>setTimeout(resolve,1500));
-  earlyLegacy=await page.locator('.node[data-id="outfit-batch"] .bo-body').count()===0&&await page.locator('.node[data-id="outfit-batch"]').count()===1;
+  earlyLegacy=await page.locator('.node[data-id="outfit-batch"] .bo-body').count()===1&&await page.locator('.node[data-id="outfit-batch"] .bo-role-port').count()===2;
   await route.continue();
  });
  const id='verify-'+Date.now();
  await page.goto(origin+'/static/canvas.html?id='+id);
  await page.locator('[data-id="outfit-batch"] .bo-body').waitFor({timeout:30000});
  const node=()=>page.locator('.node[data-id="outfit-batch"]');
- check('先渲染旧节点后安装演示仍恢复双输入',earlyLegacy&&await node().locator('.bo-body').count()===1);
+ check('演示晚加载前正式节点已经支持双输入',earlyLegacy&&await node().locator('.bo-body').count()===1);
  await page.unroute('**/batch-outfit-lab/demo.js');
  const getPlan=()=>page.evaluate(()=>BatchOutfitDemo.plan(nodes.find(n=>n.id==='outfit-batch')));
  let p=await getPlan();check('真实双输入5项与4/4/4/4/3附件',p.taskCount===5&&p.tasks.map(t=>t.reference_images.length).join(',')==='4,4,4,4,3');

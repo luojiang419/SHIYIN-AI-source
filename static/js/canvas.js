@@ -1145,7 +1145,7 @@ const CLASSIC_MEDIA_TOOLBAR_DEFS = [
     {id:'grid', label:'宫格切分', icon:'grid-3x3'},
     {id:'replace', label:'替换', icon:'image-plus'},
     {id:'generator', label:'图片生成', icon:'wand-sparkles'},
-    {id:'batchGenerator', label:'批量处理', icon:'layers-3'},
+    {id:'batchGenerator', label:'批量换装', icon:'layers-3'},
     {id:'video', label:'视频生成', icon:'clapperboard'},
     {id:'panorama', label:'全景', icon:'scan-line'},
     {id:'angle', label:'多角度', icon:'rotate-3d'},
@@ -4632,7 +4632,7 @@ function addBatchGeneratorNode(point){
     const p = point || defaultPoint(120, 0);
     const selection = defaultImageGenerationSelection();
     return addNode(applyPersonalGenerationDefaults({
-        id:uid('batch'), type:'batchGenerator', x:p.x, y:p.y, title:'批量处理',
+        id:uid('batch'), type:'batchGenerator', x:p.x, y:p.y, title:'批量换装', batchMode:'shared-outfit', w:660,
         apiProvider:selection.providerId, model:selection.model,
         prompt:'', ratio:'source', resolution:'2k', quality:'auto',
         customRatio:'', customSize:'', customRatioWidth:'', customRatioHeight:'',
@@ -4888,6 +4888,7 @@ function classicMultiViewRoleAllowsMultiple(nodeId, inputRole){
     return nodes.find(item => item.id === nodeId)?.type === 'multiView' && CLASSIC_MULTI_VIEW_MULTI_INPUT_ROLES.has(inputRole);
 }
 function classicFilmInputAllowsMultiple(nodeId, inputRole){
+    if(CanvasBatchOutfit.isNode(nodes.find(n=>n.id===nodeId)))return ['','batch-targets','batch-shared'].includes(inputRole);
     if(inputRole === 'workflow') return nodes.find(item => item.id === nodeId)?.type === 'film-prepare-assets';
     const target=nodes.find(item => item.id === nodeId);
     if(target?.type === 'linkfox-video') return inputRole === 'reference-image';
@@ -5746,7 +5747,7 @@ function linkCreateOptions(state){
             {type:'depthMap', label:'深度图', icon:'scan'},
             {type:'poseReplicate', label:'一键复刻', icon:'refresh-cw', inputRole:'pose-reference'},
             {type:'storyboardMerge', label:'拼图', icon:'columns-3'},
-            {type:'batchGenerator', label:'批量处理', icon:'layers-3'},
+            {type:'batchGenerator', label:'批量换装', icon:'layers-3'},
             {type:'llm', label:'AI助手', icon:'message-square-text'}
         ];
         if(node.type === 'film-prepare-assets') return [{type:'film-confirm-shots',label:'确认镜头',icon:'list-checks'}];
@@ -6484,7 +6485,7 @@ function createLinkedNode(type, targetInputRole=''){
         const fromId = state.originKind === 'out' ? origin.id : created.id;
         const toId = state.originKind === 'out' ? created.id : origin.id;
         const defaultImageRoles = {'lookbook':'lookbook-person', 'film-storyboard':'actor-0', 'film-line-art':'source', 'film-video':'storyboard'};
-        const inputRole = state.originKind === 'in' ? state.inputRole || '' : (targetInputRole || (created.type === 'resultCompare' ? 'compare-target' : '') || (origin.type === 'image' ? defaultImageRoles[created.type] || '' : ''));
+        const inputRole = state.originKind === 'in' ? state.inputRole || '' : (targetInputRole || (CanvasBatchOutfit.isNode(created)?'batch-targets':'') || (created.type === 'resultCompare' ? 'compare-target' : '') || (origin.type === 'image' ? defaultImageRoles[created.type] || '' : ''));
         if(canConnect(fromId, toId, inputRole) && !connections.some(c => c.from === fromId && c.to === toId && (c.inputRole || '') === inputRole)){
             if(inputRole && !classicMultiViewRoleAllowsMultiple(toId, inputRole) && !classicFilmInputAllowsMultiple(toId, inputRole)) {
                 const replaced = connections.filter(c => c.to === toId && c.inputRole === inputRole);
@@ -12256,7 +12257,7 @@ function renderNode(node){
     const ecommerceTitle = window.CanvasEcommerceNodes?.title?.(node.type);
     const filmTitle = window.CanvasFilmWorkflow?.title(node.type) || window.CanvasFilmNodes?.title?.(node.type);
     const lookbookTitle = window.CanvasLookbookNode?.title?.(node.type);
-    const title = lookbookTitle || ecommerceTitle || filmTitle || (node.type === 'image' ? 'Image' : node.type === 'prompt' ? 'Prompt' : node.type === 'loop' ? tr('canvas.loopNode') : node.type === 'promptGroup' ? 'Prompts' : isCanvasPlatformGroup(node) ? (node.title || '平台组') : node.type === 'output' ? 'Output' : node.type === 'storyboardMerge' ? '拼图' : node.type === 'resultCompare' ? '结果对比' : node.type === 'llm' ? 'AI助手' : node.type === 'panorama' ? '720°取景器' : node.type === 'multiView' ? '创建三视图' : node.type === 'dwpose' ? '动作提取 · DWPose' : node.type === 'autoCutout' ? '自动抠像' : node.type === 'relight' ? '重新打光' : node.type === 'depthMap' ? '深度图' : node.type === 'depthVideo' ? '深度视频' : node.type === 'director3d' ? '3D导演台' : node.type === 'poseReplicate' ? '一键复刻' : node.type === 'colorFidelityFit' ? '智能追色' : node.type === 'angle' ? '角度调整' : node.type === 'batchGenerator' ? '批量处理' : node.type === 'comfy' ? '本地生成已停用' : node.type === 'ltxDirector' ? '本地生成已停用' : node.type === 'blenderDirector' ? '外部导演台' : node.type === 'rh' ? 'RunningHub' : node.type === 'msgen' ? tr('canvas.modelscopeGenerate') : node.type === 'topazVideo' ? 'Topaz 视频超分' : node.type === 'linkfox-video' ? 'LinkFox视频生成' : node.type === 'video' ? tr('canvas.videoGenerateNode') : tr('canvas.apiGenerate'));
+    const title = lookbookTitle || ecommerceTitle || filmTitle || (node.type === 'image' ? 'Image' : node.type === 'prompt' ? 'Prompt' : node.type === 'loop' ? tr('canvas.loopNode') : node.type === 'promptGroup' ? 'Prompts' : isCanvasPlatformGroup(node) ? (node.title || '平台组') : node.type === 'output' ? 'Output' : node.type === 'storyboardMerge' ? '拼图' : node.type === 'resultCompare' ? '结果对比' : node.type === 'llm' ? 'AI助手' : node.type === 'panorama' ? '720°取景器' : node.type === 'multiView' ? '创建三视图' : node.type === 'dwpose' ? '动作提取 · DWPose' : node.type === 'autoCutout' ? '自动抠像' : node.type === 'relight' ? '重新打光' : node.type === 'depthMap' ? '深度图' : node.type === 'depthVideo' ? '深度视频' : node.type === 'director3d' ? '3D导演台' : node.type === 'poseReplicate' ? '一键复刻' : node.type === 'colorFidelityFit' ? '智能追色' : node.type === 'angle' ? '角度调整' : node.type === 'batchGenerator' ? (node.batchMode==='shared-outfit'?'批量换装':'批量处理') : node.type === 'comfy' ? '本地生成已停用' : node.type === 'ltxDirector' ? '本地生成已停用' : node.type === 'blenderDirector' ? '外部导演台' : node.type === 'rh' ? 'RunningHub' : node.type === 'msgen' ? tr('canvas.modelscopeGenerate') : node.type === 'topazVideo' ? 'Topaz 视频超分' : node.type === 'linkfox-video' ? 'LinkFox视频生成' : node.type === 'video' ? tr('canvas.videoGenerateNode') : tr('canvas.apiGenerate'));
     const displayTitle = isCanvasPlatformGroup(node) ? escapeHtml(title) : (node.type === 'image' ? (node.url ? nodeTitleForMedia(node) : (langIsEn() ? 'Upload' : '上传')) : title);
     const groupImageCount = isCanvasPlatformGroup(node)
         ? (node.items || []).map(id => nodes.find(item => item.id === id)).filter(item => item?.type === 'image').length
@@ -12681,6 +12682,7 @@ function renderNode(node){
     else if(window.CanvasFilmNodes?.isType?.(node.type)) bindClassicFilmNode(el,node);
     if(window.CanvasLinkfoxVideo?.isType?.(node.type)) window.CanvasLinkfoxVideo.bind(el,node,{refs:classicLinkfoxInputRefs,run:changed=>runLinkfoxVideoNode(changed.id),onChange:(_node,meta={})=>{scheduleSave();if(meta.render)render();}});
     if(node.type === 'image' && selected.size === 1 && selected.has(node.id)) materializeClassicImageNodeChrome(el, node);
+    CanvasBatchOutfit.mount(el,node);
     return el;
 }
 function bindOutputWrap(wrap, node){
@@ -15197,6 +15199,7 @@ function syncVideoPromptActionButton(wrap, node){
     if(typeof refreshIcons === 'function') refreshIcons();
 }
 function renderGeneratorBody(node){
+    if(CanvasBatchOutfit.isNode(node))return CanvasBatchOutfit.renderBody(node);
     const wrap = document.createElement('div');
     wrap.className = 'generator-body';
     const isBatch = node.type === 'batchGenerator';
@@ -17250,6 +17253,7 @@ function mediaRefsFromNode(node, context={}){
 }
 function generatorSources(gen){
     CanvasPlatformGroups.prepare();
+    if(CanvasBatchOutfit.isNode(gen))return CanvasBatchOutfit.collect(gen,'batch-targets').map(ref=>({id:ref.id,type:'image',label:ref.name,preview:ref.url,refs:[ref],prompt:''}));
     const directNodes = connections.filter(c => c.to === gen.id).map(c => nodes.find(n => n.id === c.from)).filter(Boolean);
     return directNodes.map(n => {
         if(isCanvasPlatformGroup(n)) return CanvasPlatformGroups.sources(n);
@@ -17477,6 +17481,7 @@ function syncGeneratorInputs(targetIds=null){
         ? [...targets].map(id => canvasNodeIndex.get(id)).filter(node => node && CANVAS_GENERATOR_TYPES.includes(node.type))
         : nodes.filter(node => CANVAS_GENERATOR_TYPES.includes(node.type));
     generators.forEach(gen => {
+        if(CanvasBatchOutfit.isNode(gen))CanvasBatchOutfit.inputsChanged(gen);
         orderedSources(gen, generatorSources(gen));
         if(gen.type === 'ltxDirector') ltxSyncConnectedImagesToTimeline(gen);
     });
@@ -17493,6 +17498,7 @@ function scheduleGeneratorInputSync(){
 }
 function refreshGeneratorInputViews(){
     nodes.filter(n => CANVAS_GENERATOR_TYPES.includes(n.type)).forEach(gen => {
+        if(CanvasBatchOutfit.isNode(gen)){CanvasBatchOutfit.inputsChanged(gen);return;}
         const el = nodesEl.querySelector(`.node[data-id="${gen.id}"]`);
         if(!el) return;
         const sources = orderedSources(gen, generatorSources(gen));
@@ -17634,6 +17640,7 @@ async function batchGeneratorSizeForRef(node, ref){
 }
 async function runBatchGenerator(genId, opts={}){
     const gen = nodes.find(node => node.id === genId && node.type === 'batchGenerator');
+    if(CanvasBatchOutfit.isNode(gen))return CanvasBatchOutfitTasks.run(gen,opts);
     if(!gen || (gen.running && !opts.cascade)) return;
     const cascadeTargetId = cascadeTargetIdFromOptions(opts);
     const refs = batchGeneratorImageRefs(gen);
@@ -19808,7 +19815,7 @@ async function createCanvasImageTask(payload, options={}){
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify(payload)
     }, options);
-    if(!res.ok) throw new Error(await responseErrorMessage(res, tr('canvas.generationFailed')));
+    if(!res.ok){const error=new Error(await responseErrorMessage(res,tr('canvas.generationFailed')));error.status=res.status;throw error;}
     return res.json();
 }
 async function createCanvasComfyTask(payload, options={}){
@@ -20051,6 +20058,7 @@ function failCanvasImageTask(taskId, message, taskData={}){
     scheduleSave();
 }
 function resumeCanvasImageTasks(){
+    CanvasBatchOutfitTasks.resume();
     nodes.filter(n => n.type === 'output').forEach(out => {
         (out._pending || []).forEach(p => {
             if((p.canvasTaskType === 'online-image' || p.canvasTaskType === 'multi-view-image') && p.canvasTaskId && !p.failed) pollCanvasImageTask(p.canvasTaskId, {cascadeTargetId:p.cascadeTargetId || ''});
@@ -20323,6 +20331,7 @@ function appendOutputImages(out, images, compareRef, metas=[], layout=null){
         if(source.name) item.name = source.name;
         if(source.kind || source.mediaKind) item.kind = source.kind || source.mediaKind;
         if(source.multiViewIndex != null) item.multiViewIndex = source.multiViewIndex;
+        if(source.outfitBatchId){item.outfitBatchId=source.outfitBatchId;item.outfitIndex=source.outfitIndex;item.outfitVariant=source.outfitVariant;}
         if(source.storyboardBatchId){ item.storyboardBatchId=source.storyboardBatchId; item.storyboardIndex=Number(source.storyboardIndex)||0; }
         if(source.lookbookTaskId) item.lookbookTaskId = String(source.lookbookTaskId);
         if(source.lookbookShotIndex != null) item.lookbookShotIndex = Number(source.lookbookShotIndex);
@@ -22464,7 +22473,7 @@ function renderSelectionHub(options={}){
     const relightAction = {id:'relight',label:'重新打光',icon:'sun'};
     const actions = target.kind === 'group' ? [
         {id:'arrange-group', label:'整理组内节点', icon:'layout-grid'},
-        {id:'batchGenerator', label:'批量处理', icon:'layers-3'},
+        {id:'batchGenerator', label:'批量换装', icon:'layers-3'},
         {id:'expand-canvas', label:langIsEn() ? 'Expand canvas' : '扩展画幅', icon:'expand'},
         {id:'line-art', label:langIsEn() ? 'Generate storyboard line art' : '生成线稿分镜', icon:'pencil-ruler'}
     ] : target.mediaKind === 'video' ? [
@@ -22484,7 +22493,7 @@ function renderSelectionHub(options={}){
         {id:'crop', label:langIsEn() ? 'Crop' : '裁切', icon:'crop'},
         {id:'grid', label:tr('canvas.modeGrid'), icon:'grid-3x3'},
         {id:'generator', label:tr('canvas.apiGenerate'), icon:'wand-sparkles'},
-        {id:'batchGenerator', label:'批量处理', icon:'layers-3'},
+        {id:'batchGenerator', label:'批量换装', icon:'layers-3'},
         {id:'video', label:tr('canvas.videoGenerate'), icon:'clapperboard'},
         {id:'panorama', label:langIsEn() ? 'Panorama' : '全景', icon:'scan-line'},
         {id:'angle', label:langIsEn() ? 'Multi-angle' : '多角度', icon:'rotate-3d'},
@@ -23110,7 +23119,7 @@ function addQuickActionNode(source, type){
         const point = {x:Math.round(source.x + sourceRect.w + 110), y:Math.round(source.y)};
         created = type === 'angle' ? addAngleNode(point) : createNodeByType(type, point);
         if(!created) return null;
-        const inputRole = type === 'multi-view' ? 'model-front' : '';
+        const inputRole = type === 'multi-view' ? 'model-front' : (CanvasBatchOutfit.isNode(created)?'batch-targets':'');
         if(inputRole && canConnect(source.id, created.id, inputRole) && !connections.some(connection => connection.from === source.id && connection.to === created.id && connection.inputRole === inputRole)){
             createdConnection = {id:uid('c'), from:source.id, to:created.id, inputRole};
         } else if(!inputRole && canConnect(source.id, created.id) && !connections.some(connection => connection.from === source.id && connection.to === created.id)){
@@ -24095,6 +24104,11 @@ function canConnect(fromId, toId, inputRole=''){
     const from = nodes.find(n => n.id === fromId);
     const to = nodes.find(n => n.id === toId);
     if(!from || !to) return false;
+    if(CanvasBatchOutfit.isNode(to)){
+        const imageSource=['image','group','output','autoCutout','relight','depthMap','dwpose','angle','panorama',...CANVAS_IMAGE_OUTPUT_TYPES].includes(from.type)
+            ||mediaRefsFromNode(from).some(ref=>ref?.url&&mediaKindForRef(ref)==='image');
+        return ['','batch-targets','batch-shared'].includes(inputRole)&&imageSource&&!wouldCreateGeneratorCycle(fromId,toId);
+    }
     if(isCanvasPlatformGroup(to)&&to.relightExportSourceId) return from.type==='relight'&&to.relightExportSourceId===from.id&&!wouldCreateGeneratorCycle(fromId,toId);
     if(to.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && (CANVAS_MEDIA_OUTPUT_TYPES.includes(from.type) || ['image','group','output','relight','autoCutout','depthMap','panorama','dwpose','angle','poseReplicate','director3d'].includes(from.type) || mediaRefsFromNode(from).some(ref=>ref.url&&mediaKindForRef(ref)==='image'));
     if(to.type==='autoCutout')return !wouldCreateGeneratorCycle(fromId,toId) && mediaRefsFromNode(from).some(ref=>ref.url&&(ref.kind||'image')==='image');
@@ -25905,6 +25919,8 @@ window.CanvasSessionLifecycle = {
 };
 
 const CanvasPlatformGroups = window.installCanvasPlatformGroups();
+const CanvasBatchOutfit = window.installCanvasBatchOutfit();
+const CanvasBatchOutfitTasks = window.installCanvasBatchOutfitTasks();
 
 async function initializeCanvasPage(){
     await window.PersonalPreferences?.ready;

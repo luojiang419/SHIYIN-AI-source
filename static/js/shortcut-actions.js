@@ -37,7 +37,7 @@
         {id:'create.dwpose', category:'创建节点', name:'创建动作提取节点', context:'canvas', defaultBinding:''},
         {id:'create.poseReplicate', category:'创建节点', name:'创建一键复刻节点', context:'canvas', defaultBinding:''},
         {id:'create.multiView', category:'创建节点', name:'创建三视图节点', context:'canvas', defaultBinding:''},
-        {id:'create.batch', category:'创建节点', name:'创建批量处理节点', context:'canvas', defaultBinding:''},
+        {id:'create.batch', category:'创建节点', name:'创建批量换装节点', context:'canvas', defaultBinding:''},
 
         {id:'selected.preview', category:'选中节点功能', name:'预览选中素材', context:'canvas', defaultBinding:'Enter'},
         {id:'selected.download', category:'选中节点功能', name:'下载选中素材/分组', context:'canvas', defaultBinding:''},
@@ -48,7 +48,7 @@
         {id:'selected.brush', category:'选中节点功能', name:'画笔编辑选中图片', context:'canvas', defaultBinding:''},
         {id:'selected.grid', category:'选中节点功能', name:'宫格切分/拼接选中素材', context:'canvas', defaultBinding:''},
         {id:'selected.multiView', category:'选中节点功能', name:'从选中图片创建三视图', context:'canvas', defaultBinding:''},
-        {id:'selected.batch', category:'选中节点功能', name:'批量处理选中图片/分组', context:'canvas', defaultBinding:''},
+        {id:'selected.batch', category:'选中节点功能', name:'批量换装选中图片/分组', context:'canvas', defaultBinding:''},
         {id:'selected.arrangeGroup', category:'选中节点功能', name:'整理选中分组内容', context:'canvas', defaultBinding:''},
 
         {id:'atlas.manualSelect', category:'重构视界', name:'手动框选', context:'atlas', defaultBinding:''},

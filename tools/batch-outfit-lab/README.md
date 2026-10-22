@@ -2,7 +2,22 @@
 
 运行 `powershell -ExecutionPolicy Bypass -File tools/batch-outfit-lab/start.ps1`，打开 <http://127.0.0.1:3031/>。
 
-这是供设计确认的真实画布扩展。沿用正式 `static/canvas.html`、画布引擎、连线、编组、拖动、撤销及序列化。新功能仅由独立演示响应加载；正式静态模块与账号数据不变。服务只监听127.0.0.1，不导入 `main.py`、账号库或API密钥，不调用外部生图接口。
+3031 是前期交互演示，沿用正式画布与独立模拟执行。用户确认后，双输入功能已经接入 `static/js/canvas-batch-outfit*.js`、正式 `canvas.js` 与图片任务接口。演示和正式节点共用计划器。服务只监听127.0.0.1，不导入 `main.py`、账号库或API密钥，不调用外部生图接口。
+
+## 正式源码的隔离协议验收
+
+运行 `python tools/batch-outfit-lab/production_server.py --port 3032`，打开 <http://127.0.0.1:3032/static/canvas.html?id=outfit-production>。
+
+这个入口直接加载正式节点模块，未注入演示节点或渲染桥替换。仅HTTP任务服务模拟供应商回包，页面标明不计费。可验证真实 `/api/canvas-image-tasks` 请求协议、刷新续查、失败重试和结果排序；输出图片是测试占位，不能作为换装成片。它不等于安装版已经升级。
+
+```powershell
+node tools/batch-outfit-lab/production-verify.cjs
+python -m pytest tests/test_canvas_outfit_task_idempotency.py tests/test_canvas_batch_generator.py -q
+```
+
+正式节点为 `batchGenerator + batchMode=shared-outfit`。历史未标记的批量节点继续逐图处理。确定性任务ID在提交前写入画布；同一服务会话内重复提交相同ID会复用任务；未知结果仅查询不重发。正式后端重启或任务过期后如返回404，会显示待确认并阻止自动补发，不承诺跨后端重启自动恢复云端任务。
+
+协议验收数据与证据分别放在 `output/batch-outfit-production-data/`、`output/batch-outfit-production-verification/`，均不提交。
 
 ## 可确认的交互
 

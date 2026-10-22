@@ -19,3 +19,6 @@ test('目标图片混入参考会阻止提交',()=>{const i=sample();i.shared[0]
 test('过期或额外@引用不能重新附加被排除的素材',()=>{const i=sample();i.config.instruction='使用⟦ref:boots⟧';assert.equal(build(i).valid,false);});
 test('目标不重复计数，输入对象不被计划器改写',()=>{const i=sample();i.targets.push({...i.targets[0]});const original=JSON.stringify(i);assert.equal(build(i).taskCount,5);assert.equal(JSON.stringify(i),original);});
 test('单项补充要求只出现在对应项',()=>{const i=sample();i.config.overrides.p4.note='保留左侧白墙';const p=build(i);assert.ok(p.tasks[4].prompt.includes('保留左侧白墙'));assert.ok(!p.tasks[0].prompt.includes('保留左侧白墙'));});
+test('未分类素材必须显式选择角色',()=>{const i=sample();delete i.config.roles.t;assert.equal(build(i).valid,false);i.config.roles.t='reference';assert.equal(build(i).valid,true);});
+test('逐项补充也不能追加隐藏的引用附件',()=>{const i=sample();i.config.overrides.p4.note='引用⟦ref:boots⟧';assert.equal(build(i).valid,false);});
+test('浏览器临时blob参考阻止提交',()=>{const i=sample();i.targets[0].url='blob:temporary-image';assert.equal(build(i).valid,false);});

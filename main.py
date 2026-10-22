@@ -23384,14 +23384,26 @@ async def run_canvas_image_task(task_id: str, payload: OnlineImageRequest):
 
 @app.post("/api/canvas-image-tasks")
 async def create_canvas_image_task(payload: OnlineImageRequest):
+    # 批量换装在 POST 前持久化确定性 ID。刷新/响应丢失后可续查同一任务，
+    # 同一服务会话中重传不重复创建付费任务；其他图片节点保留原协议。
+    context = payload.prompt_context or {}
+    outfit_key = str(context.get("batch_outfit_request_id") or "") if context.get("batch_mode") == "shared-outfit" else ""
+    if outfit_key and not re.fullmatch(r"[0-9a-f]{32}", outfit_key):
+        raise HTTPException(status_code=400, detail="批量换装请求标识无效")
+    fingerprint = hashlib.sha256(json.dumps(payload.model_dump(), sort_keys=True, ensure_ascii=False).encode()).hexdigest() if outfit_key else ""
     selection = resolve_image_generation_selection(payload.provider_id, payload.model)
     resolved_payload = payload.copy(update={
         "provider_id": selection["provider_id"],
         "model": selection["model"],
     })
-    task_id = f"canvas_img_{uuid.uuid4().hex}"
+    task_id = f"canvas_img_{outfit_key or uuid.uuid4().hex}"
     request_snapshot = online_image_request_snapshot(resolved_payload)
     with CANVAS_TASK_LOCK:
+        existing = CANVAS_TASKS.get(task_id) if outfit_key else None
+        if existing:
+            if existing.get("_account_id") != current_account_id() or existing.get("outfit_request_fingerprint") != fingerprint:
+                raise HTTPException(status_code=409, detail="请求标识已使用且参数不一致")
+            return {"task_id": task_id, "status": existing["status"], "provider_id": existing["provider_id"], "model": existing["model"], "reused": True}
         CANVAS_TASKS[task_id] = {
             "id": task_id,
             "type": "online-image",
@@ -23406,6 +23418,7 @@ async def create_canvas_image_task(payload: OnlineImageRequest):
             "fallback_used": selection["fallback_used"],
             "fallback_skipped": selection["skipped"],
             "request": request_snapshot,
+            "outfit_request_fingerprint": fingerprint,
             "_account_id": current_account_id(),
         }
         prune_current_account_tasks_locked(

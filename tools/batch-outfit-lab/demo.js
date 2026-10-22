@@ -32,6 +32,13 @@
     function commit(node,fn){if(busy(node))return;pushUndo();fn(config(node));notify(node);}
     function thumb(ref){return `<img src="${escape(ref.url)}" alt="${escape(ref.name)}">`;}
     function roleOptions(role){return Object.entries(labels).map(([key,value])=>`<option value="${key}" ${key===role?'selected':''}>${value}</option>`).join('');}
+    function taskCard(task,index,c){
+        const inputs=task.reference_images.map((ref,i)=>{
+            const role=i===0?'人物':labels[c.roles?.[task.shared[i-1]?.id]||'reference'];
+            return `<span class="bo-task-input" title="图${i+1} · ${escape(role)} · ${escape(ref.name)}">${thumb(ref)}<small>图${i+1} · ${escape(role)}</small></span>`;
+        }).join('<span class="bo-task-plus" aria-hidden="true">+</span>');
+        return `<button type="button" data-detail="${index}" aria-label="查看任务${index+1}：${escape(task.target.name)}，${task.reference_images.length}张输入"><span class="bo-task-head"><span>${escape(task.target.name)}<small>${task.reference_images.length} 张输入${task.framing==='close'?' · 局部近景':''}${task.excluded.length?' · 已排除单品':''}</small></span><span class="bo-task-action">查看 / 例外 →</span></span><span class="bo-task-inputs">${inputs}</span></button>`;
+    }
     function renderBody(node){
         const p=plan(node),c=config(node),locked=busy(node),wrap=document.createElement('div');
         wrap.className='bo-body';
@@ -46,7 +53,7 @@
             <label class="bo-field">共同补充要求<textarea data-instruction placeholder="补充所有任务共同遵守的要求" rows="2">${escape(c.instruction||'')}</textarea></label>
             <div class="bo-settings"><label>模型<select data-setting="model" aria-label="模型"><option value="gemini-3-pro-image-preview">gemini-3-pro-image-preview</option></select></label><label>画幅<select data-setting="ratio" aria-label="画幅"><option value="portrait43">3:4</option><option value="source">原图比例</option></select></label><label>分辨率<select data-setting="resolution" aria-label="分辨率"><option value="2k">2K</option><option value="4k">4K</option></select></label></div>
             </fieldset>
-            <div class="bo-section"><div class="bo-row"><b>任务预览 · ${p.taskCount} 项</b><span>${selected} 项有例外</span></div><div class="bo-task-list">${p.tasks.map((t,i)=>`<button type="button" data-detail="${i}"><span>${thumb(t.target)}</span><span>${escape(t.target.name)}<small>${t.reference_images.length} 张输入${t.framing==='close'?' · 局部近景':''}${t.excluded.length?' · 已排除单品':''}</small></span><span>查看 / 例外 →</span></button>`).join('')}</div></div>
+            <div class="bo-section"><div class="bo-row"><b>任务预览 · ${p.taskCount} 项</b><span>${selected} 项有例外</span></div><div class="bo-task-list">${p.tasks.map((t,i)=>taskCard(t,i,c)).join('')}</div></div>
             ${p.errors.length?`<div class="bo-error" role="alert">${p.errors.map(escape).join('<br>')}</div>`:''}
             <div class="bo-row bo-total"><b>${p.taskCount} 张目标 × 1 套 = ${p.taskCount} 项</b><button type="button" data-preview>查看最终请求</button></div>
             <label class="bo-small"><input type="checkbox" data-failure ${c.simulateFailure?'checked':''} ${locked?'disabled':''}>模拟第3项失败，验证单项重试</label>

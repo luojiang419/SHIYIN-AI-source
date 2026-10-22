@@ -38,9 +38,9 @@
         const selected=p.tasks.filter(t=>t.excluded.length||t.framing==='close').length;
         wrap.innerHTML=`<div class="bo-badge">设计演示 · 无模型费用</div>
             <fieldset ${locked?'disabled':''}>
-            <div class="bo-section"><div class="bo-row"><b>A · 目标图片</b><span>${p.targets.length} 张</span></div>
+            <div class="bo-section" data-bo-input="batch-targets"><div class="bo-row"><b>A · 目标图片</b><span>${p.targets.length} 张</span></div>
             <div class="bo-thumbs">${p.targets.map(ref=>`<span>${thumb(ref)}<small>${escape(ref.name)}</small></span>`).join('')||'<span class="bo-muted">从图片组右侧端口拖线到 A</span>'}</div></div>
-            <div class="bo-section"><div class="bo-row"><b>B · 共享参考</b><span>${p.shared.length} 件 · 不增加任务数</span></div>
+            <div class="bo-section" data-bo-input="batch-shared"><div class="bo-row"><b>B · 共享参考</b><span>${p.shared.length} 件 · 不增加任务数</span></div>
             <div class="bo-shared">${p.shared.map(ref=>`<label class="bo-garment">${thumb(ref)}<span>${escape(ref.name)}<select data-role="${escape(ref.id)}" aria-label="${escape(ref.name)}角色">${roleOptions(c.roles?.[ref.id]||'reference')}</select></span><input type="checkbox" data-shared="${escape(ref.id)}" aria-label="启用${escape(ref.name)}" ${!(c.disabled||[]).includes(ref.id)?'checked':''}></label>`).join('')||'<span class="bo-muted">把衣物组或多个单图连接到 B</span>'}</div></div>
             <div class="bo-options">${Object.entries({identity:'人物身份',pose:'姿态',scene:'原背景',frame:'原构图'}).map(([key,label])=>`<label><input type="checkbox" data-preserve="${key}" ${c.preserve?.[key]!==false?'checked':''}>${label}</label>`).join('')}</div>
             <label class="bo-field">共同补充要求<textarea data-instruction placeholder="补充所有任务共同遵守的要求" rows="2">${escape(c.instruction||'')}</textarea></label>
@@ -160,8 +160,20 @@
             for(const [role,label,top] of [['batch-targets','A 目标图片',155],['batch-shared','B 共享参考',310]]){
                 const port=document.createElement('div');port.className='port in bo-role-port';port.dataset.inputRole=role;port.dataset.roleLabel=label;
                 port.style.top=top+'px';port.setAttribute('aria-label','输入端口：'+label);port.title='连接'+label;
+                const caption=document.createElement('span');caption.className='bo-port-label';caption.textContent=label;caption.setAttribute('aria-hidden','true');port.appendChild(caption);
                 port.onmousedown=e=>{if(e.button===0)startLink(e,node.id,'in',role);};el.appendChild(port);
             }
+            requestAnimationFrame(()=>{
+                if(!el.isConnected)return;
+                const bounds=el.getBoundingClientRect(),scale=bounds.width/el.offsetWidth;
+                if(!scale)return;
+                el.querySelectorAll('.bo-role-port').forEach(port=>{
+                    const row=el.querySelector(`[data-bo-input="${port.dataset.inputRole}"] > .bo-row`);
+                    if(!row)return;
+                    const r=row.getBoundingClientRect();port.style.top=((r.top+r.height/2-bounds.top)/scale)+'px';
+                });
+                invalidateCanvasGeometry([node.id]);markClassicConnectionsDirtyForNodes([node.id]);scheduleLinksRender();
+            });
         }
         return el;
     };
@@ -192,5 +204,7 @@
     window.BatchOutfitDemo={isNode,collect,plan,run,retry,openPreview};
     document.addEventListener('DOMContentLoaded',()=>{
         const badge=document.createElement('div');badge.className='bo-lab-banner';badge.textContent='批量节点开发演示 · 独立数据 · 仅模拟任务';document.body.appendChild(badge);
+        // 已缓存的数据可能先于演示脚本完成首帧，安装适配后刷新已挂载的节点。
+        refreshNodes(nodes.filter(n=>isNode(n)||n.batchDemoOwner).map(n=>n.id));
     });
 })();

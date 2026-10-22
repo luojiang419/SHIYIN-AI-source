@@ -19,13 +19,35 @@ const out=path.resolve(__dirname,'../../output/batch-outfit-lab-verification');
  page.on('pageerror',e=>errors.push(e.message));
  page.on('request',r=>{if(/\/api\/(canvas-image-tasks|online-image)/.test(r.url()))external.push(r.url());});
  const check=(name,value)=>{if(!value)throw Error(name);checks.push(name);console.log('PASS '+name);};
+ let earlyLegacy=false;
+ await page.route('**/batch-outfit-lab/demo.js',async route=>{
+  await new Promise(resolve=>setTimeout(resolve,1500));
+  earlyLegacy=await page.locator('.node[data-id="outfit-batch"] .bo-body').count()===0&&await page.locator('.node[data-id="outfit-batch"]').count()===1;
+  await route.continue();
+ });
  const id='verify-'+Date.now();
  await page.goto(origin+'/static/canvas.html?id='+id);
  await page.locator('[data-id="outfit-batch"] .bo-body').waitFor({timeout:30000});
- const node=()=>page.locator('[data-id="outfit-batch"]');
+ const node=()=>page.locator('.node[data-id="outfit-batch"]');
+ check('先渲染旧节点后安装演示仍恢复双输入',earlyLegacy&&await node().locator('.bo-body').count()===1);
+ await page.unroute('**/batch-outfit-lab/demo.js');
  const getPlan=()=>page.evaluate(()=>BatchOutfitDemo.plan(nodes.find(n=>n.id==='outfit-batch')));
  let p=await getPlan();check('真实双输入5项与4/4/4/4/3附件',p.taskCount===5&&p.tasks.map(t=>t.reference_images.length).join(',')==='4,4,4,4,3');
  check('两个真实端口',await node().locator('.bo-role-port').count()===2);
+ for(const scale of [.4,.8,1.2]){
+  await page.evaluate(scale=>{viewport={x:200-1100*scale,y:45-180*scale,scale};applyViewport();},scale);
+  await page.waitForTimeout(80);
+  const ports=await node().evaluate(el=>{
+   const edge=el.getBoundingClientRect().left;
+   return [...el.querySelectorAll('.bo-role-port')].map(port=>{
+    const label=port.querySelector('.bo-port-label').getBoundingClientRect(),hit=port.getBoundingClientRect();
+    const row=el.querySelector(`[data-bo-input="${port.dataset.inputRole}"] > .bo-row`).getBoundingClientRect();
+    const marker=getComputedStyle(port,'::after');
+    return {outside:label.right<edge,separate:label.right<hit.left,aligned:Math.abs((hit.top+hit.bottom-row.top-row.bottom)/2)<1,dot:marker.content==='""'&&marker.width==='14px'&&marker.height==='14px'};
+   });
+  });
+  check('端口标签外置分离且对齐 '+scale,ports.every(p=>p.outside&&p.separate&&p.aligned&&p.dot));
+ }
  await page.evaluate(()=>{viewport={x:-600,y:20,scale:.8};applyViewport();});
  await node().locator('[data-detail="4"]').click();
  check('第5项默认排除鞋靴',await page.locator('[data-task-ref="boots"]').isChecked()===false);

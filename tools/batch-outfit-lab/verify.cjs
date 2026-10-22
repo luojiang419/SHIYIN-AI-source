@@ -36,6 +36,39 @@ const out=path.resolve(__dirname,'../../output/batch-outfit-lab-verification');
  const cardRefs=()=>node().locator('.bo-task-list button').evaluateAll(cards=>cards.map(card=>[...card.querySelectorAll('.bo-task-input img')].map(img=>img.getAttribute('src'))));
  check('列表显示全部输入且顺序与最终请求一致',JSON.stringify(await cardRefs())===JSON.stringify(p.tasks.map(t=>t.reference_images.map(r=>r.url))));
  check('缩略图标明图号与角色',await node().locator('[data-detail="0"] .bo-task-input small').allTextContents().then(items=>items.join('|')==='图1 · 人物|图2 · 上衣|图3 · 裙装 / 下装|图4 · 鞋靴'));
+ const list=()=>node().locator('.bo-task-list');
+ const changeView=async view=>{await node().locator('button[data-task-view="'+view+'"]').click();await page.waitForFunction(()=>document.querySelector('.bo-task-list')?.style.maxHeight);};
+ const rowState=()=>list().evaluate(el=>{
+  const cards=[...el.children],tops=[...new Set(cards.map(c=>c.offsetTop))].sort((a,b)=>a-b);
+  const third=tops[Math.min(2,tops.length-1)];
+  const bottom=Math.max(...cards.filter(c=>c.offsetTop===third).map(c=>c.offsetTop+c.offsetHeight));
+  return {rows:tops.length,height:el.clientHeight,cap:bottom-tops[0],overflow:el.scrollHeight>el.clientHeight+1,widthFits:el.scrollWidth<=el.clientWidth+1};
+ });
+ await page.waitForFunction(()=>document.querySelector('.bo-task-list')?.style.maxHeight);
+ let rows=await rowState();check('列表5项仅显示3行且可滚动',rows.rows===5&&Math.abs(rows.height-rows.cap)<2&&rows.overflow&&rows.widthFits);
+ await page.evaluate(()=>{viewport={x:-700,y:0,scale:.8};applyViewport();const top=document.querySelector('.bo-task-preview').getBoundingClientRect().top;viewport.y+=100-top;applyViewport();});
+ const beforeWheel=await page.evaluate(()=>JSON.stringify(viewport));
+ const listBox=await list().boundingBox();await page.mouse.move(listBox.x+listBox.width/2,listBox.y+listBox.height/2);await page.mouse.wheel(0,600);await page.waitForTimeout(120);
+ check('滚轮仅滚动任务列表不缩放或移动画布',await list().evaluate(el=>el.scrollTop>0)&&await page.evaluate(()=>JSON.stringify(viewport))===beforeWheel);
+ await node().locator('[data-detail="4"]').click();check('滚动后可打开第5项例外',await page.locator('[data-task-ref="boots"]').isChecked()===false);await page.locator('[data-close]').click();
+ await list().evaluate(el=>el.scrollTop=0);
+ await node().locator('.bo-task-preview').screenshot({path:path.join(out,'task-view-list.png')});
+ await changeView('thumbnails');rows=await rowState();
+ check('缩略图5项分两列共3行',rows.rows===3&&!rows.overflow&&rows.widthFits);
+ check('两种视图均显示实际全部附件',JSON.stringify(await cardRefs())===JSON.stringify(p.tasks.map(t=>t.reference_images.map(r=>r.url))));
+ await page.evaluate(()=>{
+  for(let i=6;i<=8;i++){
+   nodes.push({id:'view-extra-'+i,type:'image',url:'/batch-outfit-lab/assets/person-01.png?view='+i,name:'人物'+i,x:3000,y:180+i*260,w:240,h:240});
+   connections.push({id:'view-edge-'+i,from:'view-extra-'+i,to:'outfit-batch',inputRole:'batch-targets'});
+  }
+  refreshNodes(['outfit-batch']);
+ });
+ await page.waitForFunction(()=>document.querySelector('.bo-task-list')?.style.maxHeight);
+ rows=await rowState();check('缩略图8项超过3行时内部滚动',rows.rows===4&&Math.abs(rows.height-rows.cap)<2&&rows.overflow&&rows.widthFits);
+ await page.evaluate(()=>applyTheme('dark'));
+ await node().locator('.bo-task-preview').screenshot({path:path.join(out,'task-view-thumbnails.png')});
+ await page.evaluate(()=>{applyTheme('light');nodes=nodes.filter(n=>!n.id.startsWith('view-extra-'));connections=connections.filter(c=>!c.id.startsWith('view-edge-'));refreshNodes(['outfit-batch']);});
+ await changeView('list');
  check('两个真实端口',await node().locator('.bo-role-port').count()===2);
  for(const scale of [.4,.8,1.2]){
   await page.evaluate(scale=>{viewport={x:200-1100*scale,y:45-180*scale,scale};applyViewport();},scale);
@@ -67,9 +100,12 @@ const out=path.resolve(__dirname,'../../output/batch-outfit-lab-verification');
  await node().locator('[data-role="skirt"]').selectOption('top');
  check('重复角色禁用执行',await node().locator('[data-run]').isDisabled());
  await node().locator('[data-role="skirt"]').selectOption('bottom');
+ await changeView('thumbnails');
  await page.evaluate(async()=>{await saveCanvas();});await page.reload();await page.waitForFunction(()=>typeof canvas!=='undefined'&&canvas&&nodes.some(n=>n.id==='outfit-batch'));
  await page.evaluate(()=>{viewport={x:-600,y:20,scale:.8};applyViewport();render();});await node().locator('.bo-body').waitFor();
  check('刷新恢复逐项例外',(await getPlan()).tasks[4].reference_images.length===3&&(await getPlan()).tasks[4].prompt.includes('白墙'));
+ check('刷新记住任务预览视图',await node().locator('button[data-task-view="thumbnails"]').getAttribute('aria-pressed')==='true');
+ await changeView('list');
  // Use actual mouse drag to detach and reconnect B from the garment group.
  await page.evaluate(()=>{viewport={x:30,y:70,scale:.5};applyViewport();});
  let port=await node().locator('[data-input-role="batch-shared"]').boundingBox();

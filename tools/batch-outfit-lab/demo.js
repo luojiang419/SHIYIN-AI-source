@@ -5,6 +5,7 @@
     const isNode=node=>node?.type==='batchGenerator'&&node.batchMode==='shared-outfit';
     const escape=escapeHtml;
     const polls=new Set();
+    const previewScrolls=new Map();
     let dialog=null,activeDialogNode='',selectedTask=0;
     const labels=planner.ROLE_NAMES;
     const statusText={planned:'待执行',queued:'排队中',running:'处理中',succeeded:'完成 · 模拟',failed:'失败 · 模拟'};
@@ -39,8 +40,21 @@
         }).join('<span class="bo-task-plus" aria-hidden="true">+</span>');
         return `<button type="button" data-detail="${index}" aria-label="查看任务${index+1}：${escape(task.target.name)}，${task.reference_images.length}张输入"><span class="bo-task-head"><span>${escape(task.target.name)}<small>${task.reference_images.length} 张输入${task.framing==='close'?' · 局部近景':''}${task.excluded.length?' · 已排除单品':''}</small></span><span class="bo-task-action">查看 / 例外 →</span></span><span class="bo-task-inputs">${inputs}</span></button>`;
     }
+    function layoutTaskPreview(el,node){
+        const section=el.querySelector('.bo-task-preview'),list=section?.querySelector('.bo-task-list');
+        if(!list)return;
+        const cards=[...list.children],rows=[...new Set(cards.map(card=>card.offsetTop))].sort((a,b)=>a-b);
+        if(rows.length){
+            const lastTop=rows[Math.min(2,rows.length-1)];
+            const bottom=Math.max(...cards.filter(card=>card.offsetTop===lastTop).map(card=>card.offsetTop+card.offsetHeight));
+            list.style.maxHeight=(bottom-rows[0])+'px';
+        }
+        list.scrollTop=previewScrolls.get(node.id+':'+section.dataset.taskView)||0;
+        section.querySelector('.bo-preview-hint').textContent=rows.length>3?'最多显示 3 行 · 向下滚动查看更多':'已显示全部 '+cards.length+' 项';
+    }
     function renderBody(node){
         const p=plan(node),c=config(node),locked=busy(node),wrap=document.createElement('div');
+        const taskView=node.batchTaskView==='thumbnails'?'thumbnails':'list';
         wrap.className='bo-body';
         const selected=p.tasks.filter(t=>t.excluded.length||t.framing==='close').length;
         wrap.innerHTML=`<div class="bo-badge">设计演示 · 无模型费用</div>
@@ -53,7 +67,7 @@
             <label class="bo-field">共同补充要求<textarea data-instruction placeholder="补充所有任务共同遵守的要求" rows="2">${escape(c.instruction||'')}</textarea></label>
             <div class="bo-settings"><label>模型<select data-setting="model" aria-label="模型"><option value="gemini-3-pro-image-preview">gemini-3-pro-image-preview</option></select></label><label>画幅<select data-setting="ratio" aria-label="画幅"><option value="portrait43">3:4</option><option value="source">原图比例</option></select></label><label>分辨率<select data-setting="resolution" aria-label="分辨率"><option value="2k">2K</option><option value="4k">4K</option></select></label></div>
             </fieldset>
-            <div class="bo-section"><div class="bo-row"><b>任务预览 · ${p.taskCount} 项</b><span>${selected} 项有例外</span></div><div class="bo-task-list">${p.tasks.map((t,i)=>taskCard(t,i,c)).join('')}</div></div>
+            <div class="bo-section bo-task-preview" data-task-view="${taskView}"><div class="bo-row"><b>任务预览 · ${p.taskCount} 项</b><div class="bo-view-switch" role="group" aria-label="任务预览视图">${[['list','列表'],['thumbnails','缩略图']].map(([view,label])=>`<button type="button" data-task-view="${view}" aria-pressed="${taskView===view}">${label}</button>`).join('')}</div></div><div class="bo-row"><span>${selected} 项有例外</span><span class="bo-preview-hint">最多显示 3 行</span></div><div class="bo-task-list" role="region" aria-label="任务预览列表" tabindex="0">${p.tasks.map((t,i)=>taskCard(t,i,c)).join('')}</div></div>
             ${p.errors.length?`<div class="bo-error" role="alert">${p.errors.map(escape).join('<br>')}</div>`:''}
             <div class="bo-row bo-total"><b>${p.taskCount} 张目标 × 1 套 = ${p.taskCount} 项</b><button type="button" data-preview>查看最终请求</button></div>
             <label class="bo-small"><input type="checkbox" data-failure ${c.simulateFailure?'checked':''} ${locked?'disabled':''}>模拟第3项失败，验证单项重试</label>
@@ -61,6 +75,9 @@
             <div class="bo-small" aria-live="polite">${runSummary(node)}</div>
             ${node.batchDemoRun?.tasks?.some(t=>t.status==='failed')?`<button type="button" data-retry ${locked?'disabled':''}>仅重试失败项 · 成功项不重复执行</button>`:''}`;
         for(const key of ['ratio','resolution'])wrap.querySelector(`[data-setting="${key}"]`).value=node[key]||({ratio:'portrait43',resolution:'2k'})[key];
+        const taskList=wrap.querySelector('.bo-task-list');
+        taskList.addEventListener('wheel',e=>e.stopPropagation(),{passive:true});
+        taskList.addEventListener('scroll',()=>previewScrolls.set(node.id+':'+taskView,taskList.scrollTop),{passive:true});
         wrap.addEventListener('mousedown',e=>e.stopPropagation());wrap.addEventListener('click',e=>e.stopPropagation());
         wrap.addEventListener('change',e=>{
             const el=e.target;
@@ -73,6 +90,7 @@
         });
         wrap.addEventListener('click',e=>{
             const b=e.target.closest('button');if(!b)return;
+            if(b.hasAttribute('data-task-view')){node.batchTaskView=b.dataset.taskView;refreshNodes([node.id]);scheduleSave();}
             if(b.hasAttribute('data-detail'))openPreview(node,Number(b.dataset.detail));
             if(b.hasAttribute('data-preview'))openPreview(node,0);
             if(b.hasAttribute('data-run'))void run(node);
@@ -172,6 +190,7 @@
             }
             requestAnimationFrame(()=>{
                 if(!el.isConnected)return;
+                layoutTaskPreview(el,node);
                 const bounds=el.getBoundingClientRect(),scale=bounds.width/el.offsetWidth;
                 if(!scale)return;
                 el.querySelectorAll('.bo-role-port').forEach(port=>{

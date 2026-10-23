@@ -71,6 +71,27 @@
             .trim() || 'download.bin';
     }
 
+    function responseFilename(response, name, url=''){
+        const disposition = response?.headers?.get('content-disposition') || '';
+        const encoded = disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+        const plain = disposition.match(/filename\s*=\s*(?:"([^"]+)"|([^;]+))/i);
+        let filename = '';
+        try { filename = encoded ? decodeURIComponent(encoded[1].trim()) : ''; } catch(error) {}
+        filename = safeName(filename || plain?.[1] || plain?.[2] || name, url);
+        const mime = String(response?.headers?.get('content-type') || response?.type || '').split(';')[0].trim().toLowerCase();
+        const extension = {'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif',
+            'image/bmp':'bmp','image/avif':'avif','image/tiff':'tiff','image/svg+xml':'svg',
+            'video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov','video/x-msvideo':'avi',
+            'audio/mpeg':'mp3','audio/wav':'wav','audio/x-wav':'wav','audio/mp4':'m4a',
+            'audio/aac':'aac','audio/ogg':'ogg','audio/flac':'flac','audio/x-flac':'flac',
+            'application/zip':'zip','application/x-zip-compressed':'zip','application/pdf':'pdf',
+            'application/json':'json','text/plain':'txt','text/csv':'csv'}[mime];
+        const sourceExtension = filenameFromUrl(url, '').match(/\.([a-z0-9]{1,10})$/i)?.[1];
+        const suffix = extension || (!encoded && !plain ? sourceExtension : '');
+        if(suffix) filename = filename.replace(/\.[^.]+$/, '') + '.' + suffix;
+        return safeName(filename);
+    }
+
     function showToast(message, error=false){
         let element = document.getElementById('shiyinQuickSaveToast');
         if(!element){
@@ -180,13 +201,15 @@
         const used = new Set();
         let count = 0;
         for(const item of list){
-            const name = await uniqueDirectoryName(directory, item.name, used);
             let content = item?.blob instanceof Blob ? item.blob : null;
+            let filename = responseFilename(content, item.name, item.url);
             if(!content){
                 const response = await fetch(downloadResourceUrl(item));
-                if(!response.ok) throw new Error(`下载 ${name} 失败（HTTP ${response.status}）`);
+                if(!response.ok) throw new Error(`下载 ${item.name} 失败（HTTP ${response.status}）`);
+                filename = responseFilename(response, item.name, item.url);
                 content = await response.blob();
             }
+            const name = await uniqueDirectoryName(directory, filename, used);
             const handle = await directory.getFileHandle(name, {create:true});
             const writable = await handle.createWritable();
             try {
@@ -328,5 +351,6 @@
         refresh:loadSettings,
         save:saveItem,
         saveAll,
+        responseFilename,
     };
 })();

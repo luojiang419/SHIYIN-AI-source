@@ -214,23 +214,90 @@ fn suggested_download_name(url: &tauri::Url, destination: &Path) -> String {
     let trimmed = sanitized
         .trim()
         .trim_end_matches(|character| character == '.' || character == ' ');
-    if trimmed.is_empty() {
+    let name = if trimmed.is_empty() {
         "SHIYIN-download".to_string()
     } else {
         trimmed.to_string()
+    };
+    // WebView 的目标名称来自响应头，优先采用服务端确认的格式。
+    let extension = destination
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_string)
+        .or_else(|| {
+            url.query_pairs().find_map(|(key, value)| {
+                if key != "url" {
+                    return None;
+                }
+                let path = value.split(['?', '#']).next().unwrap_or("");
+                Path::new(path)
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .map(str::to_string)
+            })
+        });
+    if let Some(extension) = extension {
+        let mut corrected = PathBuf::from(name);
+        corrected.set_extension(extension);
+        corrected.to_string_lossy().into_owned()
+    } else {
+        name
     }
+}
+
+fn download_format(filename: &str) -> Option<(String, String)> {
+    let extension = Path::new(filename)
+        .extension()?
+        .to_str()?
+        .to_ascii_lowercase();
+    if extension.is_empty() || !extension.chars().all(|value| value.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let label = format!("{} 文件 (*.{})", extension.to_ascii_uppercase(), extension);
+    Some((label, extension))
+}
+
+fn download_destination(mut path: PathBuf, filename: &str) -> PathBuf {
+    if let Some((_, extension)) = download_format(filename) {
+        if !path
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|value| value.eq_ignore_ascii_case(&extension))
+        {
+            path.set_extension(extension);
+        }
+    }
+    path
+}
+
+fn download_save_dialog(filename: &str) -> FileDialog {
+    let mut dialog = FileDialog::new()
+        .set_title("保存作品")
+        .set_file_name(filename);
+    if let Some((label, extension)) = download_format(filename) {
+        dialog = dialog.add_filter(&label, &[&extension]);
+    }
+    dialog
 }
 
 fn native_download_handler(webview: tauri::Webview, event: DownloadEvent<'_>) -> bool {
     match event {
         DownloadEvent::Requested { url, destination } => {
             let suggested_name = suggested_download_name(&url, destination);
-            if let Some(path) = FileDialog::new()
-                .set_title("保存作品")
-                .set_file_name(&suggested_name)
-                .save_file()
-            {
-                *destination = path;
+            if let Some(path) = download_save_dialog(&suggested_name).save_file() {
+                let corrected = download_destination(path.clone(), &suggested_name);
+                if corrected != path && corrected.exists() {
+                    let answer = MessageDialog::new()
+                        .set_title("确认替换文件")
+                        .set_description(format!("{} 已存在，是否替换？", corrected.display()))
+                        .set_level(MessageLevel::Warning)
+                        .set_buttons(MessageButtons::YesNo)
+                        .show();
+                    if answer != MessageDialogResult::Yes {
+                        return false;
+                    }
+                }
+                *destination = corrected;
                 true
             } else {
                 false
@@ -1020,13 +1087,13 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        fullscreen_shortcut, is_legacy_webview_version_dir, launch_port, port_available,
-        prune_legacy_webview_profiles, should_toggle_fullscreen, suggested_download_name,
-        write_download_file,
+        download_destination, download_format, download_save_dialog, fullscreen_shortcut,
+        is_legacy_webview_version_dir, launch_port, port_available, prune_legacy_webview_profiles,
+        should_toggle_fullscreen, suggested_download_name, write_download_file,
     };
     use std::fs;
     use std::net::TcpListener;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use tauri_plugin_global_shortcut::{Code, Shortcut, ShortcutState};
 
     #[cfg(target_os = "windows")]
@@ -1106,6 +1173,61 @@ mod tests {
             suggested_download_name(&url, destination),
             "local-work.webp"
         );
+    }
+
+    #[test]
+    fn download_name_keeps_response_format_and_recovers_nested_source_extension() {
+        for (query, destination, expected) in [
+            (
+                "name=SHIYIN-000001-20261023",
+                "result.png",
+                "SHIYIN-000001-20261023.png",
+            ),
+            ("name=movie.png", "result.mp4", "movie.mp4"),
+            ("name=picture.png", "actual.webp", "picture.webp"),
+            (
+                "url=%2Fassets%2Fa.wav&name=sound",
+                "download-output",
+                "sound.wav",
+            ),
+        ] {
+            let url = format!("http://localhost/api/download-output?{query}")
+                .parse()
+                .unwrap();
+            assert_eq!(
+                suggested_download_name(&url, Path::new(destination)),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn download_filters_and_destinations_match_the_original_format() {
+        for extension in [
+            "png", "jpg", "webp", "gif", "mp4", "mov", "mp3", "wav", "zip", "pdf", "json",
+        ] {
+            let filename = format!("work.{extension}");
+            let (label, filter) = download_format(&filename).unwrap();
+            assert_eq!(filter, extension);
+            assert!(label.contains(&format!("*.{extension}")));
+            assert_eq!(
+                download_destination(PathBuf::from("renamed"), &filename),
+                PathBuf::from(format!("renamed.{extension}"))
+            );
+            assert_eq!(
+                download_destination(PathBuf::from("renamed.wrong"), &filename),
+                PathBuf::from(format!("renamed.{extension}"))
+            );
+        }
+        assert!(download_format("work").is_none());
+    }
+
+    #[test]
+    #[ignore = "人工检查原生保存窗口，取消对话框结束；不写入文件"]
+    fn download_dialog_preview() {
+        let filename = std::env::var("SHIYIN_DOWNLOAD_PREVIEW_NAME")
+            .unwrap_or_else(|_| "SHIYIN-000001-20261023.png".to_string());
+        let _ = download_save_dialog(&filename).save_file();
     }
 
     #[test]

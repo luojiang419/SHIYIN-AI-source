@@ -334,7 +334,8 @@
             const response = await fetch(url);
             if (!response.ok) throw new Error(`下载 ${name} 失败（HTTP ${response.status}）`);
             const bytes = Array.from(new Uint8Array(await response.arrayBuffer()));
-            await invoke('write_download_file', {directory, filename: name, data: bytes});
+            const filename = window.ShiyinQuickSave.responseFilename(response, name, url);
+            await invoke('write_download_file', {directory, filename, data: bytes});
             count += 1;
         }
         return {cancelled: false, count};

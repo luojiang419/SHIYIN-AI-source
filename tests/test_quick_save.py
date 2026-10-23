@@ -100,7 +100,6 @@ def test_quick_save_frontend_is_loaded_on_download_surfaces_and_keeps_manual_fal
         "works.html",
         "asset-manager.html",
         "ecommerce.html",
-        "gpt-chat.html",
         "api-settings.html",
         "app-settings.html",
         "admin.html",

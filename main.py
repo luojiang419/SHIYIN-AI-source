@@ -133,7 +133,7 @@ from canvas_core.database import RevisionConflict
 from canvas_core.events import entity_changed
 from canvas_core.app_config import read_app_config, update_app_settings
 from canvas_core.generated_output import export_generated_files
-from canvas_core.quick_save import safe_download_name, save_stream
+from canvas_core.quick_save import download_filename, response_source_name, safe_download_name, save_stream
 from canvas_core.image_upload import normalize_image_orientation
 from canvas_core.video_prompt_quality import compact_h3_prompt, parse_h3_prompt
 from canvas_core.video_prompt_registry import PROFILES as VIDEO_PROMPT_PROFILES, registered_profile, load_registered_skill
@@ -3828,6 +3828,17 @@ async def quick_save_download(
 
     try:
         if file is not None:
+            detected_extension = ""
+            # 临时上传可能没有真实路径；Pillow 只读取文件头，随后还原流位置。
+            position = file.file.tell()
+            try:
+                with Image.open(file.file) as image:
+                    detected_extension = canonical_media_extension("." + str(image.format).lower(), "")
+            except (OSError, ValueError):
+                pass
+            finally:
+                file.file.seek(position)
+            filename = download_filename(filename, file.filename or "", file.content_type or "", detected_extension)
             def write_upload(target):
                 while True:
                     chunk = file.file.read(256 * 1024)
@@ -3845,6 +3856,8 @@ async def quick_save_download(
             if not local_path:
                 local_path = local_media_file_by_basename(filename_from_media_url(source, ""))
             if local_path and os.path.isfile(local_path):
+                image_info = file_image_info(local_path)
+                filename = download_filename(filename, os.path.basename(local_path), detected_extension=image_info[0] if image_info else "")
                 def write_local(target):
                     with open(local_path, "rb") as source_file:
                         shutil.copyfileobj(source_file, target, length=256 * 1024)
@@ -3862,6 +3875,7 @@ async def quick_save_download(
                     raise ValueError("无效的下载地址")
 
                 def write_remote(target):
+                    nonlocal filename
                     headers = {"User-Agent": "SHIYIN-AI/1.0"}
                     if urllib.parse.urlsplit(remote_url).netloc == request.url.netloc:
                         cookie = request.headers.get("cookie")
@@ -3869,11 +3883,14 @@ async def quick_save_download(
                             headers["Cookie"] = cookie
                     with requests.get(remote_url, stream=True, timeout=(10, 120), headers=headers) as response:
                         response.raise_for_status()
+                        remote_name = response_source_name(response.headers.get("content-disposition", ""), filename_from_media_url(remote_url))
+                        filename = download_filename(filename, remote_name, response.headers.get("content-type", ""))
                         for chunk in response.iter_content(chunk_size=256 * 1024):
                             if chunk:
                                 target.write(chunk)
 
-                destination = await asyncio.to_thread(save_stream, directory, filename, write_remote)
+                # 先读取响应头，再确定最终名称；save_stream 在 writer 完成后调用命名回调。
+                destination = await asyncio.to_thread(save_stream, directory, lambda: filename, write_remote)
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"下载文件失败：{exc}") from exc
     except (OSError, ValueError) as exc:
@@ -14413,10 +14430,8 @@ def download_output(request: Request, url: str, name: str = "", inline: bool = F
     if not path and internal_media_request_path(url):
         path = work_local_file_path({"url": url})
     if path:
-        filename = sanitize_export_filename(os.path.basename(name) if name else os.path.basename(path), os.path.basename(path))
         image_info = file_image_info(path)
-        if image_info:
-            filename = os.path.splitext(filename)[0] + image_info[0]
+        filename = download_filename(name, os.path.basename(path), detected_extension=image_info[0] if image_info else "")
         return FileResponse(path, media_type=content_type_for_path(path), filename=None if inline else filename)
     if internal_media_request_path(url):
         raise HTTPException(status_code=404, detail="媒体文件不存在")
@@ -14440,11 +14455,8 @@ def download_output(request: Request, url: str, name: str = "", inline: bool = F
     if content_type.split(";", 1)[0].strip().lower() in {"text/html", "application/xhtml+xml", "application/json"}:
         upstream.close()
         raise HTTPException(status_code=415, detail="资源地址返回了网页或接口错误，无法作为媒体打开")
-    fallback = filename_from_media_url(url, "download.bin")
-    filename = sanitize_export_filename(os.path.basename(name) if name else fallback, fallback)
-    if content_type.lower().startswith("image/"):
-        extension = mimetypes.guess_extension(content_type.split(";", 1)[0].strip()) or ""
-        filename = os.path.splitext(filename)[0] + canonical_media_extension(extension)
+    fallback = response_source_name(upstream.headers.get("content-disposition", ""), filename_from_media_url(url, "download.bin"))
+    filename = download_filename(name, fallback, content_type)
     disposition = "inline" if inline else "attachment"
     headers = {"Content-Disposition": f"{disposition}; filename*=UTF-8''{urllib.parse.quote(filename)}"}
     content_length = upstream.headers.get("content-length")

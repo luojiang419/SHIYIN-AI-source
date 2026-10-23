@@ -1296,8 +1296,19 @@
         const items = works.map((work,index) => ({url:work.url, name:work.name || `batch-outfit-${index + 1}.png`}));
         if(!items.length) return;
         try {
-            if(items.length === 1) await global.ShiyinQuickSave?.save?.(items[0]);
-            else await global.ShiyinQuickSave?.saveAll?.(items);
+            const result = items.length === 1
+                ? await global.ShiyinQuickSave?.save?.(items[0])
+                : await global.ShiyinQuickSave?.saveAll?.(items);
+            if(result?.handled || result?.cancelled) return;
+            for(const item of items){
+                const link = document.createElement('a');
+                link.href = `/api/download-output?url=${encodeURIComponent(item.url)}&name=${encodeURIComponent(item.name)}`;
+                link.download = item.name;
+                link.dataset.quickSaveBypass = '1';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+            }
         } catch(error) {
             showToast(`下载失败：${error.message}`, true);
         }

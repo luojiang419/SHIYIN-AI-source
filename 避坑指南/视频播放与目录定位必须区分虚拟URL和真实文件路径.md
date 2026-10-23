@@ -53,4 +53,14 @@
 
 Windows Explorer 会对 `subprocess.Popen` 的参数列表再次进行命令行解析。将 `/select,"C:\\Program Files\\..."` 作为带内层引号的列表参数传入时，Explorer 可能静默解析失败并打开默认“文档”目录。
 
-目录定位必须在已解析出真实磁盘文件后，传入完整命令行字符串 `"explorer.exe" /select,"C:\\真实路径\\文件"`，并通过 Shell.Application 实测最终 Explorer 的 `LocationURL`；不能只断言 API 返回路径。
+完整命令行字符串 `"explorer.exe" /select,"C:\\真实路径\\文件"` 可作为兼容回退，但不能只断言 API 返回路径。
+
+## 追加经验（2026-10-23 批量换款归档）
+
+表现：定位接口返回正确文件、Explorer 地址栏也已进入款号目录，但预览区仍显示“选择要预览的文件”，文件并未选中。只检查目录窗口标题不足以验收。
+
+解决：优先调用 `CoInitialize`、`ILCreateFromPathW` 与 `SHOpenFolderAndSelectItems(item, 0, None, 0)`，以完整文件 PIDL 打开父目录并选中；在 finally 中释放 PIDL，成功初始化 COM 时配对 `CoUninitialize`。失败再使用命令行回退。参考 [Microsoft Shell 接口文档](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenfolderandselectitems)。
+
+批量换款必须从该历史记录的 `batch_outfit_archive` 按 `source_url` 精确选择文件，不能优先定位生成缓存或按 basename 猜测。兼容旧款号目录和新的“批量换款-款号”目录；设置根目录变化后仍读取记录中的实际绝对路径。归档缺失才回退生成文件。
+
+验证：原生命令实测后，资源管理器地址栏为“批量换款-验证款001”，状态栏明确显示“选中 1 个项目 3.78 KB”，预览区从无选择变为图片预览。专项测试覆盖新旧目录、乱序归档、缺失回退及原生接口资源释放。

@@ -371,6 +371,7 @@ class WorksBackendTests(unittest.TestCase):
             with (
                 patch.object(self.main, "all_generated_works", return_value=[work]),
                 patch.object(self.main, "output_file_from_url", return_value=str(image)),
+                patch.object(self.main, "select_file_in_windows_explorer", side_effect=OSError("fallback")),
                 patch.object(self.main.subprocess, "Popen") as popen,
             ):
                 result = asyncio.run(self.main.reveal_generated_work("work-a"))

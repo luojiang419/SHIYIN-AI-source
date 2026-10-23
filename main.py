@@ -3616,7 +3616,8 @@ def default_generated_output_directory() -> str:
 
 
 def default_batch_outfit_output_directory() -> str:
-    return str((DATA_LAYOUT.exports / "batch-outfit").resolve())
+    config = read_app_config(APP_PATHS.data_root)
+    return str(config.get("generated_output_dir") or default_generated_output_directory())
 
 
 def app_settings_response(config: Dict[str, Any]) -> Dict[str, Any]:
@@ -5685,7 +5686,7 @@ def batch_outfit_output_root() -> Path:
 def archive_batch_outfit_images(record: Dict[str, Any], context: Dict[str, Any]) -> List[Dict[str, Any]]:
     style_name = validate_batch_outfit_style_name(context.get("style_name") or "")
     root = batch_outfit_output_root()
-    destination_dir = (root / style_name).resolve()
+    destination_dir = (root / f"批量换款-{style_name}").resolve()
     try:
         destination_dir.relative_to(root)
     except ValueError as exc:
@@ -5718,6 +5719,11 @@ def archive_batch_outfit_images(record: Dict[str, Any], context: Dict[str, Any])
 
 def save_generated_images_to_user_directory(record: Dict[str, Any]) -> None:
     if record.get("saved_images"):
+        return
+    archives = record.get("batch_outfit_archive")
+    if record.get("batch_outfit") and isinstance(archives, list) and archives:
+        record["saved_images"] = [dict(item) for item in archives]
+        record["generated_output_directory"] = str(record.get("batch_outfit_output_directory") or batch_outfit_output_root())
         return
     urls = record.get("images") if isinstance(record.get("images"), list) else []
     source_paths = []
@@ -29967,11 +29973,50 @@ def work_local_file_modified_at(work: Dict[str, Any]) -> float:
         return 0.0
 
 
+def select_file_in_windows_explorer(file_path: str) -> None:
+    """通过 Shell PIDL 定位文件，避免 Explorer 命令行只打开目录却未选中。"""
+    import ctypes
+
+    shell = ctypes.WinDLL("shell32", use_last_error=True)
+    ole = ctypes.WinDLL("ole32", use_last_error=True)
+    ole.CoInitialize.argtypes = [ctypes.c_void_p]
+    ole.CoInitialize.restype = ctypes.c_long
+    ole.CoUninitialize.argtypes = []
+    ole.CoUninitialize.restype = None
+    shell.ILCreateFromPathW.argtypes = [ctypes.c_wchar_p]
+    shell.ILCreateFromPathW.restype = ctypes.c_void_p
+    shell.ILFree.argtypes = [ctypes.c_void_p]
+    shell.ILFree.restype = None
+    shell.SHOpenFolderAndSelectItems.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint]
+    shell.SHOpenFolderAndSelectItems.restype = ctypes.c_long
+    initialized = ole.CoInitialize(None)
+    if initialized < 0 and (initialized & 0xFFFFFFFF) != 0x80010106:
+        raise OSError(f"初始化文件定位失败：0x{initialized & 0xFFFFFFFF:08X}")
+    try:
+        item = shell.ILCreateFromPathW(file_path)
+        if not item:
+            raise OSError("无法解析本地文件路径")
+        try:
+            result = shell.SHOpenFolderAndSelectItems(item, 0, None, 0)
+            if result < 0:
+                raise OSError(f"选中文件失败：0x{result & 0xFFFFFFFF:08X}")
+        finally:
+            shell.ILFree(item)
+    finally:
+        if initialized >= 0:
+            ole.CoUninitialize()
+
+
 def reveal_file_in_folder(path: str) -> None:
     file_path = os.path.abspath(path)
     if not os.path.isfile(file_path):
         raise FileNotFoundError(file_path)
     if os.name == "nt":
+        try:
+            select_file_in_windows_explorer(file_path)
+            return
+        except OSError:
+            pass
         explorer = shutil.which("explorer.exe") or "explorer.exe"
         try:
             # Explorer 自己会再次解析命令行。若把 /select 和带空格的路径
@@ -29997,11 +30042,38 @@ def reveal_file_in_folder(path: str) -> None:
 
 def reveal_work_file(work: Dict[str, Any]) -> str:
     """解析作品/画布资产的真实本地文件并交给系统文件管理器。"""
-    path = work_local_file_path(work)
+    path = batch_outfit_work_archive_path(work) or work_local_file_path(work)
     if not path:
         raise FileNotFoundError(str(work.get("url") or work.get("id") or ""))
     reveal_file_in_folder(path)
     return path
+
+
+def batch_outfit_work_archive_path(work: Dict[str, Any]) -> str:
+    """按历史记录精确定位款号归档，兼容旧款号目录和根目录设置变化。"""
+    history_id = str(work.get("history_id") or "")
+    if not history_id:
+        return ""
+    with DATABASE.connect() as connection:
+        row = connection.execute("SELECT payload_json FROM generation_history WHERE id=?", (history_id,)).fetchone()
+    if not row:
+        return ""
+    record = json.loads(row["payload_json"])
+    context = record.get("batch_outfit")
+    if not isinstance(context, dict):
+        return ""
+    try:
+        style_name = validate_batch_outfit_style_name(context.get("style_name") or "")
+    except ValueError:
+        return ""
+    source_url = str(work.get("url") or "")
+    for archive in record.get("batch_outfit_archive") or []:
+        if not isinstance(archive, dict) or archive.get("source_url") != source_url:
+            continue
+        path = Path(str(archive.get("path") or "")).expanduser()
+        if path.is_absolute() and path.parent.name in {style_name, f"批量换款-{style_name}"} and path.is_file():
+            return str(path.resolve())
+    return ""
 
 
 def history_reference_images(record: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -30588,7 +30660,7 @@ def _delete_selected_work_files(works: List[Dict[str, Any]]) -> Dict[str, Any]:
                 continue
             try:
                 resolved_archive = archive_path.resolve()
-                if resolved_archive.parent.name != style_name:
+                if resolved_archive.parent.name not in {style_name, f"批量换款-{style_name}"}:
                     continue
                 resolved_archive.unlink()
                 deleted_batch_archives += 1

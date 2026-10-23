@@ -107,7 +107,7 @@ def test_batch_page_reuses_pose_replicate_runtime_and_shared_prompts():
     assert "batch-outfit-depth" in BATCH_JS
     assert "/api/canvas/pose-replicate-tasks" in BATCH_JS
     assert "PoseReplicateSettings.sharedPromptPolicy" in BATCH_JS
-    assert "user_instruction:''" in BATCH_JS
+    assert "user_instruction:group.instruction || ''" in BATCH_JS
     assert "pose_replicate_prompt_templates_v1" in POSE_SETTINGS_JS
     assert "BroadcastChannel(SHARED_CHANNEL_NAME)" in POSE_SETTINGS_JS
     assert "pose-replicate-templates-changed" in POSE_SETTINGS_JS
@@ -201,9 +201,70 @@ def test_batch_outfit_images_archive_under_style_folder_idempotently():
             second = main.archive_batch_outfit_images(record, context)
         assert first == second
         archived = Path(first[0]["path"])
-        assert archived.parent == output / "SS26-001"
+        assert archived.parent == output / "批量换款-SS26-001"
         assert archived.read_bytes() == b"image-data"
-        assert first[0]["relative_path"].startswith("SS26-001/")
+        assert first[0]["relative_path"].startswith("批量换款-SS26-001/")
+
+
+def test_batch_default_root_follows_generated_output_directory():
+    with patch.object(main, "read_app_config", return_value={"generated_output_dir": "D:/images"}):
+        assert main.batch_outfit_output_root() == Path("D:/images").resolve()
+    with patch.object(main, "read_app_config", return_value={}):
+        assert main.batch_outfit_output_root() == Path(main.default_generated_output_directory()).resolve()
+
+
+def test_batch_archive_does_not_duplicate_files_into_general_output():
+    record = {"batch_outfit": {"style_name": "001"}, "batch_outfit_archive": [{"path": "D:/images/批量换款-001/result.png"}], "batch_outfit_output_directory": "D:/images"}
+    with patch.object(main, "export_generated_files") as export:
+        main.save_generated_images_to_user_directory(record)
+    export.assert_not_called()
+    assert record["saved_images"] == record["batch_outfit_archive"]
+
+
+@pytest.mark.parametrize("result", [0, -1])
+def test_native_explorer_selection_releases_shell_and_com_resources(result):
+    import ctypes
+    from unittest.mock import Mock
+
+    shell, ole = Mock(), Mock()
+    ole.CoInitialize.return_value = 0
+    shell.ILCreateFromPathW.return_value = 123
+    shell.SHOpenFolderAndSelectItems.return_value = result
+    with patch.object(ctypes, "WinDLL", side_effect=[shell, ole]):
+        if result < 0:
+            with pytest.raises(OSError):
+                main.select_file_in_windows_explorer("D:/images/批量换款-001/image.png")
+        else:
+            main.select_file_in_windows_explorer("D:/images/批量换款-001/image.png")
+    shell.SHOpenFolderAndSelectItems.assert_called_once_with(123, 0, None, 0)
+    shell.ILFree.assert_called_once_with(123)
+    ole.CoUninitialize.assert_called_once()
+
+
+@pytest.mark.parametrize("folder", ["批量换款-SS26-001", "SS26-001"])
+def test_batch_work_reveals_exact_archive_after_settings_change(folder):
+    from canvas_core.database import CanvasDatabase
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        database = CanvasDatabase(root / "test.sqlite3")
+        database.initialize()
+        archive_dir = root / folder
+        archive_dir.mkdir()
+        first, second = archive_dir / "first.png", archive_dir / "second.png"
+        first.write_bytes(b"first")
+        second.write_bytes(b"second")
+        record = {"id": "batch-history", "images": ["/output/first.png", "/output/second.png"], "batch_outfit": {"style_name": "SS26-001"}, "batch_outfit_archive": [
+            {"source_url": "/output/second.png", "path": str(second)},
+            {"source_url": "/output/first.png", "path": str(first)},
+        ]}
+        database.prepend_history(record)
+        work = {"history_id": "batch-history", "url": "/output/first.png", "output_index": 0}
+        with patch.object(main, "DATABASE", database), patch.object(main, "reveal_file_in_folder") as reveal, patch.object(main, "work_local_file_path", return_value="cache.png"):
+            assert main.reveal_work_file(work) == str(first.resolve())
+            reveal.assert_called_once_with(str(first.resolve()))
+            first.unlink()
+            assert main.reveal_work_file(work) == "cache.png"
 
 
 def test_pose_replicate_batch_context_reaches_shared_generation_pipeline():

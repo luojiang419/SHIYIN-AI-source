@@ -234,6 +234,7 @@ def compile_pose_replicate_prompt(
     output_aspect_ratio: str = "16:9",
     user_instruction: str = "",
     normalized_instruction: Mapping[str, Any] | None = None,
+    use_original_instruction: bool = False,
     composition_contract: Mapping[str, Any] | None = None,
     custom_template: str | None = None,
 ) -> PoseReplicatePrompt:
@@ -296,9 +297,10 @@ def compile_pose_replicate_prompt(
         )
     normalized = None
     if original:
-        if normalized_instruction is None:
+        if normalized_instruction is None and not use_original_instruction:
             raise PoseReplicatePromptError("有用户补充要求时必须先完成 AI 助手规范化")
-        normalized = normalize_instruction_payload(normalized_instruction, has_scene=has_scene)
+        if normalized_instruction is not None:
+            normalized = normalize_instruction_payload(normalized_instruction, has_scene=has_scene)
     elif normalized_instruction:
         raise PoseReplicatePromptError("没有用户补充要求时不得注入 AI 助手增量")
 
@@ -308,6 +310,8 @@ def compile_pose_replicate_prompt(
     except KeyError as error:
         raise PoseReplicatePromptError("一键复刻内置模板缺失") from error
     instruction = str((normalized or {}).get("normalized_instruction") or "")
+    if original and use_original_instruction and normalized is None:
+        instruction = str(user_instruction).strip()
     prompt = template.replace("{{output_aspect_ratio}}", output_ratio).replace(
         "{{user_instruction}}", instruction
     )
@@ -318,11 +322,11 @@ def compile_pose_replicate_prompt(
         scenario_id=scenario,
         control_mode=mode,
         output_aspect_ratio=output_ratio,
-        prompt_source="assistant-merged" if normalized else "fixed-template",
+        prompt_source="assistant-merged" if normalized else "original-merged" if original else "fixed-template",
         reference_order=order,
         composition_contract=normalized_composition,
         user_instruction_original=original,
-        normalized_instruction=instruction,
+        normalized_instruction=instruction if normalized else "",
     )
 
 

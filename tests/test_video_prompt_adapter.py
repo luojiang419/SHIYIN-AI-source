@@ -152,9 +152,9 @@ def test_invalid_conversion_retries_then_submits_best_effort(service, monkeypatc
     submitted = upstream.await_args.args[0]
     assert service.await_count == 3
     assert upstream.await_count == 1
-    assert submitted.prompt
+    assert submitted.prompt == H3
     assert len(submitted.prompt) <= main.video_prompt_limit('kling-cli', '')
-    assert result['request']['prompt_adaptation']['status'] == 'adapted_with_warnings'
+    assert result['request']['prompt_adaptation']['status'] == 'fallback'
     assert result['request']['prompt_adaptation']['validation_warning']
 
 
@@ -172,8 +172,8 @@ def test_invalid_h3_structure_retries_then_submits_best_effort(service, monkeypa
 
     submitted = upstream.await_args.args[0]
     assert service.await_count == 3
-    assert submitted.prompt == invalid_h3
-    assert result['request']['prompt_adaptation']['status'] == 'adapted_with_warnings'
+    assert submitted.prompt == payload.prompt
+    assert result['request']['prompt_adaptation']['status'] == 'fallback'
     assert '缺少必需字段' in result['request']['prompt_adaptation']['validation_warning']
 
 
@@ -196,21 +196,25 @@ def test_literal_differences_do_not_block_video_submission(service, monkeypatch,
     assert payload.prompt == original
 
 
-def test_service_failure_never_calls_video_upstream(service, monkeypatch):
-    service.side_effect = TimeoutError()
-    upstream = AsyncMock()
+@pytest.mark.parametrize('failure', [TimeoutError(), HTTPException(401, 'invalid key'), ConnectionError()])
+def test_service_failure_submits_original_to_video_upstream(service, monkeypatch, failure):
+    service.side_effect = failure
+    upstream = AsyncMock(return_value={'videos': ['/output/original.mp4']})
     monkeypatch.setattr(main, 'generate_canvas_video', upstream)
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(main.canvas_video(main.CanvasVideoRequest(prompt=H3, provider_id='jimeng')))
-    assert error.value.status_code == 502
-    upstream.assert_not_awaited()
+    result = asyncio.run(main.canvas_video(main.CanvasVideoRequest(prompt=H3, provider_id='jimeng')))
+    assert upstream.await_args.args[0].prompt == H3
+    assert result['request']['prompt_adaptation']['status'] == 'fallback'
+    upstream.assert_awaited_once()
 
 
-def test_missing_optimizer_fails_before_video(monkeypatch, service):
+def test_missing_optimizer_submits_original_to_video(monkeypatch, service):
     monkeypatch.setattr(main, 'configured_image_prompt_optimizer_route', lambda *args: None)
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(main.canvas_video(main.CanvasVideoRequest(prompt=H3, provider_id='jimeng')))
-    assert 'AI 助手' in error.value.detail
+    upstream = AsyncMock(return_value={'videos': ['/output/original.mp4']})
+    monkeypatch.setattr(main, 'generate_canvas_video', upstream)
+    result = asyncio.run(main.canvas_video(main.CanvasVideoRequest(prompt=H3, provider_id='jimeng')))
+    assert upstream.await_args.args[0].prompt == H3
+    assert result['request']['prompt_adaptation']['status'] == 'fallback'
+    upstream.assert_awaited_once()
     service.assert_not_awaited()
 
 
@@ -410,10 +414,65 @@ def test_persistent_adaptation_validation_failure_still_submits_video(service, t
     submitted = upstream.await_args.args[0]
     assert result['status'] == 'running'
     assert result['upstream_task_id'] == 'upstream-best-effort'
-    assert result['request']['prompt_adaptation']['status'] == 'adapted_with_warnings'
+    assert result['request']['prompt_adaptation']['status'] == 'fallback'
     assert submitted.prompt == H3
     assert service.await_count == 3
     upstream.assert_awaited_once()
+
+
+@pytest.mark.parametrize('failure', ['missing', 'auth', 'invalid-config'])
+def test_persistent_video_fallback_keeps_original_and_references(service, task_store, monkeypatch, failure):
+    if failure == 'missing':
+        monkeypatch.setattr(main, 'configured_image_prompt_optimizer_route', lambda *args: None)
+    elif failure == 'invalid-config':
+        def invalid(*args):
+            raise HTTPException(400, 'invalid assistant configuration')
+        monkeypatch.setattr(main, 'configured_image_prompt_optimizer_route', invalid)
+    else:
+        service.side_effect = HTTPException(401, 'invalid assistant key')
+    upstream = AsyncMock(return_value={'upstream_task_id': 'original-task', 'status': 'queued'})
+    monkeypatch.setattr(main, 'submit_canvas_video_upstream', upstream)
+    payload = main.CanvasVideoTaskRequest(
+        prompt='图片1中的人物转身，无配乐。', provider_id='minimax-h3', model='MiniMax H3',
+        auto_adapt_prompt=True, task_id='canvas_video_original_' + failure,
+        images=[main.AIReference(url='/person.png', role='first_frame')],
+        videos=['/motion.mp4'], audios=['/audio.wav'],
+    )
+    result = asyncio.run(main.create_canvas_video_task(payload))
+    upstream.assert_awaited_once()
+    sent = upstream.await_args.args[0]
+    assert sent.prompt == payload.prompt
+    assert sent.images == payload.images
+    assert sent.videos == payload.videos
+    assert sent.audios == payload.audios
+    assert result['status'] == 'running'
+    assert result['request']['original_prompt'] == payload.prompt
+    assert result['request']['prompt_adaptation']['status'] == 'fallback'
+    if failure != 'auth':
+        service.assert_not_awaited()
+
+
+def test_video_fallback_still_enforces_model_length_limit(service, monkeypatch):
+    monkeypatch.setattr(main, 'configured_image_prompt_optimizer_route', lambda *args: None)
+    upstream = AsyncMock()
+    monkeypatch.setattr(main, 'generate_canvas_video', upstream)
+    payload = main.CanvasVideoRequest(
+        prompt='原始需求' * 1000, provider_id='kling-cli', auto_adapt_prompt=True,
+    )
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(main.canvas_video(payload))
+    assert error.value.status_code == 422
+    assert '2500' in error.value.detail
+    upstream.assert_not_awaited()
+
+
+def test_video_cancellation_does_not_fallback_to_paid_generation(service, monkeypatch):
+    service.side_effect = asyncio.CancelledError()
+    upstream = AsyncMock()
+    monkeypatch.setattr(main, 'generate_canvas_video', upstream)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(main.canvas_video(main.CanvasVideoRequest(prompt=H3, provider_id='jimeng')))
+    upstream.assert_not_awaited()
 
 
 def test_frontend_shared_submission_contract_runs_in_node():

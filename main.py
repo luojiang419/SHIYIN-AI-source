@@ -19097,10 +19097,13 @@ async def normalize_pose_replicate_instruction(
     original = str(instruction or "").strip()
     if not original:
         raise PoseReplicatePromptError("用户补充要求为空时不得调用 AI 助手")
-    route = configured_image_prompt_optimizer_route(optimizer_provider_id, optimizer_model)
-    if not route:
-        raise HTTPException(status_code=424, detail="没有可用的 AI助手聊天/视觉模型")
-    transport = resolve_chat_transport(route["provider_id"], route["model"], "")
+    try:
+        route = configured_image_prompt_optimizer_route(optimizer_provider_id, optimizer_model)
+        if not route:
+            return {"metadata": {"status": "fallback", "assistant_calls": 0, "error": "没有可用的 AI助手聊天/视觉模型"}}
+        transport = resolve_chat_transport(route["provider_id"], route["model"], "")
+    except Exception as exc:
+        return {"metadata": {"status": "fallback", "assistant_calls": 0, "error": type(exc).__name__}}
     transport["web_search"] = False
     system = (
         "你是一键复刻节点的用户增量规范化器。只返回 JSON，不要 Markdown、解释或思考过程。"
@@ -19127,10 +19130,8 @@ async def normalize_pose_replicate_instruction(
         raw = await request_llm_json(transport, messages, retry_524=1)
         parsed = _parse_image_prompt_json(text_from_llm_response(raw, transport["protocol"]))
         normalized = normalize_instruction_payload(parsed, has_scene=has_scene)
-    except PoseReplicatePromptError:
-        raise
     except Exception as exc:
-        raise HTTPException(status_code=424, detail=f"一键复刻用户要求规范化失败：{type(exc).__name__}") from exc
+        return {"metadata": {"status": "fallback", "assistant_calls": 1, "error": type(exc).__name__}}
     return {
         "analysis": normalized,
         "metadata": {
@@ -19291,19 +19292,10 @@ async def optimize_image_prompt(
 async def image_prompt_optimize(payload: ImagePromptOptimizeRequest):
     """供绕过画布异步任务的图像引擎先编译提示词；不触发图片生成。"""
     selection = resolve_image_generation_selection(payload.provider_id, payload.model)
-    result = await optimize_image_prompt(
-        payload.prompt,
-        selection["provider_id"],
-        selection["model"],
-        [ref.model_dump() for ref in payload.reference_images if ref.url],
-        payload.optimizer_provider_id,
-        payload.optimizer_model,
-        payload.optimizer_web_search,
-        payload.prompt_context,
-    )
-    if result.get("metadata", {}).get("status") != "optimized":
-        detail = result.get("metadata", {}).get("error") or "AI助手没有返回有效的 Nano Banana Pro 规范提示词"
-        raise HTTPException(status_code=424, detail=f"图片提示词自动优化失败，已停止提交原始提示词：{detail}")
+    # 独立优化接口与图片任务共用回退策略，助手不可用不影响后续生图。
+    request = OnlineImageRequest(**payload.model_dump())
+    request._effective_prompt_optimization = True
+    result = await prepare_image_generation_prompt(request, selection)
     return {
         "prompt": result["prompt"],
         "original_prompt": result.get("original_prompt") or payload.prompt,
@@ -19354,22 +19346,18 @@ async def prepare_image_generation_prompt(payload: OnlineImageRequest, selection
             payload.prompt_context,
         )
     except Exception as exc:
-        if not local_qwen:
-            raise
         result = {"metadata": {"status": "failed", "error": type(exc).__name__}}
-    if result.get("metadata", {}).get("status") != "optimized":
-        if local_qwen:
-            return {
-                "prompt": prompt,
-                "original_prompt": prompt,
-                "metadata": {
-                    **(result.get("metadata") or {}),
-                    "status": "fallback-local",
-                    "reference_count": len(references),
-                },
-            }
-        detail = result.get("metadata", {}).get("error") or "AI助手没有返回有效的 Nano Banana Pro 规范提示词"
-        raise HTTPException(status_code=424, detail=f"图片提示词自动优化失败，已停止提交原始提示词：{detail}")
+    if result.get("metadata", {}).get("status") != "optimized" or not str(result.get("prompt") or "").strip():
+        return {
+            "prompt": prompt,
+            "original_prompt": prompt,
+            "metadata": {
+                **(result.get("metadata") or {}),
+                "status": "fallback-local" if local_qwen else "fallback",
+                "error": (result.get("metadata") or {}).get("error") or "AI助手未返回有效提示词",
+                "reference_count": len(references),
+            },
+        }
     return result
 
 def configured_building_vision_route(providers: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, str]]:
@@ -23588,6 +23576,7 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
             has_fabric_detail=bool(input_items["fabric_detail"] and input_items["fabric_detail"].url),
             user_instruction=original_instruction,
             normalized_instruction=normalized_result.get("analysis"),
+            use_original_instruction=normalized_result.get("metadata", {}).get("status") == "fallback",
             composition_contract=payload.composition_contract,
             custom_template=payload.prompt_policy.custom_template,
         )
@@ -25981,8 +25970,25 @@ def volcengine_video_prompt_text(prompt, aspect_ratio="", duration=None):
 VIDEO_PROMPT_ADAPT_CACHE: Dict[str, Any] = {}
 
 
+def video_prompt_original_fallback(payload: CanvasVideoRequest, original_prompt: str, reason: str):
+    """助手不可用时提交原词；真实模型参数、素材与长度校验仍由生成链执行。"""
+    validate_video_prompt_for_model(payload)
+    prepared = payload.model_copy()
+    prepared._prompt_adapted = True
+    return prepared, {
+        "original_prompt": original_prompt,
+        "prompt_adaptation": {
+            "status": "fallback", "error": reason,
+            "source_model": payload.prompt_source_model or "unknown",
+            "source_provider": payload.prompt_source_provider,
+            "target_model": payload.model,
+            "visual_analysis": False,
+        },
+    }
+
+
 async def prepare_video_generation_prompt(payload: CanvasVideoRequest, provider: Dict[str, Any]):
-    """共享提交入口：保留编辑原文，仅将校验通过的模型适配结果送往视频上游。"""
+    """共享提交入口：优先适配提示词，助手不可用时使用原始需求继续生成。"""
     protocol = str(provider.get("protocol") or "")
     original_prompt = payload.prompt
     source_videos = []
@@ -26035,9 +26041,12 @@ async def prepare_video_generation_prompt(payload: CanvasVideoRequest, provider:
     ):
         raise HTTPException(status_code=422, detail="参考素材地址为空，无法可靠适配提示词；尚未提交视频生成。")
     # 复用现有可用 AI 助手发现逻辑；节点显式选择优先。
-    route = configured_image_prompt_optimizer_route(payload.prompt_optimizer_provider, payload.prompt_optimizer_model)
+    try:
+        route = configured_image_prompt_optimizer_route(payload.prompt_optimizer_provider, payload.prompt_optimizer_model)
+    except Exception as exc:
+        return video_prompt_original_fallback(payload, original_prompt, type(exc).__name__)
     if not route:
-        raise HTTPException(status_code=400, detail="提示词自动适配需要可用的 AI 助手聊天模型，请先在 API 设置中配置；尚未提交视频生成。")
+        return video_prompt_original_fallback(payload, original_prompt, "没有可用的 AI助手聊天/视觉模型")
     profile = target_profile(payload.provider_id, payload.model, protocol)
     skill, _ = _video_prompt_skill(payload.provider_id, payload.model)
     limit = video_prompt_limit(payload.provider_id, payload.model)
@@ -26113,25 +26122,11 @@ async def prepare_video_generation_prompt(payload: CanvasVideoRequest, provider:
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        detail = getattr(exc, "detail", None) or str(exc) or "适配服务超时"
-        raise HTTPException(status_code=502, detail=f"提示词自动适配失败：{detail}；尚未提交视频生成，请重试。") from exc
+        return video_prompt_original_fallback(payload, original_prompt, type(exc).__name__)
     # 格式校验只用于驱动 AI 自修复，不能让 AI 连续输出不规范内容后把责任转给用户。
-    # 三次仍未通过时采用最后一次非空结果，必要时回退原词并限制长度，继续提交视频上游。
-    fallback_text = _hard_limit_video_prompt(text or original_prompt, limit)
-    prepared = payload.model_copy(update={"prompt": fallback_text})
-    prepared._prompt_adapted = True
-    info = {
-        "original_prompt": original_prompt,
-        "prompt_adaptation": {"source_model": payload.prompt_source_model or "unknown",
-            "source_provider": payload.prompt_source_provider,
-            "source_videos": source_videos,
-            "visual_analysis": parse_images,
-            "video_transfer": ('analysis-and-image' if parse_images else 'prompt-and-image') if source_videos else '',
-            "target_model": payload.model, "profile": profile, "version": 2,
-            "source": VIDEO_PROMPT_PROFILES.get(registered_profile(payload.provider_id, payload.model), {}).get('source', ''),
-            "optimizer_provider": route["provider_id"], "optimizer_model": route["model"],
-            "attempts": 3, "status": "adapted_with_warnings", "validation_warning": problem},
-    }
+    # 三次仍无有效结果时仅使用原词，避免把无效助手输出送入生成模型。
+    prepared, info = video_prompt_original_fallback(payload, original_prompt, problem)
+    info["prompt_adaptation"].update({"attempts": 3, "validation_warning": problem})
     return prepared, info
 
 

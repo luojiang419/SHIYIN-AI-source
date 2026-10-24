@@ -91,7 +91,7 @@ def test_optimizer_falls_back_without_assistant_route():
     assert result["metadata"]["error"] == "没有可用的 AI助手聊天/视觉模型"
 
 
-def test_canvas_prepare_stops_before_image_api_when_optimizer_is_unavailable():
+def test_canvas_prepare_keeps_original_prompt_when_optimizer_is_unavailable():
     payload = main.OnlineImageRequest(
         prompt="背景更换为森林，氛围调整为傍晚下雨，需要完美匹配氛围",
         provider_id="grsai",
@@ -103,13 +103,9 @@ def test_canvas_prepare_stops_before_image_api_when_optimizer_is_unavailable():
         "original_prompt": payload.prompt,
         "metadata": {"status": "fallback", "error": "没有可用的 AI助手聊天/视觉模型"},
     }):
-        try:
-            asyncio.run(main.prepare_image_generation_prompt(payload, {"provider_id": "grsai", "model": "nano-banana-pro"}))
-        except main.HTTPException as exc:
-            assert exc.status_code == 424
-            assert "停止提交原始提示词" in exc.detail
-        else:
-            raise AssertionError("expected mandatory optimization failure")
+        result = asyncio.run(main.prepare_image_generation_prompt(payload, {"provider_id": "grsai", "model": "nano-banana-pro"}))
+    assert result["prompt"] == payload.prompt
+    assert result["metadata"]["status"] == "fallback"
 
 
 def test_build_image_result_passes_compiled_prompt_to_image_adapter():
@@ -205,11 +201,11 @@ def test_modelscope_direct_generation_calls_shared_optimizer_endpoint():
     body = smart[run_start:run_end]
     assert "optimizeSmartModelscopePrompt(prompt, refs, runSettings, modelId)" in body
     assert "fetch('/api/image-prompt-optimize'" in body
-    assert "已停止提交原始提示词" in body
+    assert "return prompt;" in body
     assert "autoOptimizePrompt === false" not in body
 
 
-def test_image_request_defaults_to_mandatory_optimization():
+def test_image_request_defaults_to_optional_optimization():
     payload = main.OnlineImageRequest(prompt="测试默认优化", provider_id="grsai", model="nano-banana-pro")
     assert payload.auto_optimize_prompt is True
 

@@ -192,11 +192,11 @@ class LocalQwenImageProviderTests(unittest.TestCase):
             ))
             self.assertEqual(result["prompt"], "A red apple")
             self.assertEqual(result["metadata"]["status"], "fallback-local")
-            with self.assertRaises(self.main.HTTPException) as raised:
-                asyncio.run(self.main.prepare_image_generation_prompt(
-                    payload, {"provider_id": "shiying", "model": "gemini-3-pro-image-preview"}
-                ))
-            self.assertEqual(raised.exception.status_code, 424)
+            result = asyncio.run(self.main.prepare_image_generation_prompt(
+                payload, {"provider_id": "shiying", "model": "gemini-3-pro-image-preview"}
+            ))
+            self.assertEqual(result["prompt"], "A red apple")
+            self.assertEqual(result["metadata"]["status"], "fallback")
 
 
 if __name__ == "__main__":

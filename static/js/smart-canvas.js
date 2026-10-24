@@ -19707,14 +19707,12 @@ async function optimizeSmartModelscopePrompt(prompt, refs, runSettings, modelId)
             })
         });
         if(!response.ok){
-            let detail = '图片提示词自动优化失败，已停止提交原始提示词';
-            try { const data = await response.json(); detail = data.detail || detail; } catch(_) {}
-            throw new Error(detail);
+            return prompt;
         }
         const data = await response.json();
         return String(data.prompt || prompt).trim() || prompt;
     } catch(error) {
-        throw error;
+        return prompt;
     }
 }
 async function urlToBase64(url){

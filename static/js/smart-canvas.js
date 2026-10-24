@@ -10085,14 +10085,14 @@ function nodeBodyHtml(node, layout){
         return imageTaskRecoverBodyHtml(node, recoverTask, layout);
     }
     if(node.queued && imgs.length === 0 && !node.pending){
-        return `<div class="loading-cell single queued" style="width:${layout.width}px;height:${layout.height}px"></div>`;
+        return `<div class="loading-cell single queued generation-wait-host" style="width:${layout.width}px;height:${layout.height}px">${smartGenerationWaitHtml(node)}</div>`;
     }
     if(node.pending && imgs.length === 0){
         const count = Math.max(1, Number(node.pending) || 1);
-        if(count <= 1) return `<div class="loading-cell single" style="width:${layout.width}px;height:${layout.height}px"></div>`;
+        if(count <= 1) return `<div class="loading-cell single generation-wait-host" style="width:${layout.width}px;height:${layout.height}px">${smartGenerationWaitHtml(node)}</div>`;
         const cols = Math.max(2, smartMediaGridColumns(count));
         const rows = Math.ceil(count / cols);
-        return `<div class="loading-skeleton" style="grid-template-columns:repeat(${cols}, 1fr);grid-template-rows:repeat(${rows}, 1fr);width:${layout.width}px;height:${layout.height}px;padding:8px;box-sizing:border-box">${Array.from({length:count}).map(() => `<div class="loading-cell"></div>`).join('')}</div>`;
+        return `<div class="loading-skeleton" style="grid-template-columns:repeat(${cols}, 1fr);grid-template-rows:repeat(${rows}, 1fr);width:${layout.width}px;height:${layout.height}px;padding:8px;box-sizing:border-box">${Array.from({length:count}).map(() => `<div class="loading-cell generation-wait-host">${smartGenerationWaitHtml(node)}</div>`).join('')}</div>`;
     }
     if(imgs.length > 1){
         const visibleRows = Math.max(1, Math.min(MEDIA_GROUP_MAX_VISIBLE_ROWS, Number(layout.visibleRows || layout.rows || 1)));
@@ -10105,6 +10105,26 @@ function nodeBodyHtml(node, layout){
         <span class="upload-node-title">${escapeHtml(tr('smart.createImportNode'))}</span>
         <span class="upload-node-sub">拖拽 / 粘贴 / 点击上传</span>
     </div>`;
+}
+function smartGenerationWaitHtml(node, task={}){
+    const kind = task.kind || node.jimengPending?.kind || node.runSettings?.apiKind || 'image';
+    const phase = task.generationPhase || (node.queued ? 'queued' : window.CanvasGenerationWait?.phase(task) || 'running');
+    return window.CanvasGenerationWait?.markup({kind, phase}) || '<i data-lucide="loader-2"></i>';
+}
+function syncSmartGenerationWait(taskId, data){
+    if(!window.CanvasGenerationWait) return;
+    const node = nodes.find(item => smartPendingTasks(item).some(task => task.taskId === taskId));
+    if(!node) return;
+    const task = smartPendingTasks(node).find(item => item.taskId === taskId);
+    const phase = window.CanvasGenerationWait.phase(data);
+    if(task.generationPhase === phase) return;
+    task.generationPhase = phase;
+    const slot = smartGenerationSlots(node).find(item => item.id === task.slotId || item.taskId === taskId);
+    if(slot) slot.generationPhase = phase;
+    const nodeEl = smartNodeDomIndex.get(node.id);
+    if(!nodeEl) return;
+    const root = slot ? nodeEl.querySelector(`[data-generation-slot-id="${CSS.escape(slot.id)}"]`) : nodeEl;
+    root?.querySelectorAll('.generation-wait').forEach(element => window.CanvasGenerationWait.update(element, phase));
 }
 function smartGenerationSlotsBodyHtml(node, layout){
     const slots = smartGenerationSlots(node);
@@ -10127,7 +10147,8 @@ function smartGenerationSlotsBodyHtml(node, layout){
             return `<div class="generation-slot generation-slot-error ${buildingError ? 'building-slot-error' : ''}" data-building-view="${escapeAttr(slot.buildingView || '')}" data-generation-slot-id="${slotId}"><i data-lucide="circle-alert"></i><strong>${escapeHtml(buildingError ? '生成失败' : tr('smart.slotFailed'))}</strong><span title="${escapeAttr(slot.error || '')}">${escapeHtml((slot.error || tr('smart.errRunFailed')).slice(0, 72))}</span>${buildingError ? '' : `<div class="generation-slot-actions"><button type="button" data-generation-slot-retry="${slotId}"><i data-lucide="refresh-cw"></i><span>${escapeHtml(tr('smart.retrySlot'))}</span></button>${queryButton}<button type="button" data-generation-slot-delete="${slotId}"><i data-lucide="trash-2"></i><span>${escapeHtml(tr('smart.deleteSlot'))}</span></button></div>`}</div>`;
         }
         if(slot.status === 'waiting') return `<div class="generation-slot generation-slot-waiting" data-building-view="${escapeAttr(slot.buildingView || '')}" data-generation-slot-id="${slotId}"><i data-lucide="circle-dashed"></i><span>待生成${slot.buildingView ? ` · ${escapeHtml(slot.buildingView)}` : ''}</span></div>`;
-        return `<div class="generation-slot generation-slot-loading loading-cell" data-building-view="${escapeAttr(slot.buildingView || '')}" data-generation-slot-id="${slotId}"><i data-lucide="loader-2"></i><span>${escapeHtml(tr('smart.slotGenerating'))}</span></div>`;
+        const task = smartPendingTasks(node).find(item => item.slotId === slot.id || item.taskId === slot.taskId) || slot;
+        return `<div class="generation-slot generation-slot-loading loading-cell generation-wait-host" data-building-view="${escapeAttr(slot.buildingView || '')}" data-generation-slot-id="${slotId}">${smartGenerationWaitHtml(node, task)}</div>`;
     }).join('');
     const style = multi
         ? `--thumb-cols:${layout.cols}; --thumb-size:${layout.thumb}px; --thumb-max-height:${maxHeight}px`
@@ -10140,7 +10161,7 @@ function jimengPendingBodyHtml(node, layout){
     const queueText = jimengQueueText(jp.queueInfo);
     return `<div class="jimeng-pending-cell loading-cell single" style="width:${layout.width}px;height:${layout.height}px">
         <div class="jimeng-pending-overlay">
-            <div class="jimeng-pending-spinner"><i data-lucide="loader-2"></i></div>
+            <div class="jimeng-pending-spinner generation-wait-host">${smartGenerationWaitHtml(node, {kind:jp.kind, generationPhase:window.CanvasGenerationWait?.phase({status:'pending', queueInfo:jp.queueInfo}) || 'running'})}</div>
             <div class="jimeng-pending-text">${escapeHtml(queueText)}</div>
             <div class="jimeng-pending-sub">任务未丢失，可继续等待或手动查询</div>
             <button class="jimeng-pending-query" type="button" data-jimeng-query="${escapeAttr(node.id)}" ${querying ? 'disabled' : ''}><i data-lucide="${querying ? 'loader-2' : 'refresh-cw'}"></i><span>${querying ? '查询中…' : '查询结果'}</span></button>
@@ -20201,6 +20222,7 @@ async function pollSmartCanvasTask(taskId){
                 if(!r.ok) throw new Error(await r.text());
                 return r.json();
             });
+            syncSmartGenerationWait(taskId, task);
             if(task.status === 'succeeded') return task.result || {};
             if(task.status === 'jimeng_pending') throw new JimengPendingSignal({submitId:task.submit_id, kind:task.kind, queueInfo:task.queue_info, message:task.message});
             if(task.status === 'failed'){

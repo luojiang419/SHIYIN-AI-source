@@ -6,6 +6,7 @@ window.installCanvasPlatformGroups = function () {
         let dragSession = null;
         let migrationSave = false;
         const mediaMembers = group => (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n?.type === 'image');
+        const outputColumns = group => Math.max(1, Math.ceil(Math.sqrt(mediaMembers(group).length + (group._pending || []).length)));
         const groups = () => nodes.filter(isCanvasPlatformGroup);
         const contains = (group, node) => {
             const w = node.w || 240, h = node.h || 240;
@@ -37,14 +38,14 @@ window.installCanvasPlatformGroups = function () {
 
         function grid(group, skip = '') {
             const members = mediaMembers(group);
+            const columns = outputColumns(group);
             const oldWidth = Number(group.w) || 300, oldHeight = Number(group.h) || 180;
             group.platformLayoutVersion = 1;
             if (!members.length && !(group.items || []).some(id => nodes.some(n => n.id === id && n.type !== 'image'))) {
-                group.w = Math.max(300, group.w || 300);
-                group.h = Math.max(180, 82 + Math.ceil((group._pending || []).length / 2) * 268);
+                group.w = Math.max(300, group.w || 300, (group._pending || []).length ? columns * 268 + 20 : 0);
+                group.h = Math.max(180, 82 + Math.ceil((group._pending || []).length / columns) * 268);
                 return;
             }
-            const columns = Math.max(1, Math.ceil(Math.sqrt(members.length)));
             members.forEach((n, index) => {
                 n.w = 240; n.h = 240; n.preserveOutputThumbnailSize = true;
                 if (n.id === skip) return;
@@ -186,7 +187,8 @@ window.installCanvasPlatformGroups = function () {
                 group.platformMedia = order.map(key => recordByKey.get(key)).filter(Boolean);
                 const pendingChanged = group.platformPendingCount !== (group._pending || []).length;
                 group.platformPendingCount = (group._pending || []).length;
-                if (backendChanged || detached.size || removed.size || pendingChanged) { grid(group, dragSession?.id); changed = true; }
+                const pendingTooNarrow = group.platformPendingCount > 0 && Number(group.w || 0) < outputColumns(group) * 268 + 20;
+                if (backendChanged || detached.size || removed.size || pendingChanged || pendingTooNarrow) { grid(group, dragSession?.id); changed = true; }
             });
             nodes.forEach(child => {
                 if (child.platformOwnerId && !nodes.some(n => n.id === child.platformOwnerId)) {
@@ -220,7 +222,7 @@ window.installCanvasPlatformGroups = function () {
             const pending = node._pending || [];
             if (pending.length) {
                 const panel = document.createElement('div'); panel.className = 'platform-group-pending';
-                const columns = Math.max(1, Math.ceil(Math.sqrt(Math.max(2, mediaMembers(node).length))));
+                const columns = outputColumns(node);
                 panel.style.gridTemplateColumns = `repeat(${columns},minmax(0,1fr))`;
                 panel.style.top = `${node.h - Math.ceil(pending.length / columns) * 268}px`;
                 panel.innerHTML = pending.map(item => renderPendingOutput(item)).join('');

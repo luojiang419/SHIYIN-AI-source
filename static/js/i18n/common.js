@@ -3,6 +3,9 @@
     window.StudioI18n.register({
         "common.apiSettings": { zh: "API 设置", en: "API Settings" },
         "common.theme": { zh: "主题", en: "Theme" },
+        "common.generationQueued": { zh: "排队中", en: "Queued" },
+        "common.generationImage": { zh: "正在生成图片", en: "Generating image" },
+        "common.generationVideo": { zh: "正在生成视频", en: "Generating video" },
         "common.chooseTheme": { zh: "选择主题", en: "Choose a theme" },
         "common.chooseThemeHint": { zh: "选择一个适合当前创作状态的工作空间主题。", en: "Choose a workspace theme for your current creative flow." },
         "common.ivoryTheme": { zh: "象牙白", en: "Ivory" },

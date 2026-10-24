@@ -9999,7 +9999,21 @@ function renderPendingOutput(pending, useGridLayout=false){
     }
     const canCancel = pending?.canvasTaskType === 'online-video' && pending?.canvasTaskId;
     const slot = `<span class="output-time-pill running" title="${escapeAttr(pending.poseReplicateTargetName || '')}">${escapeHtml(pendingOutputTimeLabel(pending))}</span>`;
-    return `<div class="output-img-wrap loading-wrap" data-pending-id="${escapeAttr(pending.id)}"${pendingOutputStyle(pending, useGridLayout)}>${slot}<div class="output-spinner"></div>${canCancel ? `<button class="output-cancel-task" type="button" title="取消视频任务" aria-label="取消视频任务">×</button>` : `<button class="output-del" title="${tr('common.delete')}">×</button>`}</div>`;
+    const kind = /video/i.test(pending.canvasTaskType || '') ? 'video' : 'image';
+    const phase = pending.generationPhase || window.CanvasGenerationWait?.phase(pending) || 'running';
+    const animation = window.CanvasGenerationWait?.markup({kind, phase}) || '<div class="output-spinner"></div>';
+    return `<div class="output-img-wrap loading-wrap generation-wait-host" data-pending-id="${escapeAttr(pending.id)}"${pendingOutputStyle(pending, useGridLayout)}>${slot}${animation}${canCancel ? `<button class="output-cancel-task" type="button" title="取消视频任务" aria-label="取消视频任务">×</button>` : `<button class="output-del" title="${tr('common.delete')}">×</button>`}</div>`;
+}
+function syncPendingGenerationWait(pending, task){
+    if(!pending || !window.CanvasGenerationWait) return;
+    const phase = window.CanvasGenerationWait.phase(task);
+    const changed = pending.generationPhase !== phase;
+    pending.canvasTaskStatus = task.status || pending.canvasTaskStatus || 'running';
+    pending.generationPhase = phase;
+    if(changed){
+        const animation = nodesEl.querySelector(`[data-pending-id="${CSS.escape(pending.id)}"] .generation-wait`);
+        window.CanvasGenerationWait.update(animation, phase);
+    }
 }
 function selectedCanvasDownloadItems(){
     const items = [];
@@ -11423,6 +11437,7 @@ async function pollEcommerceLookbookTask(taskId, options={}){
             if(!response.ok) throw new Error(await responseErrorMessage(response,'Lookbook 任务查询失败'));
             const task = await response.json();
             const taskNode = nodes.find(item => item.id === found.pending.run?.node?.id && item.type === 'lookbook');
+            syncPendingGenerationWait(found.pending, task);
             if(syncEcommerceLookbookStory(taskId,task))refreshRunNodes(taskNode,found.out);
             if(syncEcommerceLookbookPartial(taskId, task)) refreshRunNodes(taskNode, found.out);
             if(taskNode && taskNode.ecomTaskId===taskId && task.progress_status){
@@ -19938,6 +19953,7 @@ async function pollCanvasImageTask(taskId, options={}){
                 throw new Error(await responseErrorMessage(res, tr('canvas.generationFailed')));
             }
             const data = await res.json();
+            syncPendingGenerationWait(found.pending, data);
             if(data.status === 'succeeded'){
                 if(found.pending.storyboardBatchId && !(data.result?.images?.length ? data.result.images : data.result?.image_items || []).some(outputUrlValue)) throw new Error('分镜合成没有返回图片');
                 completeCanvasImageTask(taskId, data.result || {});
@@ -20176,7 +20192,7 @@ async function pollCanvasVideoTask(taskId, options={}){
                 }
                 const pending = findPendingTask(taskId)?.pending;
                 if(pending){
-                    pending.canvasTaskStatus = task.status || 'running';
+                    syncPendingGenerationWait(pending, task);
                     pending.statusMessage = task.message || '';
                     pending.lastQueryError = task.last_query_error || '';
                 }

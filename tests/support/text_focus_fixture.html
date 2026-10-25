@@ -15,9 +15,16 @@
 <label><span>带素材引用的编辑框</span><textarea id="reference" aria-label="素材提示词">参考 ⟦ref:sample⟧ 的颜色。</textarea><output id="referenceResult"></output></label>
 <label><span>只读预览</span><textarea id="readonly" readonly aria-label="只读预览">只读文字不能修改。</textarea></label>
 <label><span>禁用输入</span><textarea disabled aria-label="禁用输入"></textarea></label><div id="dynamic"></div></div>
-<button id="add">新增动态编辑框</button><button id="nested">打开原有弹窗</button>
+<button id="add">新增动态编辑框</button><button id="nested">打开原有弹窗</button><output id="motionStatus" aria-label="弹窗动效记录"></output>
 <dialog id="nestedDialog"><h2>原有设置弹窗</h2><textarea id="nestedText" aria-label="弹窗内文本">弹窗嵌套编辑。</textarea><button id="closeNested">返回页面</button></dialog>
 <script>addEventListener('DOMContentLoaded',()=>{
+const motionRecords=[];
+for(const type of ['animationstart','animationend']) document.addEventListener(type,e=>{
+if(!e.animationName.startsWith('studio-focus-'))return;
+const css=getComputedStyle(e.target,e.pseudoElement||null);
+motionRecords.push({type,name:e.animationName,easing:css.animationTimingFunction,duration:css.animationDuration,open:e.target.open});
+document.getElementById('motionStatus').textContent=JSON.stringify(motionRecords);
+});
 for(const id of ['plain','rich']) document.getElementById(id).addEventListener('input',e=>document.getElementById(id+'Result').textContent=e.target.value??e.target.innerText);
 const input=document.getElementById('reference');
 PromptReferenceEditor.attach(input,{references:[{id:'sample',url:'/static/img/lookbook-covers/standard-advertising.webp',name:'人物参考',kind:'image'}],candidates:async()=>[{url:'/static/img/lookbook-covers/fw-cream-cyan-film.webp',name:'色光参考',kind:'image'}],onChange:(value,refs)=>document.getElementById('referenceResult').textContent=JSON.stringify({value,refs:refs.map(r=>r.name)})});

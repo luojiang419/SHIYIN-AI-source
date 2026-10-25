@@ -47,7 +47,35 @@ dialog.studio-text-focus {
     background: var(--studio-panel, #fffaf4); color: var(--studio-text, #35332f);
     box-shadow: 0 28px 100px #0005; font-family: system-ui, sans-serif;
 }
-dialog.studio-text-focus[open] { display: flex; flex-direction: column; }
+dialog.studio-text-focus[open] {
+    display: flex; flex-direction: column;
+    animation: studio-focus-panel-in 280ms cubic-bezier(.22,.75,.25,1) both;
+}
+dialog.studio-text-focus[open]::backdrop {
+    animation: studio-focus-backdrop-in 280ms cubic-bezier(.22,.75,.25,1) both;
+}
+dialog.studio-text-focus.is-closing {
+    pointer-events: none;
+    animation: studio-focus-panel-out 160ms cubic-bezier(.4,0,.7,.2) both;
+}
+dialog.studio-text-focus.is-closing::backdrop {
+    animation: studio-focus-backdrop-out 160ms cubic-bezier(.4,0,.7,.2) both;
+}
+@keyframes studio-focus-panel-in {
+    from { opacity: 0; transform: translateY(10px) scale(.985); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes studio-focus-panel-out {
+    from { opacity: 1; transform: none; }
+    to { opacity: 0; transform: translateY(8px) scale(.985); }
+}
+@keyframes studio-focus-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes studio-focus-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+    dialog.studio-text-focus[open], dialog.studio-text-focus[open]::backdrop {
+        animation: none !important;
+    }
+}
 html.studio-ui-scaled body:not(.studio-scale-host) .studio-text-focus {
     zoom: calc(1 / var(--studio-ui-scale, 1));
 }

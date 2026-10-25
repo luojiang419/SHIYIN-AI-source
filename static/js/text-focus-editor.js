@@ -131,7 +131,7 @@
     }
     function close(){
         const current = session;
-        if(!current || current.composing || current.reference?.composing) return;
+        if(!current || current.closing || current.composing || current.reference?.composing) return;
         const savedSelection = current.reference ? current.reference.caret() : selectionIn(current.editor);
         sync(current);
         const source = resolveSource(current);
@@ -141,20 +141,33 @@
             return;
         }
         if(source && !current.readonly) source.dispatchEvent(new Event('change', {bubbles:true}));
-        current.reference?.destroy();
-        session = null;
-        current.dialog.close(); current.dialog.remove();
-        document.documentElement.classList.remove('studio-text-focus-open');
-        if(source?.isConnected){
-            source.focus({preventScroll:true});
-            if(source.tagName === 'TEXTAREA') source.setSelectionRange(current.editor.selectionStart, current.editor.selectionEnd);
-            else if(current.reference){
-                global.PromptReferenceEditor.forEditor(source)?.select(savedSelection.start, savedSelection.end);
-            } else if(current.editor.tagName === 'TEXTAREA'){
-                restoreSelection(source, {start:[0], end:[0], startOffset:current.editor.selectionStart, endOffset:current.editor.selectionEnd});
-            } else restoreSelection(source, savedSelection);
-        }
-        schedule();
+        current.closing = true;
+        const finish = () => {
+            if(session !== current) return;
+            clearTimeout(current.closeTimer);
+            current.reference?.destroy();
+            session = null;
+            current.dialog.close(); current.dialog.remove();
+            document.documentElement.classList.remove('studio-text-focus-open');
+            const target = resolveSource(current);
+            if(target?.isConnected){
+                target.focus({preventScroll:true});
+                if(target.tagName === 'TEXTAREA') target.setSelectionRange(current.editor.selectionStart, current.editor.selectionEnd);
+                else if(current.reference){
+                    global.PromptReferenceEditor.forEditor(target)?.select(savedSelection.start, savedSelection.end);
+                } else if(current.editor.tagName === 'TEXTAREA'){
+                    restoreSelection(target, {start:[0], end:[0], startOffset:current.editor.selectionStart, endOffset:current.editor.selectionEnd});
+                } else restoreSelection(target, savedSelection);
+            }
+            schedule();
+        };
+        if(!current.dialog.open || global.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches){finish(); return;}
+        current.dialog.addEventListener('animationend', event => {
+            if(event.target === current.dialog && event.animationName === 'studio-focus-panel-out') finish();
+        });
+        current.dialog.classList.add('is-closing');
+        // 动画被宿主或主题样式中断时，也必须完成关闭并释放模态焦点。
+        current.closeTimer = setTimeout(finish, 220);
     }
     function open(source){
         if(!source?.isConnected || source.disabled || session) return;
@@ -210,11 +223,15 @@
         dialog.addEventListener('cancel', event => {event.preventDefault(); close();});
         // 屏蔽页面级删除、生成、Esc 关闭父弹窗等快捷键，保留文本编辑快捷键。
         dialog.addEventListener('keydown', event => {
+            if(current.closing){event.preventDefault(); event.stopPropagation(); return;}
             if(event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && !current.composing){event.preventDefault(); close();}
             event.stopPropagation();
         });
         for(const name of ['pointerdown', 'mousedown', 'click', 'wheel']) dialog.addEventListener(name, event => event.stopPropagation());
         dialog.addEventListener('close', () => {if(session === current) close();});
+        dialog.addEventListener('animationend', event => {
+            if(event.target === dialog && event.animationName === 'studio-focus-panel-in' && current.reference && !current.reference.popup.hidden) current.reference.position();
+        });
         document.documentElement.classList.add('studio-text-focus-open');
         dialog.showModal();
         (current.reference?.editor || editor).focus({preventScroll:true});

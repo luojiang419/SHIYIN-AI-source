@@ -1,10 +1,10 @@
 # 最新源码 GitHub 同步与子项目索引
 
-- 当前状态：2026-10-21全部源码已成功推送GitHub，main与feat/canvas-purpose-menu均同步；远端完整源码树核验通过。
+- 当前状态：2026-10-25全部源码已成功推送GitHub，main与feat/fixed-text-focus-editor均同步；远端提交及根tree SHA核验通过。
 - 下一步：后续继续在功能分支开发；GitHub默认分支已提供当前完整源码。
 - TODO：无；本记录收尾提交同步至相同两条远程分支，并核对最终提交及根tree SHA。
-- 最近验证：源码提交87ac1e03两条远程SHA一致；GitHub API文件树未截断，2,069个文件的路径、模式、对象类型和blob SHA与本地逐项一致；新增历史287个blob的常见密钥特征扫描无命中，无敏感凭据路径或超过50MiB的新blob。
-- branch/commit：`feat/canvas-purpose-menu`；画布菜单正式提交 `ebcc0d32`，存量源码与任务归档提交 `87ac1e03`；收尾文档提交见Git日志。
+- 最近验证：源码提交25bcd05c两条远程SHA一致，GitHub API根tree SHA与本地一致；当前已跟踪2,125个文件，新增历史68个blob的常见密钥特征扫描无命中，无超过50MiB的新blob；git diff --check通过。
+- branch/commit：`feat/fixed-text-focus-editor`；源码提交 `25bcd05c`；收尾文档提交见Git日志。
 - 阻塞：无。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
@@ -48,3 +48,11 @@ README 增加源码入口，补交工作区原有的 Lookbook 教程构建脚本
 同步结果：`git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/feat/canvas-purpose-menu`成功，默认main从 `1a198d25` 快进到 `87ac1e03`，功能分支同时创建，无force。`git ls-remote`核对两条分支的完整SHA与本地一致，工作区无待提交文件。GitHub Git Trees API未截断，2,069个文件逐项核对一致，报告保存在 `output/github-source-sync-20261021/tree-verification.json`。已更新 `.git/codex-last-github-sync-date` 为2026-10-21。
 
 此收尾文档和268任务同步状态记录随后提交并推送至相同两条分支；提交后以远程SHA与根tree SHA再次核对最终快照。用户可直接从默认main获取全部源码；本次没有发布软件更新，也不把未完成的其他任务验收标记为完成。
+
+## 2026-10-25 全部源码同步
+
+用户再次要求“推送全部源代码到github”。工作区无未提交或未跟踪文件；当前功能分支待上传3个提交，相对远端main共6个提交。沿用现有仓库及完整源码同步约定，不推送其他历史开发分支，不改写远程历史。
+
+预检覆盖本次新增历史的68个blob（4,489,823字节），常见私钥、GitHub、OpenAI、Google和AWS密钥特征无命中，无超过50MiB的新blob。当前2,125个已跟踪文件随完整提交历史同步，依赖、构建产物、模型、用户数据和本地凭据继续遵循忽略规则。
+
+已执行 `git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/feat/fixed-text-focus-editor`，两条分支均成功快进至 `25bcd05c86f59d77db7b2d0a36277ea9513b20b4`。`git ls-remote`核对远端提交一致；GitHub Git Commits API返回的根tree SHA `1d01a36edfb1c31d7075838bbe648ed81f9335e4` 与本地一致，确认完整源码快照一致。本次仅同步源码与进度文档，未修改业务代码、构建或发布软件更新，未重跑功能测试。此收尾文档提交继续同步到相同两条分支，并核对最终提交及根tree SHA。

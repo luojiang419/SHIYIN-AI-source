@@ -41,7 +41,8 @@
         if(el.closest('.studio-text-focus, [data-text-focus-ignore]') || el.parentElement?.closest('[contenteditable="true"], [contenteditable="plaintext-only"]')) return;
         fixedSize(el);
         const button = document.createElement('button'); button.type = 'button'; button.className = 'studio-editor-expand';
-        button.textContent = words().expand; button.title = words().expand;
+        button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></svg>';
+        button.title = words().expand;
         button.setAttribute('aria-label', words().expand + (labelFor(el) ? ' · ' + labelFor(el) : ''));
         button.hidden = true;
         // 防止点击入口先触发源控件 blur 保存、父级表单提交或画布拖动。
@@ -67,7 +68,13 @@
             const button = record.button;
             if(session || el.hidden || el.disabled || el.closest('[hidden], [inert]') || !el.getClientRects().length){button.hidden = true; continue;}
             const rect = el.getBoundingClientRect(), style = getComputedStyle(el);
-            if(style.visibility !== 'visible' || rect.width < 100 || rect.height < 35 || rect.bottom < 0 || rect.top > innerHeight){button.hidden = true; continue;}
+            if(style.visibility !== 'visible' || rect.width < 48 || rect.height < 28 || rect.bottom < 0 || rect.top > innerHeight){button.hidden = true; continue;}
+            const editorScale = rect.height / el.offsetHeight || 1;
+            const size = Math.min(24, Math.max(14, 22 * editorScale));
+            const inset = Math.max(3, 4 * editorScale);
+            const scrollbar = Math.max(0, el.offsetWidth - el.clientWidth - px(style.borderLeftWidth) - px(style.borderRightWidth)) * editorScale;
+            const buttonRight = rect.right - inset - scrollbar;
+            const buttonTop = rect.top + inset;
             let top = Math.max(0, rect.top), right = Math.min(innerWidth, rect.right), bottom = Math.min(innerHeight, rect.bottom), left = Math.max(0, rect.left);
             for(let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement){
                 const css = getComputedStyle(parent);
@@ -77,15 +84,16 @@
                 }
             }
             // 只在编辑框自身右上角可见时显示，避免被裁切的节点按钮漂浮在画布边缘。
-            if(top > rect.top + 2 || right < rect.right - 2 || bottom - top < 32 || right - left < 90){button.hidden = true; continue;}
+            if(top > buttonTop || right < buttonRight || bottom < buttonTop + size || left > buttonRight - size){button.hidden = true; continue;}
             button.hidden = true;
-            const hit = document.elementFromPoint(rect.right - 45, rect.top + 17);
+            const hit = document.elementFromPoint(buttonRight - size / 2, buttonTop + size / 2);
             if(hit !== el && !el.contains(hit)) continue;
             const layer = layerFor(el);
             if(button.parentElement !== layer) layer.append(button);
             const layerRect = layer.getBoundingClientRect(), scale = layerRect.width / layer.offsetWidth || 1;
-            button.style.left = (rect.right - layerRect.left) / scale - 92 + 'px';
-            button.style.top = (rect.top - layerRect.top) / scale + 5 + 'px';
+            button.style.setProperty('--focus-button-size', size / scale + 'px');
+            button.style.left = (buttonRight - size - layerRect.left) / scale + 'px';
+            button.style.top = (buttonTop - layerRect.top) / scale + 'px';
             button.hidden = false;
         }
         for(const [host, layer] of layers){if(!host.isConnected || !layer.childElementCount){layer.remove(); layers.delete(host);}}

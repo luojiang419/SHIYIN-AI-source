@@ -1,0 +1,93 @@
+/* 编辑区保持原有宽度；内容和素材缩略图只在框内滚动。 */
+.studio-fixed-editor {
+    box-sizing: border-box !important;
+    height: var(--studio-editor-height, 120px) !important;
+    min-height: var(--studio-editor-height, 120px) !important;
+    max-height: var(--studio-editor-height, 120px) !important;
+    flex-shrink: 0 !important;
+    resize: none !important;
+    overflow: auto !important;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding-right: max(94px, var(--studio-editor-padding-right, 12px)) !important;
+}
+.studio-fixed-editor.edit-text-inline {
+    width: var(--studio-editor-width, 240px) !important;
+    min-width: var(--studio-editor-width, 240px) !important;
+    max-width: var(--studio-editor-width, 240px) !important;
+    white-space: pre-wrap !important;
+}
+.studio-editor-buttons {
+    position: fixed; inset: 0; z-index: 2147483000;
+    pointer-events: none; overflow: visible;
+}
+.studio-editor-expand {
+    position: absolute; box-sizing: border-box; pointer-events: auto;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    height: 26px; min-width: 78px; padding: 0 8px;
+    border: 1px solid var(--studio-border, #d8d2c9); border-radius: 7px;
+    background: var(--studio-panel, #fffaf4); color: var(--studio-text, #35332f);
+    box-shadow: 0 2px 6px #0000000d; font: 11px/1.2 system-ui, sans-serif;
+    cursor: pointer; white-space: nowrap;
+}
+.studio-editor-expand[hidden] { display: none !important; }
+.studio-editor-expand:hover { border-color: var(--studio-accent, #9a6636); }
+.studio-editor-expand:focus-visible, .studio-text-focus button:focus-visible {
+    outline: 2px solid var(--studio-accent, #9a6636); outline-offset: 2px;
+}
+dialog.studio-text-focus {
+    --ec-text: var(--studio-text, #35332f); --ec-muted: var(--studio-muted, #817b73);
+    --ec-control: var(--studio-control, #f8f5ef); --ec-panel-raised: var(--studio-panel, #fffaf4);
+    --ec-border-strong: var(--studio-border, #d8d2c9); --ec-accent: var(--studio-accent, #9a6636);
+    --ec-accent-soft: var(--studio-accent-soft, #ead8c4);
+    box-sizing: border-box; position: fixed; inset: 0; margin: auto;
+    width: min(1100px, calc(100vw - 64px)); height: calc(100dvh - 64px);
+    max-width: none; max-height: none; padding: 0; overflow: hidden;
+    border: 1px solid var(--studio-border, #d8d2c9); border-radius: 18px;
+    background: var(--studio-panel, #fffaf4); color: var(--studio-text, #35332f);
+    box-shadow: 0 28px 100px #0005; font-family: system-ui, sans-serif;
+}
+dialog.studio-text-focus[open] { display: flex; flex-direction: column; }
+html.studio-ui-scaled body:not(.studio-scale-host) .studio-text-focus {
+    zoom: calc(1 / var(--studio-ui-scale, 1));
+}
+.studio-text-focus::backdrop { background: #0b0d14a6; backdrop-filter: blur(9px); }
+html.studio-text-focus-open { overflow: hidden !important; }
+.studio-text-focus header, .studio-text-focus footer {
+    flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 18px 24px;
+}
+.studio-text-focus header { border-bottom: 1px solid var(--studio-border, #d8d2c9); }
+.studio-text-focus h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.studio-text-focus .studio-focus-context { margin: 5px 0 0; font-size: 12px; opacity: .65; }
+.studio-text-focus button {
+    flex: 0 0 auto; padding: 8px 14px; border-radius: 8px;
+    border: 1px solid var(--studio-border, #d8d2c9);
+    background: var(--studio-control, #f3efe8); color: inherit; cursor: pointer;
+}
+.studio-focus-body { flex: 1; min-height: 0; display: flex; padding: 20px 24px 0; }
+.studio-focus-body > textarea, .studio-focus-body > [contenteditable],
+.studio-focus-body .pre-editor {
+    box-sizing: border-box !important; flex: 1 !important; width: 100% !important;
+    height: 100% !important; min-height: 0 !important; max-height: none !important;
+    margin: 0 !important; padding: 22px !important; resize: none !important;
+    overflow: auto !important; overscroll-behavior: contain; white-space: pre-wrap;
+    overflow-wrap: anywhere; text-align: left; outline: none;
+    border: 1px solid var(--studio-border, #d8d2c9); border-radius: 12px;
+    background: var(--studio-control, #f8f5ef); color: inherit;
+    font: 16px/1.9 system-ui, sans-serif;
+}
+.studio-focus-body > .pre-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; }
+.studio-focus-body .pre-editor { height: auto !important; }
+.studio-focus-body .pre-toolbar { flex: 0 0 auto; }
+.studio-text-focus footer { font-size: 12px; color: var(--studio-muted, #817b73); }
+.studio-text-focus .studio-focus-done { color: var(--studio-text, #35332f); }
+.studio-focus-body > textarea[hidden] { display: none !important; }
+/* 旧提示词节点底部入口由框内统一入口接替。 */
+.prompt-node-actions [data-prompt-expand] { display: none; }
+@media (max-width: 640px), (max-height: 520px) {
+    dialog.studio-text-focus { width: calc(100vw - 16px); height: calc(100dvh - 16px); border-radius: 12px; }
+    .studio-text-focus header, .studio-text-focus footer { padding: 12px; gap: 8px; }
+    .studio-focus-body { padding: 12px 12px 0; }
+    .studio-focus-body > textarea, .studio-focus-body > [contenteditable], .studio-focus-body .pre-editor { padding: 12px !important; }
+}

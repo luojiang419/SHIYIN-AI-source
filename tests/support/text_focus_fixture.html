@@ -1,0 +1,28 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>文本编辑交互验收</title>
+<link rel="stylesheet" href="/static/css/studio-unified.css">
+<link rel="stylesheet" href="/static/css/prompt-reference-editor.css">
+<link rel="stylesheet" href="/static/css/text-focus-editor.css">
+<script defer src="/static/js/theme.js"></script><script defer src="/static/js/focus-guard.js"></script>
+<script defer src="/static/js/text-focus-editor.js"></script>
+<script defer src="/static/js/prompt-reference-editor.js"></script>
+<style>body{margin:0;padding:32px;background:var(--studio-bg,#f3efe9);color:var(--studio-text,#333);font:14px system-ui}main{max-width:1000px;margin:auto}.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}label{display:block;min-width:0}label>span{display:block;margin-bottom:8px}textarea,[contenteditable=true]{box-sizing:border-box;width:100%;padding:12px;border:1px solid #c7bfb4;border-radius:10px;background:var(--studio-control,#fffaf4);color:inherit;font:14px/1.7 system-ui;white-space:pre-wrap}button,select{padding:8px;margin:8px}output{display:block;max-height:48px;overflow:auto;font-size:11px;white-space:pre-wrap}.pre-wrap{--ec-text:var(--studio-text);--ec-muted:var(--studio-muted);--ec-control:var(--studio-control);--ec-panel-raised:var(--studio-panel);--ec-border-strong:var(--studio-border);--ec-accent:var(--studio-accent)}dialog:not(.studio-text-focus){width:600px;padding:24px;background:var(--studio-panel,#fffaf4);color:inherit}</style>
+</head><body><main><h1>文本编辑交互验收</h1><p>使用正式共享组件，修改同步到下方业务事件结果。</p>
+<label>主题<select id="theme"><option value="light">象牙白</option><option value="dark">星夜黑</option><option value="pure-white">醇白</option></select></label>
+<label>界面缩放<select id="scale"><option value="100">100%</option><option value="140">140%</option></select></label>
+<div class="grid"><label><span>普通页面编辑框</span><textarea id="plain" aria-label="普通页面编辑框" rows="4" maxlength="6000">保持服装细节，光线自然。</textarea><output id="plainResult"></output></label>
+<label><span>节点富文本编辑框</span><div id="rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="节点富文本编辑框">第一行文本
+第二行文本</div><output id="richResult"></output></label>
+<label><span>带素材引用的编辑框</span><textarea id="reference" aria-label="素材提示词">参考 ⟦ref:sample⟧ 的颜色。</textarea><output id="referenceResult"></output></label>
+<label><span>只读预览</span><textarea id="readonly" readonly aria-label="只读预览">只读文字不能修改。</textarea></label>
+<label><span>禁用输入</span><textarea disabled aria-label="禁用输入"></textarea></label><div id="dynamic"></div></div>
+<button id="add">新增动态编辑框</button><button id="nested">打开原有弹窗</button>
+<dialog id="nestedDialog"><h2>原有设置弹窗</h2><textarea id="nestedText" aria-label="弹窗内文本">弹窗嵌套编辑。</textarea><button id="closeNested">返回页面</button></dialog>
+<script>addEventListener('DOMContentLoaded',()=>{
+for(const id of ['plain','rich']) document.getElementById(id).addEventListener('input',e=>document.getElementById(id+'Result').textContent=e.target.value??e.target.innerText);
+const input=document.getElementById('reference');
+PromptReferenceEditor.attach(input,{references:[{id:'sample',url:'/static/img/lookbook-covers/standard-advertising.webp',name:'人物参考',kind:'image'}],candidates:async()=>[{url:'/static/img/lookbook-covers/fw-cream-cyan-film.webp',name:'色光参考',kind:'image'}],onChange:(value,refs)=>document.getElementById('referenceResult').textContent=JSON.stringify({value,refs:refs.map(r=>r.name)})});
+document.getElementById('theme').onchange=e=>StudioTheme.set(e.target.value);document.getElementById('scale').onchange=e=>StudioScale.set(e.target.value);
+document.getElementById('add').onclick=()=>{document.getElementById('dynamic').innerHTML='<label><span>动态编辑框</span><textarea aria-label="动态编辑框" rows="3">动态创建的文字。</textarea></label>';};
+document.getElementById('nested').onclick=()=>document.getElementById('nestedDialog').showModal();
+document.getElementById('closeNested').onclick=()=>document.getElementById('nestedDialog').close();
+});</script></main></body></html>

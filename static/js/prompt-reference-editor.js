@@ -2,6 +2,7 @@
     'use strict';
     const MARKER=/⟦ref:([a-zA-Z0-9_-]{1,96})⟧/g;
     const instances=new WeakMap();
+    const editorInstances=new WeakMap();
     const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     let active=null,dragged=null;
     class ReferenceEditor {
@@ -14,6 +15,7 @@
             input.hidden=true;input.after(this.wrap);this.wrap.append(this.editor,this.toolbar);
             this.popup=document.createElement('div');this.popup.className='pre-picker';this.popup.hidden=true;this.popup.setAttribute('role','dialog');this.popup.setAttribute('aria-label','引用素材');document.body.append(this.popup);
             this.preview=document.createElement('div');this.preview.className='pre-preview';this.preview.hidden=true;this.preview.setAttribute('role','tooltip');document.body.append(this.preview);
+            editorInstances.set(this.editor,this);
             this.render(input.value);this.bind();
         }
         on(target,event,handler){target.addEventListener(event,handler,{signal:this.signal});}
@@ -93,11 +95,28 @@
             this.on(document,'dragend',()=>{dragged=null;});
             this.on(window,'resize',()=>{this.hidePreview();if(!this.popup.hidden)this.position();});window.addEventListener('scroll',()=>{this.hidePreview();if(!this.popup.hidden)this.position();},{capture:true,signal:this.signal});
         }
-        destroy(){this.controller.abort();this.close();this.popup.remove();this.preview.remove();this.wrap.remove();this.input.hidden=false;instances.delete(this.input);if(active===this)active=null;}
+        expandInto(input,dialog,{resolve=()=>this,onMissing=()=>{}}={}){
+            this.close();
+            const remembered=new WeakSet();
+            const expanded=global.PromptReferenceEditor.attach(input,{...this.options,references:[...this.refs.values()],onChange(value,refs){
+                const original=resolve();
+                if(!original?.input.isConnected){onMissing();return;}
+                if(!remembered.has(original)){original.remember();remembered.add(original);}
+                original.refs=new Map(refs.map(ref=>[ref.id,{...ref}]));
+                original.input.value=value;original.render(value);
+                original.options.onChange?.(value,refs);
+                original.input.dispatchEvent(new Event('input',{bubbles:true}));
+            }});
+            // 素材选择与预览必须位于同一模态层，避免被原生 dialog 的 inert 遮挡。
+            dialog.append(expanded.popup,expanded.preview);
+            return expanded;
+        }
+        destroy(){this.controller.abort();this.close();this.popup.remove();this.preview.remove();this.wrap.remove();this.input.hidden=false;instances.delete(this.input);editorInstances.delete(this.editor);if(active===this)active=null;}
     }
     global.PromptReferenceEditor={
         attach(input,options){if(!input)return null;if(instances.has(input))return instances.get(input);const instance=new ReferenceEditor(input,options);instances.set(input,instance);return instance;},
         detach(root){root?.querySelectorAll('textarea').forEach(input=>instances.get(input)?.destroy());},
-        get(input){return instances.get(input);}
+        get(input){return instances.get(input);},
+        forEditor(editor){return editorInstances.get(editor);}
     };
 })(window);

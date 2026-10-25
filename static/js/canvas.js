@@ -742,6 +742,7 @@ function startCanvasStatsLoop(){
     requestAnimationFrame(tick);
 }
 function openExpandedPromptEditor(source){
+    if(window.StudioTextEditor) return window.StudioTextEditor.open(source);
     if(!source || !expandedPromptModal || !expandedPromptTextarea) return;
     expandedPromptSource = source;
     expandedPromptTextarea.value = source.isContentEditable ? (source.innerText || '') : (source.value || '');
@@ -7664,6 +7665,10 @@ function inlineEditorText(){
     return String(editTextInlineEditor?.el?.innerText || editTextInlineEditor?.el?.textContent || '').replace(/\u00a0/g, ' ');
 }
 function autosizeEditTextInlineEditor(){
+    if(window.StudioTextEditor && editTextInlineEditor?.el){
+        window.StudioTextEditor.fixedSize(editTextInlineEditor.el);
+        return;
+    }
     const editor = editTextInlineEditor;
     if(!editor?.el) return;
     const el = editor.el;
@@ -7749,7 +7754,10 @@ function beginEditTextInline(item){
             removeEditTextInlineEditor(false);
         }
     });
-    el.addEventListener('blur', () => removeEditTextInlineEditor(true));
+    el.addEventListener('blur', () => {
+        if(window.StudioTextEditor?.isEditing(el)) return;
+        removeEditTextInlineEditor(true);
+    });
     requestAnimationFrame(() => {
         el.focus();
         selectInlineEditorText(el);
@@ -15002,6 +15010,7 @@ function parseAutoFitPx(value, fallback=0){
     return Number.isFinite(parsed) ? parsed : fallback;
 }
 function fitAutoTextBox(el, {minLines=2, maxLines=AUTO_FIT_TEXT_MAX_LINES}={}){
+    if(window.StudioTextEditor) return window.StudioTextEditor.fixedSize(el);
     if(!el) return {height:0, maxHeight:0, changed:false};
     const style = window.getComputedStyle(el);
     const fontSize = parseAutoFitPx(style.fontSize, 12);

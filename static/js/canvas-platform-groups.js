@@ -7,6 +7,23 @@ window.installCanvasPlatformGroups = function () {
         let migrationSave = false;
         const mediaMembers = group => (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n?.type === 'image');
         const outputColumns = group => Math.max(1, Math.ceil(Math.sqrt(mediaMembers(group).length + (group._pending || []).length)));
+        const otherMembers = group => (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n && n.type !== 'image');
+        function outputMinimumHeight(group) {
+            const members = mediaMembers(group), others = otherMembers(group), columns = outputColumns(group);
+            const bottom = members.length || others.length
+                ? 30 + Math.ceil(members.length / columns) * 268 + others.reduce((sum, node) => sum + estimatedNodeRect(node).h + 28, 0)
+                : 58;
+            return Math.max(180, bottom + 24 + Math.ceil((group._pending || []).length / columns) * 268);
+        }
+        function outputBoundsInvalid(group) {
+            const height = Number(group.h), width = Number(group.w);
+            return !Number.isFinite(height) || height < outputMinimumHeight(group)
+                || ((group._pending || []).length > 0 && (!Number.isFinite(width) || width < outputColumns(group) * 268 + 20));
+        }
+        function layoutLimits(group) {
+            return {minWidth:Math.max(300, outputColumns(group) * 268 + 20,
+                ...otherMembers(group).map(node => estimatedNodeRect(node).w + 48)), minHeight:outputMinimumHeight(group)};
+        }
         const groups = () => nodes.filter(isCanvasPlatformGroup);
         const contains = (group, node) => {
             const w = node.w || 240, h = node.h || 240;
@@ -37,15 +54,12 @@ window.installCanvasPlatformGroups = function () {
         }
 
         function grid(group, skip = '') {
+            group.items = group.items || [];
             const members = mediaMembers(group);
             const columns = outputColumns(group);
             const oldWidth = Number(group.w) || 300, oldHeight = Number(group.h) || 180;
             group.platformLayoutVersion = 1;
-            if (!members.length && !(group.items || []).some(id => nodes.some(n => n.id === id && n.type !== 'image'))) {
-                group.w = Math.max(300, group.w || 300, (group._pending || []).length ? columns * 268 + 20 : 0);
-                group.h = Math.max(180, 82 + Math.ceil((group._pending || []).length / columns) * 268);
-                return;
-            }
+            const others = otherMembers(group);
             members.forEach((n, index) => {
                 n.w = 240; n.h = 240; n.preserveOutputThumbnailSize = true;
                 if (n.id === skip) return;
@@ -56,15 +70,16 @@ window.installCanvasPlatformGroups = function () {
             });
             // 提示词等普通节点保留在图片网格下面，避免压住图片。
             let bottom = group.y + 58 + Math.ceil(members.length / columns) * 268 - 28;
-            (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n && n.type !== 'image').forEach(n => {
+            others.forEach(n => {
                 moveCanvasNodeAtom(n, group.x + 24, bottom + 28);
                 const element=canvasNodeDomIndex.get(n.id);
                 if(element){element.style.left=`${n.x}px`;element.style.top=`${n.y}px`;}
                 bottom += estimatedNodeRect(n).h + 28;
             });
-            group.w = Math.max(300, columns * 268 + 20,
-                ...(group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n && n.type !== 'image').map(n => estimatedNodeRect(n).w + 48));
-            group.h = Math.max(180, bottom - group.y + 24 + Math.ceil((group._pending || []).length / columns) * 268);
+            group.w = Math.max(300, !members.length && !others.length ? Number(group.w) || 300 : 0,
+                members.length || others.length || (group._pending || []).length ? columns * 268 + 20 : 0,
+                ...others.map(n => estimatedNodeRect(n).w + 48));
+            group.h = outputMinimumHeight(group);
             const element = canvasNodeDomIndex.get(group.id);
             if (element) { element.style.width = `${group.w}px`; element.style.height = `${group.h}px`; }
             invalidateCanvasGeometry([group.id, ...members.map(n => n.id)]);
@@ -187,8 +202,9 @@ window.installCanvasPlatformGroups = function () {
                 group.platformMedia = order.map(key => recordByKey.get(key)).filter(Boolean);
                 const pendingChanged = group.platformPendingCount !== (group._pending || []).length;
                 group.platformPendingCount = (group._pending || []).length;
-                const pendingTooNarrow = group.platformPendingCount > 0 && Number(group.w || 0) < outputColumns(group) * 268 + 20;
-                if (backendChanged || detached.size || removed.size || pendingChanged || pendingTooNarrow) { grid(group, dragSession?.id); changed = true; }
+                // 旧画布或缩放操作可能留下缺失/过小的高度；任务数未变时也必须修复，
+                // 否则 pending 的 top 会成为 NaN 或负数，卡片落到组框外。
+                if (backendChanged || detached.size || removed.size || pendingChanged || outputBoundsInvalid(group)) { grid(group, dragSession?.id); changed = true; }
             });
             nodes.forEach(child => {
                 if (child.platformOwnerId && !nodes.some(n => n.id === child.platformOwnerId)) {
@@ -214,6 +230,7 @@ window.installCanvasPlatformGroups = function () {
         }
 
         function renderOutput(node, renderGroup) {
+            if (outputBoundsInvalid(node)) grid(node, dragSession?.id);
             const type = node.type;
             node.type = 'group';
             let element;
@@ -377,7 +394,7 @@ window.installCanvasPlatformGroups = function () {
             saveCanvas();
         }
 
-        return {prepare, badges, begin, live, settle, readingOrder, renderOutput, refreshOutput, sources, media, openMenu, arrange};
+        return {prepare, badges, begin, live, settle, readingOrder, renderOutput, refreshOutput, sources, media, openMenu, arrange, layoutLimits};
     })();
 
     // inputs 仍保留不同连接块的相对位置；每个组占用的槽位始终遵从当前组内顺序。

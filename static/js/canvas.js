@@ -12139,6 +12139,9 @@ function classicMediaNodeIsPortrait(node){
 }
 function classicNodeLayoutLimits(nodeOrType){
     const type = typeof nodeOrType === 'string' ? nodeOrType : String(nodeOrType?.type || '');
+    // 输出组渲染为平台组，调整尺寸也必须使用组边界，不能按自动高度功能节点删除 h。
+    if(type === 'output') return {...classicNodeLayoutLimits('group'),
+        ...(typeof nodeOrType === 'object' ? CanvasPlatformGroups.layoutLimits(nodeOrType) : {})};
     if(type === 'text') return {minWidth:80,minHeight:28,maxWidth:4000,autoHeight:true};
     if(type === 'image' && nodeOrType?.preserveOutputThumbnailSize){
         return {minWidth:1, minHeight:1, maxWidth:Number.POSITIVE_INFINITY, autoHeight:false};

@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261026192531",
+      "version": "20261026192531",
+      "kind": "hot",
+      "updated_at": "2026-10-26T19:25:31+08:00",
+      "record_status": "published",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "AI助手自动故障切换：选定API不可用时依次尝试备用配置和模型；全部不可用时弹窗支持更新API Key或添加AI助手API配置。保留原始需求和参考素材，取消任务不重试。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261022094500",
       "version": "20261022094500",
       "kind": "hot",

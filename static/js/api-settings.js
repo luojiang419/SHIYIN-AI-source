@@ -3688,6 +3688,7 @@ async function loadProviders(){
         renderEditor();
         apiPageSession?.checkpoint();
         setStatus('');
+        document.dispatchEvent(new Event('api-providers-loaded'));
     } catch(err) {
         setStatus(tr('api.loadFailed'));
     }

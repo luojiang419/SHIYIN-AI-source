@@ -6523,7 +6523,7 @@ def effective_request_protocol(provider, model=""):
         return configured
     return "chat_completions"
 
-def resolve_chat_transport(provider: str, model: str, ms_model: str):
+def _resolve_chat_transport_once(provider: str, model: str, ms_model: str):
     """解析统一文本请求所需的端点、鉴权、模型和传输协议。"""
     if provider == "modelscope":
         base, headers, resolved_model = resolve_chat_provider(provider, model, ms_model)
@@ -6548,6 +6548,55 @@ def resolve_chat_transport(provider: str, model: str, ms_model: str):
         "headers": headers,
         "model": resolved_model,
     }
+
+def assistant_unavailable_error(attempts):
+    return HTTPException(status_code=503, detail={
+        "code": "assistant_unavailable",
+        "message": "选定的 AI助手和备用配置均不可用，请输入新的 API Key 或添加 AI助手 API 配置后重试。",
+        "attempts": attempts,
+    })
+
+
+def assistant_failure_summary(provider_id, model, exc):
+    # 上游错误正文可能回显 Authorization，只返回状态和安全的本地说明。
+    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else getattr(exc, "status_code", 502)
+    reason = {401: "API Key 无效或已过期", 402: "额度不足", 403: "无访问权限", 404: "模型或接口不可用",
+              429: "请求限流或额度不足", 504: "连接超时"}.get(status, "配置、网络或上游服务不可用")
+    return {"provider_id": provider_id, "model": model, "status": status, "reason": reason}
+
+
+def resolve_chat_transport(provider: str, model: str, ms_model: str):
+    """优先选定模型，备用按已保存的配置与模型顺序调用，不修改默认配置。"""
+    providers = load_api_providers()
+    requested = str(provider or default_api_provider_id("chat", providers) or "").strip().lower()
+    primary = next((item for item in providers if item.get("id") == requested), {})
+    first_model = str(ms_model if requested == "modelscope" and ms_model else model or "").strip()
+    first_model = first_model or (preferred_chat_model(primary) if primary else "")
+    choices = [(requested, first_model)]
+    for item in providers:
+        if not item.get("enabled", True):
+            continue
+        for value in item.get("chat_models") or []:
+            pair = (str(item["id"]), str(value).strip())
+            if pair[1] and pair not in choices:
+                choices.append(pair)
+    attempts = []
+    for index, (provider_id, candidate_model) in enumerate(choices):
+        try:
+            config = next((item for item in providers if item.get("id") == provider_id), None)
+            if not config or not config.get("enabled", True) or not config.get("chat_models"):
+                raise HTTPException(400, "AI助手配置不可用")
+            if is_codex_provider(config):
+                transport = {"provider": config, "protocol": "codex", "model": candidate_model}
+            else:
+                transport = _resolve_chat_transport_once(provider_id, candidate_model, candidate_model if provider_id == "modelscope" else "")
+            transport["_assistant_candidates"] = choices[index + 1:]
+            transport["_assistant_attempts"] = attempts
+            return transport
+        except HTTPException as exc:
+            attempts.append(assistant_failure_summary(provider_id, candidate_model, exc))
+    raise assistant_unavailable_error(attempts)
+
 
 def provider_supports_builtin_web_search(provider) -> bool:
     """判断 Responses 上游是否适合附加 OpenAI 内置 web_search 工具。
@@ -6836,7 +6885,7 @@ async def request_responses_stream_json(client, transport, body, on_text_delta=N
         return validate_responses_result(result)
 
 
-async def request_llm_json(transport, messages, retry_524=2, on_text_delta=None):
+async def _request_llm_json_once(transport, messages, retry_524=2, on_text_delta=None):
     """执行一次文本请求；Responses 使用 SSE，旧协议保持原有 JSON POST。"""
     use_responses_stream = str(transport.get("protocol") or "").strip().lower() == "responses"
     body = build_llm_request_body(transport, messages, stream=use_responses_stream)
@@ -6941,6 +6990,77 @@ async def request_llm_json(transport, messages, retry_524=2, on_text_delta=None)
     if not response.content:
         raise HTTPException(status_code=502, detail="上游接口返回了空响应")
     return response.json()
+
+async def request_llm_json(transport, messages, retry_524=2, on_text_delta=None):
+    """统一助手故障切换；保留调用方提供的独立 transport 兼容行为。"""
+    if "_assistant_candidates" not in transport:
+        return await _request_llm_json_once(transport, messages, retry_524, on_text_delta)
+    candidates = list(transport["_assistant_candidates"])
+    attempts = list(transport.get("_assistant_attempts") or [])
+    current = dict(transport)
+    while True:
+        provider_id = str((current.get("provider") or {}).get("id") or "modelscope")
+        chunks = []
+
+        async def collect(delta):
+            chunks.append(delta)
+
+        try:
+            if current["protocol"] == "codex":
+                content = messages[-1].get("content", "") if messages else ""
+                parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
+                payload = CanvasLLMRequest(
+                    message="\n".join(str(part.get("text") or "") for part in parts if part.get("type") == "text") or "请分析参考素材",
+                    model=current["model"], images=[part["image_url"]["url"] for part in parts if part.get("type") == "image_url"],
+                    system_prompt="\n".join(str(msg.get("content") or "") for msg in messages if msg.get("role") == "system"),
+                )
+                text, _ = await codex_chat_text(payload, [msg for msg in messages[:-1] if msg.get("role") != "system"])
+                if text == "Codex CLI 返回了空回复。":
+                    text = ""
+                raw = {"choices": [{"message": {"content": text}}]}
+            else:
+                raw = await _request_llm_json_once(current, messages, retry_524=0 if candidates else retry_524,
+                                                 on_text_delta=collect if on_text_delta else None)
+            text = text_from_llm_response(raw, current["protocol"]).strip() if isinstance(raw, dict) else ""
+            if not text:
+                raise HTTPException(502, "AI助手返回空回复")
+        except (HTTPException, httpx.HTTPError, ssl.SSLError, ValueError, KeyError, TypeError) as exc:
+            status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else getattr(exc, "status_code", 502)
+            if status in {413, 422, 499}:
+                raise
+            attempts.append(assistant_failure_summary(provider_id, current.get("model", ""), exc))
+            if status in {401, 402}:
+                candidates = [pair for pair in candidates if pair[0] != provider_id]
+        else:
+            current["_assistant_candidates"] = candidates
+            current["_assistant_attempts"] = attempts
+            current["assistant_route"] = {"provider_id": provider_id, "model": current["model"],
+                                           "fallback_used": bool(attempts), "attempts": attempts}
+            transport.clear()
+            transport.update(current)
+            # 失败尝试的半截文本不会混入成功备用的正文/任务草稿。
+            if on_text_delta and chunks:
+                result = on_text_delta("".join(chunks))
+                if asyncio.iscoroutine(result):
+                    await result
+            return raw
+        while candidates:
+            next_provider, next_model = candidates.pop(0)
+            try:
+                config = get_api_provider_exact(next_provider)
+                if is_codex_provider(config):
+                    alternate = {"provider": config, "protocol": "codex", "model": next_model}
+                else:
+                    alternate = _resolve_chat_transport_once(next_provider, next_model, next_model if next_provider == "modelscope" else "")
+                alternate["web_search"] = bool(transport.get("web_search")) and provider_supports_builtin_web_search(alternate.get("provider"))
+                alternate["web_search_options"] = transport.get("web_search_options", {})
+                current = alternate
+                break
+            except HTTPException as exc:
+                attempts.append(assistant_failure_summary(next_provider, next_model, exc))
+        else:
+            raise assistant_unavailable_error(attempts)
+
 
 def log_net_error(context, exc, url=""):
     """把网络请求异常的完整链路（含底层 SSL/socket 原因）打到控制台，方便排查 VPN/代理问题。
@@ -27582,6 +27702,8 @@ async def canvas_llm(payload: CanvasLLMRequest, progress_callback=None):
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"解析上游响应失败：{exc}") from exc
     try:
+        _llm_protocol = _llm_transport["protocol"]
+        model = _llm_transport["model"]
         text = text_from_llm_response(raw, _llm_protocol).strip() if isinstance(raw, dict) else ""
         text = text or "接口返回了空回复。"
     except Exception as exc:
@@ -27593,6 +27715,7 @@ async def canvas_llm(payload: CanvasLLMRequest, progress_callback=None):
     return {
         "text": text,
         "model": model,
+        "assistant_route": _llm_transport.get("assistant_route"),
         "raw_usage": raw_data.get("usage"),
         "timing": {"elapsed_seconds": round(time.monotonic() - request_started, 3),
                    "first_text_after_seconds": round(first_text_after, 3) if first_text_after is not None else None,
@@ -27879,7 +28002,8 @@ async def _run_canvas_prompt_task(task_id: str, kind: str, payload: Any):
                     "status": "failed",
                     "stage": "failed",
                     "progress_status": "任务失败，保留已生成草稿。",
-                    "error": str(exc.detail or exc),
+                    "error": exc.detail.get("message", "AI助手不可用") if isinstance(exc.detail, dict) else str(exc.detail or exc),
+                    "error_detail": exc.detail if isinstance(exc.detail, dict) else None,
                     "status_code": exc.status_code,
                     "updated_at": time.time(),
                 })

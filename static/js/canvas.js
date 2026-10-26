@@ -18776,6 +18776,7 @@ async function callCanvasLLM(node, message, messages=[], options={}){
         }
         return r.json();
     });
+    if(result.assistant_route?.fallback_used) toast(`已自动切换备用 AI助手：${result.assistant_route.provider_id} / ${result.model}`);
     return result.text || '';
 }
 async function runLLMNode(nodeId, opts={}){
@@ -18804,7 +18805,7 @@ async function runLLMNode(nodeId, opts={}){
         node.runStatus = 'failed'; node.runError = err.message || String(err);
         refreshNodes([node.id]);
         if(opts.cascade) throw err;
-        alert(err.message || 'AI助手运行失败');
+        if(!window.AssistantRecovery?.isOpen()) alert(err.message || 'AI助手运行失败');
     }
 }
 // 判断是不是「链尾」节点：没有下游生成节点（直接相连或经 Output 中转都算）
@@ -19350,7 +19351,7 @@ async function runLLMChat(nodeId){
     } catch(err) {
         node.running = false;
         refreshNodes([node.id]);
-        alert(err.message || 'AI助手运行失败');
+        if(!window.AssistantRecovery?.isOpen()) alert(err.message || 'AI助手运行失败');
     }
 }
 

@@ -1,5 +1,5 @@
 // 分类默认独立保存，卡片显示顺序不参与默认选择。
-let apiCategory = 'image';
+let apiCategory = new URLSearchParams(location.search).get('category') === 'chat' ? 'chat' : 'image';
 let apiCardClickTimer = null;
 let apiEditorCategory = 'all';
 let apiDefaultSaveChain = Promise.resolve();
@@ -283,6 +283,9 @@ persistProviders=async function(){
     }catch(error){setStatus(`保存失败：${error.message}`);return false;}
 };
 document.addEventListener('DOMContentLoaded',()=>{
+    if(new URLSearchParams(location.search).get('action') === 'add'){
+        document.addEventListener('api-providers-loaded',()=>addProvider(),{once:true});
+    }
     baseInput?.addEventListener('input',()=>{resetApiModelDiscovery();renderAvailableApiModels();});
     baseInput?.addEventListener('blur',()=>scheduleApiModelDiscovery());
     keyInput?.addEventListener('input',()=>{apiModelKeyRevision++;resetApiModelDiscovery();renderAvailableApiModels();scheduleApiModelDiscovery(700);});

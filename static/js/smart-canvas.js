@@ -19471,6 +19471,7 @@ async function runPromptLLMNode(nodeId){
             if(!r.ok) throw new Error(await r.text());
             return r.json();
         });
+        if(result.assistant_route?.fallback_used) toast(`已自动切换备用 AI助手：${result.assistant_route.provider_id} / ${result.model}`);
         node.text = (result.text || '').trim();
         node.llmProvider = provider;
         node.llmModel = model;

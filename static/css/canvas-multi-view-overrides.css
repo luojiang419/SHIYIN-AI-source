@@ -61,6 +61,7 @@
 .smart-node-floating-menu.smart-node-image-menu button:hover{border-color:var(--line-2);background:var(--soft-2,var(--soft));box-shadow:0 4px 10px rgba(0,0,0,.08)}
 .selection-hub{width:min(520px,calc(100vw - 32px));justify-content:flex-start;align-items:center;row-gap:5px}
 .selection-hub .media-quick-btn{flex:1 1 112px;min-width:96px}
+.selection-hub[data-target-kind="group"] .media-quick-btn{flex-basis:96px}
 @media(max-width:760px){.smart-node-floating-menu.smart-node-image-menu{grid-template-columns:repeat(2,minmax(88px,1fr));width:min(300px,calc(100vw - 32px));max-width:min(300px,calc(100vw - 32px))}.selection-hub .media-quick-btn{flex-basis:86px;min-width:78px}}
 
 /* 三视图生成参数：横板默认生成，独立图片按勾选计划输出。 */

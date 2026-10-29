@@ -22595,6 +22595,7 @@ function renderSelectionHub(options={}){
     const relightAction = {id:'relight',label:'重新打光',icon:'sun'};
     const actions = target.kind === 'group' ? [
         {id:'arrange-group', label:'整理组内节点', icon:'layout-grid'},
+        {id:'download-group', label:langIsEn() ? 'Download group resources' : '下载本组资源', icon:'download'},
         {id:'batchGenerator', label:'批量换装', icon:'layers-3'},
         {id:'expand-canvas', label:langIsEn() ? 'Expand canvas' : '扩展画幅', icon:'expand'},
         {id:'line-art', label:langIsEn() ? 'Generate storyboard line art' : '生成线稿分镜', icon:'pencil-ruler'}
@@ -23290,6 +23291,10 @@ function runMediaQuickAction(action, target){
     }
     if(action === 'arrange-group' && target?.kind === 'group'){
         arrangeSelectedCanvasGroup(target.nodeId);
+        return;
+    }
+    if(action === 'download-group' && target?.kind === 'group'){
+        void downloadGroupNodeImages(target.nodeId);
         return;
     }
     if(action === 'batchGenerator' && target?.kind === 'group'){

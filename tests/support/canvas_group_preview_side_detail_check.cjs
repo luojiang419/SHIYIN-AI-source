@@ -43,14 +43,24 @@ const output=path.join(root,'.codex-tmp/group-preview-side-detail');
         await page.waitForFunction(()=>outputLightbox.classList.contains('open'));
         const opened=await page.evaluate(()=>({url:currentOutputLightboxUrl,count:outputLightboxItems(nodes.find(n=>n.id===currentOutputLightboxOutId)).length,focused:document.activeElement===outputLightbox}));
         assert.equal(opened.count,3);assert.equal(opened.focused,true);
+        await page.locator('#outputGroupNumber').waitFor({state:'visible'});
+        assert.equal(await page.locator('#outputGroupNumber').textContent(),'1');
         const order=['/fixture.png?i=2','/fixture.png?i=0','/fixture.png?i=1','/fixture.png?i=2','/fixture.png?i=0'];
         for(const [i,url] of order.entries()){
             await page.keyboard.press(i===0?'ArrowLeft':'ArrowRight');
             assert.equal(await page.evaluate(()=>currentOutputLightboxUrl),url);
+            assert.equal(await page.locator('#outputGroupNumber').textContent(),String(Number(url.at(-1))+1));
         }
+        await page.evaluate(()=>{outputLightboxImg.src='/static/assets/camera-reference/angle-eye-front.png';});
+        await page.locator('#outputLightboxImg').evaluate(img=>img.decode());
+        await page.screenshot({path:path.join(output,'preview-number.png')});
+        await page.evaluate(()=>document.documentElement.classList.add('theme-dark','studio-theme-dark'));
+        await page.screenshot({path:path.join(output,'preview-number-dark.png')});
+        await page.evaluate(()=>document.documentElement.classList.remove('theme-dark','studio-theme-dark'));
         console.log('passed stage',results.length+1);results.push({case:'double-click-and-bidirectional-wrap',passed:true,opened});
         await page.keyboard.press('Escape');
         assert.equal(await page.evaluate(()=>outputLightbox.classList.contains('open')),false);
+        assert.equal(await page.locator('#outputGroupNumber').textContent(),'');
         const scopes=await page.evaluate(()=>{
             nodes=[{id:'single',type:'image',url:'/fixture.png?single=1'},
                 {id:'a',type:'image',url:'/fixture.png?a=1'}, {id:'b',type:'image',url:'/fixture.png?b=1'},
@@ -58,11 +68,17 @@ const output=path.join(root,'.codex-tmp/group-preview-side-detail');
                 {id:'empty',type:'image',url:''},
                 {id:'group',type:'group',items:['a','v','empty','b']}];
             openOutputLightbox(nodes[0].url,nodes[0]);
-            const single={count:outputLightboxItems(nodes[0]).length,moved:navigateOutputLightbox(1)};
-            const grouped=outputLightboxItems(nodes[1]);closeOutputLightbox();
-            return {single,grouped};
+            const single={count:outputLightboxItems(nodes[0]).length,moved:navigateOutputLightbox(1),badgeHidden:outputGroupNumber.hidden};
+            const grouped=outputLightboxItems(nodes[1]);
+            openOutputLightbox(nodes[2].url,nodes[2]);
+            const mixedNumber=outputGroupNumber.textContent;
+            openOutputLightbox(nodes[3].url,nodes[3]);
+            const videoHidden=outputGroupNumber.hidden;
+            closeOutputLightbox();
+            return {single,grouped,mixedNumber,videoHidden};
         });
-        assert.deepEqual(scopes.single,{count:1,moved:false});
+        assert.deepEqual(scopes.single,{count:1,moved:false,badgeHidden:true});
+        assert.equal(scopes.mixedNumber,'4');assert.equal(scopes.videoHidden,true);
         assert.deepEqual(scopes.grouped.map(x=>x.url),['/fixture.png?a=1','/fixture.png?b=1']);
         console.log('passed stage',results.length+1);results.push({case:'standalone-and-mixed-group-scope',passed:true});
         const duplicate=await page.evaluate(()=>{
@@ -70,10 +86,12 @@ const output=path.join(root,'.codex-tmp/group-preview-side-detail');
                 {id:'d3',type:'image',url:'/fixture.png?dup=2'}, {id:'dg',type:'output',items:['d1','d2','d3'],images:[]}];
             openOutputLightbox(nodes[1].url,nodes[1]);
             const visited=[];
-            for(let i=0;i<4;i++){navigateOutputLightbox(1);visited.push(currentOutputLightboxItemNodeId);}
+            for(let i=0;i<4;i++){navigateOutputLightbox(1);visited.push([currentOutputLightboxItemNodeId,outputGroupNumber.textContent]);}
+            openGroupLightbox('dg',1);
+            visited.push([currentOutputLightboxItemNodeId,outputGroupNumber.textContent]);
             closeOutputLightbox();return visited;
         });
-        assert.deepEqual(duplicate,['d3','d1','d2','d3']);
+        assert.deepEqual(duplicate,[['d3','3'],['d1','1'],['d2','2'],['d3','3'],['d2','2']]);
         const classic=await page.evaluate(async()=>{
             connections=[];nodes=[];selected.clear();
             const node=addMultiViewNode({x:0,y:0});node.h=1100;

@@ -478,6 +478,7 @@ const outputCompareOriginal = document.getElementById('outputCompareOriginal');
 const outputCompareOriginalWrap = document.getElementById('outputCompareOriginalWrap');
 const outputCompareSlider = document.getElementById('outputCompareSlider');
 const outputResolution = document.getElementById('outputResolution');
+const outputGroupNumber = document.getElementById('outputGroupNumber');
 const outputCopyImageBtn = document.getElementById('outputCopyImageBtn');
 const outputDownloadBtn = document.getElementById('outputDownloadBtn');
 const outputDownloadAllBtn = document.getElementById('outputDownloadAllBtn');
@@ -20445,8 +20446,7 @@ function openGroupLightbox(groupId, index=0){
     const items = groupImageItems(group);
     if(!items.length) return;
     const item = items[Math.max(0, Math.min(items.length - 1, index))] || items[0];
-    openOutputLightbox(item.url, group);
-    currentOutputLightboxItemNodeId = item.nodeId || '';
+    openOutputLightbox(item.url, group, item.nodeId);
 }
 function navigateOutputLightbox(direction){
     if(!outputLightbox.classList.contains('open') || !currentOutputLightboxUrl) return false;
@@ -20458,9 +20458,21 @@ function navigateOutputLightbox(direction){
     if(idx < 0) idx = 0;
     const next = items[(idx + direction + items.length) % items.length];
     const nextOut = next.outId ? nodes.find(n => n.id === next.outId) : null;
-    openOutputLightbox(next.url, nextOut);
-    currentOutputLightboxItemNodeId = next.nodeId || '';
+    openOutputLightbox(next.url, nextOut, next.nodeId);
     return true;
+}
+function syncOutputLightboxGroupNumber(){
+    if(!outputGroupNumber) return;
+    const source = nodes.find(node => node.id === currentOutputLightboxOutId);
+    const group = isCanvasPlatformGroup(source) ? source : outputLightboxGroupForNode(source);
+    const members = (group?.items || []).map(id => nodes.find(node => node.id === id)).filter(node => node?.type === 'image');
+    const item = currentOutputLightboxItemNodeId
+        ? members.find(node => node.id === currentOutputLightboxItemNodeId)
+        : members.find(node => node.url === currentOutputLightboxUrl);
+    const number = item && mediaKindForNode(item) === 'image' ? members.indexOf(item) + 1 : 0;
+    outputGroupNumber.hidden = !number;
+    outputGroupNumber.textContent = number ? String(number) : '';
+    outputGroupNumber.setAttribute('aria-label', number ? `组内编号 ${number}` : '');
 }
 function createMediaCardFromOutput(payload, point){
     const media = typeof payload === 'string' ? {url:payload} : (payload || {});
@@ -21224,13 +21236,14 @@ function hideSelectionHubForLightbox(){
     nodesEl?.querySelectorAll('.output-img-wrap.quick-selected').forEach(element => element.classList.remove('quick-selected'));
     closeImageNodeMenu();
 }
-function openOutputLightbox(url, out){
+function openOutputLightbox(url, out, itemNodeId=''){
     if(!url) return;
     hideSelectionHubForLightbox();
     resetOutputPreviewZoom();
     currentOutputLightboxOutId = out?.id || '';
     currentOutputLightboxUrl = url;
-    currentOutputLightboxItemNodeId = out?.type === 'image' ? out.id : '';
+    currentOutputLightboxItemNodeId = itemNodeId || (out?.type === 'image' ? out.id : '');
+    syncOutputLightboxGroupNumber();
     const meta = outputMetaFor(url, out);
     markOutputViewed(out, url);
     setupOutputPromptPanel(meta);
@@ -21347,6 +21360,7 @@ function closeOutputLightbox(){
     currentOutputLightboxOutId = '';
     currentOutputLightboxUrl = '';
     currentOutputLightboxItemNodeId = '';
+    syncOutputLightboxGroupNumber();
     setupOutputPromptPanel(null);
 }
 async function outputImageClipboardPng(url, name=''){

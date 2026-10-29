@@ -11082,7 +11082,7 @@ async function runClassicMultiViewNode(nodeId){
         if(pending) pending.canvasTaskId = task.task_id;
         refreshRunNodes(node, out);
         const result = await waitCanvasImageTaskResult(task.task_id);
-        const raw = (result.images || [])[0];
+        const raw = result.image_items?.[0] || (result.images || [])[0];
         const url = outputUrlValue(raw);
         if(!url) throw new Error(`${taskLabel}没有返回图片`);
         const name = outputKind === 'board' ? 'multi-view-board.png' : outputKind === 'detail' ? 'multi-view-detail.png' : `multi-view-${view}.png`;
@@ -12403,7 +12403,7 @@ function renderNode(node){
                 e.preventDefault();
                 e.stopPropagation();
                 e.stopImmediatePropagation();
-                if(isEditableImage && !e.shiftKey && !e.altKey && outputLightboxGroupForNode(node)) openImageNodePreview(node.id);
+                if(isEditableImage && !e.shiftKey && !e.altKey) openImageNodePreview(node.id);
                 else if(isEditableImage) openImageEditor(node.id, (e.shiftKey || e.altKey) ? 'crop' : 'preview');
                 else openImageNodePreview(node.id);
             };
@@ -19521,14 +19521,14 @@ function missingAssetHtml(url, compact=false){
     return `<div class="missing-asset ${compact ? 'compact' : ''}" title="${escapeAttr(url || '')}"><i data-lucide="image-off" class="${compact ? 'w-4 h-4' : 'w-6 h-6'}"></i><span>${langIsEn() ? 'Missing file' : '文件缺失'}</span></div>`;
 }
 function outputMetaFor(url, out){
-    if(out?.generation) return {...out.generation,url,name:out.name,favorite_key:out.favoriteKey,source_key:out.favoriteSourceKey};
+    if(out?.generation && (!out.generation_asset_url || out.generation_asset_url===url)) return {...out.generation,url,name:out.name,favorite_key:out.favoriteKey,source_key:out.favoriteSourceKey};
     if(out?.run) return {...out,url};
     const child = out?.type === 'image' ? out : (out?.items || []).includes(currentOutputLightboxItemNodeId)
         ? nodes.find(node => node.id === currentOutputLightboxItemNodeId) : null;
     const owner = out?.type === 'image' ? outputLightboxGroupForNode(out) : out;
     const item = child?.platformMediaKey ? (owner?.images || []).find(ref => ref?.platformMediaId === child.platformMediaKey)
         : (owner?.images || []).find(ref => outputUrlValue(ref) === url);
-    return item && typeof item === 'object' ? item : {url,name:out?.name};
+    return item && typeof item === 'object' ? (item.generation?.run ? {...item,...item.generation,url,name:item.name} : item) : {url,name:out?.name};
 }
 function runSnapshot(node, prompt, refs=[]){
     const clone = JSON.parse(JSON.stringify(node || {}));
@@ -19953,7 +19953,7 @@ function orderFilmStoryboardResults(out,pending,gen){
 }
 function completeRecoverPendingOutput(out, pending, result){
     if(!out || !pending || !result) return;
-    const images = (result.images || result.image_items || []).map(item=>pending.storyboardBatchId
+    const images = (result.image_items?.length ? result.image_items : result.images || []).map(item=>pending.storyboardBatchId
         ? {...(typeof item==='object' ? item : {url:item}),storyboardBatchId:pending.storyboardBatchId,storyboardIndex:pending.batchIndex}
         : item);
     if(!images.length) return;
@@ -20083,7 +20083,7 @@ function completeCanvasImageTask(taskId, result){
     };
     meta.run.request = requestMetaFromResult(result);
     const gen = nodes.find(n => n.id === meta.run?.node?.id);
-    const images = (result.images || result.image_items || []).map(item=>pending.storyboardBatchId
+    const images = (result.image_items?.length ? result.image_items : result.images || []).map(item=>pending.storyboardBatchId
         ? {...(typeof item==='object' ? item : {url:item}),storyboardBatchId:pending.storyboardBatchId,storyboardIndex:pending.batchIndex}
         : item);
     out._pending = (out._pending || []).filter(p => p.id !== pending.id);
@@ -20427,6 +20427,7 @@ function appendOutputImages(out, images, compareRef, metas=[], layout=null){
         const meta = metas[i] || metas[0] || {};
         const source = url && typeof url === 'object' ? url : {};
         const item = {url:outputUrlValue(url), viewed:false, runMs:outputGenerationRunMs(source) || outputGenerationRunMs(meta), run:meta.run || null};
+        if(source.generation?.run){item.generation=source.generation;item.run=source.generation.run;}
         if(source.name) item.name = source.name;
         if(source.kind || source.mediaKind) item.kind = source.kind || source.mediaKind;
         if(source.multiViewIndex != null) item.multiViewIndex = source.multiViewIndex;
@@ -20612,12 +20613,19 @@ function setupOutputPromptPanel(meta){
         || nodes.find(node => node.id === currentOutputLightboxOutId);
     const providerId=meta?.run?.image_request?.provider_id || meta?.run?.request?.provider_id || meta?.run?.node?.apiProvider;
     const provider=providerId ? providerById(providerId) : null;
+    const recoveryUrl=currentOutputLightboxUrl,recoveryNodeId=currentOutputLightboxItemNodeId;
     window.CanvasFullscreenPreview?.update({meta,prompt,url:currentOutputLightboxUrl,
         name:meta?.name || source?.name || outputImageName(currentOutputLightboxUrl),
         sourceKey:meta?.source_key || source?.favoriteSourceKey || `${canvas?.id || ''}:${currentOutputLightboxItemNodeId || currentOutputLightboxOutId || currentOutputLightboxUrl}`,
         favoriteKey:source?.favoriteKey || meta?.favorite_key,
         kind:mediaKindForOutputItem({...meta,url:currentOutputLightboxUrl}),canRerun:!!previewImageRequest(meta),
         platform:providerId ? (provider?.id===providerId ? provider.name : providerId) : (meta?.run ? runPlatformLabel(meta.run) : ''),downloadUrl:canvasDownloadResourceUrl(currentOutputLightboxUrl,outputImageName(currentOutputLightboxUrl)),
+        onRecovered:(generation,origin)=>{
+            if(currentOutputLightboxUrl!==recoveryUrl || currentOutputLightboxItemNodeId!==recoveryNodeId)return;
+            const image=nodes.find(node=>node.id===recoveryNodeId && node.type==='image' && node.url===recoveryUrl);
+            if(image){image.generation=generation;image.generation_asset_url=recoveryUrl;scheduleSave();}
+            setupOutputPromptPanel({...generation,url:recoveryUrl,name:meta?.name || image?.name,generation_source:origin});
+        },
         openSaved:item=>openOutputLightbox(item.url,{id:item.id,type:'image',url:item.url,name:item.name,generation:item.generation,favoriteKey:item.favorite_key,favoriteSourceKey:item.source_key})});
 }
 promptTemplateSearch?.addEventListener('input', event => {
@@ -21187,6 +21195,7 @@ function previewImagePrompt(meta){
 function previewImageRequest(meta){
     const run=meta?.run,node=run?.node || {};
     const prompt=previewImagePrompt(meta);if(!prompt)return null;
+    if((run.refs || []).some(ref=>!ref?.url))return null;
     const saved=run.image_request || {};
     const provider=saved.provider_id || run.request?.provider_id || node.apiProvider || node.poseReplicateProvider;
     const model=saved.model || node.model || node.poseReplicateModel;
@@ -25821,9 +25830,9 @@ function syncClassicHeldShortcutActions(){
 }
 function handleClassicShortcutKeyDown(e){
     if(!canvas || !window.ShortcutActions) return false;
-    const favoriteGallery=document.getElementById('outputFavoriteGallery');
-    if(favoriteGallery && !favoriteGallery.hidden){
-        if(e.key==='Escape'){e.preventDefault();window.CanvasFullscreenPreview?.closeGallery();document.getElementById('outputFavoritesOpen')?.focus();}
+    const favoriteGallery=document.getElementById('outputFavoriteGallery'),promptHistory=document.getElementById('outputPromptHistory');
+    if(favoriteGallery && !favoriteGallery.hidden || promptHistory && !promptHistory.hidden){
+        if(e.key==='Escape'){e.preventDefault();const historyOpen=promptHistory&&!promptHistory.hidden;window.CanvasFullscreenPreview?.closeGallery();document.getElementById(historyOpen?'outputPromptHistoryBtn':'outputFavoritesOpen')?.focus();}
         return true;
     }
     if(videoFrameModal?.classList.contains('open')){

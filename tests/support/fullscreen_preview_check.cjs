@@ -9,7 +9,7 @@ const root=path.resolve(__dirname,'../..'),output=path.join(root,'.codex-tmp/ful
  fs.mkdirSync(output,{recursive:true});
  const installed=process.argv.includes('--installed'),port=3072,base='http://127.0.0.1:'+port;
  const web=installed?'D:/Program Files/SHIYIN AI/app/web':path.join(root,'static');
- const exe=installed?'D:/Program Files/SHIYIN AI/app/backend/canvas-backend/canvas-backend.exe':path.join(output,'canvas-backend-v2.exe');
+ const exe=process.env.FULLSCREEN_BACKEND_PATH || (installed?'D:/Program Files/SHIYIN AI/app/backend/canvas-backend/canvas-backend.exe':path.join(output,'canvas-backend-v2.exe'));
  const data=path.join(output,(installed?'installed-':'source-')+Date.now());
  const stdout=fs.openSync(path.join(output,'backend.stdout.log'),'a'),stderr=fs.openSync(path.join(output,'backend.stderr.log'),'a');
  const backend=spawn(exe,['--host','127.0.0.1','--port',String(port),'--data-dir',data,'--app-root','D:/Program Files/SHIYIN AI/app','--portable-root','D:/Program Files/SHIYIN AI','--runtime-mode','smoke'],{cwd:'D:/Program Files/SHIYIN AI',windowsHide:true,stdio:['ignore',stdout,stderr]});
@@ -52,7 +52,9 @@ const root=path.resolve(__dirname,'../..'),output=path.join(root,'.codex-tmp/ful
   await page.locator('#outputFavoriteBtn').click();await page.waitForFunction(()=>document.getElementById('outputDetailStatus').textContent.includes('已收藏'));
   const saved=(await (await ctx.request.get(base+'/api/canvas-preview/favorites')).json()).items;
   assert.equal(saved.length,1);assert.equal(saved[0].generation.run.prompt,'独立提示词 2');assert.equal(saved[0].generation.run.refs[0].role,'side-detail');assert.notEqual(saved[0].url,url);
-  const original=await ctx.request.get(base+url),copy=await ctx.request.get(base+saved[0].url);assert.deepEqual(await original.body(),await copy.body());
+  const original=await ctx.request.get(base+url),copy=await ctx.request.get(base+saved[0].url);
+  const pixels=data=>{let i=8,parts=[];while(i+12<=data.length){const length=data.readUInt32BE(i),type=data.toString('ascii',i+4,i+8);if(type==='IDAT')parts.push(data.subarray(i+8,i+8+length));i+=12+length;}return Buffer.concat(parts);};
+  assert.deepEqual(pixels(await original.body()),pixels(await copy.body()));
   await page.locator('#outputFavoritesOpen').click();await page.locator('.fullscreen-favorite-item button').waitFor();
   await page.keyboard.press('ArrowRight');assert.match(await page.locator('#outputPromptText').innerText(),/独立提示词 2/);
   await page.keyboard.press('Escape');assert.equal(await page.locator('#outputFavoriteGallery').isVisible(),false);assert.equal(await page.locator('#outputLightbox').isVisible(),true);
@@ -76,7 +78,9 @@ const root=path.resolve(__dirname,'../..'),output=path.join(root,'.codex-tmp/ful
   await page.evaluate(url=>{openOutputLightbox(url,{id:'optimized',type:'image',url,run:{nodeType:'generator',node:{apiProvider:'mock-provider',model:'mock-model'},prompt:'原始需求',request:{prompt_optimized:'实际优化后提示词'},refs:[]}});},url);
   assert.equal(await page.locator('#outputPromptText').textContent(),'实际优化后提示词');
   assert.equal(await page.evaluate(()=>previewImageRequest(currentOutputMeta).prompt),'实际优化后提示词');
-  await page.evaluate(url=>{openOutputLightbox(url,{id:'imported',type:'image',url,name:'导入图片.png'});},url);
+  const clean=await ctx.request.post(base+'/api/ai/upload',{multipart:{files:{name:'clean.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jEOsAAAAASUVORK5CYII=','base64')}}});
+  const cleanUrl=(await clean.json()).files[0].url;
+  await page.evaluate(url=>{openOutputLightbox(url,{id:'imported',type:'image',url,name:'导入图片.png'});},cleanUrl);
   assert.equal(await page.locator('#outputCompactCopyPromptBtn').isDisabled(),true);assert.equal(await page.locator('#outputCompactRerunBtn').isDisabled(),true);
   await ctx.request.put(base+'/api/canvas-preview/settings',{data:{mode:'detailed'}});
   await page.evaluate(async url=>{await CanvasFullscreenPreview.loadMode();openOutputLightbox(url,{id:'long-prompt',type:'image',url,name:'长提示词检查',run:{nodeType:'generator',node:{apiProvider:'mock-provider',model:'mock-model'},prompt:'保持人物和服装一致，使用柔和自然光。\n'.repeat(160),refs:[]}});},url);

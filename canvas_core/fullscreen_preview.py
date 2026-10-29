@@ -68,7 +68,7 @@ def register_fullscreen_preview(app, ctx):
     @app.get("/api/canvas-preview/settings")
     def get_settings():
         value = ctx["DATABASE"].get_setting("fullscreen_preview:" + account(), {})["value"]
-        return {"mode": "compact" if isinstance(value, dict) and value.get("mode") == "compact" else "detailed"}
+        return {"mode": "compact" if isinstance(value, dict) and value.get("mode") == "compact" else "detailed", "account_scope": hashlib.sha256(account().encode()).hexdigest()[:16], "prompt_records": bool(ctx.get('preserve_image_generation'))}
 
     @app.put("/api/canvas-preview/settings")
     def save_settings(payload: PreviewSettings):
@@ -135,6 +135,8 @@ def register_fullscreen_preview(app, ctx):
                 if isinstance(request, dict):
                     request["reference_images"] = generation.get("run", {}).get("refs", [])
                 item.update(generation=generation, favorite_key=key, source_url=payload.url, source_key=payload.source_key)
+                if ctx.get('preserve_image_generation'):
+                    ctx['preserve_image_generation'](ctx['output_file_from_url'](item['url']),generation,item['url'])
                 category["items"].append(item)
                 ctx["save_asset_library"](lib)
             except Exception:

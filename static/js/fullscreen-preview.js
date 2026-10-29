@@ -1,6 +1,7 @@
 (function(){
     'use strict';
     let mode='detailed', context=null, favorites=[], loadedFavorites=false, favoriteBusy=false, settingsVersion=0, favoritesVersion=0;
+    const recoveryCache=new Map(),backfills=new Map();let historyTimer,accountScope='',provenanceAvailable=false;
     const channel=typeof BroadcastChannel==='function' ? new BroadcastChannel('shiyin-fullscreen-preview') : null;
     async function request(path,options){
         const response=await fetch('/api/canvas-preview/'+path,options);
@@ -11,9 +12,10 @@
     function applyMode(){
         const box=document.getElementById('outputLightbox');
         if(box)box.dataset.previewMode=context?.kind==='video'?'compact':mode;
+        const historyButton=document.getElementById('outputPromptHistoryBtn');if(historyButton){historyButton.disabled=!provenanceAvailable;historyButton.title=provenanceAvailable?'提交提示词记录':'重启软件后启用提示词追溯';}
         document.querySelectorAll('[name="fullscreenViewMode"]').forEach(input=>input.checked=input.value===mode);
     }
-    async function loadMode(){const ticket=settingsVersion;try{const data=await request('settings');if(ticket===settingsVersion){mode=data.mode==='compact'?'compact':'detailed';applyMode();}}catch{applyMode();}return mode;}
+    async function loadMode(){const ticket=settingsVersion;try{const data=await request('settings');if(ticket===settingsVersion){if(accountScope&&data.account_scope&&accountScope!==data.account_scope){settingsVersion++;favoritesVersion++;recoveryCache.clear();backfills.clear();favorites=[];loadedFavorites=false;context=null;}accountScope=data.account_scope||accountScope;const previous=provenanceAvailable;provenanceAvailable=data.prompt_records===true;mode=data.mode==='compact'?'compact':'detailed';applyMode();if(previous!==provenanceAvailable&&context)update(context);}}catch{applyMode();}return mode;}
     async function saveMode(value){settingsVersion++;const data=await request('settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:value})});mode=data.mode;applyMode();channel?.postMessage({changed:true});return mode;}
     if(channel)channel.onmessage=()=>void loadMode();
     window.addEventListener('focus',()=>void loadMode());
@@ -35,6 +37,32 @@
         gallery.innerHTML=`<section class="fullscreen-favorite-dialog" role="dialog" aria-modal="true" aria-label="全屏收藏"><header><h2>全屏收藏</h2><button type="button" class="preview-icon-btn" aria-label="关闭收藏">${icon('x')}</button></header><p>图片、提示词与生成参数保存在素材库「全屏收藏」中。</p><div class="fullscreen-favorite-list"></div></section>`;
         gallery.onclick=e=>e.stopPropagation();gallery.querySelector('button').onclick=()=>gallery.hidden=true;
         document.getElementById('outputLightbox').append(gallery);
+        const history=document.createElement('div');history.id='outputPromptHistory';history.className='fullscreen-favorite-overlay';history.hidden=true;
+        history.innerHTML=`<section class="fullscreen-favorite-dialog" role="dialog" aria-modal="true" aria-label="提交提示词记录"><header><h2>提交提示词记录</h2><button type="button" class="preview-icon-btn" aria-label="关闭提交记录">${icon('x')}</button></header><p>自动保留已提交的提示词、实际生成信息与任务状态，失败提交也可查阅。</p><input class="fullscreen-history-search" type="search" placeholder="搜索原始或实际提示词" aria-label="搜索提交提示词"><div class="fullscreen-prompt-records"></div></section>`;
+        history.onclick=e=>e.stopPropagation();history.querySelector('button').onclick=()=>history.hidden=true;document.getElementById('outputLightbox').append(history);
+        const historyButton=document.createElement('button');historyButton.type='button';historyButton.id='outputPromptHistoryBtn';historyButton.className='preview-icon-btn';historyButton.title='提交提示词记录';historyButton.setAttribute('aria-label','查看提交提示词记录');historyButton.innerHTML=icon('history');
+        document.querySelector('.output-preview-actions')?.prepend(historyButton);
+        async function showHistory(cursor=''){
+            const target=history.querySelector('.fullscreen-prompt-records'),query=history.querySelector('input').value,ticket=accountScope;if(!cursor)target.textContent='正在读取 SQLite 记录…';
+            try{
+                const data=await request('prompt-records?limit=50&search='+encodeURIComponent(query)+'&cursor='+encodeURIComponent(cursor));if(history.querySelector('input').value!==query||ticket!==accountScope)return;
+                if(!cursor)target.replaceChildren();target.querySelector('[data-history-more]')?.remove();if(!data.items?.length&&!cursor){target.textContent='没有匹配的提交记录。';return;}
+                const labels={submitted:'已提交',accepted:'已受理',running:'生成中',succeeded:'已完成',failed:'失败',cancelled:'已取消',recovered:'历史补录'};
+                data.items.forEach(item=>{
+                    const entry=document.createElement('article');entry.className='fullscreen-prompt-record';
+                    const head=document.createElement('header'),date=document.createElement('span'),state=document.createElement('small'),text=document.createElement('p'),details=document.createElement('details'),summary=document.createElement('summary'),original=document.createElement('p'),params=document.createElement('p'),copy=document.createElement('button');
+                    date.textContent=new Date(item.submitted_at*1000).toLocaleString();state.textContent=item.endpoint==='legacy:generation-history'?'已有生成历史':item.endpoint?.startsWith('legacy:')?'历史补录':labels[item.status]||item.status;head.append(date,state);
+                    text.textContent=item.effective_prompt||item.original_prompt;summary.textContent='原始提交与生成参数';original.textContent='原始提示词：'+item.original_prompt;
+                    const values=item.parameters||{};params.textContent=[values.provider_id,values.model,values.size,values.quality].filter(Boolean).join(' · ')+(item.error?'\n'+item.error:'');
+                    if(values.executed_prompts?.length>1)params.textContent+='\n\n实际提交明细：\n'+values.executed_prompts.map((text,index)=>`${index+1}. ${text}`).join('\n\n');
+                    details.append(summary,original,params);copy.type='button';copy.className='preview-text-btn secondary';copy.textContent='复制提示词';copy.onclick=async()=>{const ok=await window.copyTextToClipboard?.(text.textContent);copy.textContent=ok?'已复制':'请选中文本后复制';};
+                    entry.append(head,text,details,copy);target.append(entry);
+                });
+                if(data.next_cursor){const more=document.createElement('button');more.type='button';more.className='preview-text-btn secondary';more.dataset.historyMore='1';more.textContent='加载更早记录';more.onclick=()=>{more.disabled=true;void showHistory(data.next_cursor).finally(()=>{more.disabled=false;});};target.append(more);}
+            }catch(error){target.textContent=error.message;}
+        }
+        historyButton.onclick=()=>{gallery.hidden=true;history.hidden=false;void showHistory();};
+        history.querySelector('input').oninput=()=>{clearTimeout(historyTimer);historyTimer=setTimeout(()=>void showHistory(),200);};
         document.getElementById('outputFavoriteBtn').onclick=()=>void favorite();
         document.getElementById('outputFavoritesOpen').onclick=async()=>{
             gallery.hidden=false;const list=gallery.querySelector('.fullscreen-favorite-list');list.textContent='正在加载…';
@@ -62,6 +90,7 @@
         if(!context||favoriteBusy)return;const active={...context,meta:JSON.parse(JSON.stringify(context.meta||{}))};
         favoriteBusy=true;favoritesVersion++;renderFavorite();status('正在保留图片与生成信息…');
         try{
+            await backfills.get(active.sourceKey+'\n'+active.url)?.catch(()=>{});
             let url=active.url;
             if(!/^\/(assets|output)\//.test(url)){
                 const response=await fetch(active.downloadUrl);if(!response.ok)throw new Error('原图读取失败');
@@ -91,11 +120,24 @@
         copy.disabled=!value.prompt;rerun.disabled=!value.canRerun;
         document.getElementById('outputCompactCopyPromptBtn').disabled=copy.disabled;
         document.getElementById('outputCompactRerunBtn').disabled=rerun.disabled;
-        status(!value.prompt?'此图片没有保存生成记录，暂不能复制提示词或重新生成。':'');renderFavorite();
+        status(value.meta?.generation_source?'来源：'+value.meta.generation_source:!value.prompt?'此图片没有保存生成记录，暂不能复制提示词或重新生成。':!value.canRerun?'生成配置或参考图不完整，可复制提示词后重新配置。':'');renderFavorite();
+        if(provenanceAvailable && value.kind==='image' && value.url){
+            const key=value.sourceKey+'\n'+value.url,active=value;
+            const current=()=>context?.sourceKey===active.sourceKey && context?.url===active.url;
+            if(!value.prompt){
+                status('正在读取图片元信息与 SQLite 记录…');
+                if(!recoveryCache.has(key))recoveryCache.set(key,request('metadata?url='+encodeURIComponent(value.url)));
+                void recoveryCache.get(key).then(data=>{if(!data.generation?.run?.prompt)recoveryCache.delete(key);if(!current())return;if(data.generation?.run?.prompt)active.onRecovered?.(data.generation,data.source);else status('图片未携带可恢复的生成信息，可从提交记录中查找。');}).catch(()=>{recoveryCache.delete(key);if(current())status('无法读取此图片的生成信息，可从提交记录中查找。');});
+            }else if(!value.meta?.record_id && !backfills.has(key)){
+                const generation=JSON.parse(JSON.stringify(value.meta));generation.original_prompt=generation.original_prompt||generation.run?.prompt;generation.run.prompt=value.prompt;
+                const pending=request('metadata',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:value.url,generation})});backfills.set(key,pending);
+                void pending.then(data=>{if(current()&&!data.embedded)status('此图片格式的生成信息已保留在本机 SQLite 中。');}).catch(error=>{backfills.delete(key);if(current())status('生成信息写入暂未完成：'+error.message,true);});
+            }
+        }
         if(!loadedFavorites)void refreshFavorites().catch(()=>{});
         if(window.lucide)window.lucide.createIcons({root:panel});
     }
-    window.CanvasFullscreenPreview={update,loadMode,saveMode,closeGallery(){const el=document.getElementById('outputFavoriteGallery');if(el)el.hidden=true;}};
+    window.CanvasFullscreenPreview={update,loadMode,saveMode,closeGallery(){for(const id of ['outputFavoriteGallery','outputPromptHistory']){const el=document.getElementById(id);if(el)el.hidden=true;}}};
     void loadMode();
     const options=[...document.querySelectorAll('[name="fullscreenViewMode"]')],settingStatus=document.getElementById('fullscreenViewStatus');
     options.forEach(input=>input.addEventListener('change',async()=>{

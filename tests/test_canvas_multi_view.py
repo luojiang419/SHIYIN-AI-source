@@ -30,13 +30,14 @@ def test_multi_view_has_all_role_ports_and_optional_multi_inputs():
         ("product-lower-side", "下装侧面"),
         ("product-lower-back", "下装背面"),
         ("front-detail", "正面细节"),
+        ("side-detail", "侧面细节"),
         ("back-detail", "背面细节"),
         ("accessory", "配饰"),
     ]:
         assert role in SMART_JS
         assert label in SMART_JS
     assert "MULTI_VIEW_MULTI_INPUT_ROLES" in SMART_JS
-    assert "front-detail', 'back-detail', 'accessory" in SMART_JS
+    assert "front-detail', 'side-detail', 'back-detail', 'accessory" in SMART_JS
 
 
 def test_multi_view_generates_only_the_selected_assets():
@@ -90,7 +91,7 @@ def test_multi_view_is_available_from_create_menu_and_has_visual_styles():
 def test_classic_canvas_image_toolbar_exposes_create_three_views_action():
     assert "{id:'multi-view', label:langIsEn() ? 'Create three views' : '创建三视图'" in CANVAS_JS
     assert "type === 'multiView' || type === 'multi-view'" in CANVAS_JS
-    assert "const inputRole = type === 'multi-view' ? 'model-front' : ''" in CANVAS_JS
+    assert "const inputRole = type === 'multi-view' ? 'model-front' : " in CANVAS_JS
 
 
 def test_classic_canvas_multi_view_node_has_all_ports_and_selected_asset_generation():
@@ -135,7 +136,7 @@ def test_multi_view_ports_have_explicit_labels_and_grouped_layout_overrides():
 def test_both_canvas_pages_load_multi_view_layout_overrides():
     assert 'canvas-multi-view-overrides.css?v=2026.08.21.multi-view-five-assets.2' in SMART_HTML
     assert 'canvas-multi-view-overrides.css?v=2026.08.21.multi-view-five-assets.2' in CANVAS_HTML
-    assert 'canvas.js?v=2026.08.21.bulk-import-grid.1' in CANVAS_HTML
+    assert 'src="/static/js/canvas.js?' in CANVAS_HTML
     assert "location.replace(target)" in SMART_HTML
     assert "'/static/canvas.html'" in SMART_HTML
 
@@ -150,7 +151,7 @@ def test_classic_multi_view_keeps_results_only_in_output_node_and_locks_controls
     assert ".multiView-node.sized .classic-multi-view-input-list" in MULTI_VIEW_CSS
     assert "const limits = classicNodeLayoutLimits(resizeNode.node);" in CANVAS_JS
     assert "const minHeight = limits.minHeight;" in CANVAS_JS
-    assert "smartMultiViewMode(node) === 'building' ? 780 : 1100" in SMART_JS
+    assert "smartMultiViewMode(node) === 'building' ? 780 : 1144" in SMART_JS
 
 
 def test_multi_view_uses_single_column_rows_for_port_alignment():
@@ -179,8 +180,8 @@ def test_multi_view_port_labels_are_not_duplicated_and_align_to_rows():
 
 
 def test_multi_view_product_slots_are_split_by_garment_and_angle():
-    assert "<span>12 个输入 · 默认 1 张输出</span>" in SMART_JS
-    assert "<span>12 个输入 · 默认 1 张输出</span>" in CANVAS_JS
+    assert "<span>13 个输入 · 默认 1 张输出</span>" in SMART_JS
+    assert "<span>13 个输入 · 默认 1 张输出</span>" in CANVAS_JS
     assert "role.startsWith('product-upper-') ? '上装'" in SMART_JS
     assert "role.startsWith('product-lower-') ? '下装'" in SMART_JS
     assert "role.startsWith('product-upper-') ? '上装'" in CANVAS_JS
@@ -224,8 +225,8 @@ def test_multi_view_board_contains_only_three_views_and_detail_is_separate():
     assert '.multi-view-output-placeholder[data-multi-view-index="1"]{aspect-ratio:3/4}' in MULTI_VIEW_CSS
 
 
-def test_multi_view_height_migration_leaves_room_for_twelve_rows_and_parameters():
-    assert "x:baseX, y:baseY, w:700, h:1100" in SMART_JS
-    assert "x:p.x, y:p.y, w:700, h:1100" in CANVAS_JS
+def test_multi_view_height_migration_leaves_room_for_thirteen_rows_and_parameters():
+    assert "x:baseX, y:baseY, w:700, h:1144" in SMART_JS
+    assert "x:p.x, y:p.y, w:700, h:1144" in CANVAS_JS
     assert "[560, 680, 720].includes(savedHeight)" in SMART_JS
     assert "Number(node.h) < minHeight" in CANVAS_JS

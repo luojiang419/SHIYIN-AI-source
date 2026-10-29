@@ -6,7 +6,7 @@
         ['model-front','模特正面','image'], ['model-side','模特侧面','image'], ['model-back','模特背面','image'],
         ['product-upper-front','上装正面','image'], ['product-upper-side','上装侧面','image'], ['product-upper-back','上装背面','image'],
         ['product-lower-front','下装正面','image'], ['product-lower-side','下装侧面','image'], ['product-lower-back','下装背面','image'],
-        ['front-detail','正面细节','image'], ['back-detail','背面细节','image'], ['accessory','配饰','image']
+        ['front-detail','正面细节','image'], ['side-detail','侧面细节','image'], ['back-detail','背面细节','image'], ['accessory','配饰','image']
     ]);
     const BUILDING_INPUT_SLOTS = Object.freeze([
         ['building-sketch','线稿图','image'],

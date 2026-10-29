@@ -61,12 +61,11 @@ def test_prompt_ports_only_accept_prompt_sources_and_inactive_connections_are_hi
 
 
 def test_shared_script_and_building_styles_are_loaded_by_both_canvases():
-    script = 'src="/static/js/canvas-building-multi-view.js?v=2026.08.22.building-mode.3&multi-view=20261013.1"'
+    script = 'src="/static/js/canvas-building-multi-view.js?v=2026.08.22.building-mode.3&multi-view=20261013.1&feature=group-preview-side-detail.1"'
     assert script in CANVAS_HTML
     assert script in SMART_HTML
-    # 构建缓存版本会随发布日递增，检查固定资源签名和 rev 参数即可，
-    # 避免测试把上一轮发布日期写死后阻断后续模块回归。
-    assert 'canvas.js?v=2026.08.21.bulk-import-grid.1&rev=' in CANVAS_HTML
+    # 脚本查询参数顺序会随发布改变，检查本次功能缓存标识。
+    assert 'feature=group-preview-side-detail.1' in CANVAS_HTML
     assert ".multi-view-mode-switch" in CSS
     assert ".building-prompt" in CSS
     assert ".classic-building-prompt" in CSS

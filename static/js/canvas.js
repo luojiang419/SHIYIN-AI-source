@@ -937,6 +937,7 @@ let currentOutputCompareUrl = '';
 let currentOutputMeta = null;
 let currentOutputLightboxOutId = '';
 let currentOutputLightboxUrl = '';
+let currentOutputLightboxItemNodeId = '';
 let canvasCompareViewer = null;
 const classicResultCompareViewers = new Map();
 const missingAssetUrls = new Set();
@@ -4845,7 +4846,7 @@ const CLASSIC_MULTI_VIEW_INPUT_SLOTS = window.CanvasBuildingMultiView?.PERSON_IN
     ['model-front','模特正面'], ['model-side','模特侧面'], ['model-back','模特背面'],
     ['product-upper-front','上装正面'], ['product-upper-side','上装侧面'], ['product-upper-back','上装背面'],
     ['product-lower-front','下装正面'], ['product-lower-side','下装侧面'], ['product-lower-back','下装背面'],
-    ['front-detail','正面细节','image'], ['back-detail','背面细节','image'], ['accessory','配饰','image']
+    ['front-detail','正面细节','image'], ['side-detail','侧面细节','image'], ['back-detail','背面细节','image'], ['accessory','配饰','image']
 ];
 const CLASSIC_BUILDING_MULTI_VIEW_INPUT_SLOTS = window.CanvasBuildingMultiView?.BUILDING_INPUT_SLOTS || [
     ['building-sketch','线稿图','image'], ['building-front','建筑正面','image'], ['building-side','建筑侧视图','image'],
@@ -4868,7 +4869,7 @@ const CLASSIC_MULTI_VIEW_LEGACY_ROLE_ALIASES = new Map([
     ['product-side', ['product-upper-side', 'product-lower-side']],
     ['product-back', ['product-upper-back', 'product-lower-back']]
 ]);
-const CLASSIC_MULTI_VIEW_MULTI_INPUT_ROLES = new Set(['front-detail','back-detail','accessory']);
+const CLASSIC_MULTI_VIEW_MULTI_INPUT_ROLES = new Set(['front-detail','side-detail','back-detail','accessory']);
 function classicMultiViewRoleTargets(role){
     if(CLASSIC_ALL_MULTI_VIEW_INPUT_SLOTS.some(item => item[0] === role)) return [role];
     return CLASSIC_MULTI_VIEW_LEGACY_ROLE_ALIASES.get(role) || [];
@@ -4900,7 +4901,7 @@ function addMultiViewNode(point){
     const p = point || defaultPoint(160, 80);
     const selection = defaultImageGenerationSelection();
     return addNode({
-        id:uid('multi-view'), type:'multiView', x:p.x, y:p.y, w:700, h:1100,
+        id:uid('multi-view'), type:'multiView', x:p.x, y:p.y, w:700, h:1144,
         apiProvider:selection.providerId, model:selection.model, resolution:'2k', quality:'high',
         multiViewMode:'person', multiViewStatus:'idle', multiViewError:'', generatedOutputs:[], multiViewOutputs:[], multiViewRunAt:0,
         buildingPrompt:'', buildingStage:'idle', buildingOutputs:[], buildingPlan:null, buildingErrors:{}, buildingInputSignature:''
@@ -10413,7 +10414,7 @@ function classicMultiViewInputRefs(node){
         modelBackRole:first('model-back') ? 'model-back' : first('model-front') ? 'model-front' : 'model-side',
         products,
         productAny:Object.values(products).find(Boolean) || null,
-        frontDetails:all('front-detail'),
+        frontDetails:all('front-detail'), sideDetails:all('side-detail'),
         backDetails:all('back-detail'),
         accessories:all('accessory')
     };
@@ -10452,10 +10453,13 @@ function classicMultiViewReferencePlan(view, refs, outputKind='view'){
     Object.entries(refs.products || {}).forEach(([role, item]) => {
         push(item, role, `仅作为${classicMultiViewRoleLabel(role)}的结构、材质、颜色和版型参考`);
     });
-    const detailGroups = isBoard || isDetail
-        ? [['front-detail', refs.frontDetails], ['back-detail', refs.backDetails]]
-        : [[angle === 'back' ? 'back-detail' : 'front-detail', angle === 'back' ? refs.backDetails : refs.frontDetails]];
-    detailGroups.forEach(([role, items]) => items.forEach(item => push(item, role, `作为${classicMultiViewRoleLabel(role)}与装饰参考`)));
+    const detailsByAngle = {
+        front:['front-detail', refs.frontDetails],
+        side:['side-detail', refs.sideDetails],
+        back:['back-detail', refs.backDetails]
+    };
+    const detailGroups = isBoard || isDetail ? Object.values(detailsByAngle) : [detailsByAngle[angle]];
+    detailGroups.forEach(([role, items]) => (items || []).forEach(item => push(item, role, `作为${classicMultiViewRoleLabel(role)}与装饰参考；仅用于对应角度的可见部位，保留纹理、车线、口袋与装饰位置，不得把局部特写当作全身构图，也不得翻转或挪到其他朝向`)));
     refs.accessories.forEach(item => push(item, 'accessory', '作为配饰细节参考'));
     return plan;
 }
@@ -10737,7 +10741,7 @@ function classicMultiViewBodyHtml(node){
     const promptEditor = buildingMode ? `<label class="classic-building-prompt"><span>建筑风格需求</span><textarea data-building-prompt placeholder="建筑类型、年代、材质、环境、真实感要求" ${buildingControlDisabled}>${escapeHtml(node.buildingPrompt || '')}</textarea></label>` : window.CanvasBuildingMultiView.personControlsHtml(node, escapeHtml);
     const summary = buildingMode
         ? '<div><strong>建筑多视图</strong><small>线稿锚定 · 四向建筑勘景资产</small></div><span>6 个输入 · 5 个输出槽</span>'
-        : '<div><strong>多视图节点</strong><small>输入端口按「模特 / 上装 / 下装 / 细节」对应</small></div><span>12 个输入 · 默认 1 张输出</span>';
+        : '<div><strong>多视图节点</strong><small>输入端口按「模特 / 上装 / 下装 / 细节」对应</small></div><span>13 个输入 · 默认 1 张输出</span>';
     const runControls = buildingMode
         ? classicBuildingActionsHtml(node)
         : `<button type="button" class="gen-btn" data-multi-view-run ${node.multiViewStatus === 'running' ? 'disabled' : ''}><i data-lucide="${node.multiViewStatus === 'running' ? 'loader-2' : 'sparkles'}"></i><span>${node.multiViewStatus === 'running' ? '生成中' : '生成三视图'}</span></button>`;
@@ -12240,7 +12244,7 @@ function renderNode(node){
     if(node.type === 'multiView') normalizeClassicMultiViewNode(node);
     if(node.type === 'rh' && Number(node.h) === 560) delete node.h;
     if(node.type === 'multiView'){
-        const minHeight = classicMultiViewMode(node) === 'building' ? 780 : 1100;
+        const minHeight = classicMultiViewMode(node) === 'building' ? 780 : 1144;
         if(!Number.isFinite(Number(node.h)) || Number(node.h) < minHeight) node.h = minHeight;
     }
     const el = document.createElement('div');
@@ -12343,7 +12347,8 @@ function renderNode(node){
                 e.preventDefault();
                 e.stopPropagation();
                 e.stopImmediatePropagation();
-                if(isEditableImage) openImageEditor(node.id, (e.shiftKey || e.altKey) ? 'crop' : 'preview');
+                if(isEditableImage && !e.shiftKey && !e.altKey && outputLightboxGroupForNode(node)) openImageNodePreview(node.id);
+                else if(isEditableImage) openImageEditor(node.id, (e.shiftKey || e.altKey) ? 'crop' : 'preview');
                 else openImageNodePreview(node.id);
             };
             body.onmousedown = e => {
@@ -12950,7 +12955,7 @@ function defaultNodeSize(type){
     if(type === 'ltxDirector') return {w:1000, h:800};
     if(type === 'output') return {w:460, h:0};
     if(type === 'panorama') return {w:520, h:520};
-    if(type === 'multiView') return {w:700, h:1100};
+    if(type === 'multiView') return {w:700, h:1144};
     if(type === 'dwpose') return {w:380, h:390};
     if(type === 'autoCutout') return {w:440,h:460};
     if(type === 'relight') return {w:520,h:560};
@@ -20407,16 +20412,25 @@ function markOutputViewed(out, url){
         scheduleSave();
     }
 }
+function outputLightboxGroupForNode(node){
+    if(node?.type !== 'image') return null;
+    return nodes.find(group => group.type === 'output' && (group.items || []).includes(node.id))
+        || nodes.find(group => isCanvasPlatformGroup(group) && (group.items || []).includes(node.id)) || null;
+}
 function outputLightboxItems(out=null){
     const normalize = (item, sourceOut=null) => {
         const url = outputUrlValue(item);
         if(!url || mediaKindForOutputItem(item) !== 'image') return null;
-        return {url, outId:sourceOut?.id || ''};
+        return {url, outId:sourceOut?.id || '', nodeId:item?.nodeId || ''};
     };
     const sourceOut = out?.id ? nodes.find(n => n.id === out.id) || out : null;
     if(sourceOut){
         if(isCanvasPlatformGroup(sourceOut)) return groupImageItems(sourceOut).map(item => normalize(item, sourceOut)).filter(Boolean);
-        if(sourceOut.type === 'image' && sourceOut.url) return [normalize({url:sourceOut.url, kind:mediaKindForNode(sourceOut)}, sourceOut)].filter(Boolean);
+        if(sourceOut.type === 'image' && sourceOut.url){
+            const group = outputLightboxGroupForNode(sourceOut);
+            if(group) return outputLightboxItems(group);
+            return [normalize({url:sourceOut.url, kind:mediaKindForNode(sourceOut)}, sourceOut)].filter(Boolean);
+        }
         return (sourceOut.images || []).map(item => normalize(item, sourceOut)).filter(Boolean);
     }
     const outputNodeItems = nodes
@@ -20432,17 +20446,20 @@ function openGroupLightbox(groupId, index=0){
     if(!items.length) return;
     const item = items[Math.max(0, Math.min(items.length - 1, index))] || items[0];
     openOutputLightbox(item.url, group);
+    currentOutputLightboxItemNodeId = item.nodeId || '';
 }
 function navigateOutputLightbox(direction){
     if(!outputLightbox.classList.contains('open') || !currentOutputLightboxUrl) return false;
     const out = currentOutputLightboxOutId ? nodes.find(n => n.id === currentOutputLightboxOutId) : null;
     const items = outputLightboxItems(out);
     if(items.length < 2) return false;
-    let idx = items.findIndex(item => item.url === currentOutputLightboxUrl);
+    let idx = currentOutputLightboxItemNodeId ? items.findIndex(item => item.nodeId === currentOutputLightboxItemNodeId) : -1;
+    if(idx < 0) idx = items.findIndex(item => item.url === currentOutputLightboxUrl);
     if(idx < 0) idx = 0;
     const next = items[(idx + direction + items.length) % items.length];
     const nextOut = next.outId ? nodes.find(n => n.id === next.outId) : null;
     openOutputLightbox(next.url, nextOut);
+    currentOutputLightboxItemNodeId = next.nodeId || '';
     return true;
 }
 function createMediaCardFromOutput(payload, point){
@@ -21213,6 +21230,7 @@ function openOutputLightbox(url, out){
     resetOutputPreviewZoom();
     currentOutputLightboxOutId = out?.id || '';
     currentOutputLightboxUrl = url;
+    currentOutputLightboxItemNodeId = out?.type === 'image' ? out.id : '';
     const meta = outputMetaFor(url, out);
     markOutputViewed(out, url);
     setupOutputPromptPanel(meta);
@@ -21266,6 +21284,8 @@ function openOutputLightbox(url, out){
             downloadUrl(source, out?.name || outputDownloadName(source)).catch(err => alert(err.message || '下载失败'));
         };
         outputLightbox.classList.add('open');
+        outputLightbox.tabIndex = -1;
+        outputLightbox.focus({preventScroll:true});
         refreshIcons();
         return;
     }
@@ -21290,6 +21310,8 @@ function openOutputLightbox(url, out){
         downloadUrl(url, outputDownloadName(url)).catch(err => alert(err.message || '下载失败'));
     };
     outputLightbox.classList.add('open');
+    outputLightbox.tabIndex = -1;
+    outputLightbox.focus({preventScroll:true});
     refreshIcons();
 }
 function closeOutputLightbox(){
@@ -21324,6 +21346,7 @@ function closeOutputLightbox(){
     currentOutputMeta = null;
     currentOutputLightboxOutId = '';
     currentOutputLightboxUrl = '';
+    currentOutputLightboxItemNodeId = '';
     setupOutputPromptPanel(null);
 }
 async function outputImageClipboardPng(url, name=''){

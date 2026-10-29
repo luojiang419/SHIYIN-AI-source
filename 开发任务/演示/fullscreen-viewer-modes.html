@@ -9,6 +9,48 @@
     #shiyin-preview-demo .pv-toast{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);max-width:calc(100% - 32px);padding:10px 15px;border-radius:10px;background:var(--pv-text);color:var(--pv-panel);font-size:12px;box-shadow:0 8px 28px rgba(0,0,0,.15);z-index:20;text-align:center;pointer-events:none}#shiyin-preview-demo .pv-overlay{position:absolute;inset:53px 0 0;background:color-mix(in srgb,var(--pv-bg) 68%,transparent);backdrop-filter:blur(8px);z-index:10;padding:24px;display:flex;align-items:center;justify-content:center}#shiyin-preview-demo .pv-collection{max-width:540px;width:100%;max-height:100%;overflow:auto;background:var(--pv-panel);border:1px solid var(--pv-line);border-radius:13px;padding:20px}#shiyin-preview-demo .pv-collection-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}#shiyin-preview-demo .pv-saved-item{display:grid;grid-template-columns:70px 1fr;gap:13px;padding:14px 0;border-top:1px solid var(--pv-line)}#shiyin-preview-demo .pv-saved-item img{width:70px;height:84px;object-fit:cover;border-radius:7px}#shiyin-preview-demo .pv-saved-item strong{font-weight:500}#shiyin-preview-demo .pv-saved-item p{font-size:12px;margin-top:5px;color:var(--pv-muted)}#shiyin-preview-demo .pv-saved-item details{font-size:12px;margin-top:6px}#shiyin-preview-demo .pv-saved-item summary{color:var(--pv-accent)}#shiyin-preview-demo .pv-saved-item details p{white-space:pre-wrap}#shiyin-preview-demo .pv-reopen{position:absolute;inset:53px 0 0;display:grid;place-items:center;background:var(--pv-bg)}#shiyin-preview-demo .pv-reopen>div{text-align:center}#shiyin-preview-demo .pv-reopen p{color:var(--pv-muted);margin-bottom:16px}#shiyin-preview-demo .pv-copy-fallback{width:100%;min-height:140px;background:var(--pv-soft);color:var(--pv-text);border:1px solid var(--pv-line);border-radius:7px;padding:10px;font:inherit;margin-bottom:12px}
     @media(max-width:720px){#shiyin-preview-demo .pv-window{height:900px}#shiyin-preview-demo .pv-viewer[data-mode="detailed"]{grid-template-columns:1fr;grid-template-rows:430px minmax(0,1fr)}#shiyin-preview-demo .pv-detail{border-left:0;border-top:1px solid var(--pv-line)}#shiyin-preview-demo .pv-detail-content{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding-bottom:12px}#shiyin-preview-demo .pv-detail-top{padding:13px 17px 0}#shiyin-preview-demo .pv-compact-actions{right:12px;bottom:18px}#shiyin-preview-demo .pv-settings{padding:20px}#shiyin-preview-demo .pv-mode-options{grid-template-columns:1fr}#shiyin-preview-demo .pv-mode-description{min-height:0}#shiyin-preview-demo .pv-chrome{padding:0 9px}#shiyin-preview-demo .pv-brand{gap:8px}#shiyin-preview-demo .pv-demo-label{display:none}}
     @media(max-width:450px){#shiyin-preview-demo .pv-detail-content{grid-template-columns:1fr}#shiyin-preview-demo .pv-params{grid-template-columns:1fr 1fr}#shiyin-preview-demo .pv-detail-content section:last-child{padding-bottom:10px}#shiyin-preview-demo .pv-stage-tools{right:8px}#shiyin-preview-demo .pv-resolution{display:none}#shiyin-preview-demo .pv-position{bottom:68px}#shiyin-preview-demo .pv-compact-actions{left:13px;justify-content:flex-end}#shiyin-preview-demo .pv-brand>span:last-child{display:none}}
+    #shiyin-preview-demo{--pv-detail-surface:light-dark(#f7f2eb,#2a2926);--pv-detail-line:light-dark(#e9e1d5,#3a3833);--pv-detail-accent:light-dark(#f0e4d5,#393126);--pv-detail-shadow:light-dark(rgba(118,80,40,.045),rgba(0,0,0,.08))}
+    #shiyin-preview-demo .pv-detail{background:var(--pv-panel)}
+    #shiyin-preview-demo .pv-detail-top{padding:18px 19px 15px;border-bottom:1px solid var(--pv-line)}
+    #shiyin-preview-demo .pv-detail-heading{display:flex;align-items:center;gap:10px;min-width:0}
+    #shiyin-preview-demo .pv-detail-emblem{width:34px;height:38px;display:grid;place-items:center;flex:0 0 auto;border:1px solid var(--pv-detail-line);border-radius:11px;background:var(--pv-detail-accent);color:var(--pv-accent)}
+    #shiyin-preview-demo .pv-detail-emblem svg{width:18px;height:18px}
+    #shiyin-preview-demo .pv-detail h2{font-size:16px;letter-spacing:.02em}
+    #shiyin-preview-demo .pv-detail-counter{flex:0 0 auto;padding:4px 9px;border-radius:8px;border:1px solid var(--pv-detail-line);background:var(--pv-detail-surface);font-size:11px;color:var(--pv-muted);font-variant-numeric:tabular-nums}
+    #shiyin-preview-demo .pv-detail-content{display:flex;flex-direction:column;gap:16px;padding:13px 19px 16px;scrollbar-width:thin;scrollbar-color:var(--pv-line) transparent}
+    #shiyin-preview-demo .pv-section-head{margin:0 0 10px;min-height:25px}
+    #shiyin-preview-demo .pv-section-head h3{display:flex;align-items:center;gap:7px;font-size:12px;letter-spacing:.04em}
+    #shiyin-preview-demo .pv-section-head h3 svg{width:14px;height:14px;color:var(--pv-muted)}
+    #shiyin-preview-demo .pv-section-head .pv-copy-chip{padding:4px 8px;gap:5px;border:1px solid var(--pv-detail-line);border-radius:7px;background:var(--pv-panel);color:var(--pv-muted);font-size:11px;transition:background .15s,color .15s}
+    #shiyin-preview-demo .pv-copy-chip svg{width:12px;height:12px}
+    #shiyin-preview-demo .pv-section-head .pv-copy-chip:hover{background:var(--pv-detail-accent);color:var(--pv-accent)}
+    #shiyin-preview-demo .pv-prompt-shell{border:1px solid var(--pv-detail-line);border-radius:12px;background:var(--pv-detail-surface);box-shadow:0 2px 7px var(--pv-detail-shadow);overflow:hidden}
+    #shiyin-preview-demo .pv-prompt{max-height:126px;padding:12px 13px;overflow:auto;font-size:12px;line-height:1.9;scrollbar-width:thin;scrollbar-color:var(--pv-line) transparent;overflow-wrap:anywhere}
+    #shiyin-preview-demo .pv-params{display:grid;grid-template-columns:1fr 1fr;gap:0;column-gap:18px;padding:0 12px;border:1px solid var(--pv-detail-line);border-radius:12px;background:var(--pv-detail-surface);overflow:hidden;box-shadow:0 2px 7px var(--pv-detail-shadow)}
+    #shiyin-preview-demo .pv-params>div{padding:10px 2px 10px;min-width:0}
+    #shiyin-preview-demo .pv-params>div:not(.pv-model-row):not(.pv-reference-row){display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 0}
+    #shiyin-preview-demo .pv-params>div:not(.pv-model-row):not(.pv-reference-row) dd{margin:0}
+    #shiyin-preview-demo .pv-params>div:nth-child(2),#shiyin-preview-demo .pv-params>div:nth-child(3){border-bottom:1px solid var(--pv-detail-line)}
+    #shiyin-preview-demo .pv-params dt{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--pv-muted)}
+    #shiyin-preview-demo .pv-params dt svg{width:12px;height:12px;opacity:.85}
+    #shiyin-preview-demo .pv-params dd{margin-top:3px;font-size:12px;font-weight:500;color:var(--pv-text);font-variant-numeric:tabular-nums}
+    #shiyin-preview-demo .pv-params dd small{margin-left:5px;font-size:11px;font-weight:400;color:var(--pv-muted)}
+    #shiyin-preview-demo .pv-params .pv-model-row{grid-column:1/-1;position:relative;display:block;min-height:60px;padding:11px 0 12px 39px;border-bottom:1px solid var(--pv-detail-line)}
+    #shiyin-preview-demo .pv-model-icon{position:absolute;left:0;top:14px;display:grid;place-items:center;width:30px;height:30px;border:1px solid var(--pv-detail-line);border-radius:9px;background:var(--pv-panel);color:var(--pv-accent)}
+    #shiyin-preview-demo .pv-model-icon svg{width:15px;height:15px}
+    #shiyin-preview-demo .pv-model-row dd{font-size:13px;margin-top:2px;letter-spacing:.01em}
+    #shiyin-preview-demo .pv-params .pv-reference-row{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--pv-detail-line);padding:10px 0}
+    #shiyin-preview-demo .pv-reference-row dd{display:flex;align-items:center;gap:8px;margin:0;font-size:11px}
+    #shiyin-preview-demo .pv-reference-state{font-size:10px;font-weight:400;color:var(--pv-muted)}
+    #shiyin-preview-demo .pv-detail-footer{padding:13px 19px 15px;gap:9px;background:var(--pv-panel);box-shadow:0 -7px 18px var(--pv-detail-shadow)}
+    #shiyin-preview-demo .pv-detail-footer>button{height:38px;padding:7px 10px;border-radius:10px;transition:background .15s,box-shadow .15s}
+    #shiyin-preview-demo .pv-detail-footer>button:first-child{background:var(--pv-panel);border-color:var(--pv-detail-line)}
+    #shiyin-preview-demo .pv-detail-footer>button:first-child:hover{background:var(--pv-detail-surface)}
+    #shiyin-preview-demo .pv-detail-footer>button:first-child[aria-pressed="true"]{background:var(--pv-detail-accent);border-color:var(--pv-accent);color:var(--pv-accent)}
+    #shiyin-preview-demo .pv-detail-footer>.pv-primary{box-shadow:0 3px 9px color-mix(in srgb,var(--pv-accent) 15%,transparent)}
+    #shiyin-preview-demo .pv-collection-note{display:flex;align-items:center;justify-content:center;gap:5px;font-size:10px;padding-top:2px;color:var(--pv-muted)}
+    #shiyin-preview-demo .pv-collection-note svg{width:11px;height:11px}
+    @media(max-width:720px){#shiyin-preview-demo .pv-detail-content{display:block;padding:12px 17px 16px}#shiyin-preview-demo .pv-detail-top{padding:13px 17px 12px}#shiyin-preview-demo .pv-parameter-section{margin-top:18px}#shiyin-preview-demo .pv-prompt{max-height:150px}#shiyin-preview-demo .pv-detail-footer{padding:12px 17px 13px}#shiyin-preview-demo .pv-detail-emblem{height:34px}#shiyin-preview-demo .pv-reference-state{font-size:11px}}
   </style>
   <div class="pv-window">
     <header class="pv-chrome">
@@ -36,15 +78,20 @@
         </div>
       </main>
       <aside class="pv-detail" aria-label="提示词与图片信息">
-        <div class="pv-detail-top"><div><h2 data-image-title>角色正面</h2><p class="pv-caption">多视图节点 · 生成结果</p></div><span class="pv-muted" data-detail-number>1 / 3</span></div>
+        <div class="pv-detail-top"><div class="pv-detail-heading"><span class="pv-detail-emblem"><i data-lucide="image" aria-hidden="true"></i></span><div><h2 data-image-title>角色正面</h2><p class="pv-caption">多视图节点 · 生成结果</p></div></div><span class="pv-detail-counter" data-detail-number>1 / 3</span></div>
         <div class="pv-detail-content">
-          <section aria-label="生成提示词"><div class="pv-section-head"><h3>提示词</h3><button type="button" class="cursor-interaction" data-action="copy-prompt"><i data-lucide="copy" aria-hidden="true"></i><span data-copy-label>复制</span></button></div><p class="pv-prompt" data-prompt></p></section>
-          <section aria-label="生成参数"><div class="pv-section-head"><h3>生成参数</h3></div><dl class="pv-params"><div><dt>模型</dt><dd>Nano Banana Pro</dd></div><div><dt>画幅</dt><dd>1:1</dd></div><div><dt>分辨率</dt><dd>2K</dd></div><div><dt>质量</dt><dd>高</dd></div><div><dt>参考图</dt><dd data-reference-count>2 张</dd></div><div><dt>视角</dt><dd data-angle>正面</dd></div></dl></section>
+          <section class="pv-prompt-section" aria-label="生成提示词"><div class="pv-section-head"><h3><i data-lucide="text-align-start" aria-hidden="true"></i>提示词</h3><button type="button" class="pv-copy-chip cursor-interaction" data-action="copy-prompt"><i data-lucide="copy" aria-hidden="true"></i><span data-copy-label>复制</span></button></div><div class="pv-prompt-shell"><p class="pv-prompt" data-prompt></p></div></section>
+          <section class="pv-parameter-section" aria-label="生成参数"><div class="pv-section-head"><h3><i data-lucide="sliders-horizontal" aria-hidden="true"></i>生成参数</h3></div><dl class="pv-params">
+            <div class="pv-model-row"><dt><span class="pv-model-icon"><i data-lucide="sparkles" aria-hidden="true"></i></span>图像模型</dt><dd>Nano Banana Pro</dd></div>
+            <div><dt><i data-lucide="ratio" aria-hidden="true"></i>画幅</dt><dd>1:1</dd></div><div><dt><i data-lucide="maximize" aria-hidden="true"></i>分辨率</dt><dd>2K</dd></div>
+            <div><dt><i data-lucide="gem" aria-hidden="true"></i>质量</dt><dd>高质量</dd></div><div><dt><i data-lucide="rotate-3d" aria-hidden="true"></i>视角</dt><dd data-angle>正面</dd></div>
+            <div class="pv-reference-row"><dt><i data-lucide="images" aria-hidden="true"></i>参考图</dt><dd><span data-reference-count>2 张</span><span class="pv-reference-state">随参数保存</span></dd></div>
+          </dl></section>
         </div>
         <footer class="pv-detail-footer">
           <button type="button" class="cursor-interaction" data-action="favorite" aria-pressed="false"><i data-lucide="bookmark-plus" aria-hidden="true"></i><span data-favorite-label>添加到收藏</span></button>
           <button type="button" class="pv-primary cursor-interaction" data-action="regenerate"><i data-lucide="refresh-cw" aria-hidden="true"></i><span>重新生成</span></button>
-          <p class="pv-collection-note">收藏包含图片、对应提示词及生成参数。</p>
+          <p class="pv-collection-note"><i data-lucide="layers-3" aria-hidden="true"></i>图片、提示词与参数一并收藏</p>
         </footer>
       </aside>
     </div>
@@ -78,9 +125,9 @@
         {key:'back',title:'角色背面',angle:'背面',refs:2,prompt:'生成标准背面全身角色参考图。\n\n与正面和侧面视图保持同一灰色无面部人台，完整展示后脑、肩背、腰部、臀部和双腿的背面结构。\n\n主体背对相机，姿态自然直立，双脚完整入镜。相机平视，柔和棚拍布光，深灰无缝背景。\n\n严格保持三张视图的体型比例、材质质感、拍摄高度与人物占画比例一致。'}
       ];
       const state={mode:'detailed',draftMode:'detailed',index:0,favorites:[],view:'preview',closed:false};
-      const design={sidebarWidth:302};let toastTimer,copyTimer;
-      function save(){try{window.openai?.setWidgetState?.({modelContent:{全屏查看:state.mode==='compact'?'简洁':'详细',收藏范围:'图片＋提示词＋生成参数',收藏数量:state.favorites.length},privateContent:{mode:state.mode,index:state.index,favorites:state.favorites}})?.catch(()=>{});}catch{}}
-      function restore(value){if(!value)return;const s=value.privateContent||value;if(['compact','detailed'].includes(s.mode))state.mode=s.mode;if(Number.isInteger(s.index))state.index=((s.index%3)+3)%3;if(Array.isArray(s.favorites))state.favorites=s.favorites.filter(k=>records.some(r=>r.key===k));state.draftMode=state.mode;}
+      const design={sidebarWidth:344};let toastTimer,copyTimer;
+      function save(){try{window.openai?.setWidgetState?.({modelContent:{全屏查看:state.mode==='compact'?'简洁':'详细',收藏范围:'图片＋提示词＋生成参数',收藏数量:state.favorites.length,面板方案:'主题精修'},privateContent:{designVersion:2,mode:state.mode,index:state.index,favorites:state.favorites}})?.catch(()=>{});}catch{}}
+      function restore(value){if(!value)return;const s=value.privateContent||value;if(s.designVersion===2&&['compact','detailed'].includes(s.mode))state.mode=s.mode;if(Number.isInteger(s.index))state.index=((s.index%3)+3)%3;if(Array.isArray(s.favorites))state.favorites=s.favorites.filter(k=>records.some(r=>r.key===k));state.draftMode=state.mode;}
       function toast(text){clearTimeout(toastTimer);$('[data-toast]').textContent=text;$('[data-toast]').hidden=false;toastTimer=setTimeout(()=>$('[data-toast]').hidden=true,2500);}
       function current(){return records[state.index];}
       function imageSource(record){return asset.querySelector('[data-'+record.key+']').src;}
@@ -134,7 +181,7 @@
       });
       restore(window.openai?.widgetState);render();
       window.addEventListener('openai:set_globals',event=>{if(event.detail?.globals?.widgetState){restore(event.detail.globals.widgetState);render();}});
-      if(globalThis.Tweak){const tweak=new Tweak({container:root,onChange:render});tweak.addSlider(design,'sidebarWidth',{label:'详细模式侧栏宽度',min:280,max:360,step:4,unit:'px'});}
+      if(globalThis.Tweak){const tweak=new Tweak({container:root,onChange:render});tweak.addSlider(design,'sidebarWidth',{label:'详细模式侧栏宽度',min:320,max:400,step:4,unit:'px'});}
     })();
   </script>
 </div>

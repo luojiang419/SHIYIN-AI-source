@@ -11087,6 +11087,7 @@ async function runClassicMultiViewNode(nodeId){
         if(!url) throw new Error(`${taskLabel}没有返回图片`);
         const name = outputKind === 'board' ? 'multi-view-board.png' : outputKind === 'detail' ? 'multi-view-detail.png' : `multi-view-${view}.png`;
         const item = raw && typeof raw === 'object' ? {...raw, url, name:raw.name || name, kind:'image'} : {url, name, kind:'image'};
+        item.run = {...runSnapshot(node,payload.prompt,payload.reference_images),image_request:JSON.parse(JSON.stringify(payload)),request:requestMetaFromResult(result)};
         item.multiViewIndex = index;
         item.grid = classicMultiViewGridForIndex(index, node.multiViewOutputLayout.groupId, indices);
         if(pending){
@@ -17636,6 +17637,7 @@ async function runGenerator(genId, opts={}){
     };
     const quality = normalizedImageQuality(gen.quality);
     if(quality) payload.quality = quality;
+    run.image_request = JSON.parse(JSON.stringify(payload));
     let pendingIds = out ? Array.from({length:count}, () => uid('p')) : [];
     const startedAt = nowMs();
     if(out) out._pending = [
@@ -19519,8 +19521,14 @@ function missingAssetHtml(url, compact=false){
     return `<div class="missing-asset ${compact ? 'compact' : ''}" title="${escapeAttr(url || '')}"><i data-lucide="image-off" class="${compact ? 'w-4 h-4' : 'w-6 h-6'}"></i><span>${langIsEn() ? 'Missing file' : '文件缺失'}</span></div>`;
 }
 function outputMetaFor(url, out){
-    const item = (out?.images || []).find(x => outputUrlValue(x) === url);
-    return item && typeof item === 'object' ? item : {};
+    if(out?.generation) return {...out.generation,url,name:out.name,favorite_key:out.favoriteKey,source_key:out.favoriteSourceKey};
+    if(out?.run) return {...out,url};
+    const child = out?.type === 'image' ? out : (out?.items || []).includes(currentOutputLightboxItemNodeId)
+        ? nodes.find(node => node.id === currentOutputLightboxItemNodeId) : null;
+    const owner = out?.type === 'image' ? outputLightboxGroupForNode(out) : out;
+    const item = child?.platformMediaKey ? (owner?.images || []).find(ref => ref?.platformMediaId === child.platformMediaKey)
+        : (owner?.images || []).find(ref => outputUrlValue(ref) === url);
+    return item && typeof item === 'object' ? item : {url,name:out?.name};
 }
 function runSnapshot(node, prompt, refs=[]){
     const clone = JSON.parse(JSON.stringify(node || {}));
@@ -19533,7 +19541,7 @@ function runSnapshot(node, prompt, refs=[]){
         nodeType: node?.type || '',
         node: clone,
         prompt: prompt || '',
-        refs: (refs || []).map(ref => ({url:ref.url, name:ref.name || 'image'})).filter(ref => ref.url),
+        refs: (refs || []).map(ref => ({...ref,url:ref.url, name:ref.name || 'image'})).filter(ref => ref.url),
     };
 }
 function comfyRunLabel(node){
@@ -20569,27 +20577,48 @@ function outputResolutionText(text, meta=null){
 }
 function setupOutputPromptPanel(meta){
     currentOutputMeta = meta || null;
-    const prompt = meta?.run?.prompt || '';
+    const prompt = previewImagePrompt(meta);
     outputPromptPanel.classList.toggle('open', !!prompt || !!meta?.run);
     outputPromptText.textContent = prompt || tr('canvas.noPromptMeta');
-    outputCopyPromptBtn.onclick = e => {
+    outputCopyPromptBtn.onclick = async e => {
         e.stopPropagation();
         if(!prompt) return;
-        copyTextToClipboard(prompt);
+        const copied = await copyTextToClipboard(prompt);
+        if(currentOutputMeta !== meta) return;
+        if(!copied){setStatus('复制失败，请选中右侧提示词后手动复制');return;}
         const span = outputCopyPromptBtn.querySelector('span');
         const oldText = span?.textContent || tr('canvas.copyPrompt');
         outputCopyPromptBtn.classList.add('copied');
         if(span) span.textContent = tr('canvas.copied');
+        const compactLabel=document.querySelector('#outputCompactCopyPromptBtn span');
+        if(compactLabel)compactLabel.textContent=tr('canvas.copied');
         clearTimeout(outputCopyPromptBtn._copyTimer);
         outputCopyPromptBtn._copyTimer = setTimeout(() => {
             outputCopyPromptBtn.classList.remove('copied');
             if(span) span.textContent = oldText;
+            if(compactLabel)compactLabel.textContent='复制提示词';
         }, 1200);
     };
     outputRerunBtn.onclick = e => {
         e.stopPropagation();
-        rerunFromOutputMeta(currentOutputMeta);
+        const snapshot = currentOutputMeta;
+        outputRerunBtn.disabled = true;
+        const compact = document.getElementById('outputCompactRerunBtn');if(compact)compact.disabled=true;
+        void rerunPreviewImage(snapshot).catch(error => showErrorModal(error.message || '重新生成失败','重新生成')).finally(() => {
+            if(currentOutputMeta === snapshot){outputRerunBtn.disabled=!previewImageRequest(snapshot);if(compact)compact.disabled=outputRerunBtn.disabled;}
+        });
     };
+    const source = nodes.find(node => node.id === currentOutputLightboxItemNodeId)
+        || nodes.find(node => node.id === currentOutputLightboxOutId);
+    const providerId=meta?.run?.image_request?.provider_id || meta?.run?.request?.provider_id || meta?.run?.node?.apiProvider;
+    const provider=providerId ? providerById(providerId) : null;
+    window.CanvasFullscreenPreview?.update({meta,prompt,url:currentOutputLightboxUrl,
+        name:meta?.name || source?.name || outputImageName(currentOutputLightboxUrl),
+        sourceKey:meta?.source_key || source?.favoriteSourceKey || `${canvas?.id || ''}:${currentOutputLightboxItemNodeId || currentOutputLightboxOutId || currentOutputLightboxUrl}`,
+        favoriteKey:source?.favoriteKey || meta?.favorite_key,
+        kind:mediaKindForOutputItem({...meta,url:currentOutputLightboxUrl}),canRerun:!!previewImageRequest(meta),
+        platform:providerId ? (provider?.id===providerId ? provider.name : providerId) : (meta?.run ? runPlatformLabel(meta.run) : ''),downloadUrl:canvasDownloadResourceUrl(currentOutputLightboxUrl,outputImageName(currentOutputLightboxUrl)),
+        openSaved:item=>openOutputLightbox(item.url,{id:item.id,type:'image',url:item.url,name:item.name,generation:item.generation,favoriteKey:item.favorite_key,favoriteSourceKey:item.source_key})});
 }
 promptTemplateSearch?.addEventListener('input', event => {
     promptTemplateQuery = event.target.value || '';
@@ -21152,6 +21181,40 @@ function rerunFromOutputMeta(meta){
     render();
     scheduleSave();
 }
+function previewImagePrompt(meta){
+    return meta?.run?.request?.prompt_optimized || meta?.run?.prompt || '';
+}
+function previewImageRequest(meta){
+    const run=meta?.run,node=run?.node || {};
+    const prompt=previewImagePrompt(meta);if(!prompt)return null;
+    const saved=run.image_request || {};
+    const provider=saved.provider_id || run.request?.provider_id || node.apiProvider || node.poseReplicateProvider;
+    const model=saved.model || node.model || node.poseReplicateModel;
+    if(!provider || !model)return null;
+    return {prompt,provider_id:provider,model,
+        size:saved.size || apiImageSize(node.ratio || node.poseReplicateRatio || 'square',node.resolution || node.poseReplicateResolution || '2k',node.customRatio || '',node.customSize || ''),
+        quality:saved.quality || node.quality || 'high',reference_images:JSON.parse(JSON.stringify(run.refs || [])),
+        auto_optimize_prompt:false,prompt_context:{node_type:'fullscreen-rerun',reference_count:(run.refs || []).length}};
+}
+async function rerunPreviewImage(meta){
+    const payload=previewImageRequest(meta);if(!payload || !ensureCanvas())throw new Error('此图片没有完整生成记录，无法重新生成');
+    if(mediaKindForOutputItem({...meta,url:currentOutputLightboxUrl})==='video'){rerunFromOutputMeta(meta);return;}
+    pushUndo();const point=defaultPoint(180,40),node={id:uid('gen'),type:'generator',x:point.x,y:point.y,
+        apiProvider:payload.provider_id,model:payload.model,resolution:meta.run.node?.resolution || '2k',quality:payload.quality,count:1,ratio:'custom',customSize:payload.size,inputs:[]};
+    nodes.push(node);
+    const prompt={id:uid('pr'),type:'prompt',x:point.x-380,y:point.y,text:payload.prompt};nodes.push(prompt);connections.push({id:uid('c'),from:prompt.id,to:node.id});
+    payload.reference_images.slice(0,CANVAS_REFERENCE_IMAGE_MAX).forEach((ref,index)=>{
+        const image={id:uid('img'),type:'image',x:point.x-380,y:point.y+260+index*100,url:ref.url,name:ref.name};nodes.push(image);connections.push({id:uid('c'),from:image.id,to:node.id});
+    });
+    const out=outputForNode(node,460,true),run=runSnapshot(node,payload.prompt,payload.reference_images);run.image_request=payload;
+    const pending=makePendingForRun(uid('p'),run,node,{refs:payload.reference_images,requestSize:payload.size},{canvasTaskType:'online-image',providerId:payload.provider_id,model:payload.model});
+    out._pending=[...(out._pending || []),pending];node.running=true;render();scheduleSave();
+    try{
+        const task=await createCanvasImageTask(payload);if(!task?.task_id)throw new Error('重新生成没有返回有效任务');
+        pending.canvasTaskId=task.task_id;closeOutputLightbox();refreshRunNodes(node,out);scheduleSave();await saveCanvas();
+        await pollCanvasImageTask(task.task_id);
+    }catch(error){pending.failed=true;pending.error=error.message;node.running=false;node.runStatus='failed';refreshRunNodes(node,out);scheduleSave();throw error;}
+}
 function updateOutputCompareSlider(clientX){
     const rect = outputCompareContainer.getBoundingClientRect();
     if(!rect.width) return;
@@ -21384,6 +21447,7 @@ function openOutputLightbox(url, out, itemNodeId=''){
     refreshIcons();
 }
 function closeOutputLightbox(){
+    window.CanvasFullscreenPreview?.closeGallery();
     outputLightbox.classList.remove('open');
     setOutputCompareMode(false);
     outputLightboxImg.src = '';
@@ -25757,6 +25821,11 @@ function syncClassicHeldShortcutActions(){
 }
 function handleClassicShortcutKeyDown(e){
     if(!canvas || !window.ShortcutActions) return false;
+    const favoriteGallery=document.getElementById('outputFavoriteGallery');
+    if(favoriteGallery && !favoriteGallery.hidden){
+        if(e.key==='Escape'){e.preventDefault();window.CanvasFullscreenPreview?.closeGallery();document.getElementById('outputFavoritesOpen')?.focus();}
+        return true;
+    }
     if(videoFrameModal?.classList.contains('open')){
         if(e.key === 'Escape') cancelVideoFrameExtraction();
         else if(!isEditableTarget(e.target) && (e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')){

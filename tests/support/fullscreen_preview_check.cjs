@@ -1,0 +1,90 @@
+// 安装冻结后端 + 隔离账户/数据 + 真实前端。生成请求在浏览器截获，不调用供应商。
+const {chromium}=require('playwright');
+const {spawn,spawnSync}=require('node:child_process');
+const path=require('node:path');
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'../..'),output=path.join(root,'.codex-tmp/fullscreen-live');
+(async()=>{
+ fs.mkdirSync(output,{recursive:true});
+ const installed=process.argv.includes('--installed'),port=3072,base='http://127.0.0.1:'+port;
+ const web=installed?'D:/Program Files/SHIYIN AI/app/web':path.join(root,'static');
+ const exe=installed?'D:/Program Files/SHIYIN AI/app/backend/canvas-backend/canvas-backend.exe':path.join(output,'canvas-backend-v2.exe');
+ const data=path.join(output,(installed?'installed-':'source-')+Date.now());
+ const stdout=fs.openSync(path.join(output,'backend.stdout.log'),'a'),stderr=fs.openSync(path.join(output,'backend.stderr.log'),'a');
+ const backend=spawn(exe,['--host','127.0.0.1','--port',String(port),'--data-dir',data,'--app-root','D:/Program Files/SHIYIN AI/app','--portable-root','D:/Program Files/SHIYIN AI','--runtime-mode','smoke'],{cwd:'D:/Program Files/SHIYIN AI',windowsHide:true,stdio:['ignore',stdout,stderr]});
+ let browser;
+ try{
+  let ready=false;
+  for(let i=0;i<200;i++){if(backend.exitCode!==null)throw new Error('backend exited '+backend.exitCode);try{const r=await fetch(base+'/api/health');if(r.ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}
+  assert.ok(ready,'backend health timeout');
+  browser=await chromium.launch({headless:true});
+  const ctx=await browser.newContext({viewport:{width:1500,height:1000},permissions:['clipboard-read','clipboard-write']});
+  const account=await ctx.request.post(base+'/api/account/register',{data:{account:'PreviewSmoke',password:'isolated-preview-only-2026'}});assert.ok(account.ok(),await account.text());
+  const png=fs.readFileSync(path.join(root,'static/images/logo.png'));
+  const upload=await ctx.request.post(base+'/api/ai/upload',{multipart:{files:{name:'preview.png',mimeType:'image/png',buffer:png}}});assert.ok(upload.ok(),await upload.text());
+  const url=(await upload.json()).files[0].url;
+  const created=await ctx.request.post(base+'/api/canvases',{data:{title:'全屏预览隔离验证',kind:'classic'}});assert.ok(created.ok(),await created.text());
+  const id=(await created.json()).canvas.id;
+  if(!installed)await ctx.route('**/static/**',route=>{const file=path.resolve(web,decodeURIComponent(new URL(route.request().url()).pathname).slice(8));if(!file.startsWith(path.resolve(web)+path.sep)||!fs.existsSync(file))return route.fulfill({status:404,body:''});return route.fulfill({path:file});});
+  if(installed)for(const name of ['js/canvas.js','js/fullscreen-preview.js','css/fullscreen-preview.css']){const response=await ctx.request.get(base+'/static/'+name);assert.ok(response.ok(),name);assert.deepEqual(await response.body(),fs.readFileSync(path.join(web,name)),name);}
+  const page=await ctx.newPage(),errors=[],payloads=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/api/canvas-image-tasks',async route=>{payloads.push(route.request().postDataJSON());await route.fulfill({json:{task_id:'preview-mock'}});});
+  await page.route('**/api/canvas-image-tasks/preview-mock',route=>route.fulfill({json:{status:'succeeded',result:{images:[url]}}}));
+  await page.goto(base+'/static/canvas.html?id='+id);
+  await page.waitForFunction(()=>window.CanvasEngine?.active&&typeof canvas!=='undefined'&&canvas&&!window.canvasEntryOverlay);
+  await page.evaluate(url=>{
+   selected.clear();connections=[];
+   const image=(index)=>({url,name:'结果'+index+'.png',run:{nodeType:'generator',node:{id:'origin',type:'generator',apiProvider:'mock-provider',model:'mock-model',resolution:'2k',quality:'high',ratio:'square'},prompt:'独立提示词 '+index,refs:[{url,name:'参考.png',role:'side-detail',reference_id:'side-detail'}],image_request:{provider_id:'mock-provider',model:'mock-model',size:'1024x1536',quality:'high'}}});
+   nodes=[{id:'group',type:'output',x:0,y:0,w:700,images:[image(1),image(2)],_pending:[]}];viewport={x:100,y:100,scale:.65};render();applyViewport();
+  },url);
+  const child=await page.evaluate(()=>nodes.find(n=>n.id==='group').items[0]);
+  await page.locator(`.node[data-id="${child}"] img`).first().dblclick();
+  await page.locator('#outputLightbox.open').waitFor();
+  assert.equal(await page.locator('#outputLightbox').getAttribute('data-preview-mode'),'detailed');
+  assert.match(await page.locator('#outputPromptText').innerText(),/独立提示词 1/);
+  assert.match(await page.locator('#outputDetailParameters').innerText(),/1024x1536/);
+  assert.match(await page.locator('#outputDetailParameters').innerText(),/2:3/);
+  assert.match(await page.locator('#outputDetailParameters').innerText(),/mock-provider/);
+  await page.keyboard.press('ArrowRight');assert.match(await page.locator('#outputPromptText').innerText(),/独立提示词 2/);assert.equal(await page.locator('#outputGroupNumber').textContent(),'2');
+  await page.locator('#outputCopyPromptBtn').click();
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'独立提示词 2');
+  await page.locator('#outputFavoriteBtn').click();await page.waitForFunction(()=>document.getElementById('outputDetailStatus').textContent.includes('已收藏'));
+  const saved=(await (await ctx.request.get(base+'/api/canvas-preview/favorites')).json()).items;
+  assert.equal(saved.length,1);assert.equal(saved[0].generation.run.prompt,'独立提示词 2');assert.equal(saved[0].generation.run.refs[0].role,'side-detail');assert.notEqual(saved[0].url,url);
+  const original=await ctx.request.get(base+url),copy=await ctx.request.get(base+saved[0].url);assert.deepEqual(await original.body(),await copy.body());
+  await page.locator('#outputFavoritesOpen').click();await page.locator('.fullscreen-favorite-item button').waitFor();
+  await page.keyboard.press('ArrowRight');assert.match(await page.locator('#outputPromptText').innerText(),/独立提示词 2/);
+  await page.keyboard.press('Escape');assert.equal(await page.locator('#outputFavoriteGallery').isVisible(),false);assert.equal(await page.locator('#outputLightbox').isVisible(),true);
+  await page.locator('#outputFavoritesOpen').click();await page.locator('.fullscreen-favorite-item button').click();
+  assert.match(await page.locator('#outputPromptText').innerText(),/独立提示词 2/);
+  await page.screenshot({path:path.join(output,(installed?'installed-':'')+'detailed-light.png')});
+  await page.evaluate(()=>{document.documentElement.classList.add('theme-dark','studio-theme-dark');});await page.waitForTimeout(200);
+  await page.screenshot({path:path.join(output,(installed?'installed-':'')+'detailed-dark.png')});
+  const settings=await ctx.newPage();await settings.goto(base+'/static/app-settings.html');
+  await settings.locator('[data-settings-category="canvas"], [data-category-target="canvas"]').first().click().catch(()=>{});
+  // 分类导航名称会受本地化影响；直接定位所属现有分类后验证真实控件和 API。
+  await settings.locator('input[name="fullscreenViewMode"][value="compact"]').evaluate(input=>{input.checked=true;input.dispatchEvent(new Event('change',{bubbles:true}));});
+  await settings.waitForFunction(()=>document.getElementById('fullscreenViewStatus').textContent==='已保存');
+  assert.equal((await (await ctx.request.get(base+'/api/canvas-preview/settings')).json()).mode,'compact');
+  await page.evaluate(()=>CanvasFullscreenPreview.loadMode());assert.equal(await page.locator('#outputPromptPanel').isVisible(),false);
+  assert.equal(await page.locator('.fullscreen-compact-actions button:visible').count(),2);
+  await page.screenshot({path:path.join(output,(installed?'installed-':'')+'compact.png')});
+  await page.locator('#outputCompactRerunBtn').click();await page.waitForFunction(()=>!document.getElementById('outputLightbox').classList.contains('open'));
+  await page.waitForFunction(()=>!activeCanvasTaskPolls.size);
+  assert.equal(payloads.length,1);assert.equal(payloads[0].prompt,'独立提示词 2');assert.equal(payloads[0].size,'1024x1536');assert.equal(payloads[0].reference_images[0].role,'side-detail');assert.equal(payloads[0].auto_optimize_prompt,false);
+  await page.evaluate(url=>{openOutputLightbox(url,{id:'optimized',type:'image',url,run:{nodeType:'generator',node:{apiProvider:'mock-provider',model:'mock-model'},prompt:'原始需求',request:{prompt_optimized:'实际优化后提示词'},refs:[]}});},url);
+  assert.equal(await page.locator('#outputPromptText').textContent(),'实际优化后提示词');
+  assert.equal(await page.evaluate(()=>previewImageRequest(currentOutputMeta).prompt),'实际优化后提示词');
+  await page.evaluate(url=>{openOutputLightbox(url,{id:'imported',type:'image',url,name:'导入图片.png'});},url);
+  assert.equal(await page.locator('#outputCompactCopyPromptBtn').isDisabled(),true);assert.equal(await page.locator('#outputCompactRerunBtn').isDisabled(),true);
+  await ctx.request.put(base+'/api/canvas-preview/settings',{data:{mode:'detailed'}});
+  await page.evaluate(async url=>{await CanvasFullscreenPreview.loadMode();openOutputLightbox(url,{id:'long-prompt',type:'image',url,name:'长提示词检查',run:{nodeType:'generator',node:{apiProvider:'mock-provider',model:'mock-model'},prompt:'保持人物和服装一致，使用柔和自然光。\n'.repeat(160),refs:[]}});},url);
+  await page.setViewportSize({width:430,height:1000});await page.screenshot({path:path.join(output,(installed?'installed-':'')+'mobile.png')});
+  assert.ok(await page.locator('#outputLightboxShell').evaluate(el=>el.scrollWidth<=el.clientWidth+2),'窄屏水平溢出');
+  assert.ok(await page.locator('#outputRerunBtn').isVisible());
+  assert.deepEqual(errors,[]);
+  const report={installed,settingsPersistent:true,duplicateUrlMetadata:true,clipboard:true,completeFavorite:true,realOriginalCopy:true,rerunPayload:payloads[0],importedDisabled:true,errors};
+  fs.writeFileSync(path.join(output,installed?'installed.json':'source.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
+ }finally{await browser?.close();spawnSync('taskkill',['/PID',String(backend.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});fs.closeSync(stdout);fs.closeSync(stderr);}
+})().catch(e=>{console.error(e);process.exitCode=1;});

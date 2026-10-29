@@ -30,6 +30,8 @@
 
     <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
     <script defer src="/static/js/text-focus-editor.js?v=20261025.3"></script>
+    <link rel="stylesheet" href="/static/css/fullscreen-preview.css?v=20261029.1">
+    <script defer src="/static/js/fullscreen-preview.js?v=20261029.1"></script>
 </head>
 <body>
     <main class="app-settings-page">
@@ -92,6 +94,14 @@
                 </label>
             </fieldset>
             <p id="closeBehaviorNote" class="app-settings-note" data-i18n="appSettings.appliesImmediately">修改后立即生效，并会在下次启动时保留。</p>
+        </section>
+
+        <section class="app-settings-card" data-category="canvas" data-common="2" data-keywords="全屏 查看 预览 简洁 详细 提示词 收藏 fullscreen" aria-labelledby="fullscreenViewTitle">
+            <div class="app-settings-card-heading"><div><span>FULLSCREEN VIEW</span><h2 id="fullscreenViewTitle">全屏查看</h2></div><strong id="fullscreenViewStatus" role="status" aria-live="polite"></strong></div>
+            <fieldset id="fullscreenViewOptions" aria-label="全屏查看布局">
+                <label class="app-settings-option"><input type="radio" name="fullscreenViewMode" value="compact"><span class="app-settings-option-copy"><b>简洁</b><small>保留大图布局，右下角显示复制提示词与重新生成。</small></span><i aria-hidden="true"></i></label>
+                <label class="app-settings-option"><input type="radio" name="fullscreenViewMode" value="detailed" checked><span class="app-settings-option-copy"><b>详细</b><small>左侧图片，右侧提示词、生成参数与整套收藏。</small></span><i aria-hidden="true"></i></label>
+            </fieldset><p class="app-settings-note">修改后自动保存，对当前账号的所有画布生效；两种模式均保留组内编号和左右键循环浏览。</p>
         </section>
 
         <section class="app-settings-card" data-category="canvas" data-common="3" data-keywords="AI 图片生成 prompt 优化" aria-labelledby="imagePromptOptimizationTitle">

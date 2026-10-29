@@ -31697,6 +31697,9 @@ async def estimate_depth(request: Request, file: UploadFile = File(...)):
     )
 
 
+from canvas_core.fullscreen_preview import register_fullscreen_preview
+register_fullscreen_preview(app, globals())
+
 if __name__ == "__main__":
     # 关闭服务端协议级 WebSocket ping：部分客户端（如 PS UXP 面板）不会自动回 pong，
     # 默认 20s ping/20s 超时会把这些连接每隔一会儿就踢掉造成"频繁断连"。

@@ -94,7 +94,7 @@ const output=path.join(root,'.codex-tmp/group-preview-side-detail');
         assert.deepEqual(duplicate,[['d3','3'],['d1','1'],['d2','2'],['d3','3'],['d2','2']]);
         const classic=await page.evaluate(async()=>{
             connections=[];nodes=[];selected.clear();
-            const node=addMultiViewNode({x:0,y:0});node.h=1100;
+            const node=addMultiViewNode({x:0,y:0});node.multiViewInputMode='ports';node.h=1100;
             node.multiViewOptionalOutputs=['detail','front','side','back'];
             const roles=['model-front','front-detail','side-detail','side-detail','back-detail'];
             roles.forEach((role,i)=>{nodes.push({id:'ref-'+i,type:'image',url:'/fixture.png?ref='+i});connections.push({id:'c'+i,from:'ref-'+i,to:node.id,inputRole:role});});

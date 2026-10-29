@@ -4862,6 +4862,7 @@ function classicMultiViewInputSlots(node){
 }
 function normalizeClassicMultiViewNode(node){
     window.CanvasBuildingMultiView?.normalizeNode(node);
+    window.CanvasMultiViewInputs?.normalize(node);
     if(node && !node.multiViewMode) node.multiViewMode = 'person';
     return node;
 }
@@ -4902,7 +4903,8 @@ function addMultiViewNode(point){
     const p = point || defaultPoint(160, 80);
     const selection = defaultImageGenerationSelection();
     return addNode({
-        id:uid('multi-view'), type:'multiView', x:p.x, y:p.y, w:700, h:1144,
+        id:uid('multi-view'), type:'multiView', x:p.x, y:p.y, w:700, h:720,
+        multiViewInputMode:'compact', multiViewManualInputs:{},
         apiProvider:selection.providerId, model:selection.model, resolution:'2k', quality:'high',
         multiViewMode:'person', multiViewStatus:'idle', multiViewError:'', generatedOutputs:[], multiViewOutputs:[], multiViewRunAt:0,
         buildingPrompt:'', buildingStage:'idle', buildingOutputs:[], buildingPlan:null, buildingErrors:{}, buildingInputSignature:''
@@ -10395,7 +10397,7 @@ function classicMultiViewConnections(node){
             .filter(ref => ref?.url && (ref.kind || mediaKindForRef(ref)) === 'image')
             .forEach(ref => roles.forEach(role => grouped.get(role)?.push({...ref, kind:'image'})));
     });
-    return grouped;
+    return window.CanvasMultiViewInputs?.mergeInputs(node, grouped) || grouped;
 }
 function classicMultiViewInputRefs(node){
     const inputs = classicMultiViewConnections(node);
@@ -10717,6 +10719,53 @@ function classicBuildingActionsHtml(node){
     const actions = window.CanvasBuildingMultiView?.buildingActions(node) || [{action:'run',label:'生成多视图',icon:'sparkles',primary:true}];
     return `<div class="building-action-group">${actions.map(action => `<button type="button" class="gen-btn ${action.primary ? '' : 'secondary'}" data-building-action="${escapeAttr(action.action)}" ${action.disabled ? 'disabled' : ''}><i data-lucide="${escapeAttr(action.icon)}"></i><span>${escapeHtml(action.label)}</span></button>`).join('')}</div>`;
 }
+async function uploadClassicMultiViewFiles(files){
+    const images = [...files].filter(file => isSupportedUploadFile(file) && mediaKindForUpload(file) === 'image');
+    if(!images.length) throw new Error('请选择图片文件');
+    if(images.length > 20) throw new Error('一次最多添加 20 张图片');
+    const form = new FormData();
+    images.forEach(file => form.append('files',file));
+    const response = await fetch('/api/ai/upload',{method:'POST',body:form});
+    if(!response.ok) throw new Error(await responseErrorMessage(response,'参考图上传失败'));
+    const data = await response.json();
+    return data.files || [];
+}
+async function resolveClassicMultiViewDrop(transfer){
+    const media = outputMediaDragPayload(transfer);
+    if(media?.url) return mediaKindForRef(media) === 'image' ? [media] : [];
+    const payload = await resolveImageDropPayload(transfer);
+    if(payload.type === 'asset') return payload.asset.kind === 'image' ? [payload.asset] : [];
+    if(payload.type === 'files') return uploadClassicMultiViewFiles(payload.files);
+    if(payload.type === 'localPaths') return importLocalImages(payload.localPaths);
+    if(payload.type === 'url' && mediaKindForRef({url:payload.url}) === 'image') return [{url:payload.url,name:outputImageName(payload.url),kind:'image'}];
+    return [];
+}
+function bindClassicMultiViewInputs(root,node){
+    const inputs = window.CanvasMultiViewInputs;
+    if(!inputs) return;
+    const busy = () => Boolean(window.CanvasBuildingMultiView?.isBusy(node) || node.multiViewStatus === 'running');
+    root.querySelectorAll('[data-multi-view-input-mode]').forEach(button => button.addEventListener('click',event => {
+        event.preventDefault();event.stopPropagation();
+        const mode = button.dataset.multiViewInputMode;
+        if(node.multiViewInputMode === mode) return;
+        pushUndo();
+        if(inputs.setMode(node,mode)){render();scheduleSave();}
+    }));
+    inputs.bind(root,node,{
+        beforeChange:pushUndo,
+        onChange:changed => {
+            if(!nodes.includes(node)) return;
+            if(changed && classicMultiViewMode(node) === 'building'){
+                node.buildingStage = 'idle';node.buildingPlan = null;node.multiViewError = '';
+            }
+            render();scheduleSave();
+        },
+        uploadFiles:uploadClassicMultiViewFiles,
+        resolveDrop:resolveClassicMultiViewDrop,
+        notify:message => showErrorModal(message,'多视图参考图'),
+        isAlive:() => nodes.includes(node),isBusy:busy
+    });
+}
 function classicMultiViewBodyHtml(node){
     normalizeClassicMultiViewNode(node);
     sanitizeClassicMultiViewSettings(node);
@@ -10748,7 +10797,9 @@ function classicMultiViewBodyHtml(node){
         : `<button type="button" class="gen-btn" data-multi-view-run ${node.multiViewStatus === 'running' ? 'disabled' : ''}><i data-lucide="${node.multiViewStatus === 'running' ? 'loader-2' : 'sparkles'}"></i><span>${node.multiViewStatus === 'running' ? '生成中' : '生成三视图'}</span></button>`;
     return `<div class="classic-multi-view-special">
         <div class="classic-multi-view-summary">${summary}</div>
-        <div class="classic-multi-view-input-list">${slots}</div>
+        ${window.CanvasMultiViewInputs?.compact(node)
+            ? window.CanvasMultiViewInputs.cardsHtml(node,inputSlots,inputs,{escape:escapeAttr,preview:(ref,attrs) => canvasPreviewImgHtml(ref.url,256,attrs),disabled:!!buildingControlDisabled})
+            : `<div class="classic-multi-view-input-list">${slots}</div>`}
         ${promptEditor}
         <div class="classic-multi-view-settings gen-settings">
             <div class="gen-settings-row">
@@ -11330,14 +11381,15 @@ function alignClassicMultiViewPorts(root=nodesEl){
     const scale = Math.max(0.01, Number(viewport?.scale) || 1);
     nodeRoots.forEach(nodeEl => {
         const nodeRect = nodeEl.getBoundingClientRect();
-        nodeEl.querySelectorAll('.classic-multi-view-slot[data-input-role]').forEach(row => {
-            const role = row.dataset.inputRole || '';
+        nodeEl.querySelectorAll('.classic-multi-view-slot[data-input-role], [data-multi-view-role-anchor]').forEach(row => {
+            const role = row.dataset.inputRole || row.dataset.multiViewRoleAnchor || '';
             if(!role) return;
             const port = nodeEl.querySelector(`.classic-multi-view-port[data-input-role="${CSS.escape(role)}"]`);
             if(!port) return;
             const rowRect = row.getBoundingClientRect();
             const center = ((rowRect.top + rowRect.height / 2) - nodeRect.top) / scale;
             port.style.setProperty('--multi-view-port-top', `${Math.round(center * 100) / 100}px`);
+            if(row.dataset.multiViewRoleAnchor) port.style.left = `${(rowRect.left + rowRect.width / 2 - nodeRect.left) / scale - 22}px`;
         });
     });
 }
@@ -12152,7 +12204,7 @@ function classicNodeLayoutLimits(nodeOrType){
         return {minWidth:1, minHeight:1, maxWidth:Number.POSITIVE_INFINITY, autoHeight:false};
     }
     const size = defaultNodeSize(type);
-    if(type === 'multiView' && typeof nodeOrType === 'object' && classicMultiViewMode(nodeOrType) === 'building') size.h = 780;
+    if(type === 'multiView' && typeof nodeOrType === 'object') size.h = window.CanvasMultiViewInputs?.minHeight(nodeOrType) || (classicMultiViewMode(nodeOrType) === 'building' ? 780 : 1144);
     const portraitMedia = classicMediaNodeIsPortrait(nodeOrType);
     const isControlNode = !CLASSIC_COMPACT_NODE_TYPES.has(type);
     const autoHeight = portraitMedia || (isControlNode && !(Number(size.h) > 0) && !CLASSIC_FLEX_GENERATOR_NODE_TYPES.has(type));
@@ -12245,7 +12297,7 @@ function renderNode(node){
     if(node.type === 'multiView') normalizeClassicMultiViewNode(node);
     if(node.type === 'rh' && Number(node.h) === 560) delete node.h;
     if(node.type === 'multiView'){
-        const minHeight = classicMultiViewMode(node) === 'building' ? 780 : 1144;
+        const minHeight = window.CanvasMultiViewInputs?.minHeight(node) || (classicMultiViewMode(node) === 'building' ? 780 : 1144);
         if(!Number.isFinite(Number(node.h)) || Number(node.h) < minHeight) node.h = minHeight;
     }
     const el = document.createElement('div');
@@ -12260,6 +12312,7 @@ function renderNode(node){
             ? 'prompt-node prompt-text-node'
             : `${node.type}-node`;
     el.className = `node ${nodeTypeClass} ${layoutLimits.autoHeight ? 'auto-height-node' : ''} ${portraitMedia ? 'portrait-media-node' : ''} ${node.url ? 'has-image' : ''} ${hasFixedSize ? 'sized' : ''} ${selected.has(node.id) ? 'selected' : ''}`;
+    el.classList.toggle('multi-view-compact', node.type === 'multiView' && Boolean(window.CanvasMultiViewInputs?.compact(node)));
     el.classList.toggle('workflow-function-group', Boolean(node.workflowFunctionGroup));
     el.classList.toggle('output-thumbnail-node', node.type === 'image' && Boolean(node.preserveOutputThumbnailSize));
     el.style.left = `${node.x}px`;
@@ -12305,10 +12358,11 @@ function renderNode(node){
         return `<span class="node-run-status ${node.runStatus}"><span class="dot"></span>${escapeHtml(label)}${node._cascadeIdx?' '+node._cascadeIdx:''}</span>`;
     })() : '';
     const multiViewModeHtml = node.type === 'multiView' ? `<div class="multi-view-mode-switch" role="group" aria-label="三视图模式"><button type="button" data-multi-view-mode="person" class="${classicMultiViewMode(node) === 'person' ? 'active' : ''}" aria-pressed="${classicMultiViewMode(node) === 'person'}">人物三视图</button><button type="button" data-multi-view-mode="building" class="${classicMultiViewMode(node) === 'building' ? 'active' : ''}" aria-pressed="${classicMultiViewMode(node) === 'building'}">建筑三视图</button></div>` : '';
+    const multiViewInputModeHtml = node.type === 'multiView' ? `<div class="multi-view-mode-switch multi-view-input-mode-switch" role="group" aria-label="参考图输入模式"><button type="button" data-multi-view-input-mode="compact" class="${window.CanvasMultiViewInputs?.compact(node) ? 'active' : ''}" aria-pressed="${Boolean(window.CanvasMultiViewInputs?.compact(node))}">简洁模式</button><button type="button" data-multi-view-input-mode="ports" class="${!window.CanvasMultiViewInputs?.compact(node) ? 'active' : ''}" aria-pressed="${!window.CanvasMultiViewInputs?.compact(node)}">端口模式</button></div>` : '';
     const storyboardMergeSequenceHtml = node.type === 'storyboardMerge'
         ? `<button type="button" class="storyboard-merge-sequence-toggle ${node.addSequence ? 'active' : ''}" data-storyboard-merge-sequence-toggle="${escapeAttr(node.id)}" role="switch" aria-checked="${Boolean(node.addSequence)}" title="${node.addSequence ? '关闭图片序号' : '开启图片序号'}"><i data-lucide="list-ordered"></i><span>添加序号</span></button>`
         : '';
-    el.innerHTML = `<div class="node-head"><div class="node-title-wrap"><span class="node-title">${displayTitle}</span>${groupCountHtml}</div><div class="node-head-actions" style="display:flex;align-items:center;gap:8px">${multiViewModeHtml}${statusHtml}${storyboardMergeSequenceHtml}<button onclick="deleteNodeFromButton('${node.id}', event)" class="text-gray-300 hover:text-red-500"><i data-lucide="x" class="w-4 h-4"></i></button></div></div>`;
+    el.innerHTML = `<div class="node-head"><div class="node-title-wrap"><span class="node-title">${displayTitle}</span>${groupCountHtml}</div><div class="node-head-actions" style="display:flex;align-items:center;gap:8px">${multiViewModeHtml}${multiViewInputModeHtml}${statusHtml}${storyboardMergeSequenceHtml}<button onclick="deleteNodeFromButton('${node.id}', event)" class="text-gray-300 hover:text-red-500"><i data-lucide="x" class="w-4 h-4"></i></button></div></div>`;
     if(node.type === 'poseReplicate'){
         const settings = document.createElement('button');
         settings.type = 'button'; settings.title = '组合提示词设置';
@@ -12654,12 +12708,14 @@ function renderNode(node){
         event.preventDefault();
         event.stopPropagation();
         const nextMode = button.dataset.multiViewMode || 'person';
-        if(classicMultiViewMode(node) === nextMode || window.CanvasBuildingMultiView?.isBusy(node)) return;
+        if(classicMultiViewMode(node) === nextMode || window.CanvasBuildingMultiView?.isBusy(node) || node.multiViewStatus === 'running') return;
         pushUndo();
         if(!window.CanvasBuildingMultiView?.setMode(node, nextMode)) return;
+        node.h = window.CanvasMultiViewInputs?.minHeight(node) || node.h;
         render();
         scheduleSave();
     }));
+    if(node.type === 'multiView') bindClassicMultiViewInputs(el,node);
     const multiViewPrompt = el.querySelector('[data-multi-view-prompt]');
     multiViewPrompt?.addEventListener('input', event => {
         event.stopPropagation();

@@ -227,6 +227,7 @@ def test_multi_view_board_contains_only_three_views_and_detail_is_separate():
 
 def test_multi_view_height_migration_leaves_room_for_thirteen_rows_and_parameters():
     assert "x:baseX, y:baseY, w:700, h:1144" in SMART_JS
-    assert "x:p.x, y:p.y, w:700, h:1144" in CANVAS_JS
+    assert "x:p.x, y:p.y, w:700, h:720" in CANVAS_JS
+    assert "multiViewInputMode:'compact'" in CANVAS_JS
     assert "[560, 680, 720].includes(savedHeight)" in SMART_JS
     assert "Number(node.h) < minHeight" in CANVAS_JS

@@ -48,7 +48,7 @@
 
 - `static/js/canvas-linkfox-video.js`、两个画布运行时及 HTML 资源版本
 - `canvas_core/linkfox_video.py`、`main.py` LinkFox 路由
-- `backend_entry.py`、`canvas-backend.spec` 安装版技能执行与资源
+- `backend_entry.py`、`installer/pyinstaller/canvas-backend.spec` 安装版技能执行与资源
 - LinkFox 定向回归测试及现有避坑指南
 
 ## 开发阶段与验收标准

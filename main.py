@@ -4473,7 +4473,7 @@ def schedule_self_restart(delay_seconds: int = 3) -> bool:
                 close_fds=True,
             )
         else:
-            launcher = os.path.join(BASE_DIR, "mac-启动服务.command")
+            launcher = os.path.join(BASE_DIR, "CLI/macos/launcher/mac-启动服务.command")
             if not os.path.exists(launcher):
                 launcher = os.path.join(BASE_DIR, "start.sh")
             sh_path = os.path.join(BASE_DIR, "_self_restart.sh")

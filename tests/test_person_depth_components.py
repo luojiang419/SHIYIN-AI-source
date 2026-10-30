@@ -490,7 +490,7 @@ for line in sys.stdin:
 def test_backend_exposes_person_depth_contract_without_replacing_fast_depth():
     root = Path(__file__).resolve().parents[1]
     main = (root / "main.py").read_text(encoding="utf-8")
-    spec = (root / "canvas-backend.spec").read_text(encoding="utf-8")
+    spec = (root / "installer/pyinstaller/canvas-backend.spec").read_text(encoding="utf-8")
     installer = (root / "tools/build-installer.ps1").read_text(encoding="utf-8")
     assert '@app.get("/api/person-depth/component/status")' in main
     assert '@app.post("/api/person-depth/component/install", status_code=202)' in main
@@ -500,10 +500,12 @@ def test_backend_exposes_person_depth_contract_without_replacing_fast_depth():
     analysis = next(node for node in ast.walk(ast.parse(spec))
                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                     and node.func.id == "Analysis")
-    # spec同时包含动态metadata展开；此处只核对静态资源元组。
+    # spec 同时包含动态 metadata 展开；本地资源以项目绝对路径交给 PyInstaller。
     datas_node = next(item.value for item in analysis.keywords if item.arg == "datas")
-    datas = [ast.literal_eval(item) for item in datas_node.elts if isinstance(item, ast.Tuple)]
-    assert ("canvas_core/person_depth_manifest.json", "canvas_core") in datas
+    datas = [eval(compile(ast.Expression(item), "<spec-data>", "eval"),
+                  {"__builtins__": {}, "str": str, "project_root": root})
+             for item in datas_node.elts if isinstance(item, ast.Tuple)]
+    assert (str(root / "canvas_core/person_depth_manifest.json"), "canvas_core") in datas
     assert '"torch"' in spec and '"transformers"' in spec
     assert "person_depth_manifest.json" in installer
     assert "personDepthManifest.enabled" in installer

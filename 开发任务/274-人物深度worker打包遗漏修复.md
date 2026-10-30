@@ -9,7 +9,7 @@ TODO：构建补齐 [x]；本机恢复 [x]；真实推理 [x]；专项回归 [x]
 branch/commit：`fix/person-depth-worker-packaging`；功能提交34818ba2，发布记录见该分支HEAD；当日同步标记已为2026-10-21，本轮仅本地commit，不push。
 阻塞：无。
 
-根因：任务233的定向热修工具会携带人物深度 worker，但 `canvas-backend.spec` 常规重建只携带深度视频 overlay。任务273常规重建后端后仍保留人物深度校验逻辑，却未带上必需程序；2.0.13基线同样缺少该文件。源码运行直接使用Python worker，无法暴露安装版遗漏。
+根因：任务233的定向热修工具会携带人物深度 worker，但 `installer/pyinstaller/canvas-backend.spec` 常规重建只携带深度视频 overlay。任务273常规重建后端后仍保留人物深度校验逻辑，却未带上必需程序；2.0.13基线同样缺少该文件。源码运行直接使用Python worker，无法暴露安装版遗漏。
 
 方案：增加人物深度 worker 的固定哈希校验与构建补齐工具，常规冻结构建和热更新选用已有后端均须通过同一门禁。只复用可信程序，不更换固定模型、运行时或重打全量安装器。本机直接补回应用附属文件，不重启客户端、不自动重跑付费生成。
 
@@ -18,7 +18,7 @@ branch/commit：`fix/person-depth-worker-packaging`；功能提交34818ba2，发
 ## 实现与运行验证
 
 - `tools/prepare-person-depth-worker.py`：按后端固定摘要校验资源，原子补齐EXE同级`worker-overlays`；已校验的缓存可直接复用，缺失/损坏输入拒绝构建。
-- `canvas-backend.spec`：COLLECT完成后补齐必需程序；`tools/build-hot-update.py`和`tools/build-installer.ps1`在候选复制后再次补齐，兼容复用已有后端/跳过编译，保护已发布底包。
+- `installer/pyinstaller/canvas-backend.spec`：COLLECT完成后补齐必需程序；`tools/build-hot-update.py`和`tools/build-installer.ps1`在候选复制后再次补齐，兼容复用已有后端/跳过编译，保护已发布底包。
 - `tests/test_person_depth_worker_packaging.py`：覆盖缺失、损坏、可信缓存、无效资源与环境变量指定资源。加上既有人物深度worker/组件/overlay和发布门禁，共47 passed。
 - 本机从任务233保留的可信热修程序恢复应用附属文件；来源、复制目标与后端硬编码均为SHA-256 `2b75ee4c77e759ca0dc3467fabcca81c66696d444d3cefb7e9ea5d67683e70da`，64,904,429字节。固定模型和运行时依赖不变，没有重装组件。
 - 真实HTTP质量档推理：首轮148.344秒（冷启动含模型加载），第二轮1.640秒；两轮均为`depth-anything-v2-large+birefnet`、8-bit灰度、929×1400，PNG SHA-256均为`6eae74aa610cd7e4552847c27dbf7e8b1b8b94d0f2834b8e15334120dd97c9d2`。已打开输出核对人物深度正常生成；测试输入为既有多人物姿势样本，不声明重新执行用户付费生成任务。

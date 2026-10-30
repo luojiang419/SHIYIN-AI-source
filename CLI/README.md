@@ -25,4 +25,4 @@ The first run prompts you to sign in with a ChatGPT account or an API key.
 - macOS install/update: `CLI/macos/jimeng/install_jimeng_cli.command`
 - macOS login/check: `CLI/macos/jimeng/login_jimeng_cli.command`
 
-Root-level scripts are kept as compatibility launchers.
+根目录的重复即梦脚本已合并到上述平台入口；Mac 源码启动和权限修复工具见 [macos/launcher](macos/launcher/README.md)。

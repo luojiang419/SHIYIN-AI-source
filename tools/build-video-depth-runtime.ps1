@@ -35,7 +35,7 @@ function Build-Profile([string]$Profile, [string]$Python) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
     }
     New-Item -ItemType Directory -Force (Join-Path $stage 'runtime') | Out-Null
-    & $Python -m PyInstaller --noconfirm --clean --distpath $dist --workpath $work (Join-Path $projectRoot 'video-depth-worker.spec')
+    & $Python -m PyInstaller --noconfirm --clean --distpath $dist --workpath $work (Join-Path $projectRoot 'installer/pyinstaller/video-depth-worker.spec')
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed for $Profile" }
     $worker = Join-Path $dist 'video-depth-worker'
     if (-not (Test-Path -LiteralPath (Join-Path $worker 'video-depth-worker.exe'))) {

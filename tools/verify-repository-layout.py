@@ -13,6 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 def verify() -> None:
     mapping = json.loads((ROOT / "文档/目录迁移映射.json").read_text(encoding="utf-8"))["moves"]
     errors: list[str] = []
+    root_files = {".gitignore", "AGENTS.md", "CLAUDE.local.md", "README.md", "LICENSE", "VERSION",
+                  "main.py", "backend_entry.py", "package.json", "package-lock.json", "pytest.ini",
+                  "skills-lock.json", "SHIYIN AI.exe"}
+    for path in ROOT.iterdir():
+        if path.is_file() and path.name not in root_files and not path.name.startswith(".env"):
+            errors.append(f"根目录出现未归类文件：{path.name}")
     for old, new in mapping.items():
         if (ROOT / old).exists():
             errors.append(f"旧位置重新出现：{old}")
@@ -22,7 +28,10 @@ def verify() -> None:
                ROOT / "tools/README.md", ROOT / "tools/plugins/README.md",
                ROOT / "tools/tutorials/README.md", ROOT / "skills/README.md"]
     indexes += list((ROOT / "文档").rglob("README.md"))
-    indexes += [ROOT / "文档/开发指南/教程开发.md"]
+    indexes += [ROOT / "文档/开发指南/教程开发.md", ROOT / "文档/根目录布局.md",
+                ROOT / "config/README.md", ROOT / "installer/pyinstaller/README.md",
+                ROOT / "tools/bootstrap/README.md", ROOT / "CLI/README.md",
+                ROOT / "CLI/macos/launcher/README.md"]
     links = 0
     for path in indexes:
         if not path.is_file():
@@ -40,6 +49,7 @@ def verify() -> None:
             links += 1
     scripts = list((ROOT / "tools/tutorials").glob("*.py"))
     scripts += list((ROOT / "tools/plugins").rglob("*.py"))
+    scripts += list((ROOT / "installer/pyinstaller").glob("*.spec"))
     for path in scripts:
         try:
             ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))

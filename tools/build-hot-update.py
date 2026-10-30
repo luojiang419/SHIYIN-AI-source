@@ -228,7 +228,7 @@ def main():
     cache=ROOT/'.build/hot-build.json'
     state=json.loads(cache.read_text('utf-8')) if cache.exists() else {}
     desktop_files=list((ROOT/'src-tauri/src').rglob('*.rs'))+list((ROOT/'src-tauri').glob('*.toml'))+list((ROOT/'src-tauri').glob('*.json'))+list((ROOT/'desktop-placeholder').rglob('*'))+[ROOT/'src-tauri/distribution-public-key.hex',ROOT/'src-tauri/build.rs']
-    backend_files=list((ROOT/'canvas_core').rglob('*.py'))+list((ROOT/'canvas_core').glob('*.json'))+[ROOT/'main.py',ROOT/'backend_entry.py',ROOT/'canvas-backend.spec',ROOT/'canvas_core/distribution-public-key.hex',ROOT/'tools/prepare-person-depth-worker.py']
+    backend_files=list((ROOT/'canvas_core').rglob('*.py'))+list((ROOT/'canvas_core').glob('*.json'))+[ROOT/'main.py',ROOT/'backend_entry.py',ROOT/'installer/pyinstaller/canvas-backend.spec',ROOT/'canvas_core/distribution-public-key.hex',ROOT/'tools/prepare-person-depth-worker.py']
     desktop_files.append(ROOT/'src-tauri/distribution-baseline.txt')
     backend_files += list((ROOT/'tools/video-depth-lab/worker').glob('*.py')) + [ROOT/'tools/video-depth-lab/scripts/build-worker-overlays.py']
     desktop_hash=fingerprint(desktop_files); backend_hash=fingerprint(backend_files)
@@ -260,7 +260,7 @@ def main():
         ):
             # PyInstaller可能把语法错误的main当成不可导入模块而继续产出EXE。
             run([sys.executable,'-m','compileall','-q','main.py','backend_entry.py','canvas_core'])
-            run([sys.executable,'-m','PyInstaller','--noconfirm','--distpath','dist/hot-backend','--workpath','.build/hot-backend','canvas-backend.spec']);state['backend']=backend_hash
+            run([sys.executable,'-m','PyInstaller','--noconfirm','--distpath','dist/hot-backend','--workpath','.build/hot-backend','installer/pyinstaller/canvas-backend.spec']);state['backend']=backend_hash
             if not backend_supports_current_topaz_models(backend/'canvas-backend.exe'):
                 raise RuntimeError('热更新后端仍缺少 Topaz Video 新版模型目录检测，请清理 PyInstaller 缓存后重建')
             if not backend_supports_atlas_routes(backend/'canvas-backend.exe'):

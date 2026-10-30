@@ -142,7 +142,7 @@ $runtimeWork = Join-Path $outputPath "runtime-work"
 $runtimeSource = Join-Path $runtimeDist "person-depth-worker"
 $workerExe = Join-Path $runtimeSource "person-depth-worker.exe"
 if (-not ($Resume -and (Test-Path -LiteralPath $workerExe -PathType Leaf))) {
-    & python -m PyInstaller --noconfirm --clean --distpath $runtimeDist --workpath $runtimeWork (Join-Path $projectRoot "person-depth-worker.spec")
+    & python -m PyInstaller --noconfirm --clean --distpath $runtimeDist --workpath $runtimeWork (Join-Path $projectRoot "installer/pyinstaller/person-depth-worker.spec")
     if ($LASTEXITCODE -ne 0) { throw "person-depth worker PyInstaller build failed" }
 }
 if (-not (Test-Path -LiteralPath $workerExe -PathType Leaf)) { throw "worker EXE was not generated" }

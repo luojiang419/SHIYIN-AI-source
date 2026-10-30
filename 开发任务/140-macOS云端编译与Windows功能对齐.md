@@ -83,7 +83,7 @@ Windows 1.0.431 安装包中的产品改动已形成公开源码快照：专业�
 - `src-tauri/src/updater.rs` 及 macOS updater stub
 - `src-tauri/tauri.macos.conf.json`
 - `canvas_core/secrets.py`
-- `canvas-backend.spec`
+- `installer/pyinstaller/canvas-backend.spec`
 - `tools/build-macos.sh`
 - `tools/smoke-macos-bundle.py`
 - `.github/workflows/build-macos.yml`

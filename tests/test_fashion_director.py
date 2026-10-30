@@ -51,7 +51,7 @@ def snapshot(outputs=1, grid=True):
 def test_full_skill_matches_archived_source_and_is_packaged():
     root = Path(__file__).resolve().parents[1]
     assert full_skill() == (root / "skills/fashion-editorial-sequence-director/SKILL.md").read_text(encoding="utf-8").strip()
-    assert '"skills/fashion-editorial-sequence-director"' in (root / "canvas-backend.spec").read_text(encoding="utf-8")
+    assert '"skills/fashion-editorial-sequence-director"' in (root / "installer/pyinstaller/canvas-backend.spec").read_text(encoding="utf-8")
 
 
 def test_grid_compiles_all_nine_distinct_panels_without_single_beat_lock():

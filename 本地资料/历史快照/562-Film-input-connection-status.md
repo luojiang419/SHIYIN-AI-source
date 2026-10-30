@@ -82,7 +82,7 @@ index 2e1e1c7..cb0138a 100644
 -  "version": "1.0.239",
 +  "version": "1.0.240",
    "scripts": {
-     "css:build": "node ./node_modules/tailwindcss/lib/cli.js -c tailwind.config.cjs -i ./static/css/tailwind-input.css -o ./static/vendor/css/tailwind.generated.css --minify",
+     "css:build": "node ./node_modules/tailwindcss/lib/cli.js -c config/tailwind.config.cjs -i ./static/css/tailwind-input.css -o ./static/vendor/css/tailwind.generated.css --minify",
      "desktop:dev": "npm run css:build && tauri dev",
 diff --git a/src-tauri/Cargo.lock b/src-tauri/Cargo.lock
 index 7b07638..bf9984b 100644

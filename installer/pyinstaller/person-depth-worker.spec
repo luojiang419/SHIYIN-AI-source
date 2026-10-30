@@ -5,7 +5,7 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
 
-project_root = Path.cwd()
+project_root = Path(SPECPATH).resolve().parents[1]
 hiddenimports = (
     collect_submodules("transformers.models.depth_anything")
     + collect_submodules("transformers.models.dinov2")

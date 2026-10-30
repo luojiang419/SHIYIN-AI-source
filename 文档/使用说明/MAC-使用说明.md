@@ -4,8 +4,8 @@
 
 ### 方法一：双击运行（推荐）
 
-1. **首次使用**：右键点击 `mac-启动服务.command` → 选择 "打开" → 点击 "打开"（绕过安全警告）
-2. **之后使用**：直接双击 `mac-启动服务.command` 即可
+1. **首次使用**：右键点击 `CLI/macos/launcher/mac-启动服务.command` → 选择 "打开" → 点击 "打开"（绕过安全警告）
+2. **之后使用**：直接双击 `CLI/macos/launcher/mac-启动服务.command` 即可
 
 ### 方法二：终端运行
 
@@ -33,18 +33,18 @@ python3 main.py
 
 | 文件 | 说明 |
 |------|------|
-| `mac-启动服务.command` | 双击运行的启动器（自动修复权限、清理旧进程、启动服务） |
-| `mac-修复权限.command` | 单独修复 macOS 安全限制 |
+| `CLI/macos/launcher/mac-启动服务.command` | 双击运行的启动器（自动修复权限、清理旧进程、启动服务） |
+| `CLI/macos/launcher/mac-修复权限.command` | 单独修复 macOS 安全限制 |
 | `main.py` | 服务主程序（直接 `python3 main.py` 即可启动） |
-| `安装即梦CLI.command` | 安装/更新 dreamina CLI |
-| `登录即梦CLI.command` | 登录 dreamina CLI |
+| `CLI/macos/jimeng/install_jimeng_cli.command` | 安装/更新 dreamina CLI |
+| `CLI/macos/jimeng/login_jimeng_cli.command` | 登录 dreamina CLI |
 
 ## 常见问题
 
 ### 1. 提示 "无法打开，因为无法验证开发者"
 
 **解决方法**：
-- 右键点击 `mac-启动服务.command`
+- 右键点击 `CLI/macos/launcher/mac-启动服务.command`
 - 选择 "打开"
 - 在弹出的对话框中点击 "打开"
 

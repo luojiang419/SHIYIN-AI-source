@@ -125,7 +125,7 @@ def test_release_smoke_uses_component_manager_download_install_and_worker_smoke(
 
 def test_worker_spec_collects_only_required_model_families():
     root = Path(__file__).resolve().parents[1]
-    source = (root / "person-depth-worker.spec").read_text(encoding="utf-8")
+    source = (root / "installer/pyinstaller/person-depth-worker.spec").read_text(encoding="utf-8")
     assert 'collect_submodules("transformers.models.depth_anything")' in source
     assert 'collect_submodules("transformers.models.dinov2")' in source
     assert '"timm.layers"' in source

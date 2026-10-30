@@ -15,7 +15,7 @@ def test_macos_tauri_config_builds_app_bundle():
 def test_macos_build_packages_same_web_skills_and_backend():
     script = (ROOT / "tools/build-macos.sh").read_text(encoding="utf-8")
     for contract in (
-        "canvas-backend.spec", "cp -R static", "cp -R skills",
+        "installer/pyinstaller/canvas-backend.spec", "cp -R static", "cp -R skills",
         "prepare-kling-runtime.py", "seedance-2.5/SKILL.md",
         "smoke-macos-bundle.py", "codesign --verify", "hdiutil create",
     ):

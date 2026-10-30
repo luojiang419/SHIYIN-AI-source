@@ -1,13 +1,17 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 import os
+import sys
 import importlib.util
 from pathlib import Path
 import runpy
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
+project_root = Path(SPECPATH).resolve().parents[1]
+sys.path.insert(0, str(project_root))
+
 # 固定运行时保留原依赖；应用层 worker 必须随 backend 同步更新。
-runpy.run_path('tools/video-depth-lab/scripts/build-worker-overlays.py', run_name='__main__')
+runpy.run_path(str(project_root / 'tools/video-depth-lab/scripts/build-worker-overlays.py'), run_name='__main__')
 
 # 点击抠图运行时和 SAM 权重作为按需组件分发，不再进入全量安装器。
 hiddenimports = collect_submodules("uvicorn") + collect_submodules("websockets") + collect_submodules("canvas_core.atlas") + [
@@ -44,18 +48,18 @@ for package in compat_packages:
 hiddenimports += ["pickletools", "filecmp", "unittest.mock", "doctest", "pstats", "cProfile", "timeit", "fractions", "statistics", "cmath"]
 
 a = Analysis(
-    ["backend_entry.py"],
-    pathex=["."],
+    [str(project_root / "backend_entry.py")],
+    pathex=[str(project_root)],
     binaries=[],
     datas=[
         *compat_files,
-        ("tools/video-depth-lab/worker-overlays", "canvas_core/video_depth_workers"),
-        ("canvas_core/distribution-public-key.hex", "canvas_core"),
-        ("canvas_core/person_depth_manifest.json", "canvas_core"),
-        ("canvas_core/cutout_runtime_manifest.json", "canvas_core"),
-        ("canvas_core/video_depth_manifest.json", "canvas_core"),
-        ("canvas_core/video_depth_runtime_manifest.json", "canvas_core"),
-        ("canvas_core/atlas/templates", "canvas_core/atlas/templates"),
+        (str(project_root / "tools/video-depth-lab/worker-overlays"), "canvas_core/video_depth_workers"),
+        (str(project_root / "canvas_core/distribution-public-key.hex"), "canvas_core"),
+        (str(project_root / "canvas_core/person_depth_manifest.json"), "canvas_core"),
+        (str(project_root / "canvas_core/cutout_runtime_manifest.json"), "canvas_core"),
+        (str(project_root / "canvas_core/video_depth_manifest.json"), "canvas_core"),
+        (str(project_root / "canvas_core/video_depth_runtime_manifest.json"), "canvas_core"),
+        (str(project_root / "canvas_core/atlas/templates"), "canvas_core/atlas/templates"),
         *copy_metadata("huggingface-hub"),
         *copy_metadata("filelock"),
         *copy_metadata("fsspec"),
@@ -63,9 +67,9 @@ a = Analysis(
         *copy_metadata("sympy"),
         *copy_metadata("networkx"),
         *[item for name in ("PyYAML", "tqdm", "regex", "requests", "packaging", "numpy", "Pillow", "safetensors", "tokenizers", "torch") for item in copy_metadata(name)],
-        ("skills/fashion-editorial-sequence-director", "skills/fashion-editorial-sequence-director"),
-        ("skills/image-prompt-polish", "skills/image-prompt-polish"),
-        ("skills/linkfox-expert-aigc-videogen-image-to-video", "skills/linkfox-expert-aigc-videogen-image-to-video"),
+        (str(project_root / "skills/fashion-editorial-sequence-director"), "skills/fashion-editorial-sequence-director"),
+        (str(project_root / "skills/image-prompt-polish"), "skills/image-prompt-polish"),
+        (str(project_root / "skills/linkfox-expert-aigc-videogen-image-to-video"), "skills/linkfox-expert-aigc-videogen-image-to-video"),
     ],
     hiddenimports=hiddenimports,
     hookspath=[],
@@ -138,5 +142,5 @@ coll = COLLECT(
 
 # 人物深度客户端从 EXE 同级查找覆盖程序，不能仅放入 _internal。
 # 常规构建必须携带与客户端摘要一致的显存释放版 worker。
-person_depth_builder = runpy.run_path('tools/prepare-person-depth-worker.py')
+person_depth_builder = runpy.run_path(str(project_root / 'tools/prepare-person-depth-worker.py'))
 person_depth_builder['prepare_worker'](Path(coll.name))

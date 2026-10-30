@@ -5,7 +5,7 @@
   "scripts": {
     "relight:build": "npm run build --prefix tools/relight-lab/frontend",
     "canvas:engine-build": "esbuild src/canvas-engine-upstream/bridge.tsx --bundle --minify --format=iife --target=chrome110 --outfile=static/vendor/js/infinite-canvas-engine.js",
-    "css:build": "node ./node_modules/tailwindcss/lib/cli.js -c tailwind.config.cjs -i ./static/css/tailwind-input.css -o ./static/vendor/css/tailwind.generated.css --minify",
+    "css:build": "node ./node_modules/tailwindcss/lib/cli.js -c config/tailwind.config.cjs -i ./static/css/tailwind-input.css -o ./static/vendor/css/tailwind.generated.css --minify",
     "desktop:dev": "powershell -ExecutionPolicy Bypass -File tools/start-desktop-dev.ps1",
     "desktop:host-build": "npm run css:build && tauri build --no-bundle && powershell -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
     "desktop:build": "npm run update:publish",

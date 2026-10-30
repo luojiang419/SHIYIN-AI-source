@@ -29,7 +29,7 @@ esac
 mkdir -p "$stage_root/app/backend" "$stage_root/app/runtime" "$output_root"
 
 python3 -m PyInstaller --noconfirm --clean \
-  --distpath "$backend_dist" --workpath "$backend_work" canvas-backend.spec
+  --distpath "$backend_dist" --workpath "$backend_work" installer/pyinstaller/canvas-backend.spec
 npm run css:build
 
 cp -R "$backend_dist/canvas-backend" "$stage_root/app/backend/canvas-backend"

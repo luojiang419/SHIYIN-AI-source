@@ -6,6 +6,7 @@
 | --- | --- |
 | 功能插件 | [plugins](plugins/README.md) |
 | 教程开发 | [tutorials](tutorials/README.md) |
+| Python 环境引导 | [bootstrap](bootstrap/README.md) |
 | 安装与热更新 | `build-installer.ps1`、`build-hot-update.py`、`publish-lan-hot-update.ps1`；遵循根目录 AGENTS.md |
 | 模型与组件 | `build/prepare/publish/sync-*-depth-*`、`build-cutout-runtime-package.py` |
 | 回归检查 | `smoke-*`、`verify-*`、项目 `tests/` |

@@ -55,7 +55,7 @@
 ## 影响模块
 
 - `person_depth_worker/`
-- `person-depth-worker.spec`
+- `installer/pyinstaller/person-depth-worker.spec`
 - `tools/build-person-depth-component.ps1`
 - `tools/smoke-person-depth-component.py`
 - `canvas_core/person_depth_components.py`

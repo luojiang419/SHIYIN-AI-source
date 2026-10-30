@@ -14,7 +14,7 @@ LOG_PATH="$LOG_DIR/jimeng-cli-login-$(date +%Y%m%d-%H%M%S).log"
 
     DREAMINA_BIN=$(command -v dreamina)
     if [ -z "$DREAMINA_BIN" ]; then
-        echo "未找到 dreamina CLI。请先运行 安装即梦CLI.command"
+        echo "未找到 dreamina CLI。请先运行 CLI/macos/jimeng/install_jimeng_cli.command"
         echo ""
         echo "日志: $LOG_PATH"
         echo "按 Enter 键关闭..."

@@ -2,7 +2,9 @@
 # 修复权限并启动服务
 # 双击运行即可
 
-cd "$(dirname "$0")"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+cd "$ROOT_DIR"
 
 echo "============================================"
 echo "   ComfyUI-API-Modelscope"
@@ -11,11 +13,11 @@ echo ""
 echo "修复权限中..."
 
 # 移除安全限制（只针对实际存在的文件类型）
-xattr -r -d com.apple.quarantine *.command 2>/dev/null
+xattr -r -d com.apple.quarantine CLI/macos/launcher/*.command CLI/macos/jimeng/*.command 2>/dev/null
 xattr -r -d com.apple.quarantine main.py 2>/dev/null
 
 # 设置执行权限（修正：原脚本引用了不存在的 启动服务.command/启动服务.py）
-chmod +x *.command 2>/dev/null
+chmod +x CLI/macos/launcher/*.command CLI/macos/jimeng/*.command 2>/dev/null
 chmod +x main.py 2>/dev/null
 
 echo "权限已修复！"

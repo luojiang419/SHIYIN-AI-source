@@ -128,7 +128,7 @@ if (-not $SkipBackend) {
     Remove-BuildPath $backendWork $buildRoot
     $pythonExe = Join-Path $projectRoot 'python\python.exe'
     if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) { $pythonExe = 'python' }
-    & $pythonExe -m PyInstaller --noconfirm --clean --distpath $backendDist --workpath $backendWork (Join-Path $projectRoot 'canvas-backend.spec')
+    & $pythonExe -m PyInstaller --noconfirm --clean --distpath $backendDist --workpath $backendWork (Join-Path $projectRoot 'installer/pyinstaller/canvas-backend.spec')
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller build failed.' }
 }
 

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-project_root = Path.cwd()
+project_root = Path(SPECPATH).resolve().parents[1]
 lab_root = project_root / "tools" / "video-depth-lab"
 hiddenimports = [
     "cv2", "easydict", "einops", "numpy", "torch", "torch.utils.checkpoint",

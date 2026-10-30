@@ -85,6 +85,26 @@
     "output": "本地资料/产出/验证输出",
     "outputs": "本地资料/产出/创作输出",
     "输出": "本地资料/产出/分析报告",
-    "generated-images": "本地资料/产出/生成图片"
+    "generated-images": "本地资料/产出/生成图片",
+    "canvas-backend.spec": "installer/pyinstaller/canvas-backend.spec",
+    "person-depth-worker.spec": "installer/pyinstaller/person-depth-worker.spec",
+    "video-depth-worker.spec": "installer/pyinstaller/video-depth-worker.spec",
+    "requirements.txt": "config/requirements.txt",
+    "tailwind.config.cjs": "config/tailwind.config.cjs",
+    "get-pip.py": "tools/bootstrap/get-pip.py",
+    "mac-启动服务.command": "CLI/macos/launcher/mac-启动服务.command",
+    "mac-修复权限.command": "CLI/macos/launcher/mac-修复权限.command",
+    "安装即梦CLI.command": "CLI/macos/jimeng/install_jimeng_cli.command",
+    "登录即梦CLI.command": "CLI/macos/jimeng/login_jimeng_cli.command"
+  },
+  "merged_files": {
+    "安装即梦CLI.command": {
+      "canonical": "CLI/macos/jimeng/install_jimeng_cli.command",
+      "original_local_archive": "本地资料/历史脚本/根目录兼容入口/安装即梦CLI.command"
+    },
+    "登录即梦CLI.command": {
+      "canonical": "CLI/macos/jimeng/login_jimeng_cli.command",
+      "original_local_archive": "本地资料/历史脚本/根目录兼容入口/登录即梦CLI.command"
+    }
   }
 }

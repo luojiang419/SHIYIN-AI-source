@@ -7,10 +7,10 @@
   <title>拾影学堂 · SHIYIN AI 使用教程</title>
   <link rel="icon" href="assets/logo.png">
   <script>try{let t=localStorage.getItem('shiyin_tutorial_theme')||localStorage.getItem('studio_theme');if(t==='system')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';if(['dark','pure-white'].includes(t))document.documentElement.dataset.theme=t;}catch{}</script>
-  <link rel="stylesheet" href="style.css?v=20261030.2">
+  <link rel="stylesheet" href="style.css?v=20261030.3">
   <script defer src="catalog.js?v=20261030.1"></script>
   <script defer src="videos.js?v=20261030.2"></script>
-  <script defer src="app.js?v=20261030.2"></script>
+  <script defer src="app.js?v=20261030.3"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到内容</a>
@@ -64,7 +64,7 @@
 
       <section id="video-lessons" class="video-section" aria-labelledby="videoTitle">
         <div class="section-heading"><div><p class="eyebrow">WATCH & CREATE</p><h2 id="videoTitle">跟着真实操作，一步步学会</h2></div><span class="video-count" id="videoCount"></span></div>
-        <div class="video-library"><div class="video-screen"><div id="videoPlayerArea" class="video-player-area"></div><div class="video-caption"><div><p class="eyebrow">操作视频</p><h3 id="videoCourseTitle"></h3><p id="videoCourseSummary"></p></div><button class="text-button" id="videoReadGuide">查看配套图文<i data-icon="arrow-up-right"></i></button></div></div><aside class="video-playlist"><div class="playlist-heading"><span>选择课程</span><small>按功能查阅</small></div><label class="video-topic-label" for="videoTopic">查找功能视频</label><select id="videoTopic" aria-label="选择视频对应的功能"></select><div id="videoPlaylist" class="video-playlist-items" role="group" aria-label="视频课程列表"></div><p class="playlist-note">录制完成的视频将陆续加入；未提供的课程会标明“待补充”。</p></aside></div>
+        <div class="video-library"><div class="video-screen"><div id="videoPlayerArea" class="video-player-area"></div><div class="video-caption"><div><p class="eyebrow">操作视频</p><h3 id="videoCourseTitle"></h3><p id="videoCourseSummary"></p></div><button class="text-button" id="videoReadGuide">弹窗播放<i data-icon="arrow-up-right"></i></button></div></div><aside class="video-playlist"><div class="playlist-heading"><span>选择课程</span><small>按功能查阅</small></div><label class="video-topic-label" for="videoTopic">查找功能视频</label><select id="videoTopic" aria-label="选择视频对应的功能"></select><div id="videoPlaylist" class="video-playlist-items" role="group" aria-label="视频课程列表"></div><p class="playlist-note">录制完成的视频将陆续加入；未提供的课程会标明“待补充”。</p></aside></div>
       </section>
 
       <section id="paths" class="paths-section" aria-labelledby="pathsTitle"><div class="section-heading"><div><p class="eyebrow">FIND YOUR WAY</p><h2 id="pathsTitle">选一条路径，开始创作</h2></div><p>不用一次学完所有功能，从你的目标出发。</p></div><div class="path-grid" id="pathGrid"></div></section>
@@ -86,7 +86,7 @@
     </main>
   </div>
 
-  <dialog id="lessonDialog" aria-labelledby="dialogTitle"><div class="dialog-top"><span id="dialogBreadcrumb"></span><div><button id="copyLesson" class="icon-button" aria-label="复制教程链接" title="复制教程链接"><i data-icon="link"></i></button><button id="closeLesson" class="icon-button" aria-label="关闭教程"><i data-icon="x"></i></button></div></div><div class="dialog-content" id="dialogContent"></div><div class="dialog-bottom"><button id="previousLesson" class="text-button"><i data-icon="chevron-left"></i>上一篇</button><span id="lessonPosition"></span><button id="nextLesson" class="text-button">下一篇<i data-icon="chevron-right"></i></button></div></dialog>
+  <dialog id="lessonDialog" class="lesson-player-dialog" aria-labelledby="dialogTitle"><div class="dialog-top"><div class="lesson-player-title"><small id="dialogBreadcrumb"></small><h2 id="dialogTitle"></h2></div><div><button id="copyLesson" class="icon-button" aria-label="复制教程链接" title="复制教程链接"><i data-icon="link"></i></button><button id="closeLesson" class="icon-button" aria-label="关闭视频教程"><i data-icon="x"></i></button></div></div><div class="dialog-content" id="dialogContent"></div><div class="dialog-bottom"><button id="previousLesson" class="text-button"><i data-icon="chevron-left"></i>上一个</button><span id="lessonPosition"></span><button id="nextLesson" class="text-button">下一个<i data-icon="chevron-right"></i></button></div></dialog>
   <dialog id="pathDialog" aria-labelledby="pathDialogTitle"><div class="dialog-top"><span>循序渐进 · 学习路径</span><button id="closePath" class="icon-button" aria-label="关闭学习路径"><i data-icon="x"></i></button></div><div class="dialog-content" id="pathContent"></div></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <noscript><p class="noscript-notice">教程目录和交互演示需要启用 JavaScript。请在常用浏览器中打开此页。</p></noscript>

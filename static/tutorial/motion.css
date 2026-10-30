@@ -1,0 +1,133 @@
+/* 统一动效节奏：迅速响应、柔和落定，保留玻璃材质的稳定感。 */
+:root {
+  --motion-out: cubic-bezier(.22, 1, .36, 1);
+  --motion-spring: cubic-bezier(.16, 1.18, .3, 1);
+  --motion-in-out: cubic-bezier(.65, 0, .35, 1);
+  --motion-exit: cubic-bezier(.4, 0, 1, 1);
+  --motion-fast: 180ms;
+  --motion-normal: 360ms;
+  --motion-long: 640ms;
+}
+body { transition: background-color 460ms var(--motion-out), color 260ms var(--motion-out); }
+.sidebar, .topbar, .hero, .hero-canvas, .video-library, .playground,
+.feature-card:not(:disabled), .lesson-card:not(:disabled), .path-card:not(:disabled), .learning-card {
+  transition: transform 480ms var(--motion-spring), box-shadow 480ms var(--motion-out),
+    background-color 460ms var(--motion-out), border-color 360ms var(--motion-out);
+}
+button:not(:disabled), a, select, .search-box, .demo-option, .video-course, .path-lesson,
+.filter-list button, .demo-tabs button, .main-nav a, .category-nav button {
+  transition: color 220ms var(--motion-out), background-color 300ms var(--motion-out),
+    border-color 300ms var(--motion-out), box-shadow 360ms var(--motion-out),
+    transform 420ms var(--motion-spring);
+}
+.primary-button:hover { transform: translate3d(0,-2px,0); box-shadow: 0 13px 24px #3626192e, inset 0 1px 0 #ffffff30; }
+.mini-node { transition: transform 480ms var(--motion-spring), box-shadow 480ms var(--motion-out)!important; }
+.outline-button:hover, .icon-button:hover { transform: translate3d(0,-1px,0); }
+.primary-button:active, .outline-button:active, .icon-button:active { transform: translate3d(0,0,0) scale(.95); transition-duration: 100ms; }
+.feature-card, .lesson-card, .path-card { transform-style: preserve-3d; }
+@media(hover:hover) and (pointer:fine) {
+  .feature-card:hover, .lesson-card:hover, .path-card:hover {
+    transform: perspective(950px) translate3d(0,-6px,0)
+      rotateX(var(--tilt-x,0deg)) rotateY(var(--tilt-y,0deg));
+  }
+}
+.feature-card:active, .lesson-card:active, .path-card:active {
+  transform: perspective(950px) translate3d(0,-2px,0) scale(.986);
+  transition-duration: 120ms;
+}
+.feature-card::after, .lesson-card::after, .path-card::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  opacity: 0; z-index: 10;
+  background: radial-gradient(210px circle at var(--pointer-x,50%) var(--pointer-y,30%), #fff2, transparent 75%);
+  transition: opacity 420ms var(--motion-out);
+}
+.feature-card:hover::after, .lesson-card:hover::after, .path-card:hover::after { opacity: 1; }
+.tutorial-art .art-reference, .tutorial-art .art-result, .tutorial-art .art-transfer,
+.tutorial-art .art-editorial-sheet, .tutorial-art .art-swatches, .tutorial-art .art-view-pane,
+.tutorial-art .art-mesh, .tutorial-art .art-depth-chip, .tutorial-art .art-garment-main,
+.tutorial-art .art-outfit-grid, .tutorial-art .art-film-strip, .tutorial-art .art-sphere,
+.tutorial-art .art-atlas-board, .tutorial-art .art-atlas-slots, .tutorial-art .art-prompt-window,
+.tutorial-art .art-prompt-orb, .tutorial-art .art-gallery-pane, .tutorial-art .art-flow-nodes {
+  transition: translate 640ms var(--motion-spring), scale 640ms var(--motion-spring),
+    opacity 360ms var(--motion-out);
+}
+.feature-card:hover .art-reference, .lesson-card:hover .art-reference { translate: -4px -3px; }
+.feature-card:hover .art-result, .lesson-card:hover .art-result { translate: 4px -4px; }
+.feature-card:hover .art-transfer, .lesson-card:hover .art-transfer { scale: 1.06; }
+.feature-card:hover .art-editorial-sheet, .lesson-card:hover .art-editorial-sheet,
+.path-card:hover .art-editorial-sheet { translate: 0 -6px; }
+.feature-card:hover .art-swatches, .lesson-card:hover .art-swatches { translate: 5px 0; }
+.feature-card:hover .art-view-pane:first-child, .lesson-card:hover .art-view-pane:first-child { translate: -4px -2px; }
+.feature-card:hover .art-view-pane:nth-child(2), .lesson-card:hover .art-view-pane:nth-child(2) { translate: 0 -5px; }
+.feature-card:hover .art-view-pane:last-child, .lesson-card:hover .art-view-pane:last-child { translate: 4px -2px; }
+.feature-card:hover .art-mesh, .lesson-card:hover .art-mesh { scale: 1.045; translate: 0 -3px; }
+.feature-card:hover .art-depth-chip, .lesson-card:hover .art-depth-chip,
+.feature-card:hover .art-prompt-orb, .lesson-card:hover .art-prompt-orb { translate: 3px -5px; }
+.feature-card:hover .art-garment-main, .lesson-card:hover .art-garment-main { translate: -4px -3px; }
+.feature-card:hover .art-outfit-grid, .lesson-card:hover .art-outfit-grid { translate: 3px -3px; }
+.feature-card:hover .art-film-strip, .lesson-card:hover .art-film-strip,
+.path-card:hover .art-film-strip { translate: 0 -5px; }
+.feature-card:hover .art-sphere, .lesson-card:hover .art-sphere { translate: 0 -5px; scale: 1.035; }
+.feature-card:hover .art-atlas-board, .lesson-card:hover .art-atlas-board { translate: -3px -4px; }
+.feature-card:hover .art-atlas-slots, .lesson-card:hover .art-atlas-slots { translate: 3px 2px; }
+.feature-card:hover .art-prompt-window, .lesson-card:hover .art-prompt-window,
+.path-card:hover .art-flow-nodes { translate: 0 -4px; }
+.lesson-card:hover .art-gallery-pane:first-child { translate: -4px -2px; }
+.lesson-card:hover .art-gallery-pane:last-child { translate: 4px -2px; }
+.feature-watch .icon:last-child, .lesson-card-play .icon, .path-bottom>.icon,
+.text-button>.icon, .outline-button>.icon, .primary-button>.icon {
+  transition: translate 360ms var(--motion-out), transform 360ms var(--motion-spring);
+}
+.feature-card:hover .feature-watch .icon:last-child, .path-card:hover .path-bottom>.icon,
+.text-button:hover>.icon:last-child { translate: 2px -1px; }
+.lesson-card:hover .lesson-card-play .icon, .primary-button:hover>.icon { translate: 2px 0; }
+.progress-track span { transition: width 760ms var(--motion-out); }
+.demo-stepper span, .demo-stepper i, .path-circles i {
+  transition: background-color 360ms var(--motion-out), color 360ms var(--motion-out),
+    border-color 360ms var(--motion-out), transform 420ms var(--motion-spring);
+}
+.demo-stepper span.current i { transform: scale(1.06); }
+.compare-divider, .depth-overlay { transition: none; }
+.toast { transition: opacity 240ms var(--motion-out), transform 420ms var(--motion-spring); }
+.lesson-video-notes summary .icon, .faq-list summary .icon { transition: transform 360ms var(--motion-spring); }
+
+/* 分类、场景标签的高光沿贝塞尔曲线滑向当前项。 */
+.filter-list[data-motion-pill], .demo-tabs[data-motion-pill] { position: relative; isolation: isolate; }
+.filter-list[data-motion-pill]::before, .demo-tabs[data-motion-pill]::before {
+  content: ""; position: absolute; pointer-events: none; z-index: -1; left: 0; top: 0;
+  width: var(--pill-w,0px); height: var(--pill-h,0px);
+  transform: translate3d(var(--pill-x,0px),var(--pill-y,0px),0); opacity: var(--pill-ready,0);
+  background: var(--glass-strong); border: 1px solid var(--glass-edge); border-radius: 9px;
+  box-shadow: 0 4px 9px #34261908, inset 0 1px 0 var(--glass-inset);
+  transition: transform 460ms var(--motion-out), width 460ms var(--motion-out),
+    height 460ms var(--motion-out), opacity 180ms var(--motion-out);
+}
+.filter-list[data-motion-pill] button[aria-pressed=true],
+.demo-tabs[data-motion-pill] button[aria-selected=true] {
+  background: transparent; border-color: transparent; box-shadow: none;
+}
+
+/* 曲线连线的流动仅在首屏可见时运行，页面后台暂停。 */
+.motion-ready .hero .flow-lines path {
+  stroke-dasharray: 6 6; animation: motion-wire-flow 3.6s var(--motion-in-out) infinite;
+  animation-play-state: paused;
+}
+.motion-ready .hero[data-motion-visible=true] .flow-lines path { animation-play-state: running; }
+.motion-paused .hero .flow-lines path { animation-play-state: paused!important; }
+@keyframes motion-wire-flow { from { stroke-dashoffset: 36; } to { stroke-dashoffset: -36; } }
+dialog[open]::backdrop { animation: motion-backdrop-enter 300ms var(--motion-out) both; }
+dialog[open].motion-closing::backdrop { animation: motion-backdrop-exit 180ms var(--motion-exit) both; }
+@keyframes motion-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes motion-backdrop-exit { from { opacity: 1; } to { opacity: 0; } }
+
+@media(prefers-reduced-motion:reduce) {
+  html { scroll-behavior: auto!important; }
+  *, *::before, *::after { animation: none!important; transition-duration: 0ms!important; }
+  .feature-card:hover,.lesson-card:hover,.path-card:hover,.primary-button:hover,
+  .outline-button:hover,.icon-button:hover { transform: none!important; }
+  .tutorial-art * { translate: none!important; scale: none!important; }
+}
+@media(hover:none), (pointer:coarse) {
+  .feature-card:hover,.lesson-card:hover,.path-card:hover { transform: none; }
+  .feature-card::after,.lesson-card::after,.path-card::after { display: none; }
+}

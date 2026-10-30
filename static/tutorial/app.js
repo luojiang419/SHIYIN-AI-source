@@ -127,10 +127,10 @@
     if (video) {video.addEventListener('error', () => {if ($('#lessonVideo') === video) $('#lessonVideoError').textContent = '视频暂时无法播放，请稍后重试。';}); video.play().catch(() => {});}
   }
   function toggleState(field,id) {state[field] = state[field].includes(id) ? state[field].filter(x => x !== id) : [...state[field],id]; persist(); renderLessons();}
-  function openLesson(id) {const l = getLesson(id); if (!l) return; pauseTutorialVideo(); currentLesson = l; state.last = id; persist(); lessonContent(l); if ($('#pathDialog').open) $('#pathDialog').close(); if (!dialog.open) dialog.showModal(); dialog.scrollTop = 0;}
+  function openLesson(id) {const l = getLesson(id); if (!l) return; const wasOpen = dialog.open; pauseTutorialVideo(); currentLesson = l; state.last = id; persist(); lessonContent(l); if ($('#pathDialog').open) $('#pathDialog').close(); if (!dialog.open) dialog.showModal(); window.TutorialMotion?.openDialog(dialog,wasOpen); dialog.scrollTop = 0;}
   function navigateLesson(id) {if (!getLesson(id)) return; if (location.hash !== `#lesson=${id}`) history.pushState(null,'',`#lesson=${id}`); openLesson(id);}
   function stopLessonVideo() {const video = $('#lessonVideo'); if (video) {video.pause(); video.removeAttribute('src'); video.load();}}
-  function closeLesson() {stopLessonVideo(); dialog.close(); if (/^#(?:lesson|watch)=/.test(location.hash)) history.replaceState(null,'',`${location.pathname}${location.search}#catalog`);}
+  function closeLesson() {stopLessonVideo(); if (window.TutorialMotion) window.TutorialMotion.closeDialog(dialog); else dialog.close(); if (/^#(?:lesson|watch)=/.test(location.hash)) history.replaceState(null,'',`${location.pathname}${location.search}#catalog`);}
   $('#closeLesson').onclick = closeLesson;
   dialog.addEventListener('close', stopLessonVideo);
   dialog.addEventListener('cancel', event => {event.preventDefault(); closeLesson();});
@@ -139,7 +139,7 @@
   $('#nextLesson').onclick = () => {const i = lessons.indexOf(currentLesson); if (i < lessons.length-1) navigateLesson(lessons[i+1].id);};
   $('#copyLesson').onclick = async () => {try {if (location.protocol === 'file:') {toast('离线教程请把完整 ZIP 发给对方，打开后搜索：' + currentLesson.title); return;} await navigator.clipboard.writeText(new URL(`#lesson=${currentLesson.id}`,location.href).href); toast('教程链接已复制；对方需能访问同一地址。');} catch {toast('无法访问剪贴板，请复制地址栏中的教程链接。');}};
   function openPath(id) {const p = paths.find(p => p.id === id); if (!p) return; $('#pathContent').innerHTML = `<p class="eyebrow">${p.label} · ${p.ids.length} 个步骤</p><h2 id="pathDialogTitle">${p.title}</h2><p class="path-intro">${p.note}。每完成一个步骤，勾选“已学完”，随时回来接着学。</p><div class="path-lessons">${p.ids.map((id,i) => {const l = getLesson(id); return `<button class="path-lesson" data-lesson="${id}"><span>${String(i+1).padStart(2,'0')}</span><div><strong>${l.title}</strong><small>${l.summary}</small></div>${icon(state.done.includes(id) ? 'check-circle' : 'arrow-right')}</button>`;}).join('')}</div>`; if (!$('#pathDialog').open) $('#pathDialog').showModal();}
-  $('#closePath').onclick = () => $('#pathDialog').close();
+  $('#closePath').onclick = () => {if (window.TutorialMotion) window.TutorialMotion.closeDialog($('#pathDialog')); else $('#pathDialog').close();};
 
   // 缓慢、可暂停的连续轮播。复制项从读屏和 Tab 顺序隐藏，但鼠标仍可点击。
   const rail = $('#featureRail'), track = $('#featureTrack');
@@ -156,7 +156,7 @@
   rail.addEventListener('wheel', () => manualUntil = performance.now() + 5000, {passive:true});
   rail.addEventListener('pointerdown', () => manualUntil = performance.now() + 5000);
   $('#carouselPrevious').onclick = () => moveCarousel(-1); $('#carouselNext').onclick = () => moveCarousel(1);
-  function moveCarousel(direction) {manualUntil = performance.now() + 5000; const half = (track.scrollWidth + 12) / 2; if (rail.scrollLeft < 10 && direction < 0) rail.scrollLeft += half; rail.scrollBy({left:direction * (track.firstElementChild.offsetWidth+12),behavior:reducedMotion.matches ? 'instant' : 'smooth'});}
+  function moveCarousel(direction) {manualUntil = performance.now() + 5000; const half = (track.scrollWidth + 12) / 2; if (rail.scrollLeft < 10 && direction < 0) rail.scrollLeft += half; const distance = direction * (track.firstElementChild.offsetWidth+12); if (window.TutorialMotion) window.TutorialMotion.scrollRail(rail,distance); else rail.scrollBy({left:distance,behavior:reducedMotion.matches ? 'instant' : 'smooth'});}
   function animate(time) {const delta = previousTime ? Math.min(time-previousTime,40) : 0; previousTime = time; if (!paused && !hover && !focus && railVisible && !document.hidden && !dialog.open && !$('#pathDialog').open && time > manualUntil) {const half = (track.scrollWidth + 12) / 2; scrollRemainder += delta * .022; const pixels = Math.floor(scrollRemainder); scrollRemainder -= pixels; rail.scrollLeft += pixels; if (rail.scrollLeft >= half) rail.scrollLeft -= half;} requestAnimationFrame(animate);}
   requestAnimationFrame(animate);
   reducedMotion.addEventListener('change', e => {paused = e.matches; pauseLabel();});

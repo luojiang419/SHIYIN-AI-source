@@ -22,6 +22,30 @@
     upload:'M12 16V3 M7 8l5-5 5 5 M4 16v5h16v-5',camera:'M3 7h4l2-3h6l2 3h4v14H3Z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0'
   };
   const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[name] || icons.sparkles}"/></svg>`;
+  // 功能示意封面：代码绘制的玻璃场景与已有教学素材，不冒充录像截图。
+  function tutorialArtwork(lesson, variant = 'card') {
+    const kinds = {poseReplicate:'replica',lookbook:'editorial',multiView:'views',depthMap:'depth',depthVideo:'depth',batchGenerator:'outfit','batch-outfit':'outfit',workflow:'film',relight:'light','atlas-slots':'atlas',provenance:'prompt'};
+    const defaults = {start:'nodes',create:'prompt',space:'depth',design:'editorial',film:'film',commerce:'outfit',atlas:'atlas',manage:'gallery',settings:'controls'};
+    const kind = kinds[lesson.id] || defaults[lesson.category] || 'nodes';
+    const photo = (className='') => `<span class="art-photo ${className}"><img src="assets/editorial.jpg" alt="" loading="lazy" decoding="async"></span>`;
+    const mannequin = (side=false) => `<svg viewBox="0 0 56 96" class="art-mannequin"><circle cx="28" cy="13" r="7"/><path d="${side ? 'M26 23q-8 7-6 27l3 32h6l2-31 7 31h6L34 46l1-18Z M32 27l10 27-5 2-11-23' : 'M20 24l-9 27 5 3 9-20-3 25-5 25h8l4-24 3 24h8l-5-25-2-25 9 20 5-3-9-27Z'}"/></svg>`;
+    const garment = `<svg viewBox="0 0 70 70" class="art-garment"><path d="m24 12 9-5h5l9 5 14 11-9 12-9-6v33H23V29l-9 6-9-12Z"/><path d="M29 10q6 13 15 0 M35 22v39 M25 41h6 M40 41h6"/></svg>`;
+    const mesh = `<svg class="art-mesh" viewBox="0 0 300 150">${Array.from({length:10},(_,i)=>`<path d="M10 ${37+i*9} Q95 ${118-i*9} 150 ${39+i*5} T290 ${58+i*8}"/>`).join('')}${Array.from({length:12},(_,i)=>`<path d="M${17+i*23} 35 Q${43+i*18} 70 ${11+i*25} 137"/>`).join('')}</svg>`;
+    let scene;
+    if (kind === 'replica') scene = `<span class="art-reference">${photo('portrait-crop')}<span class="art-float-label">REFERENCE 01</span></span><span class="art-transfer">${icon('scan')}</span><span class="art-result">${photo('portrait-crop')}<span class="art-float-label">SUBJECT CONTROL</span></span><svg class="art-connectors" viewBox="0 0 300 150"><path d="M90 75h120"/></svg>`;
+    else if (kind === 'editorial') scene = `<span class="art-editorial-sheet">${photo()}<span class="art-editorial-title">THE<br>NEW EDIT</span></span><span class="art-swatches"><i></i><i></i><i></i><i></i></span><span class="art-caption">FORM / TEXTURE / LIGHT</span>`;
+    else if (kind === 'views') scene = `<span class="art-views-layout">${[false,true,false].map((side,i)=>`<span class="art-view-pane">${mannequin(side)}<small>VIEW 0${i+1}</small></span>`).join('')}</span><span class="art-orbit"></span>`;
+    else if (kind === 'depth') scene = `<span class="art-depth-disc"></span>${mesh}<span class="art-depth-chip">Z <b>DEPTH</b></span><span class="art-axis">X ───────── Y</span>`;
+    else if (kind === 'outfit') scene = `<span class="art-garment-main">${garment}</span><span class="art-outfit-grid">${Array.from({length:6},()=>`<span>${garment}</span>`).join('')}</span><span class="art-batch-chip">× 6</span>`;
+    else if (kind === 'film') scene = `<span class="art-film-strip">${['camera','image','play'].map((name,i)=>`<span class="art-shot"><small>0${i+1}</small>${i === 1 ? photo() : icon(name)}<i></i></span>`).join('')}</span><span class="art-timeline"><i></i><i></i><i></i><b></b></span>`;
+    else if (kind === 'light') scene = `<span class="art-light-cone"></span><span class="art-sphere"></span><span class="art-light-control">${icon('sun')}<i></i><b></b></span><span class="art-caption">SHAPE THE LIGHT</span>`;
+    else if (kind === 'atlas') scene = `<span class="art-atlas-board">${photo()}<i class="atlas-crop one"><small>01</small></i><i class="atlas-crop two"><small>02</small></i><i class="atlas-crop three"><small>03</small></i></span><span class="art-atlas-slots">${[1,2,3].map(n=>`<i><small>0${n}</small><b></b></i>`).join('')}</span>`;
+    else if (kind === 'prompt') scene = `<span class="art-prompt-window"><span class="art-window-dots"><i></i><i></i><i></i></span><b>${icon('sparkles')}CREATIVE DIRECTION</b><span class="art-text-line long"></span><span class="art-text-line"></span><span class="art-text-line short"></span><span class="art-prompt-tags"><i>SUBJECT</i><i>SCENE</i><i>STYLE</i></span></span><span class="art-prompt-orb">${icon('sparkles')}</span>`;
+    else if (kind === 'gallery') scene = `<span class="art-gallery-layout">${[0,1,2].map(i=>`<span class="art-gallery-pane">${photo()}<i></i></span>`).join('')}</span>`;
+    else if (kind === 'controls') scene = `<span class="art-controls-pane">${['平台','模型','偏好'].map((name,i)=>`<span><small>${name}</small><i><b style="left:${30+i*22}%"></b></i></span>`).join('')}</span><span class="art-prompt-orb">${icon('sliders')}</span>`;
+    else scene = `<svg class="art-connectors" viewBox="0 0 300 150"><path d="M65 55C110 55 100 100 150 100S200 55 245 55"/></svg><span class="art-flow-nodes">${['image','sparkles','play'].map(name=>`<i>${icon(name)}</i>`).join('')}</span><span class="art-caption">CONNECT YOUR IDEAS</span>`;
+    return `<span class="tutorial-art art-${kind} art-${variant}" aria-hidden="true"><span class="art-ambient"></span>${scene}<span class="art-type-label">功能示意</span><span class="art-surface-grain"></span></span>`;
+  }
   // 真实操作视频只来自课程清单，未提供文件时不创建空 src 播放器。
   const mediaPath = value => typeof value === 'string' && value.startsWith('assets/') && !/[\\\u0000?#]/.test(value) && !value.split('/').includes('..') ? value : '';
   const videoEntries = (Array.isArray(window.TutorialVideos?.items) ? window.TutorialVideos.items : []).filter(v => v && getLesson(v.lessonId) && mediaPath(v.src)).map(v => ({...v,src:mediaPath(v.src),poster:mediaPath(v.poster)}));
@@ -35,7 +59,7 @@
     $('#videoTopic').value = id;
     $('#videoCourseTitle').textContent = course?.title || lesson.title;
     $('#videoCourseSummary').textContent = lesson.summary;
-    const source = course ? `<video id="courseVideo" controls playsinline preload="metadata" aria-label="${escape(course.title || lesson.title)}真实操作视频"${course.poster ? ` poster="${escape(course.poster)}"` : ''} src="${escape(course.src)}"></video><p id="videoLoadStatus" class="video-load-status" role="status"></p>` : `<div class="video-awaiting"><span class="video-awaiting-icon">${icon('film')}</span><small>真实操作视频</small><h3>视频待补充</h3><p>这篇课程的操作录像尚未加入</p></div>`;
+    const source = course ? `<video id="courseVideo" controls playsinline preload="metadata" aria-label="${escape(course.title || lesson.title)}真实操作视频"${course.poster ? ` poster="${escape(course.poster)}"` : ''} src="${escape(course.src)}"></video><p id="videoLoadStatus" class="video-load-status" role="status"></p>` : `<div class="video-awaiting"><span class="inline-player-cover">${tutorialArtwork(lesson,'player')}</span><span class="inline-video-message"><span class="video-awaiting-icon">${icon('film')}</span><small>真实操作视频</small><h3>视频待补充</h3><p>这篇课程的操作录像尚未加入</p></span></div>`;
     $('#videoPlayerArea').innerHTML = source + (courses.length > 1 ? `<div class="video-parts" role="group" aria-label="课程分集">${courses.map((c,i) => `<button data-video-part="${i}" aria-pressed="${i === index}">${escape(c.title || `第 ${i+1} 集`)}</button>`).join('')}</div>` : '');
     const ids = [...new Set([...videoEntries.map(v=>v.lessonId),...['poseReplicate','lookbook','batchGenerator','multiView','workflow','atlas-slots'],id])];
     $('#videoPlaylist').innerHTML = ids.map((lessonId,i) => {const l = getLesson(lessonId), ready = videosFor(lessonId).length > 0;return `<button class="video-course ${id === lessonId ? 'active' : ''}" data-watch="${lessonId}" aria-pressed="${id === lessonId}"><span class="video-course-number">${String(i+1).padStart(2,'0')}</span><span><b>${l.title}</b><small>${getCategory(l.category).title} · ${ready ? '可观看' : '视频待补充'}</small></span>${icon(ready ? 'play' : 'clock')}</button>`;}).join('');
@@ -60,7 +84,7 @@
     $('#sidebarProgress').textContent = `${percent}%`; $('#progressBar').style.width = `${percent}%`;
     $('#progressText').textContent = state.done.length ? `已完成 ${state.done.length} / ${lessons.length} 篇教程` : '从一篇教程开始，让灵感落地。';
     $('#continueLearning').hidden = !state.last;
-    $('#pathGrid').innerHTML = paths.map(path => `<button class="path-card" data-path="${path.id}"><span class="path-top"><span class="path-label">${icon(path.icon)}${path.label}</span><span>${path.ids.length} 个步骤</span></span><h3>${path.title}</h3><p>${path.note}</p><span class="path-bottom"><span class="path-circles">${path.ids.map(id => `<i class="${state.done.includes(id) ? 'done' : ''}"></i>`).join('')}</span><span>${path.ids.filter(id => state.done.includes(id)).length} / ${path.ids.length} 已完成</span>${icon('arrow-right')}</span></button>`).join('');
+    $('#pathGrid').innerHTML = paths.map(path => `<button class="path-card" data-path="${path.id}">${tutorialArtwork(getLesson(path.ids[path.id==='commerce'?4:path.id==='film'?0:3]),'path')}<span class="path-top"><span class="path-label">${icon(path.icon)}${path.label}</span><span>${path.ids.length} 个步骤</span></span><h3>${path.title}</h3><p>${path.note}</p><span class="path-bottom"><span class="path-circles">${path.ids.map(id => `<i class="${state.done.includes(id) ? 'done' : ''}"></i>`).join('')}</span><span>${path.ids.filter(id => state.done.includes(id)).length} / ${path.ids.length} 已完成</span>${icon('arrow-right')}</span></button>`).join('');
   }
   $('#navCount').textContent = lessons.length;
   $('#lessonCount').textContent = `${lessons.length} 篇功能指南`;
@@ -77,7 +101,7 @@
     const list = filteredLessons();
     $('#resultDescription').textContent = `${category === 'all' ? '全部分类' : getCategory(category).title} · 找到 ${list.length} 篇教程${$('#lessonSearch').value.trim() ? ` · 搜索“${$('#lessonSearch').value.trim()}”` : ''}`;
     $('#emptyState').hidden = list.length !== 0;
-    $('#lessonGrid').innerHTML = list.map(l => `<button class="lesson-card" data-lesson="${l.id}" aria-label="${l.title}，打开教程视频"><span class="lesson-card-top">${icon(getCategory(l.category).icon)}<span>${getCategory(l.category).title}</span><small>${l.badge}</small></span><span class="lesson-card-title">${l.title}</span><span class="lesson-card-summary">${l.summary}</span><span class="lesson-card-bottom"><span class="lesson-card-play">${icon('play')}观看教程</span><span class="${state.done.includes(l.id) ? 'is-done' : ''}">${icon(state.done.includes(l.id) ? 'check-circle' : 'film')}${state.done.includes(l.id) ? '已学完' : videosFor(l.id).length ? '视频教程' : '视频待补充'}${state.saved.includes(l.id) ? icon('bookmark') : ''}</span></span></button>`).join('');
+    $('#lessonGrid').innerHTML = list.map(l => `<button class="lesson-card" data-lesson="${l.id}" aria-label="${l.title}，打开教程视频">${tutorialArtwork(l)}<span class="lesson-card-top">${icon(getCategory(l.category).icon)}<span>${getCategory(l.category).title}</span><small>${l.badge}</small></span><span class="lesson-card-title">${l.title}</span><span class="lesson-card-summary">${l.summary}</span><span class="lesson-card-bottom"><span class="lesson-card-play">${icon('play')}观看教程</span><span class="${state.done.includes(l.id) ? 'is-done' : ''}">${icon(state.done.includes(l.id) ? 'check-circle' : 'film')}${state.done.includes(l.id) ? '已学完' : videosFor(l.id).length ? '视频教程' : '视频待补充'}${state.saved.includes(l.id) ? icon('bookmark') : ''}</span></span></button>`).join('');
     document.querySelectorAll('[data-category]').forEach(b => {const active = b.dataset.category === category; b.classList.toggle('active', active); if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', active);});
   }
   function selectCategory(id) {category = id; renderLessons(); $('#catalog').scrollIntoView({behavior:reducedMotion.matches ? 'instant' : 'smooth'});}
@@ -92,7 +116,7 @@
     const previousPlayer = $('#lessonVideo'); if (previousPlayer) previousPlayer.pause();
     $('#dialogBreadcrumb').textContent = getCategory(l.category).title;
     $('#dialogTitle').textContent = course?.title || l.title;
-    const player = course ? `<video id="lessonVideo" controls autoplay playsinline preload="metadata" aria-label="${escape(course.title || l.title)}教程视频"${course.poster ? ` poster="${escape(course.poster)}"` : ''} src="${escape(course.src)}"></video><p id="lessonVideoError" class="lesson-video-error" role="status"></p>` : `<div class="lesson-video-empty">${icon('film')}<h3>视频待补充</h3><p>这节课程的操作视频尚未上传</p></div>`;
+    const player = course ? `<video id="lessonVideo" controls autoplay playsinline preload="metadata" aria-label="${escape(course.title || l.title)}教程视频"${course.poster ? ` poster="${escape(course.poster)}"` : ''} src="${escape(course.src)}"></video><p id="lessonVideoError" class="lesson-video-error" role="status"></p>` : `<div class="lesson-video-empty"><span class="player-cover">${tutorialArtwork(l,'player')}</span><span class="player-empty-message">${icon('film')}<h3>视频待补充</h3><p>这节课程的操作视频尚未上传</p></span></div>`;
     $('#dialogContent').innerHTML = `<div class="lesson-player-surface">${player}</div>${courses.length > 1 ? `<div class="video-parts" role="group" aria-label="教程分集">${courses.map((c,i) => `<button data-lesson-part="${i}" aria-pressed="${i === partIndex}">${escape(c.title || `第 ${i+1} 集`)}</button>`).join('')}</div>` : ''}<details class="lesson-video-notes"><summary>操作要点${icon('chevron-right')}</summary><div class="lesson-notes-content"><p class="dialog-summary">${l.summary}</p><ol class="lesson-step-list">${l.steps.map((s,i) => `<li><span>0${i+1}</span><div><h3>${s.title}</h3><p>${s.text}</p></div></li>`).join('')}</ol><aside class="lesson-tip"><b>使用时留意</b>${l.tip}</aside><div class="lesson-actions"><button class="outline-button" id="markDone" aria-pressed="${done}">${icon(done ? 'check-circle' : 'check')}${done ? '已学完' : '标记为已学完'}</button><button class="outline-button" id="saveLesson" aria-pressed="${saved}">${icon('bookmark')}${saved ? '已收藏' : '收藏教程'}</button>${demo ? `<button class="text-button" data-demo-link="${demo}">辅助交互示意${icon('arrow-up-right')}</button>` : ''}</div></div></details>`;
     const index = lessons.indexOf(l);
     $('#lessonPosition').textContent = `${index + 1} / ${lessons.length}`;
@@ -105,9 +129,10 @@
   function toggleState(field,id) {state[field] = state[field].includes(id) ? state[field].filter(x => x !== id) : [...state[field],id]; persist(); renderLessons();}
   function openLesson(id) {const l = getLesson(id); if (!l) return; pauseTutorialVideo(); currentLesson = l; state.last = id; persist(); lessonContent(l); if ($('#pathDialog').open) $('#pathDialog').close(); if (!dialog.open) dialog.showModal(); dialog.scrollTop = 0;}
   function navigateLesson(id) {if (!getLesson(id)) return; if (location.hash !== `#lesson=${id}`) history.pushState(null,'',`#lesson=${id}`); openLesson(id);}
-  function closeLesson() {dialog.close(); if (/^#(?:lesson|watch)=/.test(location.hash)) history.replaceState(null,'',`${location.pathname}${location.search}#catalog`);}
+  function stopLessonVideo() {const video = $('#lessonVideo'); if (video) {video.pause(); video.removeAttribute('src'); video.load();}}
+  function closeLesson() {stopLessonVideo(); dialog.close(); if (/^#(?:lesson|watch)=/.test(location.hash)) history.replaceState(null,'',`${location.pathname}${location.search}#catalog`);}
   $('#closeLesson').onclick = closeLesson;
-  dialog.addEventListener('close', () => {const video = $('#lessonVideo'); if (video) {video.pause(); video.removeAttribute('src'); video.load();}});
+  dialog.addEventListener('close', stopLessonVideo);
   dialog.addEventListener('cancel', event => {event.preventDefault(); closeLesson();});
   dialog.addEventListener('click', e => {if (e.target === dialog) {const b = dialog.getBoundingClientRect(); if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) closeLesson();}});
   $('#previousLesson').onclick = () => {const i = lessons.indexOf(currentLesson); if (i > 0) navigateLesson(lessons[i-1].id);};
@@ -118,7 +143,7 @@
 
   // 缓慢、可暂停的连续轮播。复制项从读屏和 Tab 顺序隐藏，但鼠标仍可点击。
   const rail = $('#featureRail'), track = $('#featureTrack');
-  function featureCards(duplicate) {return featured.map((id,i) => {const l = getLesson(id);return `<button class="feature-card" data-lesson="${id}"${duplicate ? ' aria-hidden="true" tabindex="-1"' : ''}><span class="feature-top"><span class="feature-symbol">${icon(getCategory(l.category).icon)}</span><small>FEATURE ${String(i+1).padStart(2,'0')}</small></span><b>${l.title}</b><p>${l.summary}</p>${icon('arrow-up-right')}</button>`;}).join('');}
+  function featureCards(duplicate) {return featured.map((id,i) => {const l = getLesson(id);return `<button class="feature-card" data-lesson="${id}"${duplicate ? ' aria-hidden="true" tabindex="-1"' : ''}>${tutorialArtwork(l,'feature')}<span class="feature-top"><span class="feature-symbol">${icon(getCategory(l.category).icon)}</span><small>FEATURE ${String(i+1).padStart(2,'0')}</small></span><span class="feature-copy"><b>${l.title}</b><p>${l.summary}</p><span class="feature-watch">${icon('play')}观看教程${icon('arrow-up-right')}</span></span></button>`;}).join('');}
   track.innerHTML = featureCards(false) + featureCards(true);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let paused = reducedMotion.matches, hover = false, focus = false, railVisible = true, previousTime = 0, manualUntil = 0, scrollRemainder = 0;
@@ -131,7 +156,7 @@
   rail.addEventListener('wheel', () => manualUntil = performance.now() + 5000, {passive:true});
   rail.addEventListener('pointerdown', () => manualUntil = performance.now() + 5000);
   $('#carouselPrevious').onclick = () => moveCarousel(-1); $('#carouselNext').onclick = () => moveCarousel(1);
-  function moveCarousel(direction) {manualUntil = performance.now() + 5000; const half = (track.scrollWidth + 12) / 2; if (rail.scrollLeft < 10 && direction < 0) rail.scrollLeft += half; rail.scrollBy({left:direction * 248,behavior:reducedMotion.matches ? 'instant' : 'smooth'});}
+  function moveCarousel(direction) {manualUntil = performance.now() + 5000; const half = (track.scrollWidth + 12) / 2; if (rail.scrollLeft < 10 && direction < 0) rail.scrollLeft += half; rail.scrollBy({left:direction * (track.firstElementChild.offsetWidth+12),behavior:reducedMotion.matches ? 'instant' : 'smooth'});}
   function animate(time) {const delta = previousTime ? Math.min(time-previousTime,40) : 0; previousTime = time; if (!paused && !hover && !focus && railVisible && !document.hidden && !dialog.open && !$('#pathDialog').open && time > manualUntil) {const half = (track.scrollWidth + 12) / 2; scrollRemainder += delta * .022; const pixels = Math.floor(scrollRemainder); scrollRemainder -= pixels; rail.scrollLeft += pixels; if (rail.scrollLeft >= half) rail.scrollLeft -= half;} requestAnimationFrame(animate);}
   requestAnimationFrame(animate);
   reducedMotion.addEventListener('change', e => {paused = e.matches; pauseLabel();});

@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-BASE_FILES = ["index.html", "style.css", "app.js", "catalog.js", "videos.js", "使用说明.txt",
+BASE_FILES = ["index.html", "style.css", "glass.css", "app.js", "catalog.js", "videos.js", "使用说明.txt",
               "assets/logo.png", "assets/editorial.jpg"]
 
 

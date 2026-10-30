@@ -14,7 +14,7 @@
     book:'M3 4h6a4 4 0 0 1 3 2 4 4 0 0 1 3-2h6v16h-6a4 4 0 0 0-3 1 4 4 0 0 0-3-1H3Z M12 6v15',download:'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
     'arrow-up-right':'M6 18 18 6 M6 6h12v12','arrow-right':'M3 12h18 M15 6l6 6-6 6','chevron-right':'m9 5 7 7-7 7','chevron-left':'m15 5-7 7 7 7',
     sun:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1 1 M18 18l1 1 M19 5l-1 1 M6 18l-1 1',
-    record:'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',workflow:'M3 3h6v6H3Z M15 15h6v6h-6Z M6 9v9h9 M9 6h9v9',
+    workflow:'M3 3h6v6H3Z M15 15h6v6h-6Z M6 9v9h9 M9 6h9v9',
     image:'M3 3h18v18H3Z M3 16l6-6 5 5 3-3 4 4 M17 7h.01',text:'M4 5V3h16v2 M12 3v18 M8 21h8',mouse:'M6 10a6 6 0 0 1 12 0v5a6 6 0 0 1-12 0Z M12 4v6',
     pause:'M8 5v14 M16 5v14',search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0 M15 15l6 6',history:'M3 11a9 9 0 1 1 2 7 M3 4v7h7 M12 7v5l4 2',
     plus:'M12 4v16 M4 12h16',x:'m6 6 12 12 M6 18 18 6',link:'M10 14l4-4 M8 16l-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0 M16 8l1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',
@@ -22,6 +22,31 @@
     upload:'M12 16V3 M7 8l5-5 5 5 M4 16v5h16v-5',camera:'M3 7h4l2-3h6l2 3h4v14H3Z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0'
   };
   const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[name] || icons.sparkles}"/></svg>`;
+  // 真实操作视频只来自课程清单，未提供文件时不创建空 src 播放器。
+  const mediaPath = value => typeof value === 'string' && value.startsWith('assets/') && !/[\\\u0000?#]/.test(value) && !value.split('/').includes('..') ? value : '';
+  const videoEntries = (Array.isArray(window.TutorialVideos?.items) ? window.TutorialVideos.items : []).filter(v => v && getLesson(v.lessonId) && mediaPath(v.src)).map(v => ({...v,src:mediaPath(v.src),poster:mediaPath(v.poster)}));
+  const videosFor = id => videoEntries.filter(v => v.lessonId === id);
+  let activeVideoLesson = videoEntries[0]?.lessonId || 'poseReplicate';
+  function pauseTutorialVideo() {const player = $('#courseVideo'); if (player) player.pause();}
+  function renderVideoCourse(id = activeVideoLesson, index = 0) {
+    const lesson = getLesson(id); if (!lesson) return;
+    pauseTutorialVideo(); activeVideoLesson = id;
+    const courses = videosFor(id), course = courses[index] || courses[0];
+    $('#videoTopic').value = id;
+    $('#videoCourseTitle').textContent = course?.title || lesson.title;
+    $('#videoCourseSummary').textContent = lesson.summary;
+    const source = course ? `<video id="courseVideo" controls playsinline preload="metadata" aria-label="${escape(course.title || lesson.title)}真实操作视频"${course.poster ? ` poster="${escape(course.poster)}"` : ''} src="${escape(course.src)}"></video><p id="videoLoadStatus" class="video-load-status" role="status"></p>` : `<div class="video-awaiting"><span class="video-awaiting-icon">${icon('film')}</span><small>真实操作视频</small><h3>视频待补充</h3><p>这篇课程的操作录像尚未加入。<br>你可以先查看配套图文步骤。</p><button class="outline-button" data-lesson="${lesson.id}">查看图文教程${icon('arrow-right')}</button></div>`;
+    $('#videoPlayerArea').innerHTML = source + (courses.length > 1 ? `<div class="video-parts" role="group" aria-label="课程分集">${courses.map((c,i) => `<button data-video-part="${i}" aria-pressed="${i === index}">${escape(c.title || `第 ${i+1} 集`)}</button>`).join('')}</div>` : '');
+    const ids = [...new Set([...videoEntries.map(v=>v.lessonId),...['poseReplicate','lookbook','batchGenerator','multiView','workflow','atlas-slots'],id])];
+    $('#videoPlaylist').innerHTML = ids.map((lessonId,i) => {const l = getLesson(lessonId), ready = videosFor(lessonId).length > 0;return `<button class="video-course ${id === lessonId ? 'active' : ''}" data-watch="${lessonId}" aria-pressed="${id === lessonId}"><span class="video-course-number">${String(i+1).padStart(2,'0')}</span><span><b>${l.title}</b><small>${getCategory(l.category).title} · ${ready ? '可观看' : '视频待补充'}</small></span>${icon(ready ? 'play' : 'clock')}</button>`;}).join('');
+    $('#videoCount').textContent = videoEntries.length ? `已收录 ${videoEntries.length} 个真实操作视频` : '操作录像将陆续加入';
+    const player = $('#courseVideo');
+    if (player) {player.addEventListener('error', () => {$('#videoLoadStatus').textContent = '视频暂时无法播放，请确认文件已随教程提供，或稍后重试；也可查看配套图文。';}); player.addEventListener('loadedmetadata', () => {$('#videoLoadStatus').textContent = '';});}
+  }
+  function navigateVideo(id) {if (!getLesson(id)) return; if (dialog.open) closeLesson(); if ($('#pathDialog').open) $('#pathDialog').close(); if (location.hash === `#watch=${id}`) {renderVideoCourse(id); $('#video-lessons').scrollIntoView({behavior:reducedMotion.matches ? 'instant' : 'smooth'});} else location.hash = `watch=${id}`;}
+  $('#videoTopic').innerHTML = categories.map(c=>`<optgroup label="${c.title}">${lessons.filter(l=>l.category === c.id).map(l=>`<option value="${l.id}">${l.title}${videosFor(l.id).length ? '' : ' · 视频待补充'}</option>`).join('')}</optgroup>`).join('');
+  $('#videoTopic').onchange = e => navigateVideo(e.target.value);
+  $('#videoReadGuide').onclick = () => navigateLesson(activeVideoLesson);
   function renderIcons(root = document) { root.querySelectorAll('[data-icon]').forEach(el => el.outerHTML = icon(el.dataset.icon)); }
   const key = 'shiyin_tutorial_progress_v1';
   let state = {done:[], saved:[], last:null};
@@ -52,7 +77,7 @@
     const list = filteredLessons();
     $('#resultDescription').textContent = `${category === 'all' ? '全部分类' : getCategory(category).title} · 找到 ${list.length} 篇教程${$('#lessonSearch').value.trim() ? ` · 搜索“${$('#lessonSearch').value.trim()}”` : ''}`;
     $('#emptyState').hidden = list.length !== 0;
-    $('#lessonGrid').innerHTML = list.map(l => `<article class="lesson-card"><div class="lesson-card-top">${icon(getCategory(l.category).icon)}<span>${getCategory(l.category).title}</span><small>${l.badge}</small></div><h3><button data-lesson="${l.id}">${l.title}</button></h3><p>${l.summary}</p><div class="lesson-card-bottom"><button data-lesson="${l.id}">阅读教程${icon('arrow-up-right')}</button><span class="${state.done.includes(l.id) ? 'is-done' : ''}">${icon(state.done.includes(l.id) ? 'check-circle' : 'book')}${state.done.includes(l.id) ? '已学完' : '3 步操作'}${state.saved.includes(l.id) ? icon('bookmark') : ''}</span></div></article>`).join('');
+    $('#lessonGrid').innerHTML = list.map(l => `<article class="lesson-card"><div class="lesson-card-top">${icon(getCategory(l.category).icon)}<span>${getCategory(l.category).title}</span><small>${l.badge}</small></div><h3><button data-lesson="${l.id}">${l.title}</button></h3><p>${l.summary}</p>${videosFor(l.id).length ? `<button class="lesson-video-link" data-watch="${l.id}">${icon('play')}观看操作视频</button>` : ''}<div class="lesson-card-bottom"><button data-lesson="${l.id}">阅读教程${icon('arrow-up-right')}</button><span class="${state.done.includes(l.id) ? 'is-done' : ''}">${icon(state.done.includes(l.id) ? 'check-circle' : 'book')}${state.done.includes(l.id) ? '已学完' : '3 步操作'}${state.saved.includes(l.id) ? icon('bookmark') : ''}</span></div></article>`).join('');
     document.querySelectorAll('[data-category]').forEach(b => {const active = b.dataset.category === category; b.classList.toggle('active', active); if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', active);});
   }
   function selectCategory(id) {category = id; renderLessons(); $('#catalog').scrollIntoView({behavior:reducedMotion.matches ? 'instant' : 'smooth'});}
@@ -65,6 +90,7 @@
     const done = state.done.includes(l.id), saved = state.saved.includes(l.id), demo = demoForLesson(l.id);
     $('#dialogBreadcrumb').textContent = `${getCategory(l.category).title} / ${l.badge}`;
     $('#dialogContent').innerHTML = `<p class="eyebrow">${escape(l.id.toUpperCase())} · 使用指南</p><h2 id="dialogTitle">${l.title}</h2><p class="dialog-summary">${l.summary}</p><div class="lesson-location">${icon('compass')} 功能入口：${l.entry}</div><div class="lesson-io"><div><small>${icon('upload')}INPUT · 准备什么</small><p>${l.input}</p></div><div><small>${icon('download')}OUTPUT · 得到什么</small><p>${l.output}</p></div></div><ol class="lesson-step-list">${l.steps.map((s,i) => `<li><span>0${i+1}</span><div><h3>${s.title}</h3><p>${s.text}</p></div></li>`).join('')}</ol><aside class="lesson-tip"><b>使用时留意</b>${l.tip}</aside><div class="lesson-actions"><button class="primary-button ${done ? 'completed' : ''}" id="markDone" aria-pressed="${done}">${icon(done ? 'check-circle' : 'check')}${done ? '已学完 · 取消标记' : '标记为已学完'}</button><button class="outline-button" id="saveLesson" aria-pressed="${saved}">${icon('bookmark')}${saved ? '已收藏' : '收藏教程'}</button>${demo ? `<button class="text-button" data-demo-link="${demo}">${icon('play')}动手试试</button>` : ''}</div>`;
+    $('.lesson-location').insertAdjacentHTML('afterend', `<div class="lesson-video-summary">${icon('film')}<span>${videosFor(l.id).length ? '配套真实操作视频已收录' : '配套操作视频待补充'}</span><button class="text-button" data-watch="${l.id}">${videosFor(l.id).length ? '观看视频' : '查看课程'}${icon('arrow-up-right')}</button></div>`);
     const index = lessons.indexOf(l);
     $('#lessonPosition').textContent = `${index + 1} / ${lessons.length}`;
     $('#previousLesson').disabled = index === 0; $('#nextLesson').disabled = index === lessons.length - 1;
@@ -72,7 +98,7 @@
     $('#saveLesson').onclick = () => {toggleState('saved', l.id); lessonContent(l); $('#saveLesson').focus({preventScroll:true});};
   }
   function toggleState(field,id) {state[field] = state[field].includes(id) ? state[field].filter(x => x !== id) : [...state[field],id]; persist(); renderLessons();}
-  function openLesson(id) {const l = getLesson(id); if (!l) return; currentLesson = l; state.last = id; persist(); lessonContent(l); if ($('#pathDialog').open) $('#pathDialog').close(); if (!dialog.open) dialog.showModal(); dialog.scrollTop = 0;}
+  function openLesson(id) {const l = getLesson(id); if (!l) return; pauseTutorialVideo(); currentLesson = l; state.last = id; persist(); lessonContent(l); if ($('#pathDialog').open) $('#pathDialog').close(); if (!dialog.open) dialog.showModal(); dialog.scrollTop = 0;}
   function navigateLesson(id) {if (location.hash === `#lesson=${id}`) openLesson(id); else location.hash = `lesson=${id}`;}
   function closeLesson() {dialog.close(); if (location.hash.startsWith('#lesson=')) history.replaceState(null,'',`${location.pathname}${location.search}#catalog`);}
   $('#closeLesson').onclick = closeLesson;
@@ -149,6 +175,8 @@
   }
   demoTabs.addEventListener('keydown', e => {if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return; e.preventDefault(); const index = demoTypes.findIndex(d => d.id === demo.type); const next = e.key === 'Home' ? 0 : e.key === 'End' ? demoTypes.length-1 : (index + (e.key === 'ArrowRight' ? 1 : -1) + demoTypes.length) % demoTypes.length; setDemo(demoTypes[next].id); $(`#tab-${demo.type}`).focus();});
   document.addEventListener('click', e => {
+    const watch = e.target.closest('[data-watch]'); if (watch) {navigateVideo(watch.dataset.watch); return;}
+    const part = e.target.closest('[data-video-part]'); if (part) {renderVideoCourse(activeVideoLesson,Number(part.dataset.videoPart)); return;}
     const lessonButton = e.target.closest('[data-lesson]'); if (lessonButton) {navigateLesson(lessonButton.dataset.lesson); return;}
     const pathButton = e.target.closest('[data-path]'); if (pathButton) {openPath(pathButton.dataset.path); return;}
     const categoryButton = e.target.closest('[data-category]'); if (categoryButton) {selectCategory(categoryButton.dataset.category); return;}
@@ -159,12 +187,11 @@
     const slot = e.target.closest('[data-atlas-slot]'); if (slot) {demo.choice = Number(slot.dataset.atlasSlot); renderDemo(); $(`[data-atlas-slot="${demo.choice}"]`).focus({preventScroll:true});}
   });
   $('#themeToggle').onclick = () => {const themes = ['light','dark','pure-white'], current = document.documentElement.dataset.theme || 'light', next = themes[(themes.indexOf(current)+1)%themes.length]; document.documentElement.dataset.theme = next; try {localStorage.setItem('shiyin_tutorial_theme',next);} catch {} toast(`教程已切换为${{light:'暖色',dark:'深色','pure-white':'纯白'}[next]}主题`);};
-  $('#recordToggle').onclick = () => {const recording = document.body.classList.toggle('recording'); $('#recordToggle').setAttribute('aria-pressed',String(recording)); $('#recordToggle span').textContent = recording ? '退出录屏' : '录屏模式'; toast(recording ? '录屏模式已开启；按 Esc 可退出。' : '已退出录屏模式');};
-  document.addEventListener('keydown', e => {if (e.key === 'Escape' && !dialog.open && !$('#pathDialog').open && document.body.classList.contains('recording')) $('#recordToggle').click(); if (e.key === '/' && !dialog.open && !$('#pathDialog').open && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) {e.preventDefault(); $('#catalog').scrollIntoView(); $('#lessonSearch').focus({preventScroll:true});}});
-  function handleHash() {const hash = location.hash.slice(1); if (hash.startsWith('lesson=')) {const id = hash.slice(7); if (getLesson(id)) openLesson(id); else {toast('未找到该教程，请通过功能目录查找。'); history.replaceState(null,'',`${location.pathname}${location.search}#catalog`);} } else {if (dialog.open) dialog.close(); if (hash.startsWith('demo=')) {setDemo(hash.slice(5),true);} }}
+  document.addEventListener('keydown', e => {if (e.key === '/' && !dialog.open && !$('#pathDialog').open && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) {e.preventDefault(); $('#catalog').scrollIntoView(); $('#lessonSearch').focus({preventScroll:true});}});
+  function handleHash() {const hash = location.hash.slice(1); if (hash.startsWith('lesson=')) {const id = hash.slice(7); if (getLesson(id)) openLesson(id); else {toast('未找到该教程，请通过功能目录查找。'); history.replaceState(null,'',`${location.pathname}${location.search}#catalog`);} } else {if (dialog.open) dialog.close(); if (hash.startsWith('watch=')) {const id = hash.slice(6); if (getLesson(id)) {renderVideoCourse(id); $('#video-lessons').scrollIntoView({behavior:reducedMotion.matches ? 'instant' : 'smooth'});} else toast('未找到该视频课程，请从课程列表选择。');} if (hash.startsWith('demo=')) {setDemo(hash.slice(5),true);} }}
   window.addEventListener('hashchange',handleHash);
   window.addEventListener('storage',e => {if (e.key === key) {try {const incoming = JSON.parse(e.newValue); if (incoming && Array.isArray(incoming.done) && Array.isArray(incoming.saved)) {state.done = incoming.done.filter(getLesson); state.saved = incoming.saved.filter(getLesson); updateProgress(); renderLessons(); if (dialog.open) lessonContent(currentLesson);}} catch {}}});
   if (location.protocol === 'file:') {$('#softwareLink').hidden = true; document.querySelectorAll('.offline-link').forEach(a => {a.removeAttribute('download'); a.href = '#catalog'; a.innerHTML = `${icon('check-circle')}已在离线教程中${icon('book')}`;});}
-  if ('IntersectionObserver' in window) {const observer = new IntersectionObserver(entries => {const visible = entries.filter(e => e.isIntersecting).sort((a,b) => b.intersectionRatio-a.intersectionRatio); if (visible[0]) document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('active',a.dataset.nav === visible[0].target.id));},{rootMargin:'-10% 0px -50% 0px',threshold:[0,.1,.4]}); ['home','paths','playground','catalog'].forEach(id => observer.observe($('#'+id)));}
-  renderIcons(); updateProgress(); renderLessons(); renderDemo(); handleHash();
+  if ('IntersectionObserver' in window) {const observer = new IntersectionObserver(entries => {const visible = entries.filter(e => e.isIntersecting).sort((a,b) => b.intersectionRatio-a.intersectionRatio); if (visible[0]) document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('active',a.dataset.nav === visible[0].target.id));},{rootMargin:'-10% 0px -50% 0px',threshold:[0,.1,.4]}); ['home','video-lessons','paths','playground','catalog'].forEach(id => observer.observe($('#'+id)));}
+  renderIcons(); updateProgress(); renderLessons(); renderDemo(); renderVideoCourse(); handleHash();
 })();

@@ -122,7 +122,7 @@ dialog[open].motion-closing::backdrop { animation: motion-backdrop-exit 180ms va
 
 @media(prefers-reduced-motion:reduce) {
   html { scroll-behavior: auto!important; }
-  *, *::before, *::after { animation: none!important; transition-duration: 0ms!important; }
+  *, *::before, *::after { animation: none!important; transition-duration: 0ms!important; transition-delay: 0ms!important; }
   .feature-card:hover,.lesson-card:hover,.path-card:hover,.primary-button:hover,
   .outline-button:hover,.icon-button:hover { transform: none!important; }
   .tutorial-art * { translate: none!important; scale: none!important; }

@@ -8,11 +8,11 @@
   <link rel="icon" href="assets/logo.png">
   <script>try{let t=localStorage.getItem('shiyin_tutorial_theme')||localStorage.getItem('studio_theme');if(t==='system')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';if(['dark','pure-white'].includes(t))document.documentElement.dataset.theme=t;}catch{}</script>
   <link rel="stylesheet" href="style.css?v=20261030.3">
-  <link rel="stylesheet" href="glass.css?v=20261030.4">
-  <link rel="stylesheet" href="motion.css?v=20261030.5">
+  <link rel="stylesheet" href="glass.css?v=20261030.6">
+  <link rel="stylesheet" href="motion.css?v=20261030.6">
   <script defer src="catalog.js?v=20261030.1"></script>
   <script defer src="videos.js?v=20261030.2"></script>
-  <script defer src="app.js?v=20261030.5"></script>
+  <script defer src="app.js?v=20261030.6"></script>
   <script defer src="motion.js?v=20261030.5"></script>
 </head>
 <body>
@@ -89,7 +89,7 @@
     </main>
   </div>
 
-  <dialog id="lessonDialog" class="lesson-player-dialog" aria-labelledby="dialogTitle"><div class="dialog-top"><div class="lesson-player-title"><small id="dialogBreadcrumb"></small><h2 id="dialogTitle"></h2></div><div><button id="copyLesson" class="icon-button" aria-label="复制教程链接" title="复制教程链接"><i data-icon="link"></i></button><button id="closeLesson" class="icon-button" aria-label="关闭视频教程"><i data-icon="x"></i></button></div></div><div class="dialog-content" id="dialogContent"></div><div class="dialog-bottom"><button id="previousLesson" class="text-button"><i data-icon="chevron-left"></i>上一个</button><span id="lessonPosition"></span><button id="nextLesson" class="text-button">下一个<i data-icon="chevron-right"></i></button></div></dialog>
+  <dialog id="lessonDialog" class="lesson-player-dialog" aria-labelledby="dialogTitle"><div class="dialog-top"><div class="lesson-player-title"><small id="dialogBreadcrumb"></small><h2 id="dialogTitle"></h2></div><div><button id="toggleLessonNotes" class="text-button lesson-notes-toggle" aria-expanded="false" aria-controls="lessonNotes">操作要点<i data-icon="book"></i></button><button id="copyLesson" class="icon-button" aria-label="复制教程链接" title="复制教程链接"><i data-icon="link"></i></button><button id="closeLesson" class="icon-button" aria-label="关闭视频教程"><i data-icon="x"></i></button></div></div><div class="dialog-content" id="dialogContent"></div><div class="dialog-bottom"><button id="previousLesson" class="text-button"><i data-icon="chevron-left"></i>上一个</button><span id="lessonPosition"></span><button id="nextLesson" class="text-button">下一个<i data-icon="chevron-right"></i></button></div></dialog>
   <dialog id="pathDialog" aria-labelledby="pathDialogTitle"><div class="dialog-top"><span>循序渐进 · 学习路径</span><button id="closePath" class="icon-button" aria-label="关闭学习路径"><i data-icon="x"></i></button></div><div class="dialog-content" id="pathContent"></div></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <noscript><p class="noscript-notice">教程目录和交互演示需要启用 JavaScript。请在常用浏览器中打开此页。</p></noscript>

@@ -8,7 +8,7 @@ class BlenderInstallerTests(unittest.TestCase):
         root = Path(__file__).resolve().parent.parent
         cls.iss = (root / "installer" / "shiyin_ai.iss").read_text(encoding="utf-8")
         cls.install_script_path = (
-            root / "tools" / "blender-addon" / "windows" / "Install-SHIYINBlenderAddon.ps1"
+            root / "tools" / "plugins" / "blender-addon" / "windows" / "Install-SHIYINBlenderAddon.ps1"
         )
         cls.install_script = cls.install_script_path.read_text(encoding="utf-8-sig")
         cls.script_test = (
@@ -60,7 +60,7 @@ class BlenderInstallerTests(unittest.TestCase):
         self.assertIn("Assert-Utf8Bom", self.script_test)
 
     def test_build_stage_retains_blender_installer_payload(self):
-        self.assertIn("tools\\blender-addon", self.build_script)
+        self.assertIn("tools\\plugins\\blender-addon", self.build_script)
         self.assertIn("connectors 'blender'", self.build_script)
         self.assertIn("app\\connectors\\blender\\windows\\Install-SHIYINBlenderAddon.ps1", self.iss)
 

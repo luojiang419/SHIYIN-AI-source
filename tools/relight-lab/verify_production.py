@@ -22,7 +22,7 @@ def main():
     parser.add_argument('--backend', type=Path, help='使用构建或安装目录中的冻结后端测试')
     parser.add_argument('--report-dir', type=Path, help='专用隔离验收目录，不得指向用户data')
     args = parser.parse_args()
-    work = (args.report_dir or ROOT / 'output/relight-production-verification').resolve()
+    work = (args.report_dir or ROOT / '本地资料/产出/验证输出/relight-production-verification').resolve()
     protected = (ROOT / 'data').resolve()
     if work == protected or work.is_relative_to(protected) or protected.is_relative_to(work):
         raise RuntimeError('验收目录必须与正式data隔离')

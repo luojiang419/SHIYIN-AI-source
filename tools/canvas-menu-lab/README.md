@@ -6,8 +6,8 @@
 
 正式菜单实现已迁移至 `static/js/canvas-purpose-menu.js` 和 `static/css/canvas-purpose-menu.css`，通过 `canvas.js` 接入原始节点事件。演示复用正式模块；`menu.js`/`menu.css` 只提供顶部布局与主题体验工具条，不再覆盖菜单函数。
 
-`server.py` 仅在 HTML 响应中加入演示工具条。配置来自已有隔离fixture，画布和上传媒体独立保存在 `output/canvas-menu-lab-data/`。支持真实节点创建、拖动、连线、历史与刷新恢复；未启用在线生成。上传上限30MB。
+`server.py` 仅在 HTML 响应中加入演示工具条。配置来自已有隔离fixture，画布和上传媒体独立保存在 `本地资料/产出/验证输出/canvas-menu-lab-data/`。支持真实节点创建、拖动、连线、历史与刷新恢复；未启用在线生成。上传上限30MB。
 
-检查无工具条的正式页面：`python tools/canvas-menu-lab/server.py --port 3034 --production --data-dir output/canvas-menu-production-data`，访问 <http://127.0.0.1:3034/>。此模式原样返回正式 `canvas.html`，不注入演示脚本或样式。
+检查无工具条的正式页面：`python tools/canvas-menu-lab/server.py --port 3034 --production --data-dir 本地资料/产出/验证输出/canvas-menu-production-data`，访问 <http://127.0.0.1:3034/>。此模式原样返回正式 `canvas.html`，不注入演示脚本或样式。
 
 顶部“新演示画布”创建新ID，保留已有演示数据。此入口供布局查阅，不构建或发布正式版本。

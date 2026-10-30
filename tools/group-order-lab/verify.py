@@ -57,7 +57,7 @@ def main():
     assert 'group-order-lab=' in html and 'group-order-lab/demo.css' in html
     checks.append('正式画布资源与内容版本参数正确')
     report = {'passed': len(checks), 'checks': checks, 'status': info}
-    output = Path(__file__).resolve().parents[2] / 'output/group-order-lab-verification/api-result.json'
+    output = Path(__file__).resolve().parents[2] / '本地资料/产出/验证输出/group-order-lab-verification/api-result.json'
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps(report, ensure_ascii=False, indent=2))

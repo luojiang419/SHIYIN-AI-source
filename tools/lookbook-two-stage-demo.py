@@ -16,7 +16,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / '输出' / 'Lookbook两阶段方案-20260910'
+OUT = ROOT / '本地资料/产出/分析报告' / 'Lookbook两阶段方案-20260910'
 INSTALLED = Path('D:/Program Files/SHIYIN AI/data')
 sys.path.insert(0, str(ROOT))
 CASE_CONFIG = {'panels': 4, 'layout': '2x2', 'panel_ratio': '3:4', 'image_size': '3:4',

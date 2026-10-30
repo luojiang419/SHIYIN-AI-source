@@ -16,7 +16,7 @@ def main():
     args = parser.parse_args()
     case = Path(args.case_dir).resolve()
     case.mkdir(parents=True, exist_ok=True)
-    previous = ROOT / '案例/全能双风格/20260920'
+    previous = ROOT / '本地资料/教程案例/全能双风格/20260920'
     standard = json.loads((previous/'round-7-standard_product-task.json').read_text(encoding='utf-8'))
     creative = json.loads((previous/'round-7-lookbook-task.json').read_text(encoding='utf-8'))
     files = {

@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 
-ROOT = Path(__file__).resolve().parent.parent / "输出" / "李维斯广告风格分析" / "环境矩阵-20260902"
+ROOT = Path(__file__).resolve().parent.parent / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "环境矩阵-20260902"
 REPORT_PATH = ROOT / "环境矩阵测试报告.json"
 OUTPUT_PATH = ROOT / "环境矩阵数值指标.json"
 

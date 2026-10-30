@@ -11,8 +11,8 @@ import httpx
 
 
 ROOT = Path(__file__).resolve().parent.parent
-SHEET_ROOT = ROOT / "输出" / "李维斯广告风格分析" / "VLM全量联系图"
-OUTPUT = ROOT / "输出" / "李维斯广告风格分析" / "本地视觉模型全量解析.json"
+SHEET_ROOT = ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "VLM全量联系图"
+OUTPUT = ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "本地视觉模型全量解析.json"
 
 
 def data_url(path: Path) -> str:

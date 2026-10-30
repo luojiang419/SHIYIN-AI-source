@@ -17,7 +17,7 @@ python -m pytest tests/test_canvas_outfit_task_idempotency.py tests/test_canvas_
 
 正式节点为 `batchGenerator + batchMode=shared-outfit`。历史未标记的批量节点继续逐图处理。确定性任务ID在提交前写入画布；同一服务会话内重复提交相同ID会复用任务；未知结果仅查询不重发。正式后端重启或任务过期后如返回404，会显示待确认并阻止自动补发，不承诺跨后端重启自动恢复云端任务。
 
-协议验收数据与证据分别放在 `output/batch-outfit-production-data/`、`output/batch-outfit-production-verification/`，均不提交。
+协议验收数据与证据分别放在 `本地资料/产出/验证输出/batch-outfit-production-data/`、`本地资料/产出/验证输出/batch-outfit-production-verification/`，均不提交。
 
 ## 可确认的交互
 
@@ -30,7 +30,7 @@ python -m pytest tests/test_canvas_outfit_task_idempotency.py tests/test_canvas_
 - 截图缩略图只用于目标定位，结果区域明确标记模拟，无生成成片。模型保真并不在本轮演示的验收范围内。
 - `legacy-batch` 画布保留旧批量节点，5人物加3衣物仍是8项逐图处理；不会把旧节点自动转换成新语义。
 
-数据保存在 `output/batch-outfit-lab-data/`；测试证据保存在 `output/batch-outfit-lab-verification/`，均不提交。演示源代码及截图裁出的8张小尺寸输入资产在本目录。
+数据保存在 `本地资料/产出/验证输出/batch-outfit-lab-data/`；测试证据保存在 `本地资料/产出/验证输出/batch-outfit-lab-verification/`，均不提交。演示源代码及截图裁出的8张小尺寸输入资产在本目录。
 
 ## 验证
 

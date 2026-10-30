@@ -12,7 +12,7 @@ from canvas_core.person_depth_client import PersonDepthWorkerClient
 
 
 def main():
-    case=ROOT/'案例/全能双风格/imgx-20260920'
+    case=ROOT/'本地资料/教程案例/全能双风格/imgx-20260920'
     lookbook=case/'lookbook/image-00001.jpg'
     manager=PersonDepthComponentManager(ROOT/'data/system/components/person-depth')
     worker=PersonDepthWorkerClient(manager)
@@ -23,7 +23,7 @@ def main():
     roles={
         'model_subject':Path('D:/data/图片/选用/B/XSY_9373.JPG'),
         'pose_reference':Path('C:/Users/jiang/Desktop/人物形象/动作.png'),
-        'control_map':ROOT/'案例/全能双风格/20260920/round-7-standard_product-depth-2.png',
+        'control_map':ROOT/'本地资料/教程案例/全能双风格/20260920/round-7-standard_product-depth-2.png',
         'target_image':Path('D:/data/图片/服装参考 (2).jpg'),
         'fabric_detail':Path('D:/data/图片/腰头细节.jpg'),
         'scene':Path('C:/Users/jiang/Desktop/西部小镇/【西部小镇WildWestTown】场景/page-004_img-004.jpeg'),

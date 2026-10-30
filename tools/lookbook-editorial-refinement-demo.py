@@ -9,7 +9,7 @@ event=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(event)
 demo=event.demo
 previous=demo.OUT
-demo.OUT=demo.ROOT/'输出/Lookbook两阶段方案-20260910/revision-3'
+demo.OUT=demo.ROOT/'本地资料/产出/分析报告/Lookbook两阶段方案-20260910/revision-3'
 demo.OUT.mkdir(parents=True,exist_ok=True)
 for name in ('story-request.json','story-response.json'):
     if not (demo.OUT/name).exists():

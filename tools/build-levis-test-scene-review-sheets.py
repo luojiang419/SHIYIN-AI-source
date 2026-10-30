@@ -7,8 +7,8 @@ from PIL import Image, ImageDraw
 
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "输出" / "李维斯广告风格分析" / "测试场景全量回归-20260902"
-TARGET = ROOT / "输出" / "李维斯广告风格分析" / "测试场景全量复核板-20260902"
+SOURCE = ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "测试场景全量回归-20260902"
+TARGET = ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "测试场景全量复核板-20260902"
 
 
 def main() -> int:

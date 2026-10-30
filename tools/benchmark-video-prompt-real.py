@@ -271,7 +271,7 @@ async def run(args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", default=str(ROOT / "输出/分析报告/视频提示词三方案实测-20260907"))
+    parser.add_argument("--output", default=str(ROOT / "本地资料/产出/分析报告/分析报告/视频提示词三方案实测-20260907"))
     parser.add_argument("--installed-data", default=r"D:\Program Files\SHIYIN AI\data")
     parser.add_argument("--provider", default="ecommerce-vision")
     parser.add_argument("--model", default="")

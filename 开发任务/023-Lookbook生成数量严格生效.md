@@ -22,7 +22,7 @@
 
 - 静态检查：`python -m py_compile main.py`、`node --check static/js/canvas.js`、`node --check static/js/canvas-lookbook-node.js`、`git diff --check` 通过
 - 单元测试：`tests/test_ecommerce.py`、`tests/test_lookbook_premium.py`、`tests/test_lookbook_node_frontend.py`，166 项通过
-- Git：用户原有未跟踪目录 `测试/` 保留
+- Git：用户原有未跟踪目录 `本地资料/测试记录/` 保留
 
 ---
 

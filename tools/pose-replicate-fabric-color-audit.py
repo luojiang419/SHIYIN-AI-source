@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('color_audit', ROOT / 'tools/pose-replicate-color-audit.py')
 audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
-audit.ROOT = ROOT / '输出/一键复刻面料细节-20260911'
+audit.ROOT = ROOT / '本地资料/产出/分析报告/一键复刻面料细节-20260911'
 audit.CASES = [
     ('服装参考', 'garment.png', audit.REFERENCE_BOXES),
     ('面料端口首次结果', 'result.png', audit.TARGET_BOXES),

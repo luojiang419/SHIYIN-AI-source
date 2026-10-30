@@ -180,7 +180,7 @@ def wait_for_task(client, task_id: str, timeout: float) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="真实 API 验证电商全能模式自动提示词")
     parser.add_argument("--case-dir", default="")
-    parser.add_argument("--api-key-file", default=str(PROJECT_ROOT / "api文档" / "api key.md"))
+    parser.add_argument("--api-key-file", default=str(PROJECT_ROOT / "本地资料/私密配置" / "api key.md"))
     parser.add_argument("--provider", default="shiying")
     parser.add_argument("--model", default="gemini-3-pro-image-preview")
     parser.add_argument("--timeout", type=float, default=1500)
@@ -188,7 +188,7 @@ def main() -> int:
     args = parser.parse_args()
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    case_dir = Path(args.case_dir).resolve() if args.case_dir else PROJECT_ROOT / "案例" / "全能模式自动提示词" / stamp
+    case_dir = Path(args.case_dir).resolve() if args.case_dir else PROJECT_ROOT / "本地资料/教程案例" / "全能模式自动提示词" / stamp
     refs_dir = case_dir / "参考图"
     generated_dir = case_dir / "生成图"
     generated_dir.mkdir(parents=True, exist_ok=True)

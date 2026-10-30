@@ -28,7 +28,7 @@ node --check tools/atlas-local-edit-demo/demo.js
 node tools/atlas-local-edit-demo/verify-pixels.cjs
 ```
 
-浏览器验收与视觉证据见本目录 `design-qa.md`；方案与后续正式接入边界见 `开发任务/243-重构视界非破坏局部编辑方案与演示.md`。
+浏览器验收与视觉证据见本目录 `文档\\设计与演示\\design-qa.md`；方案与后续正式接入边界见 `开发任务/243-重构视界非破坏局部编辑方案与演示.md`。
 
 ## 真实模型验收
 

@@ -33,7 +33,7 @@ try:
                 time.sleep(.5)
         else:
             raise RuntimeError("冻结后端启动超时")
-        source = root / 'generated-images/20260830-open-mannequin-refs/ref-01.png'
+        source = root / '本地资料/产出/生成图片/20260830-open-mannequin-refs/ref-01.png'
         with source.open('rb') as image:
             response = client.post('/api/cutout/api/images', files={'image': ('test.png', image, 'image/png')})
         response.raise_for_status()

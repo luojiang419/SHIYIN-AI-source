@@ -37,7 +37,7 @@ FW2026 已固定使用结构化高键色彩和原始胶片颗粒强度 `0.095`�
 - 静态检查：`python -m py_compile main.py`、`node --check static/js/canvas-lookbook-node.js static/js/canvas.js`、`git diff --check` 通过
 - imgx：`fw_grain_slider_validation_20260903`，2/2 成功，`image-to-image`，`16:9`、`2K`，参考图顺序写入 manifest
 - 参数对比：同一生成图应用 `0.020` 与 `0.140`；高频颗粒标准差分别为 `8.0176→19.7590`、`6.7369→16.3249`
-- 对比预览：`generated-images/fw_grain_slider_validation_20260903/processed/contact-sheet.jpg`
+- 对比预览：`本地资料/产出/生成图片/fw_grain_slider_validation_20260903/processed/contact-sheet.jpg`
 
 ## 已完成内容
 

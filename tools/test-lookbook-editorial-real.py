@@ -161,7 +161,7 @@ def main():
     args = parser.parse_args()
     if args.plan_only and (args.node_defaults or args.review_image or args.repair):
         parser.error("--plan-only不能与生图任务或图像复核选项组合")
-    out = Path(args.output) if args.output else ROOT / "输出/Lookbook摄影多样性-20260915" / args.case
+    out = Path(args.output) if args.output else ROOT / "本地资料/产出/分析报告/Lookbook摄影多样性-20260915" / args.case
     out.mkdir(parents=True, exist_ok=True)
     if (out / "results.json").exists():
         raise RuntimeError("已有实测记录，请指定新输出目录，避免重复付费")

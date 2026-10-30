@@ -74,8 +74,8 @@ async def generate_one(canvas_main, prompt: str, inputs, provider: str, model: s
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="真实验证李维斯广告三种色彩变体")
-    parser.add_argument("--output-dir", default=str(ROOT / "输出" / "李维斯广告风格分析" / "色彩变体场景验证-20260902"))
-    parser.add_argument("--api-key-file", default=str(ROOT / "api文档" / "api key.md"))
+    parser.add_argument("--output-dir", default=str(ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "色彩变体场景验证-20260902"))
+    parser.add_argument("--api-key-file", default=str(ROOT / "本地资料/私密配置" / "api key.md"))
     parser.add_argument("--provider", default="shiying")
     parser.add_argument("--model", default="gemini-3-pro-image-preview")
     parser.add_argument("--styles", default=",".join(STYLES), help="逗号分隔的风格 ID")
@@ -88,9 +88,9 @@ def main() -> int:
     os.environ.setdefault("CANVAS_RUNTIME_MODE", "desktop")
     output_dir = Path(args.output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    model_candidates = sorted((ROOT / "测试" / "模特").glob("*"))
+    model_candidates = sorted((ROOT / "本地资料/测试记录" / "模特").glob("*"))
     model_path = next((item for item in model_candidates if item.suffix.lower() in {".jpg", ".jpeg", ".png"}), None)
-    source_images = [model_path or ROOT / "测试" / "模特" / "XSY_9373.JPG", ROOT / "测试" / "场景" / "page-014_img-006.jpeg"]
+    source_images = [model_path or ROOT / "本地资料/测试记录" / "模特" / "XSY_9373.JPG", ROOT / "本地资料/测试记录" / "场景" / "page-014_img-006.jpeg"]
     for path in source_images:
         if not path.is_file():
             raise FileNotFoundError(path)

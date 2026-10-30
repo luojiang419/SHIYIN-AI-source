@@ -49,8 +49,8 @@ def wait_for_task(client, task_id: str, timeout: float) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="真实 API 验证李维斯广告 Lookbook 自适应预设")
-    parser.add_argument("--output-dir", default=str(PROJECT_ROOT / "输出" / "李维斯广告风格分析" / "测试组图-20260902"))
-    parser.add_argument("--api-key-file", default=str(PROJECT_ROOT / "api文档" / "api key.md"))
+    parser.add_argument("--output-dir", default=str(PROJECT_ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "测试组图-20260902"))
+    parser.add_argument("--api-key-file", default=str(PROJECT_ROOT / "本地资料/私密配置" / "api key.md"))
     parser.add_argument("--provider", default="shiying")
     parser.add_argument("--model", default="gemini-3-pro-image-preview")
     parser.add_argument("--timeout", type=float, default=1800)
@@ -58,7 +58,7 @@ def main() -> int:
 
     output_dir = Path(args.output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    source_images = [PROJECT_ROOT / "测试" / "模特.png", PROJECT_ROOT / "测试" / "场景.jpeg"]
+    source_images = [PROJECT_ROOT / "本地资料/测试记录" / "模特.png", PROJECT_ROOT / "本地资料/测试记录" / "场景.jpeg"]
     for path in source_images:
         if not path.is_file():
             raise FileNotFoundError(path)

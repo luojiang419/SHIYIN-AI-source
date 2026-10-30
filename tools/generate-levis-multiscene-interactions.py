@@ -21,8 +21,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-MODEL_DIR = ROOT / "测试" / "模特"
-OUTPUT_DEFAULT = ROOT / "输出" / "李维斯广告风格分析" / "多场景互动回归-20260902"
+MODEL_DIR = ROOT / "本地资料/测试记录" / "模特"
+OUTPUT_DEFAULT = ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "多场景互动回归-20260902"
 
 SCENES = {
     "western_bar": {
@@ -127,11 +127,11 @@ def load_key(path: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="生成两位模特的李维斯多场景互动回归")
     parser.add_argument("--output-dir", default=str(OUTPUT_DEFAULT))
-    parser.add_argument("--api-key-file", default=str(ROOT / "api文档" / "api key.md"))
+    parser.add_argument("--api-key-file", default=str(ROOT / "本地资料/私密配置" / "api key.md"))
     parser.add_argument("--provider", default="shiying")
     parser.add_argument("--model", default="gemini-3-pro-image-preview")
     parser.add_argument("--only", default="", help="只生成 western_bar/california_desert/florida_resort 中的一个或多个")
-    parser.add_argument("--include-test-scenes", action="store_true", help="将测试/场景目录内的 10 张场景全部纳入生成")
+    parser.add_argument("--include-test-scenes", action="store_true", help="将本地资料/测试记录/场景目录内的 10 张场景全部纳入生成")
     args = parser.parse_args()
 
     output_dir = Path(args.output_dir).resolve()
@@ -172,7 +172,7 @@ def main() -> int:
         for scene_key in selected_keys:
             scene = SCENES.get(scene_key) or make_test_scene_spec(scene_key)
             scene_refs = list(refs)
-            scene_path = ROOT / "测试" / "场景" / f"{scene_key}.jpeg"
+            scene_path = ROOT / "本地资料/测试记录" / "场景" / f"{scene_key}.jpeg"
             if scene_path.is_file():
                 target_scene = input_root / f"scene_{scene_key}.jpeg"
                 shutil.copy2(scene_path, target_scene)

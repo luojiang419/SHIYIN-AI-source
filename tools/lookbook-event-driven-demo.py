@@ -6,7 +6,7 @@ import sys
 spec = importlib.util.spec_from_file_location('lookbook_demo', Path(__file__).with_name('lookbook-two-stage-demo.py'))
 demo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(demo)
-demo.OUT = demo.ROOT / '输出/Lookbook两阶段方案-20260910/revision-2'
+demo.OUT = demo.ROOT / '本地资料/产出/分析报告/Lookbook两阶段方案-20260910/revision-2'
 demo.PLAN_ONLY = '--plan-only' in sys.argv
 demo.CASE_CONFIG = {
     'panels': 6, 'layout': '2 columns x 3 rows', 'panel_ratio': '3:2', 'image_size': '1:1',

@@ -11,7 +11,7 @@ class BlenderDirectorCanvasTests(unittest.TestCase):
         cls.css = (root / "static" / "css" / "canvas.css").read_text(encoding="utf-8")
         cls.unified_css = (root / "static" / "css" / "studio-unified.css").read_text(encoding="utf-8")
         cls.main = (root / "main.py").read_text(encoding="utf-8")
-        cls.addon = (root / "tools" / "blender-addon" / "shiyin_blender_bridge" / "__init__.py").read_text(encoding="utf-8")
+        cls.addon = (root / "tools" / "plugins" / "blender-addon" / "shiyin_blender_bridge" / "__init__.py").read_text(encoding="utf-8")
         cls.installer = (root / "tools" / "build-installer.ps1").read_text(encoding="utf-8")
 
     def test_canvas_exposes_director_node_and_render_controls(self):
@@ -89,7 +89,7 @@ class BlenderDirectorCanvasTests(unittest.TestCase):
         self.assertNotIn("配对码", self.addon)
 
     def test_installer_packages_blender_addon(self):
-        self.assertIn("tools\\blender-addon", self.installer)
+        self.assertIn("tools\\plugins\\blender-addon", self.installer)
         self.assertIn("connectors 'blender'", self.installer)
 
     def test_addon_register_is_compatible_with_blender_restricted_context(self):

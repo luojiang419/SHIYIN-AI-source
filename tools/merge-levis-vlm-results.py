@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
-ANALYSIS_ROOT = ROOT / "输出" / "李维斯广告风格分析"
+ANALYSIS_ROOT = ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析"
 SOURCES = (
     ANALYSIS_ROOT / "本地视觉模型解析结果-v2.json",
     ANALYSIS_ROOT / "本地视觉模型解析结果-retry.json",

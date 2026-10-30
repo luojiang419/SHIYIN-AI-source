@@ -9,13 +9,13 @@ import time
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-os.environ['POSE_FABRIC_TEST_OUT'] = str(ROOT / '输出/一键复刻面料细节-20260911/color-correction')
+os.environ['POSE_FABRIC_TEST_OUT'] = str(ROOT / '本地资料/产出/分析报告/一键复刻面料细节-20260911/color-correction')
 spec = importlib.util.spec_from_file_location('fabric_demo', ROOT / 'tools/pose-replicate-fabric-detail-demo.py')
 demo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(demo)
 
 async def generate(app, report):
-    old = json.loads((ROOT / '输出/一键复刻服装保真-20260911/attempt-6-color-only/request-audit.json').read_text(encoding='utf-8'))
+    old = json.loads((ROOT / '本地资料/产出/分析报告/一键复刻服装保真-20260911/attempt-6-color-only/request-audit.json').read_text(encoding='utf-8'))
     refs = []
     for path in [demo.BASE_OUT / 'color-lock/result.png', demo.BASE_OUT / 'garment.png']:
         upload = await app.upload_ai_reference(files=[app.UploadFile(filename=path.name, file=io.BytesIO(path.read_bytes()))])

@@ -25,7 +25,7 @@
 ## 最近验证状态
 
 - Git branch：`feat/storyboard-merge-node`
-- 工作区：仅有用户提供的 `测试/` 目录未跟踪素材
+- 工作区：仅有用户提供的 `本地资料/测试记录/` 目录未跟踪素材
 - 最近相关 commit：`e883a24 fix: honor lookbook image count setting`
 - Chrome 主页：已滚动读取 28 条作品标题与封面缩略图
 - Lookbook 专项测试：26 passed

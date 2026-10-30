@@ -42,10 +42,10 @@ README 增加源码入口，补交工作区原有的 Lookbook 教程构建脚本
 
 当前全部已跟踪源码及必要资产包括最新平台组、右键用途分类、重新打光、桌面登录隔离及其他已提交功能。补交工作区存量 `tools/relight-lab/verify_production.py` 与260/264任务进度，不改变其中尚未完成的安装版验收状态；忽略规则排除用户data、模型、凭据、依赖、缓存和本地构建产物。本次只同步源代码，不构建或发布软件更新。
 
-预检：158个变更路径、287个新增历史blob；私钥、GitHub/OpenAI/AWS/Google常见特征无命中，无敏感凭据路径，无超过50MiB的新blob。`python -m py_compile tools/relight-lab/verify_production.py`、`git diff --check`通过；本轮不重复运行各功能完整测试。审计保存在 `output/github-source-sync-20261021/audit.json`，该目录不提交。
+预检：158个变更路径、287个新增历史blob；私钥、GitHub/OpenAI/AWS/Google常见特征无命中，无敏感凭据路径，无超过50MiB的新blob。`python -m py_compile tools/relight-lab/verify_production.py`、`git diff --check`通过；本轮不重复运行各功能完整测试。审计保存在 `本地资料/产出/验证输出/github-source-sync-20261021/audit.json`，该目录不提交。
 
 
-同步结果：`git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/feat/canvas-purpose-menu`成功，默认main从 `1a198d25` 快进到 `87ac1e03`，功能分支同时创建，无force。`git ls-remote`核对两条分支的完整SHA与本地一致，工作区无待提交文件。GitHub Git Trees API未截断，2,069个文件逐项核对一致，报告保存在 `output/github-source-sync-20261021/tree-verification.json`。已更新 `.git/codex-last-github-sync-date` 为2026-10-21。
+同步结果：`git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/feat/canvas-purpose-menu`成功，默认main从 `1a198d25` 快进到 `87ac1e03`，功能分支同时创建，无force。`git ls-remote`核对两条分支的完整SHA与本地一致，工作区无待提交文件。GitHub Git Trees API未截断，2,069个文件逐项核对一致，报告保存在 `本地资料/产出/验证输出/github-source-sync-20261021/tree-verification.json`。已更新 `.git/codex-last-github-sync-date` 为2026-10-21。
 
 此收尾文档和268任务同步状态记录随后提交并推送至相同两条分支；提交后以远程SHA与根tree SHA再次核对最终快照。用户可直接从默认main获取全部源码；本次没有发布软件更新，也不把未完成的其他任务验收标记为完成。
 

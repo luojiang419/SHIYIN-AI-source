@@ -52,7 +52,7 @@ def main():
     check('无效图片有明确错误',bad.status_code==400)
     report={'checks':checks,'count':len(checks),'canvas_url':BASE+'/static/canvas.html?id='+canvas_id,
         'depth_std':float(depth.std()),'model':r.headers.get('X-Depth-Model'),'data_dir':status['data_dir']}
-    output=ROOT/'output/relight-lab-verification';output.mkdir(exist_ok=True,parents=True)
+    output=ROOT/'本地资料/产出/验证输出/relight-lab-verification';output.mkdir(exist_ok=True,parents=True)
     (output/'api-verification.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     print(json.dumps(report,ensure_ascii=False,indent=2))
 

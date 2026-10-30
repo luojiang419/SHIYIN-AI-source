@@ -16,7 +16,7 @@ from canvas_core.person_depth_client import PersonDepthWorkerClient
 
 
 async def main():
-    case=ROOT/'案例/全能双风格/imgx-20260920'
+    case=ROOT/'本地资料/教程案例/全能双风格/imgx-20260920'
     app.DEPTH_MODEL_MANAGER=DepthModelManager(ROOT/'data/system/models/depth')
     app.PERSON_DEPTH_COMPONENT_MANAGER=PersonDepthComponentManager(ROOT/'data/system/components/person-depth')
     app.PERSON_DEPTH_WORKER=PersonDepthWorkerClient(app.PERSON_DEPTH_COMPONENT_MANAGER)

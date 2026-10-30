@@ -61,7 +61,7 @@ class Handler(demo.base.Handler):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--port',type=int,default=3032);parser.add_argument('--delay',type=float,default=2);args=parser.parse_args()
     server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
-    server.data_dir=demo.ROOT/'output/batch-outfit-production-data'
+    server.data_dir=demo.ROOT/'本地资料/产出/验证输出/batch-outfit-production-data'
     for name in ['canvases','media']:(server.data_dir/name).mkdir(parents=True,exist_ok=True)
     server.lock=threading.Lock();server.config_delay=server.capability_delay=0;server.fail_config_once=False;server.mock_generation=False
     server.tasks={};server.requests=[];server.delay=args.delay

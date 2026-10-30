@@ -27,7 +27,7 @@ branch/commit：fix/lookbook-single-frame；起点 f3c363e1；功能提交见Git
 
 ## 验证证据与限制
 
-- 入口：`输出/Lookbook单图修复-20261020/验收.md`。安装版数据库/原素材只读，测试在隔离目录；故事与分镜使用已配置`custom-api-3/gpt-5.6-terra`，图片使用`shiying/gemini-3-pro-image-preview`。未修改安装版路由或数据。
+- 入口：`本地资料/产出/分析报告/Lookbook单图修复-20261020/验收.md`。安装版数据库/原素材只读，测试在隔离目录；故事与分镜使用已配置`custom-api-3/gpt-5.6-terra`，图片使用`shiying/gemini-3-pro-image-preview`。未修改安装版路由或数据。
 - 单图：`single/result.jpg`，2752×1536。参考为人物三视图，成品是同一片场休息瞬间的独立全幅照片，保留金发、豹纹外套、白色系带内搭、浅蓝牛仔裤及米色靴；没有分格或主体多时刻重复。93分来自正式视觉模型，仅证明该实例，不宣称所有随机成图均达同分。
 - `single/baseline-comparison.json`用同一真实分镜响应与旧提交`f3c363e1`比较，旧版精确报“第1个输出必须包含1个独立镜头”，新版保留原动作一次接受。
 - 首轮`four-panel/`暴露成品数量4×4错误，仅作失败定位证据。修复后`four-panel-fixed/`从零真实故事和分镜均一次通过，最终count=1、shot_cards=1、panel_cards=4，保持同一片场，不生图，不把规划成功当成四格成图验证。

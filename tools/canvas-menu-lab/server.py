@@ -138,7 +138,7 @@ class Handler(fixture.Handler):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=3033)
-    parser.add_argument('--data-dir', type=Path, default=ROOT / 'output/canvas-menu-lab-data')
+    parser.add_argument('--data-dir', type=Path, default=ROOT / '本地资料/产出/验证输出/canvas-menu-lab-data')
     parser.add_argument('--production', action='store_true', help='仅加载正式画布资源，不注入演示工具条')
     args = parser.parse_args()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)

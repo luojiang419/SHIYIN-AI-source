@@ -164,7 +164,7 @@ class Handler(fixture.Handler):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=3027)
-    parser.add_argument('--data-dir', type=Path, default=ROOT / 'output/group-order-lab-data')
+    parser.add_argument('--data-dir', type=Path, default=ROOT / '本地资料/产出/验证输出/group-order-lab-data')
     parser.add_argument('--mock-generation', action='store_true', help='仅回归测试：用本地素材模拟任务API，绝不调用外部生成服务')
     args = parser.parse_args()
     canvas_js()  # 启动前确认正式画布资源可读。

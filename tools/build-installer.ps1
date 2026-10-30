@@ -183,9 +183,9 @@ if ($LASTEXITCODE -gt 7) { throw "Image prompt skill copy failed: exit $LASTEXIT
 $global:LASTEXITCODE = 0
 $connectors = Join-Path $stageRoot 'app\connectors'
 New-Item -ItemType Directory -Force $connectors | Out-Null
-Copy-Item -LiteralPath (Join-Path $projectRoot 'tools\chrome-local-asset-importer') -Destination (Join-Path $connectors 'chrome') -Recurse
-Copy-Item -LiteralPath (Join-Path $projectRoot 'tools\photoshop-asset-connector') -Destination (Join-Path $connectors 'photoshop') -Recurse
-Copy-Item -LiteralPath (Join-Path $projectRoot 'tools\blender-addon') -Destination (Join-Path $connectors 'blender') -Recurse
+Copy-Item -LiteralPath (Join-Path $projectRoot 'tools\plugins\chrome-local-asset-importer') -Destination (Join-Path $connectors 'chrome') -Recurse
+Copy-Item -LiteralPath (Join-Path $projectRoot 'tools\plugins\photoshop-asset-connector') -Destination (Join-Path $connectors 'photoshop') -Recurse
+Copy-Item -LiteralPath (Join-Path $projectRoot 'tools\plugins\blender-addon') -Destination (Join-Path $connectors 'blender') -Recurse
 Get-ChildItem -LiteralPath $connectors -Recurse -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Extension -in @('.pyc', '.pyo') } |
     Remove-Item -Force

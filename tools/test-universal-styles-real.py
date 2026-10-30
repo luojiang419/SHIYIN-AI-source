@@ -32,7 +32,7 @@ def main():
     spec = importlib.util.spec_from_file_location("universal_smoke", ROOT / "tools/smoke-ecommerce-universal-real.py")
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
-    for key, value in helper.load_keys_from_markdown(ROOT / "api文档/api key.md").items():
+    for key, value in helper.load_keys_from_markdown(ROOT / "本地资料/私密配置/api key.md").items():
         os.environ.setdefault(key, value)
     runtime_name = 'universal-style-runtime' if args.port == 8897 else f'universal-style-runtime-{args.port}'
     os.environ["CANVAS_DATA_DIR"] = str(ROOT / ".codex-tmp" / runtime_name)

@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = Path(__file__).resolve().parents[1] / '输出/一键复刻服装保真-20260911'
+ROOT = Path(__file__).resolve().parents[1] / '本地资料/产出/分析报告/一键复刻服装保真-20260911'
 REFERENCE_BOXES = [(0.25, 0.30, 0.47, 0.48), (0.65, 0.32, 0.80, 0.52)]
 TARGET_BOXES = [(0.34, 0.36, 0.50, 0.50), (0.60, 0.37, 0.70, 0.52)]
 CASES = [

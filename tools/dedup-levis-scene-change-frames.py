@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parent.parent / "输出" / "李维斯广告风格分析"
+ROOT = Path(__file__).resolve().parent.parent / "本地资料/产出/分析报告" / "李维斯广告风格分析"
 RAW_ROOT = ROOT / "镜头变化帧"
 LOG_ROOT = ROOT / "镜头变化日志"
 OUTPUT_ROOT = ROOT / "镜头变化帧-去重"

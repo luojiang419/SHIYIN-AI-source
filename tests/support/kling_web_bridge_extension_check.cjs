@@ -2,9 +2,9 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..', '..');
-const popup = fs.readFileSync(path.join(root, 'tools', 'chrome-local-asset-importer', 'popup.js'), 'utf8');
-const html = fs.readFileSync(path.join(root, 'tools', 'chrome-local-asset-importer', 'popup.html'), 'utf8');
-const readme = fs.readFileSync(path.join(root, 'tools', 'chrome-local-asset-importer', 'README.md'), 'utf8');
+const popup = fs.readFileSync(path.join(root, 'tools', 'plugins', 'chrome-local-asset-importer', 'popup.js'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'tools', 'plugins', 'chrome-local-asset-importer', 'popup.html'), 'utf8');
+const readme = fs.readFileSync(path.join(root, 'tools', 'plugins', 'chrome-local-asset-importer', 'README.md'), 'utf8');
 
 for (const text of ['scanKlingBtn', 'function isKlingPage(url)', 'function prioritizeKlingResults(items)', 'async function scanKlingResults()', "'可灵成片'", '读取账号凭据']) {
   if (!popup.includes(text) && !html.includes(text)) throw new Error(`Missing Kling bridge contract: ${text}`);

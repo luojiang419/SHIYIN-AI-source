@@ -103,4 +103,4 @@ branch/commit：E在实现时共享分支`feat/canvas-text-node`，验收交付�
 
 验证限制：额外电商测试筛选首次包含前端契约类，该类依赖仓库已删除的`static/gpt-chat.html`而setup失败；随后限定相关后端测试8项全部通过。未修复无关旧测试依赖。后台硬件诊断线程有原有编码错误，不影响本次生成。
 
-缓存检查：`.build`14.17GiB、`.codex-tmp`11.40GiB，均低于20GiB，无需清理。用户已有未跟踪`tools/smoke-desktop-bootstrap.ps1`及`错误logs/`保持原样、不提交。
+缓存检查：`.build`14.17GiB、`.codex-tmp`11.40GiB，均低于20GiB，无需清理。用户已有未跟踪`tools/smoke-desktop-bootstrap.ps1`及`本地资料/运行日志/历史后端/`保持原样、不提交。

@@ -24,7 +24,7 @@ function Assert-Utf8Bom {
 }
 
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$installer = Join-Path $projectRoot 'tools\blender-addon\windows\Install-SHIYINBlenderAddon.ps1'
+$installer = Join-Path $projectRoot 'tools\plugins\blender-addon\windows\Install-SHIYINBlenderAddon.ps1'
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('shiyin-blender-installer-test-' + [Guid]::NewGuid().ToString('N'))
 $fakeBlender = Join-Path $testRoot 'Program Files\Blender Foundation\Blender 5.2\blender.exe'
 $resultPath = Join-Path $testRoot 'discovery.txt'

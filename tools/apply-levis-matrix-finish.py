@@ -9,8 +9,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
-SOURCE_ROOT = PROJECT_ROOT / "输出" / "李维斯广告风格分析" / "环境矩阵-20260902"
-TARGET_ROOT = PROJECT_ROOT / "输出" / "李维斯广告风格分析" / "环境矩阵-后处理-20260902"
+SOURCE_ROOT = PROJECT_ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "环境矩阵-20260902"
+TARGET_ROOT = PROJECT_ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "环境矩阵-后处理-20260902"
 
 
 def main() -> int:

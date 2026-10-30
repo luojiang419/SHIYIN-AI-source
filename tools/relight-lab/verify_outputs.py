@@ -21,7 +21,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--expected-color',help='取消编辑检查前保存的颜色；未传入时允许用户在演示中自行改色')
     args=parser.parse_args()
-    report=json.loads((ROOT/'output/relight-lab-verification/api-verification.json').read_text(encoding='utf-8'))
+    report=json.loads((ROOT/'本地资料/产出/验证输出/relight-lab-verification/api-verification.json').read_text(encoding='utf-8'))
     test_id=report['canvas_url'].split('id=')[1]
     checks=[]
     for canvas_id in ['relight-demo',test_id]:
@@ -48,7 +48,7 @@ def main():
     if args.expected_color:
         assert saved['relightSettings']['color']==args.expected_color, '取消编辑后应保留指定颜色'
     result={'outputs':checks,'original_resolution':True,'rendered_pixels_differ':True,'downstream_matches':True,'saved_settings_present':True}
-    (ROOT/'output/relight-lab-verification/output-verification.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+    (ROOT/'本地资料/产出/验证输出/relight-lab-verification/output-verification.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
     print(json.dumps(result,ensure_ascii=False,indent=2))
 
 

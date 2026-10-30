@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const source=fs.readFileSync('tools/chrome-kling-bridge/adapter.js','utf8');
+const source=fs.readFileSync('tools/plugins/chrome-kling-bridge/adapter.js','utf8');
 function fixture(mode='success'){
   let clicks=0,now=0,created=false;
   const storage=new Map();

@@ -220,7 +220,7 @@ def blender_addon_source(app_root: str | os.PathLike[str]) -> Path:
     root = Path(app_root).resolve()
     candidates = (
         root / "connectors" / "blender" / "shiyin_blender_bridge",
-        root / "tools" / "blender-addon" / "shiyin_blender_bridge",
+        root / "tools" / "plugins" / "blender-addon" / "shiyin_blender_bridge",
     )
     for candidate in candidates:
         if (candidate / "__init__.py").is_file():

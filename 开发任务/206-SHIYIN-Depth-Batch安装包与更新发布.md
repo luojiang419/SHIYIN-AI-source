@@ -52,7 +52,7 @@ branch/commit：`fix/depth-batch-update-script` / 本次修复见 Git 最新提�
 
 - 安装包：`dist/installer/SHIYIN-Depth-Batch-Setup-1.0.1.exe`，107,692,121 字节，SHA-256 `634a66ae6df489b155907b3e743c44fa58c0f4ee4aa077f2ddde5fb5cfda898c`。
 - 魔塔路径：`releases/1.0.1/SHIYIN-Depth-Batch-Setup-1.0.1.exe`，公开 HEAD 校验返回同一 ETag。
-- 图标采用用户确认的 `generated-images/20260922-depth-batch-icon-v3/image-00004.jpg`，转换为 16 至 256 像素九档 ICO；应用 EXE、窗口、快捷方式、安装器和卸载项统一使用该图标。
+- 图标采用用户确认的 `本地资料/产出/生成图片/20260922-depth-batch-icon-v3/image-00004.jpg`，转换为 16 至 256 像素九档 ICO；应用 EXE、窗口、快捷方式、安装器和卸载项统一使用该图标。
 - 安装器默认目录改为 `D:\Program Files\SHIYIN-Depth-Batch`，写入该目录时请求管理员权限。
 - 应用内更新快照：`dist/depth-batch-hot-update/20260922101611`，包含新图标宿主。
 

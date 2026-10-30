@@ -11,7 +11,7 @@ const fs=require('node:fs');
   await page.route('**/api/providers',async route=>{const response=await route.fetch();const data=await response.json();data.providers=(data.providers||[]).map(p=>p.id==='shiying'?{...p,has_key:true}:p);await route.fulfill({response,json:data})});
   await require('./account_test_login.cjs').loginForTest(page.request,base);
   const created=await (await page.request.post(base+'/api/canvases',{data:{title:'统一编辑器真实主壳测试'}})).json();
-  const uploaded=await (await page.request.post(base+'/api/ai/upload',{multipart:{files:{name:'test.png',mimeType:'image/png',buffer:fs.readFileSync('generated-images/20260830-open-mannequin-refs/ref-01.png')}}})).json();
+  const uploaded=await (await page.request.post(base+'/api/ai/upload',{multipart:{files:{name:'test.png',mimeType:'image/png',buffer:fs.readFileSync('本地资料/产出/生成图片/20260830-open-mannequin-refs/ref-01.png')}}})).json();
   await page.goto(base+'/static/index.html');
   await page.waitForFunction(()=>typeof switchUI==='function'&&window.CanvasSessionHost);
   await page.locator('#shiying-api-key-modal').waitFor({state:'visible',timeout:5000}).then(()=>page.getByRole('button',{name:'稍后设置',exact:true}).click()).catch(()=>{});

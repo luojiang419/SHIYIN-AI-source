@@ -51,7 +51,7 @@ Source: "..\dist\installer-stage\{#MyAppExeName}"; DestDir: "{app}"; Flags: igno
 Source: "..\dist\installer-stage\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\dist\installer-stage\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\installer-stage\README.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "..\tools\blender-addon\windows\Install-SHIYINBlenderAddon.ps1"; Flags: dontcopy
+Source: "..\tools\plugins\blender-addon\windows\Install-SHIYINBlenderAddon.ps1"; Flags: dontcopy
 Source: "..\tools\stop-shiyin-processes.ps1"; Flags: dontcopy
 
 [Icons]

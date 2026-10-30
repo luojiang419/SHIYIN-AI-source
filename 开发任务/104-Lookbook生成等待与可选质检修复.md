@@ -75,12 +75,12 @@
 
 默认质检不发 LLM 或修复图片请求，完整任务路径的模拟验证确认只生成一批并直接交付；未再真实生成整套图片，因此不声称实测最终总出图时间。103 中 224.868 秒的自动质检/修复等待在默认路径不再触发。
 
-证据：`输出/分析报告/Lookbook提速修复验收-20260907/` 的 results.json、events.jsonl、两组 compiled.json 与各次原始 LLM 输出；界面证据 `.codex-artifacts/lookbook-latency-ui/`。运行源码哈希记录于真实调用报告；随后仅补充无搜索证据防护、无效 style 值防护、复检状态准确性与旧候选图片回退死分支清理，均经自动回归验证。
+证据：`本地资料/产出/分析报告/分析报告/Lookbook提速修复验收-20260907/` 的 results.json、events.jsonl、两组 compiled.json 与各次原始 LLM 输出；界面证据 `.codex-artifacts/lookbook-latency-ui/`。运行源码哈希记录于真实调用报告；随后仅补充无搜索证据防护、无效 style 值防护、复检状态准确性与旧候选图片回退死分支清理，均经自动回归验证。
 
 复现：
 
 ```powershell
-python -u tools/benchmark-lookbook-search-real.py --task ecommerce_ea2275ec6bc74a89a48a1044f7bb75e8 --output '输出/分析报告/Lookbook提速修复验收-新的日期' --pipeline --repetitions 1
+python -u tools/benchmark-lookbook-search-real.py --task ecommerce_ea2275ec6bc74a89a48a1044f7bb75e8 --output '本地资料/产出/分析报告/分析报告/Lookbook提速修复验收-新的日期' --pipeline --repetitions 1
 ```
 
 ## 已知问题

@@ -60,10 +60,10 @@
 复现命令（需要原任务及原安装版加密配置，执行会调用真实 LLM；新实验必须使用新的输出目录）：
 
 ```powershell
-python -u tools/benchmark-lookbook-search-real.py --task ecommerce_ea2275ec6bc74a89a48a1044f7bb75e8 --output '输出/分析报告/Lookbook联网搜索对照-新的日期' --repetitions 2 --timeout 240
+python -u tools/benchmark-lookbook-search-real.py --task ecommerce_ea2275ec6bc74a89a48a1044f7bb75e8 --output '本地资料/产出/分析报告/分析报告/Lookbook联网搜索对照-新的日期' --repetitions 2 --timeout 240
 ```
 
-原始证据：`results.json`、`events.jsonl`、`summary.json`、各阶段 JSON、四组 `*-compiled.json`、`input.json` / `common-snapshot.json`，均在 `输出/分析报告/Lookbook联网搜索对照-20260907/`。
+原始证据：`results.json`、`events.jsonl`、`summary.json`、各阶段 JSON、四组 `*-compiled.json`、`input.json` / `common-snapshot.json`，均在 `本地资料/产出/分析报告/分析报告/Lookbook联网搜索对照-20260907/`。
 
 ## 已确认的真实任务耗时
 
@@ -74,7 +74,7 @@ python -u tools/benchmark-lookbook-search-real.py --task ecommerce_ea2275ec6bc74
 - 首轮 2 张生图 164.699 秒。
 - 首轮生图完成到任务完成 224.868 秒（质检、逐张修复、复检及收尾合计）。
 - 质检实际重新生成了 2 张；自动质量分 43 → 46，final.passed=false。任务 succeeded 仅代表流程返回图片，不代表自动质检达标。
-- 证据：输出/分析报告/Lookbook联网搜索对照-20260907/live-task-completed.json。
+- 证据：本地资料/产出/分析报告/分析报告/Lookbook联网搜索对照-20260907/live-task-completed.json。
 
 ## 任务目标与方案
 
@@ -86,7 +86,7 @@ python -u tools/benchmark-lookbook-search-real.py --task ecommerce_ea2275ec6bc74
 
 - tools/benchmark-lookbook-search-real.py：隔离真实调用、只读配置、可复现实验与脱敏证据。
 - 本任务文档：当前进度和最终论证。
-- 输出/分析报告/Lookbook联网搜索对照-20260907/：本地详细证据。
+- 本地资料/产出/分析报告/分析报告/Lookbook联网搜索对照-20260907/：本地详细证据。
 
 ## 验收标准
 

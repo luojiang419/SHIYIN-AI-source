@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / '输出/Lookbook两阶段方案-20260910'
+OUT = ROOT / '本地资料/产出/分析报告/Lookbook两阶段方案-20260910'
 
 
 def read(name):

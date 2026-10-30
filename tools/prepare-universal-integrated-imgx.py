@@ -16,8 +16,8 @@ from canvas_core.person_depth_client import PersonDepthWorkerClient
 
 
 async def main():
-    case=ROOT/'案例/全能双风格/imgx-20260920'
-    source=ROOT/'案例/全能双风格/20260920/round-7-standard_product-task.json'
+    case=ROOT/'本地资料/教程案例/全能双风格/imgx-20260920'
+    source=ROOT/'本地资料/教程案例/全能双风格/20260920/round-7-standard_product-task.json'
     snapshot=json.loads(source.read_text(encoding='utf-8'))
     manifest=json.loads((case/'standard-anchor-refined/manifest.json').read_text(encoding='utf-8'))
     result=next(r for r in manifest['results'] if r['status']=='succeeded')

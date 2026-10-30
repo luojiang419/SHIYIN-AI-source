@@ -29,7 +29,7 @@ async function backgroundCase({reuse=false, uploadError=false, autoSubmit=false,
       }},alarms:{onAlarm:{addListener(){}},create(){}},
       runtime:{getManifest:()=>({version:'0.4.1'}),onInstalled:{addListener(){}},onStartup:{addListener(){}},onMessage:{addListener(){}}}}
   });
-  vm.runInContext(fs.readFileSync(path.join(root,'tools/chrome-kling-bridge/background.js'),'utf8')+'\nthis.runTick=tick;',context);
+  vm.runInContext(fs.readFileSync(path.join(root,'tools/plugins/chrome-kling-bridge/background.js'),'utf8')+'\nthis.runTick=tick;',context);
   await context.runTick();
   const result=JSON.parse(requests.find(x=>x.url.endsWith('/result')).options.body);
   assert.equal(result.status,uploadError?'failed':submitError?'unknown':autoSubmit?'submitted':'filled');

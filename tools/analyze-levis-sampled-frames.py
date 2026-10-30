@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 
-ROOT = Path(__file__).resolve().parent.parent / "输出" / "李维斯广告风格分析"
+ROOT = Path(__file__).resolve().parent.parent / "本地资料/产出/分析报告" / "李维斯广告风格分析"
 FRAME_ROOT = ROOT / "全部采样帧-5s"
 OUTPUT = ROOT / "全量5秒采样逐帧数值证据.json"
 NAME_RE = re.compile(r"video_(\d{2})_(\d{4})\.jpg$")

@@ -59,7 +59,7 @@ def main():
     version = {'skill': 'creative-video', 'version': args.version, 'min_python': '3.10', 'repository': REPO,
                'manifest_url': url('latest.json'), 'update_public_key': public_key}
     write_json(SKILL / 'version.json', version)
-    output = ROOT / 'outputs/creative-video-skill' / args.version
+    output = ROOT / '本地资料/产出/创作输出/creative-video-skill' / args.version
     output.mkdir(parents=True, exist_ok=True)
     archive = output / f'creative-video-{args.version}.zip'
     files = []

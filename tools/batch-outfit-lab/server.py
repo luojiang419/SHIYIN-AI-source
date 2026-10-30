@@ -118,7 +118,7 @@ class Handler(base.Handler):
         except (ValueError,KeyError,OSError) as exc:return self.send({'detail':str(exc)},400)
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--port',type=int,default=3031);parser.add_argument('--data-dir',type=Path,default=ROOT/'output/batch-outfit-lab-data');args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--port',type=int,default=3031);parser.add_argument('--data-dir',type=Path,default=ROOT/'本地资料/产出/验证输出/batch-outfit-lab-data');args=parser.parse_args()
     server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
     server.data_dir=args.data_dir.resolve()
     for folder in ['canvases','media','runs']:(server.data_dir/folder).mkdir(parents=True,exist_ok=True)

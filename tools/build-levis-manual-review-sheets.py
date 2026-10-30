@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 
-ROOT = Path(__file__).resolve().parent.parent / "输出" / "李维斯广告风格分析"
+ROOT = Path(__file__).resolve().parent.parent / "本地资料/产出/分析报告" / "李维斯广告风格分析"
 SAMPLE_ROOT = ROOT / "全部采样帧-5s"
 SCENE_ROOT = ROOT / "镜头变化帧-去重"
 OUT_ROOT = ROOT / "人工高清复核联系图"

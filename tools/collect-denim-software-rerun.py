@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / '案例/批量复刻培训-20260920'
+OUT = ROOT / '本地资料/教程案例/批量复刻培训-20260920'
 DATA = Path('D:/Program Files/SHIYIN AI/data')
 STYLE = '培训-C-牛仔纹理复测-0920'
 

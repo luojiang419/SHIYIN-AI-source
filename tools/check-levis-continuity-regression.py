@@ -75,8 +75,8 @@ def write_markdown(result: dict, target: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="检查李维斯跨时间/天气连续性")
-    parser.add_argument("--report", default="输出/李维斯广告风格分析/环境矩阵-20260902/环境矩阵测试报告.json")
-    parser.add_argument("--output-dir", default="输出/李维斯广告风格分析/跨时间天气连续性回归-20260902")
+    parser.add_argument("--report", default="本地资料/产出/分析报告/李维斯广告风格分析/环境矩阵-20260902/环境矩阵测试报告.json")
+    parser.add_argument("--output-dir", default="本地资料/产出/分析报告/李维斯广告风格分析/跨时间天气连续性回归-20260902")
     args = parser.parse_args()
     result = inspect(Path(args.report).resolve())
     target_dir = Path(args.output_dir).resolve()

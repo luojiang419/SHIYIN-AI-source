@@ -3,7 +3,7 @@ const path=require('node:path');
 let chromium;
 try{({chromium}=require('playwright'));}catch{({chromium}=require(path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')));}
 const origin='http://127.0.0.1:3032';
-const out=path.resolve(__dirname,'../../output/batch-outfit-production-verification');
+const out=path.resolve(__dirname,'../../本地资料/产出/验证输出/batch-outfit-production-verification');
 (async()=>{
  fs.mkdirSync(out,{recursive:true});
  const browserOptions={headless:true};

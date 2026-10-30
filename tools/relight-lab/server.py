@@ -176,7 +176,7 @@ class Handler(fixture.Handler):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port',type=int,default=3026)
-    parser.add_argument('--data-dir',type=Path,default=ROOT/'output/relight-lab-data')
+    parser.add_argument('--data-dir',type=Path,default=ROOT/'本地资料/产出/验证输出/relight-lab-data')
     parser.add_argument('--model-dir',type=Path,default=ROOT/'data/system/models/depth')
     args=parser.parse_args()
     data_dir=args.data_dir.resolve()

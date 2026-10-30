@@ -1,0 +1,29 @@
+# 工具索引
+
+工具按用途查找；发布和组件脚本保持现有命令入口。
+
+| 类别 | 位置 |
+| --- | --- |
+| 功能插件 | [plugins](plugins/README.md) |
+| 教程开发 | [tutorials](tutorials/README.md) |
+| 安装与热更新 | `build-installer.ps1`、`build-hot-update.py`、`publish-lan-hot-update.ps1`；遵循根目录 AGENTS.md |
+| 模型与组件 | `build/prepare/publish/sync-*-depth-*`、`build-cutout-runtime-package.py` |
+| 回归检查 | `smoke-*`、`verify-*`、项目 `tests/` |
+| 研究与效果分析 | `analyze-*`、`generate-levis-*`、`pose-replicate-*`、`lookbook-*` |
+
+## 独立工具与实验项目
+
+- [atlas-batch-layers-demo](<atlas-batch-layers-demo/README.md>)
+- [atlas-local-edit-demo](<atlas-local-edit-demo/README.md>)
+- [batch-outfit-lab](<batch-outfit-lab/README.md>)
+- [canvas-menu-lab](<canvas-menu-lab/README.md>)
+- [click-segmentation-lab](<click-segmentation-lab/README.md>)
+- [color-lab](<color-lab/README.md>)
+- [depth-map-tuner](<depth-map-tuner/README.md>)
+- [group-order-lab](<group-order-lab/README.md>)
+- [relight-lab](<relight-lab/README.md>)
+- [video-depth-lab](<video-depth-lab/README.md>)
+
+这些实验项目具有自己的前端、服务、测试或打包配置，保留各自项目边界。
+
+[返回项目总索引](../文档/README.md)

@@ -9,7 +9,7 @@ await page.goto('http://127.0.0.1:8792/static/canvas.html?id='+created.canvas.id
 await page.waitForTimeout(2500);
 console.log(await page.evaluate(()=>({title:document.title,body:document.body.innerText.slice(-1500),has:typeof addAutoCutoutNode})));
 const fs=require('fs');
-const uploaded=await (await page.request.post('http://127.0.0.1:8792/api/ai/upload',{multipart:{files:{name:'test.png',mimeType:'image/png',buffer:fs.readFileSync('generated-images/20260830-open-mannequin-refs/ref-01.png')}}})).json();
+const uploaded=await (await page.request.post('http://127.0.0.1:8792/api/ai/upload',{multipart:{files:{name:'test.png',mimeType:'image/png',buffer:fs.readFileSync('本地资料/产出/生成图片/20260830-open-mannequin-refs/ref-01.png')}}})).json();
 console.log(await page.evaluate(url=>{
  const source=addImageNode({x:50,y:60});source.url=url;source.w=300;source.h=300;
  runClassicMediaToolbarAction(source.id,'autoCutout');

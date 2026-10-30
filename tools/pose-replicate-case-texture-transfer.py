@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = ROOT / '输出/一键复刻裤装面料-20260917'
+BASE = ROOT / '本地资料/产出/分析报告/一键复刻裤装面料-20260917'
 
 
 def source_detail(patch: np.ndarray) -> np.ndarray:

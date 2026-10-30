@@ -10,10 +10,10 @@ import httpx
 
 
 ROOT = Path(__file__).resolve().parent.parent
-MATRIX_ROOT = ROOT / "输出" / "李维斯广告风格分析" / "环境矩阵-后处理-20260902"
+MATRIX_ROOT = ROOT / "本地资料/产出/分析报告" / "李维斯广告风格分析" / "环境矩阵-后处理-20260902"
 OUTPUT = MATRIX_ROOT / "本地视觉模型验收.json"
-MODEL_IMAGE = ROOT / "测试" / "模特.png"
-SCENE_IMAGE = ROOT / "测试" / "场景.jpeg"
+MODEL_IMAGE = ROOT / "本地资料/测试记录" / "模特.png"
+SCENE_IMAGE = ROOT / "本地资料/测试记录" / "场景.jpeg"
 
 
 def data_url(path: Path) -> str:

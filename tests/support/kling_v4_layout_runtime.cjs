@@ -4,7 +4,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const root = path.resolve(__dirname, '../..');
-const adapter = fs.readFileSync(path.join(root, 'tools/chrome-kling-bridge/adapter.js'), 'utf8')
+const adapter = fs.readFileSync(path.join(root, 'tools/plugins/chrome-kling-bridge/adapter.js'), 'utf8')
   .replaceAll('sessionStorage', 'window.__testSessionStorage')
   .replace('window.ShiyinKlingAdapter =', 'window.seedCompleted=value=>completed={...value,settingsSignature:settingsSignature()}; window.ShiyinKlingAdapter =');
 

@@ -15,7 +15,7 @@ branch/commit：`fix/lookbook-ssl-retry` / `de157c4c`（实现及测试）。当
 
 复用：原始需求、参考图及角色、风格、数量、子图比例与拼图布局一致，故事和分镜校验通过时无需新分析调用；分析未成功则没有可复用结果。新的图片质检仍针对本次生成图片执行。
 
-证据：`错误logs/backend.stdout.log:44481`为图片节点优化SSLError，`:45194`为8图/5.4MB分析请求；`tests/test_responses_protocol.py`验证原始TLS流异常恢复、重试上限、证书失败、Chat兼容与取消传播。浏览器报告`.codex-artifacts/lookbook-ssl-checkpoint/verification.json`；测试进程已关闭。
+证据：`本地资料/运行日志/历史后端/backend.stdout.log:44481`为图片节点优化SSLError，`:45194`为8图/5.4MB分析请求；`tests/test_responses_protocol.py`验证原始TLS流异常恢复、重试上限、证书失败、Chat兼容与取消传播。浏览器报告`.codex-artifacts/lookbook-ssl-checkpoint/verification.json`；测试进程已关闭。
 
 ## 2026-10-13 摄影意图自主创作优化（当前）
 
@@ -41,7 +41,7 @@ branch：`release/lookbook-adaptive-photography`；源码实现`0c36c904`，发�
 - `python -m pytest tests -k '(lookbook or fashion_director) and not lookbook_count_option_is_authoritative_for_generation_snapshot' -q`：208通过。完整选择另有数量断言失败，在HEAD版`main.py`与`lookbook_brief.py`组合下执行同一测试也失败（count=2时快照仍为1），证实为原有故障，本轮未修改数量逻辑。
 - JS语法与diff检查通过。浏览器使用独立`.codex-tmp/lookbook-adaptive-ui/data`账号及数据库，收费任务接口模拟，其余页面与保存真实执行；验证记录`.codex-tmp/lookbook-adaptive-ui/check/verification.json`。
 - 两组真实API规划均成功：当前安装版视觉路由`ecommerce-vision / deepseek-flash`；户外主张服装与白墙/百叶的色块关系，分镜选择35/50mm；棚拍主张哑光黑上衣与丹宁的体积/材质对比，侧向光研究结构。均为2次独立会话，无光学配额纠偏请求。
-- 保存输入、请求响应、编译提示词及结果至`输出/Lookbook自主摄影-20261013/`；安装版只读取配置和既有参考，凭据不落盘，测试媒体/数据库隔离。真实规划证明允许不同摄影方向，不能据此宣称任意输入的视觉质量都达标。
+- 保存输入、请求响应、编译提示词及结果至`本地资料/产出/分析报告/Lookbook自主摄影-20261013/`；安装版只读取配置和既有参考，凭据不落盘，测试媒体/数据库隔离。真实规划证明允许不同摄影方向，不能据此宣称任意输入的视觉质量都达标。
 - 户外实际成图2752×1536，2x2版式正确，自动终审86；目视有站立、倚靠、坐姿与面料近景变化，但前两格姿态仍相近，属于有效技术样本，不能作为最高艺术吸引力保证。
 - 棚拍首图2752×1536，材质与侧光方向成立，但左侧存在跨格主图与覆盖近景，未满足等分2x2。第一次终审78、失败；同图再次终审85、通过，证明模型评分有误判，第二轮没有触发修复，不能称为修复成功。随后复用已保存终审并追加人工目视版式纠正，通过正式`improve_lookbook_batch`尝试一次修复，不改像素、不重写分镜；候选终审73，仍有版式/保真问题，正式回退保护保留原图78。目视候选仍为跨格排版，不标达标，不继续无上限生图。候选另存`studio-reviewed-repair/repair-candidate.jpg`，完整证据在`repair.json`与`human-review.json`。
 - 缓存上限检查：`.build`13.43GiB、`.codex-tmp`6.18GiB，均低于20GiB。
@@ -71,7 +71,7 @@ branch：`release/lookbook-adaptive-photography`；源码实现`0c36c904`，发�
 - 热更新20260915110530已发布；1005文件/275111688字节，签名及Range下载校验通过，基线1.0.447。两项固定模型记录及文件未改变。
 - 打包后端健康/风格API均200。代码主提交25d040e，视觉概念修正b3624c7；发布基线补齐至e0f4c85，未包含其他任务的新参数/灯箱改动。
 - 打包发现原Git基线将深度估计函数尾段错置于同步函数内，PyInstaller仍产EXE但漏掉main模块。已恢复原函数归属、补齐已有视频节点接线并增加编译前语法检查；源码工作区其他修改保留。
-- 本机应用未强制重启；更新后生效。说明：输出/Lookbook摄影多样性-20260915/默认流程说明.md。
+- 本机应用未强制重启；更新后生效。说明：本地资料/产出/分析报告/Lookbook摄影多样性-20260915/默认流程说明.md。
 
 
 ## 2026-09-15 用户追加：广角/鱼眼张力与牛仔裤主推
@@ -86,7 +86,7 @@ branch：`release/lookbook-adaptive-photography`；源码实现`0c36c904`，发�
 - 真实案例：denim-bold、denim-bold-v2的9格不规则拼版，未通过；空白导引图试验无效且商品漂移，已移除实现。
 - denim-four首次四格的广角/鱼眼和裤子主次成立，但发型、前袋、车线偏离参考；正式improve_lookbook_batch完成一次定向修复，denim-four-repair最终复检91、通过，并已目视检查。输出2752×1536，四格，保留强透视与原SKU结构。
 - 本轮修复质检缺失真实像素尺寸造成的4:3误判和对等分宫格的错误惩罚；将普通导演修复也纳入完整宫格与目标图保留规则。
-- 当前验证：177项相关测试通过，Python编译通过。说明与最终图片：输出/Lookbook摄影多样性-20260915/牛仔裤广角Lookbook.md。
+- 当前验证：177项相关测试通过，Python编译通过。说明与最终图片：本地资料/产出/分析报告/Lookbook摄影多样性-20260915/牛仔裤广角Lookbook.md。
 - 光学数值是模型计划参数，不是生成图的EXIF测量。复杂九格的稳定性仍是明确限制，不以四格成功替代九格验收。
 
 
@@ -112,7 +112,7 @@ branch：`release/lookbook-adaptive-photography`；源码实现`0c36c904`，发�
 - 165项 Lookbook/完整导演/前端/延迟回归通过；Python编译、JavaScript语法与暂存diff检查通过。
 - Edge真实页面、隔离后端、模拟付费任务：新旧两个故事版本均通过回填、保存刷新、失败保留、编辑保护、恢复原文、过期任务、输入法保护；页面错误0。
 - 真实API：`ecommerce-vision / gpt-5.6-terra` + `shiying / gemini-3-pro-image-preview`。安装版配置只读，测试数据库与媒体隔离，密钥不落盘。
-- 实测目录：`输出/Lookbook摄影多样性-20260915/`；每轮保存输入、请求响应、正式编译提示词、图片及终审。所有图片未经人工修图。
+- 实测目录：`本地资料/产出/分析报告/Lookbook摄影多样性-20260915/`；每轮保存输入、请求响应、正式编译提示词、图片及终审。所有图片未经人工修图。
 - outdoor-v2：第一轮图景别有变化，表情仍平；终审79，未作为最终通过样本。
 - studio-v3：图片保真但版式失守，终审68；失败样本保留。
 - outdoor-v3：新普通导演链路，终审87；outdoor-v4复用这份真实方案，验证最终精简编译，不重复付费解析。最终提示词6719字符（早期23446），图片52.25秒；终审API返回502未取得结果，已目视检查，不能把API失败写成自动通过。
@@ -120,7 +120,7 @@ branch：`release/lookbook-adaptive-photography`；源码实现`0c36c904`，发�
 
 - studio-v4：规则九格、凝视与明显笑意、服装/鞋履细节均可见；最终提示词7936字符，生图153.19秒。
 - 最终终审改为只接收用户原始需求、明确版式和参考事实；不再输入整套自动镜头的裁切承诺。outdoor-review 90、studio-review 86，均通过；是相同原图复核，未重新生成。分数仅作辅助，目视仍能发现前倾/站姿部分相近。
-- 实测说明：`输出/Lookbook摄影多样性-20260915/实测说明.md`。
+- 实测说明：`本地资料/产出/分析报告/Lookbook摄影多样性-20260915/实测说明.md`。
 
 ### 交付边界
 
@@ -144,7 +144,7 @@ branch：`release/lookbook-adaptive-photography`；源码实现`0c36c904`，发�
 
 用户最新明确要求“继续开发”，本轮正式实施服装主导的两阶段Lookbook、故事回填与验证，覆盖此前仅报告的阶段限制。
 已完成详细单文件 HTML、两次独立解析与一次四格生图。采用最近 Lookbook 任务的一张人物参考（两人及相机），空广告需求测试。
-报告：输出/Lookbook两阶段方案-20260910/Lookbook两阶段故事设计与实测报告.html（约6.25MB，原图及返回内嵌）。
+报告：本地资料/产出/分析报告/Lookbook两阶段方案-20260910/Lookbook两阶段故事设计与实测报告.html（约6.25MB，原图及返回内嵌）。
 模型：ecommerce-vision / gpt-5.6-terra；shiying / gemini-3-pro-image-preview。
 首轮结论更正：API链路成功不等于创作达标；用户明确否决故事、机位与时尚感，撤回“视觉部分达标”的评价。
 revision-2白布事件虽出现实际空间变化，但用户明确否决：视觉重心在道具，服装缺乏优雅自然的展示。不能标为Lookbook有效方案。

@@ -17,7 +17,7 @@ import time
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE_OUT = ROOT / '输出/一键复刻面料细节-20260911'
+BASE_OUT = ROOT / '本地资料/产出/分析报告/一键复刻面料细节-20260911'
 OUT = Path(os.environ.get('POSE_FABRIC_TEST_OUT') or BASE_OUT)
 INSTALLED = Path('D:/Program Files/SHIYIN AI/data')
 sys.path.insert(0, str(ROOT))

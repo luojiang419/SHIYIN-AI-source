@@ -15,7 +15,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-OUT = ROOT / '输出/一键复刻服装保真-20260911'
+OUT = ROOT / '本地资料/产出/分析报告/一键复刻服装保真-20260911'
 
 
 def save(name, value):

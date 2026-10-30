@@ -35,4 +35,4 @@ branch/commit：`feat/lookbook-canvas-tutorial` / 本轮提交见本文最新Git
 - 浏览器实际拖拽两类视频节点，确认新节点参考连接、来源视频进入模拟生成请求；耗时显示、增量补齐、保存刷新恢复通过。生成接口均模拟，未消耗外部生图/视频额度。
 - 浏览器记录及截图位于 `.codex-tmp/output-timing-video-reference/` 与 `.codex-tmp/lookbook-latency-ui/`，属于可再生缓存，不提交。
 - 历史媒体若完全没有耗时元数据，无法凭空还原真实耗时；有 runMs 或 generation_elapsed_seconds 的旧输出立即显示。
-- 缓存检查：`.build` 13.76 GiB，`.codex-tmp` 11.40 GiB，均未超过 20 GiB；已有未跟踪 `错误logs/` 保持原样。
+- 缓存检查：`.build` 13.76 GiB，`.codex-tmp` 11.40 GiB，均未超过 20 GiB；已有未跟踪 `本地资料/运行日志/历史后端/` 保持原样。

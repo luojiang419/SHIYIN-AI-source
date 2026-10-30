@@ -20,7 +20,7 @@ powershell -ExecutionPolicy Bypass -File tools/relight-lab/start.ps1
 ## 数据与模型
 
 - 页面/引擎：读取正式 `static/canvas.html`、`static/js/canvas.js` 和打光模块，不再打锚点补丁。
-- 演示画布/上传/输出：`output/relight-lab-data/{canvases,media,depth-cache}`，可重启恢复，正式 `data` 不作为写入目标。
+- 演示画布/上传/输出：`本地资料/产出/验证输出/relight-lab-data/{canvases,media,depth-cache}`，可重启恢复，正式 `data` 不作为写入目标。
 - 模型：复用 `data/system/models/depth/model_fp16.onnx` 及其 external data，使用现有 `DepthInference`（Depth Anything V2 Small，CPU）。只读校验和推理，不下载、不安装、不改权重或 manifest。
 - 选择全场景深度是为了保留背景打光；没有使用会抠除背景的人物分割深度。已存在的高精度人物组件不作更改。
 - 每张图片首次计算深度，之后按输入 SHA-256 缓存在演示目录。拖动使用 WebGPU，无重复模型推理或网络请求。
@@ -43,7 +43,7 @@ npm run build --prefix tools/relight-lab/frontend
 python tools/relight-lab/verify.py
 ```
 
-API 验证只创建带 `verify-` 前缀的隔离测试画布与上传文件，报告写入 `output/relight-lab-verification/`。真实浏览器交互记录见任务264文档。
+API 验证只创建带 `verify-` 前缀的隔离测试画布与上传文件，报告写入 `本地资料/产出/验证输出/relight-lab-verification/`。真实浏览器交互记录见任务264文档。
 
 浏览器完成方图/竖图保存、Output连线及取消编辑检查后，可执行 `python tools/relight-lab/verify_outputs.py` 核对真实输出像素、原图分辨率、下游引用与已保存参数。
 
@@ -53,4 +53,4 @@ API 验证只创建带 `verify-` 前缀的隔离测试画布与上传文件，�
 
 正式 `/api/depth/estimate` 复用原有 Small ONNX 模型、CPU推理和输入大小限制。进程内缓存最多16张/32MiB，30分钟过期，不保存原图、不增加磁盘缓存；退出服务即释放。缺模型时显示组件准备入口，调用 `/api/depth/install` 后显示现有模型管理器进度。已有权重不会重复下载。正式安装/更新分发包含静态编辑器与MIT声明，不包含额外模型权重。
 
-首次启动隔离正式后端时必须同时设置 `CANVAS_DATA_DIR` 与 `CANVAS_PORTABLE_ROOT`，且测试manifest标记无需旧数据迁移，防止旧版迁移扫描仓库 `output/`。本脚本已内置该隔离设置。
+首次启动隔离正式后端时必须同时设置 `CANVAS_DATA_DIR` 与 `CANVAS_PORTABLE_ROOT`，且测试manifest标记无需旧数据迁移，防止旧版迁移扫描仓库 `本地资料/产出/验证输出/`。本脚本已内置该隔离设置。

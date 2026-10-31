@@ -1,5 +1,7 @@
 # 电商与一键复刻
 
+- [创意设计工作区](创意设计工作区.md)
+
 - [一键复刻八种组合提示词-pose-replicate.v2.4.md](<一键复刻八种组合提示词-pose-replicate.v2.4.md>)
 - [一键复刻八种组合提示词-pose-replicate.v2.5.md](<一键复刻八种组合提示词-pose-replicate.v2.5.md>)
 - [电商专用平台标准API配置页改造-v1.md](<电商专用平台标准API配置页改造-v1.md>)

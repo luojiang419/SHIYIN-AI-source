@@ -40,6 +40,7 @@
         {id:'studio_cutout', labelKey:'ecommerce.studioCutout', descKey:'ecommerce.studioCutoutHint', tone:'cutout', colors:['#ffffff','#e9ecef','#c8ccd0']},
     ];
     const OPERATION_CONFIG = {
+        creative_design: {titleKey:'ecommerce.creativeDesign', inputs:[], creative:true},
         universal: {
             titleKey:'ecommerce.universal',
             inputs:[],
@@ -101,6 +102,7 @@
     const POSE_DEPTH_ACTIVE_STATES = new Set(['checking','downloading','verifying','installing','smoke']);
 
     const DEFAULT_OPTIONS = {
+        creative_design:{},
         universal:{instruction:'', studio_reference:'', generation_style:'standard_product'},
         try_on:{garment_category:'auto', instruction:'', slot_order:[], visible_slot_count:TRY_ON_DEFAULT_WARDROBE_SLOT_COUNT, extra_slots:[], next_extra_slot_id:1, model_pending_cards:[], next_model_pending_id:1, studio_reference:'', guide_step:0, guide_task_id:'', guide_source_task_id:'', guide_style:'editorial_model'},
         batch_outfit:{},
@@ -625,6 +627,9 @@
     }
 
     function syncUniversalLayout(){
+        const creative = state.operation === 'creative_design';
+        el.ecommercePage?.classList.toggle('is-creative-design', creative);
+        window.EcommerceCreative?.setActive?.(creative);
         const universal = Boolean(currentConfig()?.universal);
         const tryOn = state.operation === 'try_on';
         const batchOutfit = state.operation === 'batch_outfit';
@@ -5265,7 +5270,7 @@
         });
         el.resultErrorClear?.addEventListener('click', () => clearTask(el.resultErrorClear.dataset.clearTask || ''));
         el.clearAbnormalCandidates?.addEventListener('click', clearAbnormalCandidates);
-        el.historyToggle.addEventListener('click', () => setHistoryOpen(true));
+        el.historyToggle.addEventListener('click', () => state.operation === 'creative_design' ? window.EcommerceCreative?.showHistory?.() : setHistoryOpen(true));
         el.closeHistory.addEventListener('click', () => setHistoryOpen(false));
         el.drawerBackdrop.addEventListener('click', () => setHistoryOpen(false));
         el.qualityForm.addEventListener('submit', approveSelectedCandidate);
@@ -5281,6 +5286,7 @@
             event.target.value = '';
         });
         document.addEventListener('paste', event => {
+            if(state.operation === 'creative_design') return;
             if(document.querySelector('dialog[open]')) return;
             const file = Array.from(event.clipboardData?.files || []).find(item => item.type.startsWith('image/'));
             if(!file) return;

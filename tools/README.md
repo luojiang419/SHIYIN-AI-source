@@ -10,6 +10,7 @@
 | 安装与热更新 | `build-installer.ps1`、`build-hot-update.py`、`publish-lan-hot-update.ps1`；遵循根目录 AGENTS.md |
 | 模型与组件 | `build/prepare/publish/sync-*-depth-*`、`build-cutout-runtime-package.py` |
 | 回归检查 | `smoke-*`、`verify-*`、项目 `tests/` |
+| 创意设计增量 | `patch-commerce-creative-backend.py`：只增补当前安装后端的创意模块；验证后按任务记录同步，不构建全量安装器 |
 | 研究与效果分析 | `analyze-*`、`generate-levis-*`、`pose-replicate-*`、`lookbook-*` |
 
 ## 独立工具与实验项目

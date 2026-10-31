@@ -43,6 +43,14 @@ const {chromium}=require('playwright');
         await page.goto(base+'/static/ecommerce.html');
         await page.locator('[data-operation=creative_design]').click();
         await page.waitForFunction(()=>window.EcommerceCreative?.state.loaded);
+        const toolbar=await page.locator('.cd-workspace-toolbar').evaluate(node=>{
+            const buttons=Array.from(node.querySelectorAll('button')).filter(button=>!button.hidden);
+            return {count:buttons.length,rows:new Set(buttons.map(button=>Math.round(button.getBoundingClientRect().top))).size,height:node.getBoundingClientRect().height};
+        });
+        assert.equal(toolbar.count,11);assert.equal(toolbar.rows,1);assert.ok(toolbar.height<=44);
+        await page.locator('#cdStrategyBox').click();
+        assert.ok((await page.locator('dialog.cd-dialog[open]').textContent()).includes('测试生成期间的结果卡片稳定性'));
+        await page.keyboard.press('Escape');
         const first=page.locator('[data-slot=slot_1]');
         await first.locator('[data-slot-version]').selectOption('0');
         await first.locator('img').evaluate(img=>img.decode());

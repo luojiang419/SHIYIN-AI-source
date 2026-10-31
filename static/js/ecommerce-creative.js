@@ -117,9 +117,7 @@
                     <p id="cdAssistantRoute" class="cd-muted"></p>
                 </fieldset></aside>
                 <section class="cd-main" aria-label="套图设计">
-                    <div id="cdDesignPane" class="cd-tab-pane"><div class="cd-plan-controls cd-workspace-toolbar"><p id="cdPlanSummary">先填写简报，上传产品参考。</p><div class="cd-actions cd-project-actions">${button('new','＋ 新建')}${button('history','项目历史')}${button('import','导入项目')}${button('save','保存项目')}<span class="cd-toolbar-divider" aria-hidden="true"></span>${button('plan','一键构思')}${button('template','基础方案')}</div></div>
-                        <details id="cdStrategyBox" hidden><summary class="cd-muted">整套设计策略</summary><div id="cdStrategy" class="cd-strategy"></div></details>
-                        <div class="cd-plan-controls"><div class="cd-actions">${button('select-all','全选')}${button('select-none','取消选择')}${button('retry','重试失败图位')}${button('mobile-selected','所选作品转手机版')}</div><p>可逐图修改设计指令与参考绑定</p></div>
+                    <div id="cdDesignPane" class="cd-tab-pane"><div class="cd-workspace-toolbar" role="group" aria-label="创意设计操作栏"><p id="cdPlanSummary">先填写简报，上传产品参考。</p><div class="cd-actions cd-selection-actions" title="可逐图修改设计指令与参考绑定">${button('select-all','全选')}${button('select-none','取消选择')}${button('retry','重试失败图位')}${button('mobile-selected','所选作品转手机版')}</div>${button('strategy','设计策略','id="cdStrategyBox" hidden')}<span class="cd-toolbar-divider" aria-hidden="true"></span><div class="cd-actions cd-project-actions">${button('new','＋ 新建')}${button('history','项目历史')}${button('import','导入项目')}${button('save','保存项目')}${button('plan','一键构思')}${button('template','基础方案')}</div></div>
                         <div id="cdSlots" class="cd-grid"></div>
                     </div>
                     <div class="cd-bottom">
@@ -136,6 +134,7 @@
         state.root.addEventListener('click',handleClick);
         state.root.addEventListener('input',handleInput);
         state.root.addEventListener('change',handleChange);
+        q('.cd-workspace-toolbar').addEventListener('wheel',event=>{const bar=event.currentTarget;if(!event.ctrlKey&&bar.scrollWidth>bar.clientWidth&&Math.abs(event.deltaY)>Math.abs(event.deltaX)){bar.scrollLeft+=event.deltaY;event.preventDefault();}},{passive:false});
         state.root.addEventListener('keydown',event=>{const picture=event.target.closest('[data-cd-preview-slot]');if(picture&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openPreview('',picture.dataset.cdPreviewSlot,picture);}});
         const drop=q('#cdDrop');
         ['dragover','dragenter'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();drop.classList.add('dragover');}));
@@ -309,7 +308,7 @@
         }else if(!grid.querySelector('.cd-empty')){
             grid.innerHTML='<div class="cd-empty">让商品成为一套完整的视觉作品。<br>填好左侧简报，点击「一键构思」开始。</div>';
         }
-        setHidden(q('#cdStrategyBox'),!state.project.strategy);setText(q('#cdStrategy'),state.project.strategy||'');
+        setHidden(q('#cdStrategyBox'),!state.project.strategy);
         const main=slots.filter(slot=>!['edit','mobile'].includes(slot.kind));
         setText(q('#cdPlanSummary'),main.length?`${state.project.plan_source==='assistant'?'AI 构思':state.project.plan_source==='template'?'基础方案':'待构思'} · ${main.length} 个图位 · 已选 ${state.selected.size} 张`:'先填写简报，上传产品参考。');
         setText(q('#cdProgress'),`${STATUS[state.project.status]||'草稿'} · ${slots.filter(slot=>slot.versions?.length).length}/${slots.length} 个图位有结果`);
@@ -323,7 +322,7 @@
         setDisabled(q('#cdDockFields'),disabled);
         qa('[data-cd-action]').forEach(node=>{
             const action=node.dataset.cdAction;
-            setDisabled(node,disabled&&!['stop','history','slot-download','export-json'].includes(action));
+            setDisabled(node,disabled&&!['stop','history','slot-download','export-json','strategy'].includes(action));
         });
         qa('[data-dock-add]').forEach(node=>setDisabled(node,disabled||state.project?.materials.length>=8));
         qa('[data-slot-field],[data-slot-ref]').forEach(node=>setDisabled(node,disabled));
@@ -372,6 +371,7 @@
         const actions={
             new:async()=>{if(state.project?.id||state.dirty)await save();state.project=blank();state.dirty=false;state.selected.clear();state.versions.clear();renderForm();remember();message();},
             save:async()=>{await save();message('项目已保存');},
+            strategy:()=>{const node=dialog('整套设计策略'),content=document.createElement('div');content.className='cd-strategy';content.textContent=state.project.strategy||'尚未生成设计策略';node.querySelector('[data-content]').appendChild(content);},
             upload:()=>chooseUpload(),
             'dock-upload':()=>chooseUpload(dockTarget(target).category),
             'dock-replace':()=>{const context=dockTarget(target);chooseUpload(context.category,context.replaceId);},

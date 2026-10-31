@@ -10,8 +10,12 @@
 .cd-root button:disabled,.cd-dialog button:disabled { opacity:.42; cursor:not-allowed; }
 .cd-actions { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
 .cd-project-actions { justify-content:flex-end; }
-.cd-workspace-toolbar { align-items:flex-start; }
-.cd-workspace-toolbar > p { padding-top:8px; }
+.cd-workspace-toolbar { min-width:0; display:flex; align-items:center; flex-wrap:nowrap; gap:7px; margin-bottom:10px; padding:0 0 4px; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; }
+.cd-workspace-toolbar > p { flex:0 1 165px; min-width:100px; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ec-muted); font-size:10px; }
+.cd-workspace-toolbar > .cd-actions { flex:0 0 auto; flex-wrap:nowrap; gap:5px; }
+.cd-workspace-toolbar .cd-button { flex:0 0 auto; min-height:30px; padding:6px 8px; font-size:10px; white-space:nowrap; }
+.cd-workspace-toolbar > .cd-project-actions { margin-left:auto; }
+.cd-workspace-toolbar > .cd-toolbar-divider { flex:0 0 1px; }
 .cd-toolbar-divider { width:1px; height:20px; background:var(--ec-border-strong); margin:0 2px; }
 .cd-button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:7px 11px; border:1px solid var(--ec-border); border-radius:10px; background:var(--ec-control); color:var(--ec-text); font-size:11px; font-weight:650; }
 .cd-button:hover { border-color:var(--ec-border-strong); background:var(--ec-control-hover); }
@@ -56,8 +60,6 @@
 .cd-tab-pane { min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding-right:2px; }
 .cd-tab-pane[hidden] { display:none; }
 .cd-strategy { background:var(--ec-panel-soft); border:1px solid var(--ec-border); border-radius:12px; padding:12px 14px; margin-bottom:13px; font-size:11px; line-height:1.8; white-space:pre-wrap; }
-.cd-plan-controls { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:12px; }
-.cd-plan-controls p { font-size:11px; color:var(--ec-muted); margin:0; }
 .cd-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px; }
 .cd-grid:has(> .cd-slot:only-child) { grid-template-columns:minmax(0,1fr); }
 .cd-slot:only-child .cd-slot-image { height:clamp(240px,42vh,480px); }

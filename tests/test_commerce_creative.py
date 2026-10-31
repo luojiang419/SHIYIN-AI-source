@@ -201,3 +201,21 @@ def test_brief_changes_require_new_plan_before_any_paid_request(service):
     assert client.put(path, json={**changed, "revision": project["revision"]}).status_code == 200
     assert client.post(path + "/generate", json={"request_id": "changed-brief-1", "slot_ids": ["slot_1"]}).status_code == 400
     assert not service.calls
+
+
+@pytest.mark.parametrize("template_only", [False, True])
+@pytest.mark.parametrize("missing", ["name", "description", "materials", "product"])
+def test_planning_requires_product_info_and_materials(service, template_only, missing):
+    body = draft()
+    if missing in {"name", "description"}:
+        body["brief"][missing] = "   "
+    elif missing == "materials":
+        body["materials"] = []
+    else:
+        body["materials"][0]["category"] = "style"
+    project = service.client.post(BASE, json=body).json()
+    response = service.client.post(f"{BASE}/{project['id']}/plan", json={"template_only": template_only})
+    assert response.status_code == 400
+    assert "请填写" in response.json()["detail"] or "产品主体图" in response.json()["detail"]
+    assert service.client.get(f"{BASE}/{project['id']}").json()["status"] == "draft"
+    assert not service.calls

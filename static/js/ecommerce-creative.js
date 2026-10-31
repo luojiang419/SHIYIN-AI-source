@@ -8,8 +8,8 @@
     const PRESETS={main:'主副图 · 7 张',main_old:'主副图 7 张 + 老版 A+ 5 张',main_premium:'主副图 7 张 + 高级 A+ 5 张',old:'老版 A+ · 5 张',premium:'高级 A+ · 5 张',thd:'THD 无字无人 · 7 张',custom:'自定义图位',ultra_main:'极速主副图 · 8 张',ultra_old:'极速老版 A+ · 4 张',ultra_premium:'极速高级 A+ · 5 张'};
     const RATIOS=['1:1','4:3','3:4','16:9','21:9','9:16','3:2','2:3','4:5'];
     const state={active:false,root:null,project:null,capabilities:null,account:'',loaded:false,dirty:false,busy:false,
-        saveTimer:0,pollTimer:0,writeChain:Promise.resolve(),selected:new Set(),versions:new Map(),tab:'design',
-        history:[],editSource:'',editor:null,epoch:0,polling:false,loading:false};
+        saveTimer:0,pollTimer:0,writeChain:Promise.resolve(),selected:new Set(),versions:new Map(),
+        history:[],epoch:0,polling:false,loading:false};
     const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     const uid=()=>global.crypto?.randomUUID?.() || `id_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const q=selector=>state.root?.querySelector(selector);
@@ -116,23 +116,11 @@
                     <div class="cd-row"><label class="cd-field"><span>分辨率</span><select data-route="resolution">${options({auto:'智能推荐','1k':'1K','2k':'2K','4k':'4K'})}</select></label><label class="cd-field"><span>质量</span><select data-route="quality">${options({auto:'智能推荐',low:'低',medium:'中',high:'高'})}</select></label></div>
                     <p id="cdAssistantRoute" class="cd-muted"></p>
                 </fieldset></aside>
-                <section class="cd-main"><nav class="cd-main-tabs" aria-label="创意工作区"><button type="button" data-cd-tab="design" class="active">套图设计</button><button type="button" data-cd-tab="edit">编辑工作室</button></nav>
+                <section class="cd-main" aria-label="套图设计">
                     <div id="cdDesignPane" class="cd-tab-pane"><div class="cd-plan-controls"><p id="cdPlanSummary">先填写简报，上传产品参考。</p><div class="cd-actions">${button('plan','一键构思')}${button('template','基础方案')}</div></div>
                         <details id="cdStrategyBox" hidden><summary class="cd-muted">整套设计策略</summary><div id="cdStrategy" class="cd-strategy"></div></details>
                         <div class="cd-plan-controls"><div class="cd-actions">${button('select-all','全选')}${button('select-none','取消选择')}${button('retry','重试失败图位')}${button('mobile-selected','所选作品转手机版')}</div><p>可逐图修改设计指令与参考绑定</p></div>
                         <div id="cdSlots" class="cd-grid"></div>
-                    </div>
-                    <div id="cdEditPane" class="cd-tab-pane" hidden>
-                        <div class="cd-section-title"><h2>编辑工作室</h2><small>02 / REFINE</small></div>
-                        <p class="cd-muted">选择作品或上传的素材作为底图。自由编辑可只使用参考素材；产品替换需同时选择底图与产品参考。</p>
-                        <div class="cd-row"><label class="cd-field"><span>编辑方式</span><select id="cdEditMode">${options({free:'自由编辑',replace:'产品替换',mobile:'手机版 A+'})}</select></label><label class="cd-field"><span>输出画幅</span><select id="cdEditRatio">${option('auto','跟随底图 / 默认方图','auto')}${RATIOS.map(r=>option(r,r)).join('')}</select></label></div>
-                        <label class="cd-field"><span>底图</span><select id="cdEditBase"></select></label>
-                        <div class="cd-actions">${button('edit-upload','上传底图')}${button('annotate','圈注修改位置')}${button('replace-preset','填入替换预设')}</div>
-                        <div id="cdEditPreview" class="cd-slot-image" style="margin:12px 0;display:none"></div>
-                        <label class="cd-field"><span>编辑要求</span><textarea id="cdEditPrompt" placeholder="描述希望保留和修改的内容，例如保留构图与文案，把底图商品替换为所选参考商品。" rows="5"></textarea></label>
-                        <div class="cd-section-title"><h2>编辑参考素材</h2><small>未勾选时使用全部素材</small></div><div id="cdEditRefs" class="cd-bindings"></div>
-                        <div class="cd-actions">${button('edit-generate','开始编辑生成')}${button('mobile-materials','参考素材批量转手机版')}</div>
-                        <hr class="cd-divider"><div id="cdEditSlots" class="cd-grid"></div>
                     </div>
                     <footer class="cd-footer"><div><small id="cdSaved">草稿仅保存在本机</small><br><small id="cdProgress"></small></div><div class="cd-actions">${button('feedback','评价')}${button('export-json','项目 JSON')}${button('export','整套下载')}${button('stop','停止后续')}${button('generate','生成所选图位')}</div></footer>
                 </section>
@@ -147,7 +135,7 @@
         ['dragleave','drop'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();drop.classList.remove('dragover');if(type==='drop')action(()=>upload(event.dataTransfer.files));}));
         drop.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();q('#cdUpload').click();}});
         drop.addEventListener('click',()=>{if(!projectBusy())q('#cdUpload').click();});
-        q('#cdUpload').addEventListener('change',event=>{const files=Array.from(event.target.files);event.target.value='';action(()=>upload(files,state.editSource==='upload-base'));state.editSource='';});
+        q('#cdUpload').addEventListener('change',event=>{const files=Array.from(event.target.files);event.target.value='';action(()=>upload(files));});
         q('#cdImport').addEventListener('change',event=>{const file=event.target.files[0];event.target.value='';if(file)action(()=>importProject(file));});
         state.root.addEventListener('paste',event=>{if(projectBusy()||document.querySelector('dialog[open]'))return;const files=Array.from(event.clipboardData?.files||[]).filter(file=>file.type.startsWith('image/'));if(files.length){event.preventDefault();action(()=>upload(files));}});
         global.addEventListener('pagehide',remember);
@@ -178,7 +166,7 @@
         });
         qa('[data-cd-mode]').forEach(node=>node.classList.toggle('active',node.dataset.cdMode===brief.mode));
         q('#cdCustomCounts').hidden=brief.scope!=='custom';q('#cdCategoryDetails').hidden=brief.category==='general';
-        renderProviders();renderMaterials();renderSlots();renderEdit();renderBusy();
+        renderProviders();renderMaterials();renderSlots();renderBusy();
     }
     function renderProviders(){
         const providers=state.capabilities?.providers||[];
@@ -206,7 +194,7 @@
         return `<article class="cd-slot" data-slot="${esc(slot.id)}"><header class="cd-slot-head"><label><input type="checkbox" data-slot-selected="${esc(slot.id)}"${state.selected.has(slot.id)?' checked':''}><b>${String(index+1).padStart(2,'0')} · ${esc(slot.title)}</b></label><span class="cd-badge ${esc(slot.status)}">${esc(STATUS[slot.status]||slot.status)} · ${esc(slot.aspect_ratio)}</span></header>
             <div class="cd-slot-image">${version?`<img src="${esc(version.url)}" alt="${esc(slot.title)}" loading="lazy" data-cd-preview-slot="${esc(slot.id)}">`:`<div class="cd-slot-empty"><strong>${slot.kind==='aplus'?'A+':slot.kind==='mobile'?'4:3':slot.kind==='edit'?'↗':'◇'}</strong>${busy?'已提交，等待真实结果':'审阅设计指令后生成'}</div>`}${busy?'<div class="cd-slot-progress">云端处理中 · 完成后自动保存</div>':''}</div>
             <div class="cd-slot-body">${slot.error?`<p class="cd-error">${esc(slot.error)}</p>`:''}
-            <div class="cd-actions">${button('slot-generate',version?'重绘':'生成',`data-id="${esc(slot.id)}"`)}${version?`${button('slot-edit','编辑',`data-id="${esc(slot.id)}"`)}${button('slot-mobile','手机版',`data-id="${esc(slot.id)}"`)}${button('slot-download','下载',`data-id="${esc(slot.id)}"`)}`:''}</div>
+            <div class="cd-actions">${button('slot-generate',version?'重绘':'生成',`data-id="${esc(slot.id)}"`)}${version?`${button('slot-mobile','手机版',`data-id="${esc(slot.id)}"`)}${button('slot-download','下载',`data-id="${esc(slot.id)}"`)}`:''}</div>
             ${slot.versions?.length?`<label class="cd-field"><span>版本</span><select data-slot-version="${esc(slot.id)}">${slot.versions.map((item,i)=>option(i,`版本 ${i+1} · ${new Date(item.created_at*1000).toLocaleTimeString()}`,state.versions.get(slot.id)??slot.versions.length-1)).join('')}</select></label>`:''}
             <details${slot._open?' open':''}><summary>设计指令 / 单图要求 / 参考绑定</summary><label class="cd-field"><span>图位名称</span><input data-slot-field="title" data-id="${esc(slot.id)}" value="${esc(slot.title)}" maxlength="120"></label>
             <label class="cd-field"><span>画幅</span><select data-slot-field="aspect_ratio" data-id="${esc(slot.id)}">${RATIOS.map(r=>option(r,r,slot.aspect_ratio)).join('')}</select></label>
@@ -218,8 +206,7 @@
         if(!state.project)return;
         qa('.cd-slot details').forEach(node=>{const slot=state.project.slots.find(item=>item.id===node.closest('[data-slot]').dataset.slot);if(slot)slot._open=node.open;});
         const slots=state.project.slots;
-        q('#cdSlots').innerHTML=slots.filter(slot=>!['edit','mobile'].includes(slot.kind)).map(slot=>slotHtml(slot,slots.indexOf(slot))).join('')||'<div class="cd-empty">让商品成为一套完整的视觉作品。<br>填好左侧简报，点击「一键构思」开始。</div>';
-        q('#cdEditSlots').innerHTML=slots.filter(slot=>['edit','mobile'].includes(slot.kind)).map(slot=>slotHtml(slot,slots.indexOf(slot))).join('');
+        q('#cdSlots').innerHTML=slots.map(slot=>slotHtml(slot,slots.indexOf(slot))).join('')||'<div class="cd-empty">让商品成为一套完整的视觉作品。<br>填好左侧简报，点击「一键构思」开始。</div>';
         q('#cdStrategyBox').hidden=!state.project.strategy;q('#cdStrategy').textContent=state.project.strategy||'';
         const main=slots.filter(slot=>!['edit','mobile'].includes(slot.kind));
         q('#cdPlanSummary').textContent=main.length?`${state.project.plan_source==='assistant'?'AI 构思':state.project.plan_source==='template'?'基础方案':'待构思'} · ${main.length} 个图位 · 已选 ${state.selected.size} 张`:'先填写简报，上传产品参考。';
@@ -241,21 +228,6 @@
         q('[data-cd-action=generate]').textContent=state.project?.brief?.mode==='ultra'?'直接生成所选图位':'生成所选图位';
         state.root.setAttribute('aria-busy',disabled?'true':'false');
     }
-    function baseOptions(){
-        const materials=state.project.materials.map(item=>({value:`material:${item.id}`,label:`素材 · ${item.name}`,url:item.url}));
-        const results=state.project.slots.filter(slot=>slot.versions?.length).map(slot=>({value:`slot:${slot.id}`,label:`作品 · ${slot.title}`,url:versionFor(slot).url}));
-        return [...materials,...results];
-    }
-    function renderEdit(){
-        const previous=q('#cdEditBase').value;
-        const items=baseOptions();
-        q('#cdEditBase').innerHTML=option('','无底图 · 仅参考素材',previous)+items.map(item=>option(item.value,item.label,previous)).join('');
-        q('#cdEditRefs').innerHTML=state.project.materials.map(item=>`<label><input type="checkbox" data-edit-ref value="${esc(item.id)}"><span>${esc(item.name)}</span></label>`).join('');
-        updateEditPreview();
-    }
-    function selectedBase(){return baseOptions().find(item=>item.value===q('#cdEditBase').value);}
-    function updateEditPreview(){const base=selectedBase();q('#cdEditPreview').style.display=base?'flex':'none';q('#cdEditPreview').innerHTML=base?`<img src="${esc(base.url)}" alt="编辑底图" data-cd-preview="${esc(base.url)}">`:'';}
-    function switchTab(tab){state.tab=tab;qa('[data-cd-tab]').forEach(node=>node.classList.toggle('active',node.dataset.cdTab===tab));q('#cdDesignPane').hidden=tab!=='design';q('#cdEditPane').hidden=tab!=='edit';}
     function handleInput(event){
         const node=event.target;
         if(node.matches('[data-brief],[data-route]')){readForm();markDirty();}
@@ -275,9 +247,8 @@
         if(node.id==='cdModel'){state.project.route.model=node.value;markDirty();}
         if(node.dataset.materialCategory){const material=state.project.materials.find(item=>item.id===node.dataset.materialCategory);if(material){material.category=node.value;markDirty();renderSlots();}}
         if(node.dataset.slotSelected){node.checked?state.selected.add(node.dataset.slotSelected):state.selected.delete(node.dataset.slotSelected);q('#cdPlanSummary').textContent=`${state.project.slots.filter(slot=>!['edit','mobile'].includes(slot.kind)).length} 个图位 · 已选 ${state.selected.size} 张`;}
-        if(node.dataset.slotVersion){state.versions.set(node.dataset.slotVersion,Number(node.value));renderSlots();renderEdit();}
+        if(node.dataset.slotVersion){state.versions.set(node.dataset.slotVersion,Number(node.value));renderSlots();}
         if(node.dataset.slotRef){const slot=state.project.slots.find(item=>item.id===node.dataset.slotRef);if(slot){slot.material_ids=qa(`[data-slot-ref="${CSS.escape(slot.id)}"]:checked`).map(item=>item.value);markDirty();}}
-        if(node.id==='cdEditBase')updateEditPreview();
     }
     function handleClick(event){
         const mode=event.target.closest('[data-cd-mode]');
@@ -287,7 +258,6 @@
             if(mode.dataset.cdMode!=='ultra'&&state.project.brief.scope.startsWith('ultra'))state.project.brief.scope='main_premium';
             renderForm();markDirty();return;
         }
-        const tab=event.target.closest('[data-cd-tab]');if(tab){switchTab(tab.dataset.cdTab);return;}
         const preview=event.target.closest('[data-cd-preview],[data-cd-preview-slot]');
         if(preview){openPreview(preview.dataset.cdPreview,preview.dataset.cdPreviewSlot);return;}
         const target=event.target.closest('[data-cd-action]');if(!target||target.disabled)return;
@@ -295,16 +265,14 @@
         const actions={
             new:async()=>{if(state.project?.id||state.dirty)await save();state.project=blank();state.dirty=false;state.selected.clear();state.versions.clear();renderForm();remember();message();},
             save:async()=>{await save();message('项目已保存');},
-            upload:()=>q('#cdUpload').click(),'edit-upload':()=>{state.editSource='upload-base';q('#cdUpload').click();},
+            upload:()=>q('#cdUpload').click(),
             import:()=>q('#cdImport').click(),history:showHistory,library:openLibrary,
-            'remove-material':()=>{state.project.materials=state.project.materials.filter(item=>item.id!==identity);state.project.slots.forEach(item=>item.material_ids=(item.material_ids||[]).filter(id=>id!==identity));renderMaterials();renderSlots();renderEdit();markDirty();},
+            'remove-material':()=>{state.project.materials=state.project.materials.filter(item=>item.id!==identity);state.project.slots.forEach(item=>item.material_ids=(item.material_ids||[]).filter(id=>id!==identity));renderMaterials();renderSlots();markDirty();},
             plan:()=>plan(false),template:()=>plan(true),generate:()=>generate(),retry:()=>generate(state.project.slots.filter(item=>['failed','interrupted','cancelled'].includes(item.status)).map(item=>item.id)),
             'select-all':()=>{state.project.slots.filter(item=>!['edit','mobile'].includes(item.kind)).forEach(item=>state.selected.add(item.id));renderSlots();},'select-none':()=>{state.selected.clear();renderSlots();},
-            'slot-generate':()=>generate([identity]),'slot-edit':()=>{switchTab('edit');renderEdit();q('#cdEditBase').value=`slot:${identity}`;updateEditPreview();q('#cdEditPrompt').focus();},
+            'slot-generate':()=>generate([identity]),
             'slot-mobile':()=>mobile(slot),'slot-download':()=>downloadSlot(slot),
-            'mobile-selected':()=>batchMobile(false),'mobile-materials':()=>batchMobile(true),
-            'replace-preset':()=>{q('#cdEditMode').value='replace';q('#cdEditPrompt').value='将底图商品替换为选中参考图中的准确商品，保留布局、背景、文案和光影。参考图的颜色、材质、结构、商标和包装文字不能改变。';},
-            'edit-generate':editGenerate,annotate:()=>openCanvasEditor(selectedBase()?.url,'annotate'),
+            'mobile-selected':()=>batchMobile(),
             stop:async()=>{if(state.project?.id){state.project=await post(`${API}/projects/${state.project.id}/stop`);renderBusy();message('已停止后续提交，已发出的任务会继续完成并保存结果。');schedulePoll();}},
             export:exportZip,'export-json':()=>downloadJson(),feedback:openFeedback,
         };
@@ -352,18 +320,38 @@
             if(!state.dirty){
                 const wasPlanning=state.project.status==='planning';state.project=project;
                 if(wasPlanning&&project.status==='ready')project.slots.filter(slot=>!['edit','mobile'].includes(slot.kind)).forEach(slot=>state.selected.add(slot.id));
-                renderSlots();renderEdit();remember();
+                renderSlots();remember();
             }
             if(project.error)message(project.error,true);
         }catch(error){message(`暂时未能读取任务状态：${error.message}。不会自动重复提交。`,true);}
         finally{state.polling=false;schedulePoll();}
     }
     async function plan(templateOnly){
+        readForm();
+        if(!validatePlanInputs(templateOnly))return;
         await save();
         const previous=state.project.slots.some(slot=>slot.versions?.length);
         if(previous&&!confirm('重新规划会替换当前图位的设计指令，已有同编号图片保留在历史版本中。继续？'))return;
         state.project=await post(`${API}/projects/${state.project.id}/plan`,{template_only:templateOnly});
         state.selected.clear();renderSlots();message(templateOnly?'正在建立基础方案…':'助手正在分析素材并构思整套方案…');schedulePoll();
+    }
+    function validatePlanInputs(templateOnly){
+        const brief=state.project?.brief||{};
+        const materials=state.project?.materials||[];
+        const missing=[];
+        if(!String(brief.name||'').trim())missing.push('填写产品名称');
+        if(!String(brief.description||'').trim())missing.push('填写核心卖点');
+        const hasProduct=materials.some(item=>item.category==='product'&&item.url);
+        const needsInfo=!String(brief.name||'').trim()||!String(brief.description||'').trim();
+        if(!hasProduct)missing.push(materials.length?'添加产品主体图，或将对应素材分类为“产品主体”':'上传至少一张产品主体图');
+        if(!missing.length)return true;
+        const node=dialog('请先补齐产品信息与素材','cd-required-dialog');
+        node.querySelector('[data-content]').innerHTML=`<p class="cd-required-intro">开始${templateOnly?'基础方案':'一键构思'}前，请先完成：</p><ul class="cd-required-list">${missing.map(item=>`<li>${esc(item)}</li>`).join('')}</ul><div class="cd-actions">${needsInfo?button('required-info','填写产品信息'):''}${!hasProduct?button('required-upload','上传产品主体图')+(materials.length?button('required-materials','检查参考素材'):''):''}</div>`;
+        const focus=selector=>{node.close();const target=q(selector);target?.scrollIntoView({block:'center'});target?.focus();};
+        node.querySelector('[data-cd-action=required-info]')?.addEventListener('click',()=>focus(!String(brief.name||'').trim()?'[data-brief=name]':'[data-brief=description]'));
+        node.querySelector('[data-cd-action=required-upload]')?.addEventListener('click',()=>{node.close();q('#cdUpload').click();});
+        node.querySelector('[data-cd-action=required-materials]')?.addEventListener('click',()=>focus('[data-material-category]'));
+        return false;
     }
     async function generate(ids){
         await save();
@@ -379,24 +367,16 @@
         await save();
         const url=versionFor(slot)?.url;if(!url)throw new Error('此图位没有可用结果');
         state.project=await post(`${API}/projects/${state.project.id}/generate`,{request_id:uid(),action:'mobile',source_slot_id:slot.id,source_url:url});
-        switchTab('edit');renderSlots();schedulePoll();message('正在生成手机版 A+，下载时适配为 1200×900。');
+        renderSlots();schedulePoll();message('正在生成手机版 A+，下载时适配为 1200×900。');
     }
-    async function batchMobile(materials){
+    async function batchMobile(){
         await save();
-        const selected=materials?qa('[data-edit-ref]:checked').map(node=>node.value):Array.from(state.selected);
-        if(!selected.length)throw new Error(materials?'请勾选需要适配的参考素材':'请选择需要适配的已有作品');
-        if(!materials&&selected.some(id=>!state.project.slots.find(slot=>slot.id===id)?.versions?.length))throw new Error('请只勾选已有结果的图位');
+        const selected=Array.from(state.selected);
+        if(!selected.length)throw new Error('请选择需要适配的已有作品');
+        if(selected.some(id=>!state.project.slots.find(slot=>slot.id===id)?.versions?.length))throw new Error('请只勾选已有结果的图位');
         if(!confirm(`将为所选 ${selected.length} 张图片生成手机版 A+，使用当前图片 API 计费。继续？`))return;
-        state.project=await post(`${API}/projects/${state.project.id}/generate`,{request_id:uid(),action:'mobile',...(materials?{material_ids:selected}:{slot_ids:selected})});
-        switchTab('edit');renderSlots();schedulePoll();message('手机版批量任务已提交，整套下载会将手机版规范为 1200×900。');
-    }
-    async function editGenerate(){
-        await save();
-        const base=selectedBase(),mode=q('#cdEditMode').value;
-        state.project=await post(`${API}/projects/${state.project.id}/generate`,{request_id:uid(),action:mode==='mobile'?'mobile':'edit',
-            source_url:base?.url||'',source_slot_id:base?.value.startsWith('slot:')?base.value.slice(5):'',
-            instruction:q('#cdEditPrompt').value,material_ids:qa('[data-edit-ref]:checked').map(node=>node.value),aspect_ratio:q('#cdEditRatio').value,edit_mode:mode==='replace'?'replace':'free'});
-        renderSlots();schedulePoll();message('编辑任务已提交，结果会出现在下方，并保留所有已有图位。');
+        state.project=await post(`${API}/projects/${state.project.id}/generate`,{request_id:uid(),action:'mobile',slot_ids:selected});
+        renderSlots();schedulePoll();message('手机版批量任务已提交，整套下载会将手机版规范为 1200×900。');
     }
     async function compressed(file){
         if(!/^image\/(png|jpeg|webp)$/.test(file.type))throw new Error('请使用 JPG、PNG 或 WebP 图片');
@@ -411,7 +391,7 @@
             if(!blob)throw new Error('图片压缩失败');return new File([blob],file.name.replace(/\.[^.]+$/,'.jpg'),{type:'image/jpeg'});
         }finally{bitmap.close();}
     }
-    async function upload(files,asBase=false){
+    async function upload(files){
         if(projectBusy())throw new Error('请等待当前任务完成后再修改素材');
         const images=Array.from(files).filter(file=>file.type.startsWith('image/'));
         if(!images.length)return;
@@ -421,10 +401,9 @@
             const input=await compressed(file);const form=new FormData();form.append('files',input,input.name);
             const response=await json('/api/ai/upload',{method:'POST',body:form});const item=response.files?.[0];
             if(!item?.url)throw new Error('上传未返回图片地址');
-            const material={id:uid(),url:item.url,name:item.name||file.name,category:asBase?'style':'product'};
+            const material={id:uid(),url:item.url,name:item.name||file.name,category:'product'};
             state.project.materials.push(material);
-            renderMaterials();renderSlots();renderEdit();markDirty();
-            if(asBase){q('#cdEditBase').value=`material:${material.id}`;updateEditPreview();}
+            renderMaterials();renderSlots();markDirty();
         }
         message('素材已添加，可以按实际用途更改分类。');
     }
@@ -467,7 +446,7 @@
         node.addEventListener('click',event=>{const target=event.target.closest('[data-asset]');if(!target)return;
             if(state.project.materials.length>=8){alert('最多 8 张参考图');return;}
             const item=images[Number(target.dataset.asset)];state.project.materials.push({id:uid(),url:item.url,name:item.name||'素材',category:'product'});
-            renderMaterials();renderSlots();renderEdit();markDirty();node.close();
+            renderMaterials();renderSlots();markDirty();node.close();
         });
     }
     async function importProject(file){
@@ -500,63 +479,49 @@
         const slot=state.project.slots.find(item=>item.id===slotId);url=url||versionFor(slot)?.url;if(!url)return;
         const node=dialog(slot?.title||'参考图预览','cd-preview-dialog');
         node.querySelector('[data-content]').innerHTML=`<div class="cd-preview-stage"><img src="${esc(url)}" alt="${esc(slot?.title||'参考图')}"></div><div class="cd-actions" style="margin-top:12px">${button('canvas-crop','裁切 / 自动切图')}${slot?button('favorite','收藏到素材库'):''}</div>`;
-        node.querySelector('[data-cd-action=canvas-crop]').addEventListener('click',()=>{node.close();void openCanvasEditor(url,'crop');});
+        node.querySelector('[data-cd-action=canvas-crop]').addEventListener('click',()=>{node.close();void openCropEditor(url);});
         node.querySelector('[data-cd-action=favorite]')?.addEventListener('click',async event=>{
             event.target.disabled=true;
             try{await post('/api/canvas-preview/favorites',{url,name:slot.title,source_key:`creative:${state.project.id}:${slot.id}`,generation:{prompt:versionFor(slot)?.prompt,model:state.project.route.model}});event.target.textContent='已收藏';}
             catch(error){alert(error.message);event.target.disabled=false;}
         });
     }
-    async function openCanvasEditor(url,mode){
-        if(!url){message('请先选择一张底图。',true);return;}
+    async function openCropEditor(url){
         try{
-            const img=await image(url),node=dialog(mode==='crop'?'裁切与自动切图':'圈注修改位置','cd-preview-dialog');
+            const img=await image(url),node=dialog('裁切与自动切图','cd-preview-dialog');
             const display=document.createElement('img');display.src=url;
             const wrap=document.createElement('div');wrap.className='cd-canvas-wrap';wrap.appendChild(display);
             const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;wrap.appendChild(canvas);
-            node.querySelector('[data-content]').innerHTML=`<div class="cd-preview-stage" data-stage></div><div class="cd-editor-tool"><span>${mode==='crop'?'拖动框选区域':'在图上涂画需要修改的位置'}</span>${mode==='crop'?'<label>留白阈值 <input data-tolerance type="range" min="200" max="255" value="245"></label>':'<label>笔触 <input data-brush type="range" min="3" max="80" value="12"></label><input data-color type="color" value="#ef4444" aria-label="笔刷颜色">'}${button('undo','撤销')}${button('clear','清空')}${mode==='crop'?button('smart','自动识别切图')+button('all-crops','全部切图下载'):''}${button('apply',mode==='crop'?'下载所选区域':'保存为编辑底图')}</div><div data-error class="cd-error"></div><div data-crops class="cd-materials"></div>`;
+            node.querySelector('[data-content]').innerHTML=`<div class="cd-preview-stage" data-stage></div><div class="cd-editor-tool"><span>拖动框选区域</span><label>留白阈值 <input data-tolerance type="range" min="200" max="255" value="245"></label>${button('clear','清空')}${button('smart','自动识别切图')}${button('all-crops','全部切图下载')}${button('apply','下载所选区域')}</div><div data-error class="cd-error"></div><div data-crops class="cd-materials"></div>`;
             node.querySelector('[data-stage]').appendChild(wrap);
-            const context=canvas.getContext('2d'),paths=[];let current=null,rect=null,regions=[];
+            const context=canvas.getContext('2d');let start=null,rect=null,regions=[];
             function position(event){const r=canvas.getBoundingClientRect();return{x:Math.max(0,Math.min(canvas.width,(event.clientX-r.left)*canvas.width/r.width)),y:Math.max(0,Math.min(canvas.height,(event.clientY-r.top)*canvas.height/r.height))};}
-            function paint(){
-                context.clearRect(0,0,canvas.width,canvas.height);
-                if(mode==='crop'&&rect){context.fillStyle='rgba(0,0,0,.2)';context.fillRect(0,0,canvas.width,canvas.height);context.clearRect(rect.x,rect.y,rect.w,rect.h);context.strokeStyle='#ef4444';context.lineWidth=Math.max(2,canvas.width/500);context.strokeRect(rect.x,rect.y,rect.w,rect.h);return;}
-                for(const path of [...paths,...(current?[current]:[])]){context.beginPath();context.strokeStyle=path.color;context.lineWidth=path.width;context.lineCap='round';context.lineJoin='round';path.points.forEach((p,i)=>i?context.lineTo(p.x,p.y):context.moveTo(p.x,p.y));context.stroke();}
-            }
-            canvas.addEventListener('pointerdown',event=>{canvas.setPointerCapture(event.pointerId);const start=position(event);current={points:[start],color:node.querySelector('[data-color]')?.value||'#ef4444',width:Number(node.querySelector('[data-brush]')?.value||12)*canvas.width/Math.max(500,canvas.clientWidth)};});
-            canvas.addEventListener('pointermove',event=>{if(!current)return;const end=position(event);current.points.push(end);if(mode==='crop'){const start=current.points[0];rect={x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),w:Math.abs(end.x-start.x),h:Math.abs(end.y-start.y)};}paint();});
-            const finish=()=>{if(current&&mode!=='crop')paths.push(current);current=null;paint();};canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);
+            function paint(){context.clearRect(0,0,canvas.width,canvas.height);if(!rect)return;context.fillStyle='rgba(0,0,0,.2)';context.fillRect(0,0,canvas.width,canvas.height);context.clearRect(rect.x,rect.y,rect.w,rect.h);context.strokeStyle='#ef4444';context.lineWidth=Math.max(2,canvas.width/500);context.strokeRect(rect.x,rect.y,rect.w,rect.h);}
+            canvas.addEventListener('pointerdown',event=>{canvas.setPointerCapture(event.pointerId);start=position(event);});
+            canvas.addEventListener('pointermove',event=>{if(!start)return;const end=position(event);rect={x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),w:Math.abs(end.x-start.x),h:Math.abs(end.y-start.y)};paint();});
+            const finish=()=>{start=null;};canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);
             const cropBlob=async region=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(region.w));c.height=Math.max(1,Math.round(region.h));c.getContext('2d').drawImage(img,region.x,region.y,region.w,region.h,0,0,c.width,c.height);return new Promise(resolve=>c.toBlob(resolve,'image/png'));};
-            node.querySelector('[data-cd-action=clear]').addEventListener('click',()=>{paths.length=0;rect=null;paint();});
-            node.querySelector('[data-cd-action=undo]').addEventListener('click',()=>{paths.pop();rect=null;paint();});
-            node.querySelector('[data-cd-action=apply]').addEventListener('click',async event=>{
-                event.target.disabled=true;const error=node.querySelector('[data-error]');error.textContent='';
-                try{
-                    if(mode==='crop'){
-                        if(!rect||rect.w<4||rect.h<4)throw new Error('请拖动选择至少 4×4 像素的区域');downloadBlob(await cropBlob(rect),'创意作品-裁切.png');
-                    }else{
-                        if(!paths.length)throw new Error('请先圈注需要修改的位置');
-                        if(state.project.materials.length>=8)throw new Error('保存圈注需要一个参考素材位置，请先移除一张不需要的素材');
-                        const merged=document.createElement('canvas');merged.width=canvas.width;merged.height=canvas.height;const ctx=merged.getContext('2d');ctx.drawImage(img,0,0);ctx.drawImage(canvas,0,0);
-                        const blob=await new Promise(resolve=>merged.toBlob(resolve,'image/png'));
-                        await upload([new File([blob],'圈注底图.png',{type:'image/png'})],true);q('#cdEditPrompt').value=(q('#cdEditPrompt').value||'请只修改圈注区域，其他内容保持不变。')+' 最终成图去掉所有标注笔迹。';node.close();
-                    }
-                }catch(err){error.textContent=err.message;}finally{if(event.target.isConnected)event.target.disabled=false;}
+            node.querySelector('[data-cd-action=clear]').addEventListener('click',()=>{rect=null;regions=[];paint();node.querySelector('[data-crops]').replaceChildren();});
+            node.querySelector('[data-cd-action=apply]').addEventListener('click',async()=>{
+                try{if(!rect||rect.w<4||rect.h<4)throw new Error('请拖动选择至少 4×4 像素的区域');downloadBlob(await cropBlob(rect),'创意作品-裁切.png');}
+                catch(error){node.querySelector('[data-error]').textContent=error.message;}
             });
-            node.querySelector('[data-cd-action=smart]')?.addEventListener('click',async()=>{
+            node.querySelector('[data-cd-action=smart]').addEventListener('click',async()=>{
                 try{
                     const source=document.createElement('canvas');const scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));source.width=Math.round(img.naturalWidth*scale);source.height=Math.round(img.naturalHeight*scale);const ctx=source.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,source.width,source.height);
                     const {data}=ctx.getImageData(0,0,source.width,source.height),threshold=Number(node.querySelector('[data-tolerance]').value);
                     const white=(x,y)=>{const i=(y*source.width+x)*4;return data[i+3]<30||Math.min(data[i],data[i+1],data[i+2])>=threshold;};
-                    const segments=(length,other,isRow)=>{const out=[];let start=-1;for(let i=0;i<length;i++){let n=0;for(let j=0;j<other;j++)if(isRow?white(j,i):white(i,j))n++;const blank=n/other>.98;if(!blank&&start<0)start=i;if((blank||i===length-1)&&start>=0){const end=blank?i:i+1;if(end-start>length*.04)out.push([start,end]);start=-1;}}return out;};
+                    const segments=(length,other,isRow)=>{const out=[];let begin=-1;for(let i=0;i<length;i++){let n=0;for(let j=0;j<other;j++)if(isRow?white(j,i):white(i,j))n++;const blank=n/other>.98;if(!blank&&begin<0)begin=i;if((blank||i===length-1)&&begin>=0){const end=blank?i:i+1;if(end-begin>length*.04)out.push([begin,end]);begin=-1;}}return out;};
                     const rows=segments(source.height,source.width,true),cols=segments(source.width,source.height,false);
                     if(!rows.length||!cols.length||rows.length*cols.length>30)throw new Error('没有检测到有效分隔；请调整阈值或手动框选。');
                     const grid=node.querySelector('[data-crops]');grid.replaceChildren();regions=[];let index=0;
-                    for(const [y,y2] of rows)for(const [x,x2] of cols)regions.push([Math.round(x/scale),Math.round(y/scale),Math.min(img.naturalWidth-Math.round(x/scale),Math.round((x2-x)/scale)),Math.min(img.naturalHeight-Math.round(y/scale),Math.round((y2-y)/scale))]);
-                    for(const [y,y2] of rows)for(const [x,x2] of cols){const blob=await cropBlob({x:x/scale,y:y/scale,w:(x2-x)/scale,h:(y2-y)/scale});const url=URL.createObjectURL(blob);const card=document.createElement('a');card.className='cd-asset';card.href=url;card.download=`自动切图-${++index}.png`;const thumb=document.createElement('img');thumb.src=url;thumb.alt=`区域${index}`;card.appendChild(thumb);const label=document.createElement('span');label.textContent=`区域 ${index} · 点击下载`;card.appendChild(label);grid.appendChild(card);node.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});}
+                    for(const [y,y2] of rows)for(const [x,x2] of cols){
+                        const region=[Math.round(x/scale),Math.round(y/scale),Math.min(img.naturalWidth-Math.round(x/scale),Math.round((x2-x)/scale)),Math.min(img.naturalHeight-Math.round(y/scale),Math.round((y2-y)/scale))];regions.push(region);
+                        const blob=await cropBlob({x:region[0],y:region[1],w:region[2],h:region[3]});const preview=URL.createObjectURL(blob);const card=document.createElement('a');card.className='cd-asset';card.href=preview;card.download=`自动切图-${++index}.png`;const thumb=document.createElement('img');thumb.src=preview;thumb.alt=`区域${index}`;card.appendChild(thumb);const label=document.createElement('span');label.textContent=`区域 ${index} · 点击下载`;card.appendChild(label);grid.appendChild(card);node.addEventListener('close',()=>URL.revokeObjectURL(preview),{once:true});
+                    }
                 }catch(error){node.querySelector('[data-error]').textContent=error.message;}
             });
-            node.querySelector('[data-cd-action=all-crops]')?.addEventListener('click',async event=>{
+            node.querySelector('[data-cd-action=all-crops]').addEventListener('click',async event=>{
                 event.target.disabled=true;
                 try{
                     const selected=regions.length?regions:rect?[[Math.round(rect.x),Math.round(rect.y),Math.round(rect.w),Math.round(rect.h)]]:[];

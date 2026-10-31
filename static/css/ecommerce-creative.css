@@ -52,9 +52,6 @@
 .cd-drop { padding:18px 8px; border:1px dashed var(--ec-border-strong); border-radius:12px; text-align:center; cursor:pointer; color:var(--ec-muted); font-size:11px; line-height:1.8; }
 .cd-drop.dragover { background:var(--ec-accent-soft); border-color:var(--ec-accent); }
 .cd-main { display:flex; flex-direction:column; padding:18px; gap:13px; background:var(--ec-result-panel-bg); }
-.cd-main-tabs { display:flex; gap:5px; border-bottom:1px solid var(--ec-border); padding-bottom:10px; }
-.cd-main-tabs button { padding:8px 13px; border:0; border-radius:9px; background:transparent; color:var(--ec-muted); font-size:12px; }
-.cd-main-tabs button.active { background:var(--ec-accent-soft); color:var(--ec-text); font-weight:700; }
 .cd-tab-pane { min-width:0; }
 .cd-tab-pane[hidden] { display:none; }
 .cd-strategy { background:var(--ec-panel-soft); border:1px solid var(--ec-border); border-radius:12px; padding:12px 14px; margin-bottom:13px; font-size:11px; line-height:1.8; white-space:pre-wrap; }
@@ -107,6 +104,9 @@
 .cd-editor-tool { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:12px 0; font-size:11px; }
 .cd-editor-tool input[type=range] { width:110px; }
 .cd-dialog .cd-message { margin-bottom:10px; }
+.cd-required-dialog { width:min(540px,94vw); }
+.cd-required-intro { color:var(--ec-text-soft); font-size:12px; }
+.cd-required-list { margin:14px 0 22px; padding-left:20px; color:var(--ec-text); font-size:12px; line-height:2; }
 .cd-rating { display:flex; gap:8px; margin:10px 0; }
 .cd-rating button { font-size:25px; border:0; padding:3px; background:none; color:var(--ec-muted); }
 .cd-rating button.active { color:var(--ec-accent); }

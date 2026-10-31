@@ -9,7 +9,7 @@ const {chromium}=require('playwright');
     const base=process.env.CREATIVE_POLL_TEST_BASE_URL||'http://127.0.0.1:18766';
     const browser=await chromium.launch({channel:'chrome',headless:true});
     const context=await browser.newContext({viewport:{width:1500,height:960},acceptDownloads:true});
-    const page=await context.newPage(),errors=[],favorites=[],generated=[];
+    const page=await context.newPage(),errors=[],favorites=[],generated=[],themeChecks=[];
     let mode='detailed',metadataWrites=0;
     const url='/assets/output/preview-shared.svg',other='/assets/output/preview-other.svg';
     const brief={name:'全屏测试',description:'不调用模型',mode:'fast',scope:'main',market:'美国',language:'English',category:'general',density:'medium',scene:'original',main:1,sub:6,aplus:0};
@@ -53,6 +53,33 @@ const {chromium}=require('playwright');
         if(pathname==='/api/auth/status')return route.fulfill({json:{authenticated:true}});
         return route.fulfill({json:{}});
     });
+    async function checkThemes(previewMode){
+        for(const theme of ['dark','light','pure-white']){
+            const result=await page.evaluate(theme=>{
+                const classes=['studio-theme-dark','theme-dark','studio-theme-pure-white','theme-pure-white'];
+                for(const node of [document.documentElement,document.body]){node.classList.remove(...classes);if(theme==='dark')node.classList.add('studio-theme-dark','theme-dark');if(theme==='pure-white')node.classList.add('studio-theme-pure-white','theme-pure-white');}
+                document.documentElement.style.colorScheme=theme==='dark'?'dark':'light';
+                const expected=value=>{const node=document.createElement('div');node.style.backgroundColor=value;document.body.appendChild(node);const color=getComputedStyle(node).backgroundColor;node.remove();return color;};
+                const stage=getComputedStyle(document.querySelector('#outputPreview')).backgroundColor;
+                const panel=getComputedStyle(document.querySelector('#outputPromptPanel')).backgroundColor;
+                const legacy=document.createElement('div');legacy.className='shell';legacy.style.cssText='position:fixed;left:-10000px;top:0';
+                legacy.innerHTML='<div class="canvas-preview-mark"></div><button class="secondary-btn"></button><div class="selection-hub"></div><div class="emoji-picker"></div><div class="llm-bubble assistant"></div><label class="ios-switch"><span class="ios-slider"></span></label>';
+                document.body.appendChild(legacy);
+                const surfaces=Array.from(legacy.querySelectorAll('.canvas-preview-mark,.secondary-btn,.selection-hub,.emoji-picker,.llm-bubble,.ios-slider')).map(node=>({name:node.className,color:getComputedStyle(node).backgroundColor}));legacy.remove();
+                return {theme,stage,panel,expectedStage:expected('var(--ec-result-stage-bg)'),expectedPanel:expected('var(--ec-panel-raised)'),surfaces};
+            },theme);
+            assert.equal(result.stage,result.expectedStage,`${theme}/${previewMode} 图片背景必须使用当前主题`);
+            if(previewMode==='detailed')assert.equal(result.panel,result.expectedPanel,`${theme} 详情背景必须使用当前主题`);
+            for(const item of result.surfaces){
+                const values=item.color.match(/[\d.]+/g)||[];const factor=item.color.startsWith('color(')?255:1;
+                const [r,g,b]=values.map(Number).slice(0,3).map(value=>value*factor);
+                assert.ok(!(b-r>=7&&b-g>=2),`${theme} 旧全局背景仍偏蓝：${item.name} ${item.color}`);
+            }
+            themeChecks.push({previewMode,...result});
+            await page.screenshot({path:path.join(out,`creative-fullscreen-theme-${theme}-${previewMode}.png`)});
+        }
+        await page.evaluate(()=>{for(const node of [document.documentElement,document.body]){node.classList.remove('studio-theme-pure-white','theme-pure-white');node.classList.add('studio-theme-dark','theme-dark');}document.documentElement.style.colorScheme='dark';});
+    }
     try{
         await page.goto(base+'/static/ecommerce.html');await page.locator('[data-operation=creative_design]').click();await page.waitForFunction(()=>window.EcommerceCreative?.state.loaded);
         await page.locator('[data-slot=slot_1] .cd-slot-image img').click();
@@ -75,6 +102,7 @@ const {chromium}=require('playwright');
         assert.equal(favorites.length,1);assert.ok(favorites[0].source_key.includes(':slot_2:'));assert.equal(favorites[0].generation.run.image_request.model,'model-second-task');
         assert.equal(favorites[0].generation.run.image_request.prompt,'实际提示词二');assert.equal(favorites[0].generation.run.image_request.reference_images.length,1);
         assert.equal(metadataWrites,0,'创意浏览不应以临时参数回写原图元信息');
+        await checkThemes('detailed');
         await page.screenshot({path:path.join(out,'creative-fullscreen-detailed.png')});
         await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.querySelector('#outputPromptText').textContent==='实际提示词三');
         assert.equal(await viewer.locator('#outputGroupNumber').textContent(),'3 / 3');
@@ -86,6 +114,7 @@ const {chromium}=require('playwright');
         assert.ok((await viewer.locator('#outputDetailStatus').textContent()).includes('历史版本'));
         await viewer.locator('#outputFavoritesOpen').click();await page.keyboard.press('Escape');assert.equal(await viewer.isVisible(),true);
         await page.evaluate(()=>window.CanvasFullscreenPreview.saveMode('compact'));assert.equal(await viewer.getAttribute('data-preview-mode'),'compact');assert.equal(await viewer.locator('#outputPromptPanel').isVisible(),false);assert.equal(await viewer.locator('#outputCompactCopyPromptBtn').isVisible(),true);
+        await checkThemes('compact');
         await page.screenshot({path:path.join(out,'creative-fullscreen-compact.png')});
         await page.evaluate(()=>window.CanvasFullscreenPreview.saveMode('detailed'));await page.setViewportSize({width:700,height:900});await page.screenshot({path:path.join(out,'creative-fullscreen-narrow.png')});
         assert.equal(await page.evaluate(()=>document.querySelector('#outputLightboxShell').getBoundingClientRect().right>innerWidth),false);
@@ -98,7 +127,7 @@ const {chromium}=require('playwright');
         await page.evaluate(()=>window.CanvasFullscreenPreview.update({meta:{run:{prompt:'默认画布调用兼容性'}},prompt:'默认画布调用兼容性',url:'/assets/output/default.svg',sourceKey:'default-canvas-call',name:'默认调用',kind:'image',canRerun:false,downloadUrl:'/assets/output/default.svg'}));
         await defaultBackfill;assert.equal(metadataWrites,1,'未传只读标记的既有画布调用应继续执行原有元信息补写');
         assert.deepEqual(errors,[]);
-        fs.writeFileSync(path.join(out,'fullscreen-ui-check.json'),JSON.stringify({status:'passed',zoom:true,pan:true,escape:true,cyclic_navigation:true,duplicate_url_metadata_isolated:true,historical_version:true,compact_and_detailed:true,favorite_metadata:true,rerun_targets_current_slot:true,creative_metadata_writes:creativeMetadataWrites,default_backfill_unchanged:true,page_errors:errors},null,2));
+        fs.writeFileSync(path.join(out,'fullscreen-ui-check.json'),JSON.stringify({status:'passed',zoom:true,pan:true,escape:true,cyclic_navigation:true,duplicate_url_metadata_isolated:true,historical_version:true,compact_and_detailed:true,favorite_metadata:true,rerun_targets_current_slot:true,creative_metadata_writes:creativeMetadataWrites,default_backfill_unchanged:true,theme_checks:themeChecks,page_errors:errors},null,2));
         console.log('creative fullscreen passed: zoom/pan/Esc/cyclic arrows, duplicate URL metadata, versions, favorites, modes, narrow layout and scoped rerun');
     }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

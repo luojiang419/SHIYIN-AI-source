@@ -2104,7 +2104,7 @@
                 status.id = 'tryOnGuideStatus';
                 status.className = 'ec-tryon-guide-status';
                 status.setAttribute('role','status');
-                resultHead.insertBefore(status, el.compareReset);
+                (el.compareReset?.parentElement || resultHead).insertBefore(status, el.compareReset || null);
             }
             status.textContent = guideError || (waitingForTryOn ? '换衣图完成后生成搭配卡…' : '搭配卡生成中…');
         } else status?.remove();
@@ -2134,7 +2134,7 @@
                 backButton.type = 'button';
                 backButton.textContent = '返回成品大图';
                 backButton.addEventListener('click', () => { guide.compare = false; syncTryOnGuidePanel(); });
-                resultHead.insertBefore(backButton, el.compareReset);
+                (el.compareReset?.parentElement || resultHead).insertBefore(backButton, el.compareReset || null);
             }
         } else backButton?.remove();
         if(hasResults && !gallery) {

@@ -104,8 +104,11 @@ fs.mkdirSync(out, {recursive:true});
         const drawer = page.locator('#taskDrawer');
         await drawer.hover({position:{x:100,y:200}});
         await page.mouse.wheel(0, 400);
-        await page.waitForTimeout(65);
-        const middle = await drawer.evaluate(node => node.scrollTop);
+        // wheel 返回时事件可能尚未绘制；在真实动画帧观察中间位置。
+        const middle = await page.waitForFunction(() => {
+            const top = document.getElementById('taskDrawer').scrollTop;
+            return top > 0 && top < 400 ? top : false;
+        }, null, {polling:'raf', timeout:3000}).then(value => value.jsonValue());
         assert(middle > 0 && middle < 400, `滚动应有中间帧，实际 ${middle}`);
         await page.waitForTimeout(380);
         assert(Math.abs(await drawer.evaluate(node => node.scrollTop) - 400) <= 2);

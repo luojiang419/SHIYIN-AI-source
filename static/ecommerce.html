@@ -27,20 +27,18 @@
     <link rel="stylesheet" href="/static/css/compare-viewer.css?v=2026.07.22.1">
     <link rel="stylesheet" href="/static/css/ecommerce.css?v=20261031.neutral-surfaces.1">
     <link rel="stylesheet" href="/static/css/ecommerce-pose-calibration.css?v=2026.09.29.1">
-    <link rel="stylesheet" href="/static/css/ecommerce-motion.css?v=2026.10.20.1">
+    <link rel="stylesheet" href="/static/css/ecommerce-motion.css?v=20261031.2">
     <link rel="stylesheet" href="/static/css/ecommerce-creative.css?v=20261031.9">
     <link rel="stylesheet" href="/static/css/fullscreen-preview.css?v=20261031.theme-surfaces.1">
     <link rel="stylesheet" href="/static/css/ecommerce-creative-preview.css?v=20261031.2">
 
     <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
     <script defer src="/static/js/text-focus-editor.js?v=20261025.3"></script>
-    <link rel="stylesheet" href="/static/css/ecommerce-studio.css?v=20261031.1">
+    <link rel="stylesheet" href="/static/css/ecommerce-studio.css?v=20261031.2">
 </head>
 <body class="ec-studio">
     <main id="ecommercePage" class="ec-page">
-        <aside class="ec-topbar ec-studio-sidebar" aria-label="电商工作台导航">
-            <div class="ec-studio-brand"><span class="ec-studio-mark" aria-hidden="true">拾</span><div><b>SHIYIN AI</b><small>电商创作工作台</small></div></div>
-            <div class="ec-studio-nav-label">创作空间 <span>CREATE</span></div>
+        <header class="ec-topbar">
             <nav id="operationTabs" class="ec-operation-tabs" aria-label="电商功能">
                 <button class="active" type="button" data-operation="universal"><span>01</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.4 4.1L17.5 8.5l-4.1 1.4L12 14l-1.4-4.1-4.1-1.4 4.1-1.4L12 3ZM18.5 14l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></svg><b data-i18n="ecommerce.universal">全能模式</b></button>
                 <button type="button" data-operation="batch_outfit"><span>02</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 2-2h4l2 2 3 2-2 4-2-1v10H9V10l-2 1-2-4 3-2Z"/><path d="M4 16v4h4M20 8V4h-4"/></svg><b>批量换款</b></button>
@@ -48,17 +46,11 @@
                 <button type="button" data-operation="pose_transfer"><span>04</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="2"/></svg><b data-i18n="ecommerce.poseTransfer">动作迁移</b></button>
                 <button type="button" data-operation="creative_design"><span>05</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6ZM19 3v4M17 5h4"/></svg><b>创意设计</b></button>
             </nav>
-            <div class="ec-studio-sidebar-note"><span aria-hidden="true">✧</span><b>让商品，自成风格。</b><p>从一份素材，到一组作品。<br>把每一个灵感，留给创作。</p></div>
             <div class="ec-header-actions">
                 <button id="historyToggle" class="ec-icon-button" type="button" data-i18n-title="ecommerce.history" aria-label="任务历史">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v6h6M12 7v5l3 2"/></svg>
-                    <span data-i18n="ecommerce.history">任务历史</span><span aria-hidden="true">↗</span>
                 </button>
             </div>
-        </aside>
-        <header class="ec-studio-topbar">
-            <div class="ec-studio-heading"><div class="ec-studio-breadcrumb">电商工作台 <span>/</span> <span id="studioModeLabel">全能模式</span></div><h1 id="studioModeTitle">让灵感，成为商品的主角。</h1><p id="studioModeHint">连接产品、人物与风格参考，创作属于你的商品视觉。</p></div>
-            <div class="ec-studio-process" aria-label="创作流程"><span><i>01</i>准备素材</span><b aria-hidden="true">→</b><span><i>02</i>定义风格</span><b aria-hidden="true">→</b><span><i>03</i>生成作品</span></div>
         </header>
 
         <section id="ecommerceWorkspace" class="ec-workspace">
@@ -426,7 +418,7 @@
     <script src="/static/js/pose-replicate-settings.js?garment-material=20260911.4&v=2026.09.06.shared-prompts.1"></script>
     <link rel="stylesheet" href="/static/css/prompt-reference-editor.css?v=2026.10.19.1">
     <script src="/static/js/prompt-reference-editor.js?text-focus=20261025.1&v=2026.10.20.1"></script>
-    <script src="/static/js/ecommerce-motion.js?v=2026.10.21.work-bezier.1"></script>
+    <script src="/static/js/ecommerce-motion.js?v=20261031.2"></script>
     <script src="/static/js/ecommerce.js?v=20261031.studio.1&state=2026.09.20.1"></script>
     <script src="/static/vendor/js/lucide.js?v=20261031.creative.1"></script>
     <script src="/static/js/image-preview.js?v=20261031.creative.1"></script>
@@ -435,6 +427,5 @@
     <script src="/static/js/ecommerce-creative.js?v=20261031.9"></script>
     <script src="/static/js/ecommerce-pose-calibration.js?v=2026.10.20.bezier.1"></script>
     <script src="/static/js/ecommerce-batch-outfit.js?v=2026.10.23.batch-save-download.1"></script>
-    <script src="/static/js/ecommerce-studio.js?v=20261031.1"></script>
 </body>
 </html>

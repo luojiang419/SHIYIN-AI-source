@@ -1,8 +1,8 @@
 (function(){
     'use strict';
     const preference = matchMedia('(prefers-reduced-motion: reduce)');
-    const easing = 'cubic-bezier(.22,.75,.25,1)';
-    const exitEasing = 'cubic-bezier(.4,0,.7,.2)';
+    const easing = 'cubic-bezier(.22,1,.36,1)';
+    const exitEasing = 'cubic-bezier(.4,0,1,1)';
     const animations = new Map();
     const closing = new WeakMap();
     const preparedDialogs = new WeakSet();
@@ -124,10 +124,10 @@
         let low = 0, high = 1;
         for(let i = 0; i < 14; i++) {
             const mid = (low + high) / 2;
-            if(sample(mid, .22, .25) < progress) low = mid;
+            if(sample(mid, .22, .36) < progress) low = mid;
             else high = mid;
         }
-        return progress >= 1 ? 1 : sample((low + high) / 2, .75, 1);
+        return progress >= 1 ? 1 : sample((low + high) / 2, 1, 1);
     }
 
     function stopScroll(element) {

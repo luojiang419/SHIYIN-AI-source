@@ -1,6 +1,6 @@
 :root {
-    --ec-ease:cubic-bezier(.22,.75,.25,1);
-    --ec-ease-exit:cubic-bezier(.4,0,.7,.2);
+    --ec-ease:cubic-bezier(.22,1,.36,1);
+    --ec-ease-exit:cubic-bezier(.4,0,1,1);
     --ec-motion-fast:160ms;
     --ec-motion-normal:280ms;
 }

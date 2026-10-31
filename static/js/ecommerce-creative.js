@@ -136,6 +136,7 @@
         state.root.addEventListener('click',handleClick);
         state.root.addEventListener('input',handleInput);
         state.root.addEventListener('change',handleChange);
+        state.root.addEventListener('keydown',event=>{const picture=event.target.closest('[data-cd-preview-slot]');if(picture&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openPreview('',picture.dataset.cdPreviewSlot,picture);}});
         const drop=q('#cdDrop');
         ['dragover','dragenter'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();drop.classList.add('dragover');}));
         ['dragleave','drop'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();drop.classList.remove('dragover');if(type==='drop')action(()=>upload(event.dataTransfer.files));}));
@@ -220,7 +221,7 @@
         const version=versionFor(slot);
         const busy=['queued','running'].includes(slot.status);
         return `<article class="cd-slot" data-slot="${esc(slot.id)}"><header class="cd-slot-head"><label><input type="checkbox" data-slot-selected="${esc(slot.id)}"${state.selected.has(slot.id)?' checked':''}><b>${String(index+1).padStart(2,'0')} · ${esc(slot.title)}</b></label><span class="cd-badge ${esc(slot.status)}">${esc(STATUS[slot.status]||slot.status)} · ${esc(slot.aspect_ratio)}</span></header>
-            <div class="cd-slot-image">${version?`<img src="${esc(version.url)}" alt="${esc(slot.title)}" loading="lazy" data-cd-preview-slot="${esc(slot.id)}">`:`<div class="cd-slot-empty"><strong>${slot.kind==='aplus'?'A+':slot.kind==='mobile'?'4:3':slot.kind==='edit'?'↗':'◇'}</strong>${busy?'已提交，等待真实结果':'审阅设计指令后生成'}</div>`}${busy?'<div class="cd-slot-progress">云端处理中 · 完成后自动保存</div>':''}</div>
+            <div class="cd-slot-image">${version?`<img src="${esc(version.url)}" alt="${esc(slot.title)}" loading="lazy" tabindex="0" role="button" aria-label="全屏查看 ${esc(slot.title)}" data-cd-preview-slot="${esc(slot.id)}">`:`<div class="cd-slot-empty"><strong>${slot.kind==='aplus'?'A+':slot.kind==='mobile'?'4:3':slot.kind==='edit'?'↗':'◇'}</strong>${busy?'已提交，等待真实结果':'审阅设计指令后生成'}</div>`}${busy?'<div class="cd-slot-progress">云端处理中 · 完成后自动保存</div>':''}</div>
             <div class="cd-slot-body"><p class="cd-error"${slot.error?'':' hidden'}>${esc(slot.error)}</p>
             <div class="cd-actions">${button('slot-generate',version?'重绘':'生成',`data-id="${esc(slot.id)}"`)}${button('slot-mobile','手机版',`data-id="${esc(slot.id)}"${version?'':' hidden'}`)}${button('slot-download','下载',`data-id="${esc(slot.id)}"${version?'':' hidden'}`)}</div>
             <label class="cd-field cd-slot-version"${slot.versions?.length?'':' hidden'}><span>版本</span><select data-slot-version="${esc(slot.id)}">${(slot.versions||[]).map((item,i)=>option(i,`版本 ${i+1} · ${new Date(item.created_at*1000).toLocaleTimeString()}`,state.versions.get(slot.id)??slot.versions.length-1)).join('')}</select></label>
@@ -245,10 +246,11 @@
         const stage=node.querySelector('.cd-slot-image');
         let picture=stage.querySelector('img'),empty=stage.querySelector('.cd-slot-empty');
         if(version){
-            if(!picture){picture=document.createElement('img');picture.loading='lazy';picture.dataset.cdPreviewSlot=slot.id;stage.prepend(picture);}
+            if(!picture){picture=document.createElement('img');picture.loading='lazy';picture.dataset.cdPreviewSlot=slot.id;picture.tabIndex=0;picture.setAttribute('role','button');stage.prepend(picture);}
             // 相同 URL 不重复赋值，保留已解码图片及浏览器正在加载的请求。
             if(picture.getAttribute('src')!==version.url)picture.setAttribute('src',version.url);
             if(picture.alt!==slot.title)picture.alt=slot.title;
+            const label=`全屏查看 ${slot.title}`;if(picture.getAttribute('aria-label')!==label)picture.setAttribute('aria-label',label);
             empty?.remove();
         }else{
             picture?.remove();
@@ -359,7 +361,7 @@
             renderForm();markDirty();return;
         }
         const preview=event.target.closest('[data-cd-preview],[data-cd-preview-slot]');
-        if(preview){openPreview(preview.dataset.cdPreview,preview.dataset.cdPreviewSlot);return;}
+        if(preview){openPreview(preview.dataset.cdPreview,preview.dataset.cdPreviewSlot,preview);return;}
         const target=event.target.closest('[data-cd-action]');if(!target||target.disabled)return;
         const identity=target.dataset.id;const slot=state.project?.slots.find(item=>item.id===identity);
         const actions={
@@ -583,8 +585,39 @@
         const ext=blob.type.includes('png')?'png':blob.type.includes('webp')?'webp':'jpg';
         downloadBlob(blob,`${slot.title}${slot.kind==='mobile'?'_1200x900':''}.${ext}`);
     }
-    function openPreview(url,slotId){
+    async function previewMetadata(slot,version,signal){
+        if(version.task_id){
+            try{
+                const task=await json(`/api/ecommerce/tasks/${encodeURIComponent(version.task_id)}`,{signal});
+                const result=task.result||{},meta=result.generation?.run?result.generation:{run:{}};
+                const prompt=result.generation_prompt||task.generation_prompt||version.prompt||'';
+                const references=(task.generation_references||task.inputs||[]).map(item=>typeof item==='string'?{url:item}:item).filter(item=>item?.url);
+                meta.run={...meta.run,prompt,refs:references,image_request:{...meta.run?.image_request,prompt,n:1,reference_images:references,
+                    provider_id:result.provider_id||task.provider_id||'',model:result.model||task.model||'',
+                    size:result.size||task.size||'',aspect_ratio:result.aspect_ratio||task.aspect_ratio||'',
+                    quality:result.quality||task.quality||'',resolution:result.resolution||task.resolution||''}};
+                meta.record_id=result.prompt_record_id||meta.record_id;meta.generation_source='创意设计';
+                return {meta,prompt};
+            }catch(error){if(error.name==='AbortError')throw error;}
+        }
+        const recovered=await json('/api/canvas-preview/metadata?url='+encodeURIComponent(version.url),{signal});
+        if(recovered.generation?.run)return {meta:recovered.generation,prompt:recovered.generation.run.prompt||version.prompt||''};
+        return {meta:{run:{prompt:version.prompt||'',image_request:version.route||{}}},prompt:version.prompt||''};
+    }
+    function openPreview(url,slotId,origin){
         const slot=state.project.slots.find(item=>item.id===slotId);url=url||versionFor(slot)?.url;if(!url)return;
+        if(slot){
+            const cache=new Map(),projectId=state.project.id;
+            const entries=state.project.slots.filter(item=>versionFor(item)).map(item=>{
+                const version=versionFor(item),key=`creative:${projectId}:${item.id}:${version.id||version.task_id||version.url}`;
+                return {key,url:version.url,name:item.title,prompt:version.prompt||'',meta:{run:{prompt:version.prompt||'',image_request:version.route||{}}},
+                    loadMetadata:async signal=>{if(cache.has(key))return cache.get(key);const data=await previewMetadata(item,version,signal);cache.set(key,data);return data;},
+                    onDownload:()=>downloadSlot({...item,versions:[version]}),onCrop:()=>openCropEditor(version.url),
+                    readOnlyReason:projectBusy()?'当前项目正在生成，仍可浏览和下载图片。':state.busy?'正在处理当前操作，请稍后重绘。':version!==item.versions[item.versions.length-1]?'当前为历史版本，可复制或收藏；重绘请返回图位的当前版本。':'',
+                    onRerun:!projectBusy()&&!state.busy&&version===item.versions[item.versions.length-1]?()=>action(()=>generate([item.id])):undefined};
+            });
+            global.EcommerceCreativePreview.open(entries,entries.findIndex(item=>item.key.startsWith(`creative:${projectId}:${slotId}:`)),{origin});return;
+        }
         const node=dialog(slot?.title||'参考图预览','cd-preview-dialog');
         node.querySelector('[data-content]').innerHTML=`<div class="cd-preview-stage"><img src="${esc(url)}" alt="${esc(slot?.title||'参考图')}"></div><div class="cd-actions" style="margin-top:12px">${button('canvas-crop','裁切 / 自动切图')}${slot?button('favorite','收藏到素材库'):''}</div>`;
         node.querySelector('[data-cd-action=canvas-crop]').addEventListener('click',()=>{node.close();void openCropEditor(url);});

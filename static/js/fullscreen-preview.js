@@ -128,7 +128,7 @@
                 status('正在读取图片元信息与 SQLite 记录…');
                 if(!recoveryCache.has(key))recoveryCache.set(key,request('metadata?url='+encodeURIComponent(value.url)));
                 void recoveryCache.get(key).then(data=>{if(!data.generation?.run?.prompt)recoveryCache.delete(key);if(!current())return;if(data.generation?.run?.prompt)active.onRecovered?.(data.generation,data.source);else status('图片未携带可恢复的生成信息，可从提交记录中查找。');}).catch(()=>{recoveryCache.delete(key);if(current())status('无法读取此图片的生成信息，可从提交记录中查找。');});
-            }else if(!value.meta?.record_id && !backfills.has(key)){
+            }else if(value.allowMetadataBackfill!==false && !value.meta?.record_id && !backfills.has(key)){
                 const generation=JSON.parse(JSON.stringify(value.meta));generation.original_prompt=generation.original_prompt||generation.run?.prompt;generation.run.prompt=value.prompt;
                 const pending=request('metadata',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:value.url,generation})});backfills.set(key,pending);
                 void pending.then(data=>{if(current()&&!data.embedded)status('此图片格式的生成信息已保留在本机 SQLite 中。');}).catch(error=>{backfills.delete(key);if(current())status('生成信息写入暂未完成：'+error.message,true);});

@@ -10,7 +10,7 @@
     const slotRenderState=new WeakMap();
     const state={active:false,root:null,project:null,capabilities:null,account:'',loaded:false,dirty:false,busy:false,
         saveTimer:0,pollTimer:0,writeChain:Promise.resolve(),selected:new Set(),versions:new Map(),
-        history:[],epoch:0,polling:false,loading:false};
+        history:[],epoch:0,polling:false,loading:false,dockCategory:'product',uploadTarget:{category:'product',replaceId:''}};
     const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     const uid=()=>global.crypto?.randomUUID?.() || `id_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const q=selector=>state.root?.querySelector(selector);
@@ -35,7 +35,8 @@
     const post=(url,body={},method='POST')=>json(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     function message(text='',error=false){
         const node=q('#cdMessage');if(!node)return;
-        node.textContent=text;node.classList.toggle('error',error);
+        node.textContent=text;node.classList.toggle('error',error);node.hidden=!text||!error;
+        if(text&&!error)global.EcommerceStudio?.showToast?.(text);
     }
     function blank(){return {brief:{mode:'fast',scope:'main_premium',name:'',description:'',requirements:'',market:'美国',language:'English',ethnicity:'跟随目标市场',density:'medium',scene:'original',category:'general',structure_notes:'',main:1,sub:6,aplus:5,aplus_type:'premium',text_depth:false,allocation:{A:2,B:2,C:2,D:1}},materials:[],route:{provider_id:'',model:'',resolution:'2k',quality:'auto'},slots:[],status:'draft'};}
     function remember(){
@@ -86,9 +87,7 @@
         state.root=document.createElement('section');state.root.id='creativeDesignWorkspace';state.root.className='cd-root';state.root.hidden=true;
         state.root.setAttribute('aria-label','创意设计工作台');
         state.root.innerHTML=`
-            <header class="cd-toolbar"><div><h1>创意设计</h1><p>从商品素材到主副图与 A+，让整套视觉有章可循。</p></div>
-                <div class="cd-toolbar-actions">${button('new','＋ 新建')}${button('history','项目历史')}${button('import','导入项目')}${button('save','保存项目')}</div></header>
-            <div id="cdMessage" class="cd-message" role="status" aria-live="polite"></div>
+            <div id="cdMessage" class="cd-message" role="status" aria-live="polite" hidden></div>
             <div class="cd-layout">
                 <aside class="cd-brief"><fieldset id="cdBriefFields">
                     <div class="cd-section-title"><h2>设计简报</h2><small>01 / BRIEF</small></div>
@@ -118,12 +117,18 @@
                     <p id="cdAssistantRoute" class="cd-muted"></p>
                 </fieldset></aside>
                 <section class="cd-main" aria-label="套图设计">
-                    <div id="cdDesignPane" class="cd-tab-pane"><div class="cd-plan-controls"><p id="cdPlanSummary">先填写简报，上传产品参考。</p><div class="cd-actions">${button('plan','一键构思')}${button('template','基础方案')}</div></div>
+                    <div id="cdDesignPane" class="cd-tab-pane"><div class="cd-plan-controls cd-workspace-toolbar"><p id="cdPlanSummary">先填写简报，上传产品参考。</p><div class="cd-actions cd-project-actions">${button('new','＋ 新建')}${button('history','项目历史')}${button('import','导入项目')}${button('save','保存项目')}<span class="cd-toolbar-divider" aria-hidden="true"></span>${button('plan','一键构思')}${button('template','基础方案')}</div></div>
                         <details id="cdStrategyBox" hidden><summary class="cd-muted">整套设计策略</summary><div id="cdStrategy" class="cd-strategy"></div></details>
                         <div class="cd-plan-controls"><div class="cd-actions">${button('select-all','全选')}${button('select-none','取消选择')}${button('retry','重试失败图位')}${button('mobile-selected','所选作品转手机版')}</div><p>可逐图修改设计指令与参考绑定</p></div>
                         <div id="cdSlots" class="cd-grid"></div>
                     </div>
-                    <footer class="cd-footer"><div><small id="cdSaved">草稿仅保存在本机</small><br><small id="cdProgress"></small></div><div class="cd-actions">${button('feedback','评价')}${button('export-json','项目 JSON')}${button('export','整套下载')}${button('stop','停止后续')}${button('generate','生成所选图位')}</div></footer>
+                    <div class="cd-bottom">
+                        <section id="cdReferenceDock" class="cd-reference-dock" aria-label="底部参考图上传面板"><fieldset id="cdDockFields">
+                            <div class="cd-section-title"><h2>参考图</h2><div class="cd-actions"><small id="cdDockCount">0 / 8</small>${button('dock-upload','上传图片')}${button('dock-library','素材库')}</div></div>
+                            <div id="cdDockSlots" class="cd-reference-slots" aria-label="参考图槽位"></div>
+                        </fieldset></section>
+                        <footer class="cd-footer"><div><small id="cdSaved">草稿仅保存在本机</small><br><small id="cdProgress"></small></div><div class="cd-actions">${button('feedback','评价')}${button('export-json','项目 JSON')}${button('export','整套下载')}${button('stop','停止后续')}${button('generate','生成所选图位')}</div></footer>
+                    </div>
                 </section>
             </div><input id="cdUpload" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><input id="cdImport" type="file" accept="application/json,.json" hidden>`;
         document.getElementById('ecommercePage').appendChild(state.root);
@@ -134,9 +139,13 @@
         const drop=q('#cdDrop');
         ['dragover','dragenter'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();drop.classList.add('dragover');}));
         ['dragleave','drop'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();drop.classList.remove('dragover');if(type==='drop')action(()=>upload(event.dataTransfer.files));}));
-        drop.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();q('#cdUpload').click();}});
-        drop.addEventListener('click',()=>{if(!projectBusy())q('#cdUpload').click();});
-        q('#cdUpload').addEventListener('change',event=>{const files=Array.from(event.target.files);event.target.value='';action(()=>upload(files));});
+        drop.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();chooseUpload();}});
+        drop.addEventListener('click',()=>{if(!projectBusy())chooseUpload();});
+        q('#cdUpload').addEventListener('change',event=>{const files=Array.from(event.target.files),target=state.uploadTarget;event.target.value='';event.target.multiple=true;state.uploadTarget={category:'product',replaceId:''};action(()=>upload(files,target.category,target.replaceId));});
+        const dock=q('#cdReferenceDock');
+        dock.addEventListener('dragover',event=>{event.preventDefault();if(!projectBusy()&&!state.busy)dock.classList.add('dragover');});
+        dock.addEventListener('dragleave',event=>{if(!dock.contains(event.relatedTarget))dock.classList.remove('dragover');});
+        dock.addEventListener('drop',event=>{event.preventDefault();dock.classList.remove('dragover');const target=dockTarget(event.target);action(()=>upload(event.dataTransfer.files,target.category,target.replaceId));});
         q('#cdImport').addEventListener('change',event=>{const file=event.target.files[0];event.target.value='';if(file)action(()=>importProject(file));});
         state.root.addEventListener('paste',event=>{if(projectBusy()||document.querySelector('dialog[open]'))return;const files=Array.from(event.clipboardData?.files||[]).filter(file=>file.type.startsWith('image/'));if(files.length){event.preventDefault();action(()=>upload(files));}});
         global.addEventListener('pagehide',remember);
@@ -187,6 +196,24 @@
     function renderMaterials(){
         q('#cdMaterialCount').textContent=`${state.project.materials.length} / 8`;
         q('#cdMaterials').innerHTML=state.project.materials.map(item=>`<article class="cd-material" data-material="${esc(item.id)}"><img src="${esc(item.url)}" alt="${esc(item.name)}" data-cd-preview="${esc(item.url)}"><button class="cd-remove" type="button" data-cd-action="remove-material" data-id="${esc(item.id)}" aria-label="移除 ${esc(item.name)}">×</button><small title="${esc(item.name)}">${esc(item.name)}</small><select data-material-category="${esc(item.id)}" aria-label="${esc(item.name)} 的参考用途">${options(CATEGORIES,item.category)}</select></article>`).join('');
+        renderReferenceDock();
+    }
+    function renderReferenceDock(){
+        const materials=state.project.materials;
+        setText(q('#cdDockCount'),`${materials.length} / 8`);
+        q('#cdDockSlots').innerHTML=materials.map((item,index)=>`<article class="cd-reference-slot" data-dock-id="${esc(item.id)}">
+            <div class="ec-upload-slot cd-reference-upload"><button type="button" class="ec-upload-image-trigger cd-reference-preview" data-cd-preview="${esc(item.url)}" title="${esc(item.name)}"><img src="${esc(item.url)}" alt="${esc(item.name)}" decoding="async"></button><span class="cd-reference-index">${index+1}</span><button type="button" class="cd-reference-remove" data-cd-action="remove-material" data-id="${esc(item.id)}" aria-label="移除参考图 ${index+1}">×</button><div class="cd-reference-actions">${button('dock-replace','替换')}${button('dock-library','素材库')}</div></div>
+            <select data-dock-category="${esc(item.id)}" aria-label="底部参考图 ${index+1} 的用途">${options(CATEGORIES,item.category)}</select>
+        </article>`).join('')+(materials.length<8?`<article class="cd-reference-slot cd-reference-add"><div class="ec-upload-slot cd-reference-upload"><button type="button" class="ec-upload-empty cd-reference-empty" data-cd-action="dock-upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg><b>添加参考图</b><small>点击上传 / 拖入图片</small></button><div class="cd-reference-actions">${button('dock-library','从素材库选择')}</div></div><select data-dock-new-category aria-label="新增参考图的用途">${options(CATEGORIES,state.dockCategory)}</select></article>`:'');
+        renderBusy();
+    }
+    function dockTarget(element){
+        const id=element.closest('[data-dock-id]')?.dataset.dockId;
+        const material=state.project.materials.find(item=>item.id===id);
+        return {category:material?.category||state.dockCategory,replaceId:material?.id||''};
+    }
+    function chooseUpload(category='product',replaceId=''){
+        state.uploadTarget={category,replaceId};q('#cdUpload').multiple=!replaceId;q('#cdUpload').click();
     }
     function versionFor(slot){return slot.versions?.[Math.min(state.versions.get(slot.id)??((slot.versions?.length||1)-1),(slot.versions?.length||1)-1)];}
     function slotHtml(slot,index){
@@ -286,6 +313,7 @@
         if(!state.root)return;
         const working=projectBusy(),disabled=state.busy||working||state.loading;
         setDisabled(q('#cdBriefFields'),disabled);
+        setDisabled(q('#cdDockFields'),disabled);
         qa('[data-cd-action]').forEach(node=>{
             const action=node.dataset.cdAction;
             setDisabled(node,disabled&&!['stop','history','slot-download','export-json'].includes(action));
@@ -315,6 +343,9 @@
         if(node.id==='cdProvider'){state.project.route.provider_id=node.value;state.project.route.model='';renderProviders();markDirty();}
         if(node.id==='cdModel'){state.project.route.model=node.value;markDirty();}
         if(node.dataset.materialCategory){const material=state.project.materials.find(item=>item.id===node.dataset.materialCategory);if(material){material.category=node.value;markDirty();renderSlots();}}
+        if(node.dataset.materialCategory)renderReferenceDock();
+        if(node.dataset.dockCategory){const material=state.project.materials.find(item=>item.id===node.dataset.dockCategory);if(material){material.category=node.value;markDirty();renderMaterials();renderSlots();}}
+        if(node.hasAttribute('data-dock-new-category'))state.dockCategory=node.value;
         if(node.dataset.slotSelected){node.checked?state.selected.add(node.dataset.slotSelected):state.selected.delete(node.dataset.slotSelected);q('#cdPlanSummary').textContent=`${state.project.slots.filter(slot=>!['edit','mobile'].includes(slot.kind)).length} 个图位 · 已选 ${state.selected.size} 张`;}
         if(node.dataset.slotVersion){state.versions.set(node.dataset.slotVersion,Number(node.value));renderSlots();}
         if(node.dataset.slotRef){const slot=state.project.slots.find(item=>item.id===node.dataset.slotRef);if(slot){slot.material_ids=qa(`[data-slot-ref="${CSS.escape(slot.id)}"]:checked`).map(item=>item.value);markDirty();}}
@@ -334,7 +365,10 @@
         const actions={
             new:async()=>{if(state.project?.id||state.dirty)await save();state.project=blank();state.dirty=false;state.selected.clear();state.versions.clear();renderForm();remember();message();},
             save:async()=>{await save();message('项目已保存');},
-            upload:()=>q('#cdUpload').click(),
+            upload:()=>chooseUpload(),
+            'dock-upload':()=>chooseUpload(state.dockCategory),
+            'dock-replace':()=>{const context=dockTarget(target);chooseUpload(context.category,context.replaceId);},
+            'dock-library':()=>openLibrary(dockTarget(target)),
             import:()=>q('#cdImport').click(),history:showHistory,library:openLibrary,
             'remove-material':()=>{state.project.materials=state.project.materials.filter(item=>item.id!==identity);state.project.slots.forEach(item=>item.material_ids=(item.material_ids||[]).filter(id=>id!==identity));renderMaterials();renderSlots();markDirty();},
             plan:()=>plan(false),template:()=>plan(true),generate:()=>generate(),retry:()=>generate(state.project.slots.filter(item=>['failed','interrupted','cancelled'].includes(item.status)).map(item=>item.id)),
@@ -418,7 +452,7 @@
         node.querySelector('[data-content]').innerHTML=`<p class="cd-required-intro">开始${templateOnly?'基础方案':'一键构思'}前，请先完成：</p><ul class="cd-required-list">${missing.map(item=>`<li>${esc(item)}</li>`).join('')}</ul><div class="cd-actions">${needsInfo?button('required-info','填写产品信息'):''}${!hasProduct?button('required-upload','上传产品主体图')+(materials.length?button('required-materials','检查参考素材'):''):''}</div>`;
         const focus=selector=>{node.close();const target=q(selector);target?.scrollIntoView({block:'center'});target?.focus();};
         node.querySelector('[data-cd-action=required-info]')?.addEventListener('click',()=>focus(!String(brief.name||'').trim()?'[data-brief=name]':'[data-brief=description]'));
-        node.querySelector('[data-cd-action=required-upload]')?.addEventListener('click',()=>{node.close();q('#cdUpload').click();});
+        node.querySelector('[data-cd-action=required-upload]')?.addEventListener('click',()=>{node.close();chooseUpload();});
         node.querySelector('[data-cd-action=required-materials]')?.addEventListener('click',()=>focus('[data-material-category]'));
         return false;
     }
@@ -460,18 +494,21 @@
             if(!blob)throw new Error('图片压缩失败');return new File([blob],file.name.replace(/\.[^.]+$/,'.jpg'),{type:'image/jpeg'});
         }finally{bitmap.close();}
     }
-    async function upload(files){
+    async function upload(files,category='product',replaceId=''){
         if(projectBusy())throw new Error('请等待当前任务完成后再修改素材');
         const images=Array.from(files).filter(file=>file.type.startsWith('image/'));
         if(!images.length)return;
-        if(state.project.materials.length+images.length>8)throw new Error('最多 8 张参考图，请先移除不需要的素材');
+        const replacing=replaceId&&state.project.materials.some(item=>item.id===replaceId);
+        if(replacing&&images.length!==1)throw new Error('替换参考图时请只选择一张图片');
+        if(state.project.materials.length+images.length-Number(Boolean(replacing))>8)throw new Error('最多 8 张参考图，请先移除不需要的素材');
         for(const file of images){
             message(`正在上传 ${file.name}…`);
             const input=await compressed(file);const form=new FormData();form.append('files',input,input.name);
             const response=await json('/api/ai/upload',{method:'POST',body:form});const item=response.files?.[0];
             if(!item?.url)throw new Error('上传未返回图片地址');
-            const material={id:uid(),url:item.url,name:item.name||file.name,category:'product'};
-            state.project.materials.push(material);
+            const material={id:replacing?replaceId:uid(),url:item.url,name:item.name||file.name,category};
+            if(replacing)state.project.materials[state.project.materials.findIndex(entry=>entry.id===replaceId)]=material;
+            else state.project.materials.push(material);
             renderMaterials();renderSlots();markDirty();
         }
         message('素材已添加，可以按实际用途更改分类。');
@@ -500,7 +537,7 @@
             });
         });
     }
-    async function openLibrary(){
+    async function openLibrary({category='product',replaceId=''}={}){
         const data=await json('/api/asset-library');
         const libraries=data.library?.libraries||[];
         const images=libraries.flatMap(lib=>(lib.categories||[]).flatMap(category=>(category.items||[]).filter(item=>item.kind==='image'&&item.url).map(item=>({...item,folder:`${lib.name} / ${category.name}`}))));
@@ -513,8 +550,10 @@
         };
         render();node.querySelector('[data-search]').addEventListener('input',render);
         node.addEventListener('click',event=>{const target=event.target.closest('[data-asset]');if(!target)return;
-            if(state.project.materials.length>=8){alert('最多 8 张参考图');return;}
-            const item=images[Number(target.dataset.asset)];state.project.materials.push({id:uid(),url:item.url,name:item.name||'素材',category:'product'});
+            const index=state.project.materials.findIndex(item=>item.id===replaceId);
+            if(state.project.materials.length>=8&&index<0){alert('最多 8 张参考图');return;}
+            const item=images[Number(target.dataset.asset)],material={id:index>=0?replaceId:uid(),url:item.url,name:item.name||'素材',category};
+            if(index>=0)state.project.materials[index]=material;else state.project.materials.push(material);
             renderMaterials();renderSlots();markDirty();node.close();
         });
     }

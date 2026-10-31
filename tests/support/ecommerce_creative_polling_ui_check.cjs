@@ -51,8 +51,8 @@ const {chromium}=require('playwright');
         await page.evaluate(()=>{
             const card=document.querySelector('[data-slot=slot_1]');
             window.__stableCreative={card,img:card.querySelector('img'),select:card.querySelector('[data-slot-version]'),second:document.querySelector('[data-slot=slot_2]'),stage:document.querySelector('[data-slot=slot_2] .cd-slot-image'),removedCards:0,removedImages:0};
-            document.querySelector('.cd-main').scrollTop=140;
-            window.__stableCreative.scrollTop=document.querySelector('.cd-main').scrollTop;
+            document.querySelector('#cdDesignPane').scrollTop=140;
+            window.__stableCreative.scrollTop=document.querySelector('#cdDesignPane').scrollTop;
             window.__stableCreative.observer=new MutationObserver(records=>{
                 for(const record of records)for(const node of record.removedNodes){
                     if(node.nodeType!==Node.ELEMENT_NODE)continue;
@@ -67,12 +67,13 @@ const {chromium}=require('playwright');
         await page.waitForFunction(before=>window.EcommerceCreative.state.project.revision>=before+3,initialReads,{timeout:12000});
         const stable=await page.evaluate(()=>{
             const s=window.__stableCreative;
-            return {card:s.card===document.querySelector('[data-slot=slot_1]'),image:s.img===document.querySelector('[data-slot=slot_1] img'),select:s.select===document.querySelector('[data-slot=slot_1] [data-slot-version]'),focus:document.activeElement===s.select,version:s.select.value,details:s.card.querySelector('details').open,scroll:document.querySelector('.cd-main').scrollTop===s.scrollTop,removedCards:s.removedCards,removedImages:s.removedImages,animation:getComputedStyle(s.card).animationName};
+            return {card:s.card===document.querySelector('[data-slot=slot_1]'),image:s.img===document.querySelector('[data-slot=slot_1] img'),select:s.select===document.querySelector('[data-slot=slot_1] [data-slot-version]'),focus:document.activeElement===s.select,version:s.select.value,details:s.card.querySelector('details').open,scroll:document.querySelector('#cdDesignPane').scrollTop===s.scrollTop,removedCards:s.removedCards,removedImages:s.removedImages,animation:getComputedStyle(s.card).animationName};
         });
         assert.deepEqual(stable,{card:true,image:true,select:true,focus:true,version:'0',details:true,scroll:true,removedCards:0,removedImages:0,animation:'none'});
         assert.equal(imageRequests.length,initialImages,'无变化轮询不应再次加载图片');
         completedSecond=true;
         await page.waitForFunction(()=>document.querySelector('[data-slot=slot_2] img'));
+        await page.locator('[data-slot=slot_2] img').evaluate(img=>img.decode());
         const changed=await page.evaluate(()=>{
             const s=window.__stableCreative;
             return {first:s.card===document.querySelector('[data-slot=slot_1]'),firstImage:s.img===document.querySelector('[data-slot=slot_1] img'),second:s.second===document.querySelector('[data-slot=slot_2]'),stage:s.stage===document.querySelector('[data-slot=slot_2] .cd-slot-image'),focused:document.activeElement===s.select,version:s.select.value,details:s.card.querySelector('details').open,badge:document.querySelector('[data-slot=slot_2] .cd-badge').textContent,removedCards:s.removedCards};

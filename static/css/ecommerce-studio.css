@@ -1,76 +1,45 @@
-/* 电商模块材质层：保持原版布局，仅调整颜色、玻璃材质、投影与视觉反馈。 */
+/* 电商材质由现有主题变量派生；不定义第二套页面调色板或改变布局。 */
 html:root {
-    --ec-bg:#ece7df;
-    --ec-panel:#f7f4ef;
-    --ec-panel-raised:#fffdf8;
-    --ec-panel-soft:#eae5dc;
-    --ec-control:#f7f3ec;
-    --ec-control-hover:#eee7dc;
-    --ec-text:#302b26;
-    --ec-text-soft:#585149;
-    --ec-muted:#766f67;
-    --ec-accent:#896544;
-    --ec-accent-contrast:#fffaf3;
-    --ec-accent-soft:#e9ddcd;
-    --ec-border:rgba(94,76,54,.12);
-    --ec-border-strong:rgba(94,76,54,.24);
-    --ec-result-panel-bg:#f6f2eb;
-    --ec-result-raised-bg:#fcfaf5;
-    --ec-result-soft-bg:#eae6dd;
-    --ec-result-frame-bg:#f4f0e8;
-    --ec-result-stage-bg:#eae5db;
-    --ec-glass:rgba(255,253,249,.56);
-    --ec-glass-strong:rgba(255,253,249,.79);
-    --ec-glass-edge:rgba(255,255,255,.86);
-    --ec-inset:rgba(255,255,255,.88);
-    --ec-sheen:rgba(255,255,255,.34);
-    --ec-shadow:0 16px 38px rgba(72,51,31,.075),0 3px 8px rgba(72,51,31,.045),inset 0 1px 0 var(--ec-inset);
-    --ec-shadow-raised:0 28px 52px rgba(72,51,31,.12),0 7px 14px rgba(72,51,31,.055),inset 0 1px 0 var(--ec-inset);
-    --ec-card-shadow:0 8px 18px rgba(72,51,31,.07),0 2px 5px rgba(72,51,31,.04),inset 0 1px 0 var(--ec-inset);
-    --ec-tab-shadow:0 10px 24px rgba(55,43,29,.18),0 3px 8px rgba(55,43,29,.13),0 0 0 1px rgba(94,76,54,.07),inset 0 1px 0 var(--ec-inset);
+    --ec-shadow-ink:var(--ec-text);
+    --ec-glass:color-mix(in srgb,var(--ec-panel) 62%,transparent);
+    --ec-glass-strong:color-mix(in srgb,var(--ec-panel-raised) 82%,transparent);
+    --ec-glass-edge:color-mix(in srgb,var(--ec-panel-raised) 82%,var(--ec-border));
+    --ec-inset:color-mix(in srgb,var(--ec-panel-raised) 88%,transparent);
+    --ec-sheen:color-mix(in srgb,var(--ec-panel-raised) 34%,transparent);
+    --ec-shadow:0 16px 38px color-mix(in srgb,var(--ec-shadow-ink) 7.5%,transparent),0 3px 8px color-mix(in srgb,var(--ec-shadow-ink) 4.5%,transparent),inset 0 1px 0 var(--ec-inset);
+    --ec-shadow-raised:0 28px 52px color-mix(in srgb,var(--ec-shadow-ink) 12%,transparent),0 7px 14px color-mix(in srgb,var(--ec-shadow-ink) 5.5%,transparent),inset 0 1px 0 var(--ec-inset);
+    --ec-card-shadow:0 8px 18px color-mix(in srgb,var(--ec-shadow-ink) 7%,transparent),0 2px 5px color-mix(in srgb,var(--ec-shadow-ink) 4%,transparent),inset 0 1px 0 var(--ec-inset);
+    --ec-tab-shadow:0 10px 24px color-mix(in srgb,var(--ec-shadow-ink) 18%,transparent),0 3px 8px color-mix(in srgb,var(--ec-shadow-ink) 13%,transparent),0 0 0 1px var(--ec-border),inset 0 1px 0 var(--ec-inset);
     --ec-ease:cubic-bezier(.22,1,.36,1);
     --ec-spring:cubic-bezier(.16,1.18,.3,1);
 }
 html:root:is(.studio-theme-dark,.theme-dark) {
-    --ec-bg:#1a1b1c; --ec-panel:#292927; --ec-panel-raised:#32312e;
-    --ec-panel-soft:#242523; --ec-control:#30302d; --ec-control-hover:#3b3833;
-    --ec-text:#f1ece4; --ec-text-soft:#d0c7ba; --ec-muted:#b2aaa0;
-    --ec-accent:#d3b38d; --ec-accent-soft:#40392f; --ec-accent-contrast:#29251e;
-    --ec-border:rgba(245,231,207,.12); --ec-border-strong:rgba(245,231,207,.25);
-    --ec-result-panel-bg:#282925; --ec-result-raised-bg:#302f2a;
-    --ec-result-soft-bg:#252622; --ec-result-frame-bg:#2b2b26; --ec-result-stage-bg:#242520;
-    --ec-glass:rgba(42,42,40,.61); --ec-glass-strong:rgba(49,48,44,.81);
-    --ec-glass-edge:rgba(255,245,225,.14); --ec-inset:rgba(255,255,255,.09); --ec-sheen:rgba(255,245,225,.035);
-    --ec-shadow:0 18px 38px #0004,0 3px 8px #0002,inset 0 1px 0 var(--ec-inset);
-    --ec-shadow-raised:0 30px 60px #0005,0 7px 14px #0003,inset 0 1px 0 var(--ec-inset);
-    --ec-card-shadow:0 9px 20px #0003,0 2px 5px #0002,inset 0 1px 0 var(--ec-inset);
-    --ec-tab-shadow:0 10px 26px #0008,0 3px 8px #0006,0 0 0 1px rgba(255,245,225,.1),inset 0 1px 0 var(--ec-inset);
-}
-html:root:is(.studio-theme-pure-white,.theme-pure-white):not(.studio-theme-dark):not(.theme-dark) {
-    --ec-bg:#f0f1f0; --ec-panel:#fafafa; --ec-panel-raised:#fff; --ec-panel-soft:#eceeed;
-    --ec-control:#f7f8f7; --ec-control-hover:#e9ecea; --ec-accent:#303a34; --ec-accent-soft:#e0e5e1;
-    --ec-glass:rgba(255,255,255,.62); --ec-glass-strong:rgba(255,255,255,.84);
-    --ec-result-panel-bg:#f8f9f8; --ec-result-raised-bg:#fff; --ec-result-soft-bg:#edf0ed;
-    --ec-result-frame-bg:#f8f9f8; --ec-result-stage-bg:#edf0ed;
-    --ec-tab-shadow:0 10px 24px rgba(28,36,31,.17),0 3px 8px rgba(28,36,31,.12),0 0 0 1px rgba(28,36,31,.06),inset 0 1px 0 var(--ec-inset);
+    --ec-shadow-ink:color-mix(in srgb,var(--ec-bg) 15%,black);
+    --ec-glass-edge:var(--ec-border-strong);
+    --ec-inset:color-mix(in srgb,var(--ec-text) 9%,transparent);
+    --ec-sheen:color-mix(in srgb,var(--ec-text) 3.5%,transparent);
+    --ec-shadow:0 18px 38px color-mix(in srgb,var(--ec-shadow-ink) 30%,transparent),0 3px 8px color-mix(in srgb,var(--ec-shadow-ink) 20%,transparent),inset 0 1px 0 var(--ec-inset);
+    --ec-shadow-raised:0 30px 60px color-mix(in srgb,var(--ec-shadow-ink) 40%,transparent),0 7px 14px color-mix(in srgb,var(--ec-shadow-ink) 30%,transparent),inset 0 1px 0 var(--ec-inset);
+    --ec-card-shadow:0 9px 20px color-mix(in srgb,var(--ec-shadow-ink) 30%,transparent),0 2px 5px color-mix(in srgb,var(--ec-shadow-ink) 20%,transparent),inset 0 1px 0 var(--ec-inset);
+    --ec-tab-shadow:0 10px 26px color-mix(in srgb,var(--ec-shadow-ink) 60%,transparent),0 3px 8px color-mix(in srgb,var(--ec-shadow-ink) 45%,transparent),0 0 0 1px var(--ec-border-strong),inset 0 1px 0 var(--ec-inset);
 }
 html:root body.ec-studio.ec-studio {
-    background:radial-gradient(ellipse at 84% 5%,rgba(205,164,111,.19),transparent 43%),
-        radial-gradient(ellipse at 25% 45%,rgba(174,192,186,.19),transparent 40%),
-        radial-gradient(ellipse at 76% 95%,rgba(208,188,163,.15),transparent 45%),var(--ec-bg);
+    background:radial-gradient(ellipse at 84% 5%,color-mix(in srgb,var(--ec-accent) 6%,transparent),transparent 43%),radial-gradient(ellipse at 25% 45%,color-mix(in srgb,var(--ec-panel-soft) 30%,transparent),transparent 40%),var(--ec-bg);
+    color:var(--ec-text);
     -webkit-font-smoothing:antialiased;
 }
-html:root:is(.studio-theme-dark,.theme-dark) body.ec-studio {
-    background:radial-gradient(ellipse at 84% 5%,#84634022,transparent 43%),radial-gradient(ellipse at 25% 45%,#516c6c18,transparent 40%),var(--ec-bg);
-}
-html:root:is(.studio-theme-pure-white,.theme-pure-white):not(.studio-theme-dark):not(.theme-dark) body.ec-studio {
-    background:radial-gradient(ellipse at 80% 5%,#b5c2b918,transparent 50%),var(--ec-bg);
+html:root body.ec-studio #ecommercePage {
+    --ec-tryon-shadow-soft:var(--ec-shadow);
+    --ec-tryon-shadow-card:var(--ec-card-shadow);
+    --ec-batch-shadow-soft:var(--ec-shadow);
+    --ec-batch-shadow-card:var(--ec-card-shadow);
 }
 /* 沿用每个模块原有尺寸、间距、定位和滚动规则。 */
 html:root body.ec-studio #ecommercePage :is(.ec-operation-tabs,.ec-control-panel,.ec-result-panel,.ec-universal-dock,.cd-brief,.cd-main),
-html:root body.ec-studio.ec-studio :is(.ec-dialog,.ec-drawer,.cd-dialog,.ec-generation-style-dialog,.ec-tryon-style-dialog) {
+html:root body.ec-studio.ec-studio :is(.ec-dialog,.ec-drawer,.cd-dialog,.ec-generation-style-dialog,.ec-tryon-style-dialog,.ec-depth-adjust-dialog) {
     background:linear-gradient(145deg,var(--ec-sheen),transparent 48%),var(--ec-glass) !important;
     border-color:var(--ec-glass-edge) !important;
+    color:var(--ec-text);
     box-shadow:var(--ec-shadow) !important;
     -webkit-backdrop-filter:blur(24px) saturate(135%);
     backdrop-filter:blur(24px) saturate(135%);
@@ -86,7 +55,7 @@ html:root body.ec-studio #ecommercePage :is(.ec-model-panel,.ec-operation-contro
 html:root body.ec-studio #ecommercePage.is-universal :is(.ec-model-panel,.ec-operation-controls) {
     background:transparent !important; box-shadow:none !important;
 }
-html:root body.ec-studio #ecommercePage :is(.ec-upload-preview,.ec-universal-reference,.ec-batch-view-card,.ec-tryon-slot-card,.ec-tryon-look-item,.cd-slot,.cd-mode button.active) {
+html:root body.ec-studio #ecommercePage :is(.ec-upload-preview,.ec-universal-reference,.ec-batch-view-card,.ec-tryon-slot-card,.ec-tryon-look-item,.ec-batch-input-card,.ec-batch-group,.cd-slot,.cd-mode button.active) {
     background:linear-gradient(145deg,var(--ec-sheen),transparent 58%),var(--ec-glass-strong) !important;
     border-color:var(--ec-glass-edge) !important;
     box-shadow:var(--ec-card-shadow) !important;
@@ -99,7 +68,7 @@ html:root body.ec-studio #ecommercePage :is(.ec-empty-result,.ec-result-frame,.e
 html:root body.ec-studio #ecommercePage :is(.ec-upload-slot,.ec-reference-type-button,.ec-reference-type-inline-input,.ec-field select,.ec-field textarea,.ec-field-grid select,.ec-reference-fields input,.cd-field input,.cd-field select,.cd-field textarea) {
     background:color-mix(in srgb,var(--ec-control) 76%,transparent) !important;
     border-color:var(--ec-border) !important;
-    box-shadow:inset 0 1px 2px rgba(64,48,30,.025),0 1px 0 var(--ec-inset) !important;
+    box-shadow:inset 0 1px 2px color-mix(in srgb,var(--ec-shadow-ink) 2.5%,transparent),0 1px 0 var(--ec-inset) !important;
 }
 html:root body.ec-studio #ecommercePage .ec-operation-tabs button {
     background:transparent !important; color:var(--ec-muted) !important;
@@ -111,24 +80,18 @@ html:root body.ec-studio #ecommercePage .ec-operation-tabs button:hover {
 }
 html:root body.ec-studio #ecommercePage .ec-operation-tabs button.active {
     background:linear-gradient(145deg,var(--ec-sheen),transparent 65%),var(--ec-glass-strong) !important;
-    color:var(--ec-accent) !important; border-color:var(--ec-glass-edge) !important;
+    color:var(--ec-text) !important; border-color:var(--ec-glass-edge) !important;
     box-shadow:var(--ec-tab-shadow) !important;
 }
-html:root body.ec-studio #ecommercePage :is(.ec-primary-button,.cd-button.primary) {
-    background:linear-gradient(140deg,#51493f,#35312b) !important;
-    color:#fff9ee !important; border-color:rgba(255,255,255,.26) !important;
-    box-shadow:0 8px 18px rgba(54,38,25,.19),0 2px 4px rgba(54,38,25,.08),inset 0 1px 0 rgba(255,255,255,.23) !important;
-}
-html:root:is(.studio-theme-dark,.theme-dark) body.ec-studio #ecommercePage :is(.ec-primary-button,.cd-button.primary) {
-    background:linear-gradient(140deg,#d2b997,#b19775) !important; color:#29251e !important;
-}
-html:root:is(.studio-theme-pure-white,.theme-pure-white):not(.studio-theme-dark):not(.theme-dark) body.ec-studio #ecommercePage :is(.ec-primary-button,.cd-button.primary) {
-    background:linear-gradient(140deg,#424c45,#29322c) !important;
+html:root body.ec-studio.ec-studio :is(.ec-primary-button,.cd-button.primary) {
+    background:linear-gradient(140deg,color-mix(in srgb,var(--ec-accent) 88%,var(--ec-text)),var(--ec-accent)) !important;
+    color:var(--ec-accent-contrast) !important; border-color:var(--ec-accent) !important;
+    box-shadow:0 8px 18px color-mix(in srgb,var(--ec-shadow-ink) 19%,transparent),0 2px 4px color-mix(in srgb,var(--ec-shadow-ink) 8%,transparent),inset 0 1px 0 var(--ec-inset) !important;
 }
 html:root body.ec-studio #ecommercePage :is(.ec-primary-button,.cd-button.primary):disabled { box-shadow:none !important; }
 html:root body.ec-studio #ecommercePage :is(.ec-secondary-button,.ec-generation-style-trigger,.ec-clear-inputs,.cd-button:not(.primary)) {
     background:var(--ec-glass-strong) !important; color:var(--ec-text-soft);
-    border-color:var(--ec-border) !important; box-shadow:0 2px 5px rgba(72,51,31,.035),inset 0 1px 0 var(--ec-inset);
+    border-color:var(--ec-border) !important; box-shadow:0 2px 5px color-mix(in srgb,var(--ec-shadow-ink) 3.5%,transparent),inset 0 1px 0 var(--ec-inset);
 }
 html:root body.ec-studio.ec-studio :is(.ec-generation-style-card,.ec-tryon-style-grid > button,.ec-asset-item) {
     background:linear-gradient(145deg,var(--ec-sheen),transparent 55%),var(--ec-glass-strong);
@@ -138,7 +101,7 @@ html:root body.ec-studio.ec-studio :is(.ec-generation-style-card,.ec-tryon-style
     border-color:var(--ec-accent); box-shadow:var(--ec-card-shadow),inset 0 0 0 1px var(--ec-accent);
 }
 html:root body.ec-studio.ec-studio :is(.ec-dialog,.cd-dialog,.ec-generation-style-dialog,.ec-tryon-style-dialog)::backdrop {
-    background:rgba(27,25,22,.28); backdrop-filter:blur(7px);
+    background:color-mix(in srgb,var(--ec-shadow-ink) 38%,transparent); backdrop-filter:blur(7px);
 }
 /* 反馈补间仅作用于可交互模块；不改拖放、标定与对比滑块的坐标。 */
 .ec-studio :is(.ec-operation-tabs button,.ec-upload-slot,.ec-generation-style-trigger,.ec-batch-view-card,.cd-slot,.cd-button,.ec-generation-style-card,.ec-tryon-style-grid > button) {
@@ -147,7 +110,7 @@ html:root body.ec-studio.ec-studio :is(.ec-dialog,.cd-dialog,.ec-generation-styl
 .ec-studio .cd-dialog[open],.ec-studio .cd-tab-pane:not([hidden]) { animation:ec-motion-panel-in 280ms var(--ec-ease); }
 @media (hover:hover) and (pointer:fine) {
     html:root body.ec-studio #ecommercePage :is(.ec-primary-button,.cd-button.primary):hover:not(:disabled) {
-        box-shadow:0 13px 25px rgba(54,38,25,.24),0 3px 7px rgba(54,38,25,.1),inset 0 1px 0 rgba(255,255,255,.3) !important;
+        box-shadow:0 13px 25px color-mix(in srgb,var(--ec-shadow-ink) 24%,transparent),0 3px 7px color-mix(in srgb,var(--ec-shadow-ink) 10%,transparent),inset 0 1px 0 var(--ec-inset) !important;
     }
     html:root body.ec-studio #ecommercePage :is(.ec-upload-slot,.ec-batch-view-card,.cd-slot):hover {
         border-color:color-mix(in srgb,var(--ec-accent) 38%,var(--ec-glass-edge)) !important;
@@ -167,6 +130,57 @@ html:root body.ec-studio #ecommercePage :is(.ec-reference-type-button,.ec-refere
     box-shadow:0 0 0 3px color-mix(in srgb,var(--ec-accent) 15%,transparent),inset 0 1px 0 var(--ec-inset) !important;
 }
 html:root body.ec-studio #ecommercePage :is(.ec-batch-view-card,.ec-batch-input-card).has-upload-error { border-color:var(--ec-danger) !important; }
+html:root body.ec-studio #ecommercePage :is(.ec-batch-view-card,.ec-batch-input-card).has-upload-error small { color:var(--ec-danger); }
+/* 旧版局部控件的固定色也收口到同一主题，不处理商品图和参考图本身。 */
+html:root body.ec-studio #ecGenerationStyleTitle { color:var(--ec-text) !important; }
+html:root body.ec-studio :is(.ec-generation-style-trigger > span:first-child,.ec-generation-style-dialog header small,.ec-generation-style-card p,.ec-style-number) { color:var(--ec-muted); }
+html:root body.ec-studio .ec-style-selected { color:var(--ec-text); }
+html:root body.ec-studio .ec-generation-style-dialog header button { background:var(--ec-control); color:var(--ec-text); }
+html:root body.ec-studio .ec-style-art { background:var(--ec-panel-soft); }
+html:root body.ec-studio .ec-style-art i { background:var(--ec-muted); }
+html:root body.ec-studio .ec-style-art i:nth-child(2) { background:var(--ec-accent); }
+html:root body.ec-studio .ec-style-art-lookbook { background:var(--ec-text); }
+html:root body.ec-studio .ec-style-art-lookbook i { background:var(--ec-panel-soft); }
+html:root body.ec-studio .ec-style-art-lookbook i:nth-child(2) { background:var(--ec-panel-raised); }
+html:root body.ec-studio #ecommercePage .ec-empty-symbol span:last-child { background:var(--ec-glass-strong) !important; border-color:var(--ec-border); }
+html:root body.ec-studio #ecommercePage :is(.ec-batch-card-shadow,.ec-tryon-card-shadow,.ec-tryon-generation-card) { box-shadow:var(--ec-card-shadow); }
+html:root body.ec-studio #ecommercePage :is(.ec-batch-group,.ec-tryon-generation-card).is-selected {
+    border-color:var(--ec-accent) !important;
+    box-shadow:var(--ec-card-shadow),0 0 0 1px var(--ec-accent) !important;
+}
+html:root body.ec-studio :is(.ec-backdrop,.ec-depth-adjust-overlay) { background:color-mix(in srgb,var(--ec-shadow-ink) 46%,transparent); }
+html:root body.ec-studio .ec-toast { background:var(--ec-glass-strong); color:var(--ec-text); box-shadow:var(--ec-shadow-raised); }
+html:root body.ec-studio .ec-inline-error { background:color-mix(in srgb,var(--ec-danger-soft) 72%,transparent); border-color:color-mix(in srgb,var(--ec-danger) 28%,transparent); }
+html:root body.ec-studio :is(.ec-batch-preview,.ec-batch-preview-stage,.ec-depth-adjust-previews figure,.ec-pose-calibration-review) {
+    background:var(--ec-result-stage-bg) !important; color:var(--ec-text);
+}
+html:root body.ec-studio .ec-batch-preview-shell > header { background:var(--ec-panel-raised); border-color:var(--ec-border); }
+html:root body.ec-studio .ec-batch-preview-shell > header strong { color:var(--ec-muted); }
+html:root body.ec-studio :is(.ec-compare-label,.ec-compare-tools,.ec-batch-work-nav,.ec-batch-preview-label,.ec-batch-preview-tools,.ec-batch-preview-compare-handle,.ec-pose-calibration-label,.ec-depth-adjust-previews figcaption) {
+    background:var(--ec-glass-strong); color:var(--ec-text); border-color:var(--ec-border-strong);
+    box-shadow:var(--ec-card-shadow);
+}
+html:root body.ec-studio :is(.ec-compare-tools,.ec-batch-preview-tools) button,
+html:root body.ec-studio .ec-batch-preview-shell > header button { background:var(--ec-control); color:var(--ec-text); }
+html:root body.ec-studio :is(.ec-compare-tools,.ec-batch-preview-tools) button:hover { background:var(--ec-control-hover); }
+html:root body.ec-studio .ec-batch-preview-tools button:disabled { color:var(--ec-muted); }
+html:root body.ec-studio :is(.ec-compare-handle,.ec-compare-handle::before) { background:var(--ec-panel-raised) !important; border-color:var(--ec-border-strong) !important; box-shadow:var(--ec-card-shadow); }
+html:root body.ec-studio .ec-compare-handle span { color:var(--ec-text); }
+html:root body.ec-studio .ec-batch-preview-compare-handle::before { background:var(--ec-text); box-shadow:0 0 0 1px var(--ec-border); }
+html:root body.ec-studio .ec-pose-calibration-box {
+    border-color:color-mix(in srgb,var(--ec-text) 60%,var(--ec-accent));
+    background:color-mix(in srgb,var(--ec-accent) 14%,transparent);
+    box-shadow:0 0 0 1px var(--ec-glass-edge);
+}
+html:root body.ec-studio .ec-pose-calibration-box.selected { border-color:var(--ec-text); background:color-mix(in srgb,var(--ec-accent) 22%,transparent); }
+html:root body.ec-studio .ec-pose-calibration-box .badge { background:var(--ec-accent); color:var(--ec-accent-contrast); }
+html:root body.ec-studio .ec-pose-calibration-box.selected .badge { background:var(--ec-text); color:var(--ec-panel-raised); }
+html:root body.ec-studio .ec-pose-calibration-box .badge input { outline-color:var(--ec-accent); }
+html:root body.ec-studio .ec-pose-calibration-box .handle { border-color:var(--ec-text); background:var(--ec-panel-raised); }
+html:root body.ec-studio .ec-pose-calibration-handle { background:var(--ec-text); box-shadow:0 0 0 1px var(--ec-border); }
+html:root body.ec-studio .ec-pose-calibration-handle::before { border-color:var(--ec-border-strong); color:var(--ec-accent-contrast); }
+html:root body.ec-studio .ec-pose-calibration-review-empty { color:var(--ec-muted); }
+html:root body.ec-studio .ec-depth-adjust-dialog > footer button.primary { color:var(--ec-accent-contrast); }
 @media (prefers-reduced-motion:reduce) {
     .ec-studio *,.ec-studio *::before,.ec-studio *::after { transition:none !important; animation:none !important; scroll-behavior:auto !important; }
     .ec-studio :is(.ec-generation-style-card,.ec-tryon-style-grid > button):hover { transform:none; }

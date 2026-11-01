@@ -125,7 +125,6 @@ dialog::backdrop{background:#000a}
 #inputs{grid-template-columns:repeat(5,minmax(0,1fr));gap:15px}
 #workspace[data-mode=grid] .input-field{border:0;background:transparent;padding:0;opacity:1}
 #workspace[data-mode=grid] .field-title h3{font-size:14px}
-#workspace[data-mode=grid] .field-title input{width:13px;height:13px}
 .grid-optional{font-size:11px;color:var(--muted);margin-left:auto}
 #workspace[data-mode=grid] .field-subtitle{display:none}
 #workspace[data-mode=grid] .input-field>.upload-grid{min-height:157px;border:1px dashed var(--line);border-radius:12px;padding:8px;margin-top:8px;background:var(--tile);align-content:flex-start}
@@ -146,7 +145,6 @@ dialog::backdrop{background:#000a}
 #workspace[data-mode=ports] .input-field{height:40px;padding:0 12px;border-radius:8px;background:var(--tile);opacity:1}
 #workspace[data-mode=ports] .field-header{height:100%;flex-wrap:nowrap}
 #workspace[data-mode=ports] .field-title h3{font-size:12px}
-#workspace[data-mode=ports] .field-title input{border-radius:50%;width:13px;height:13px}
 #workspace[data-mode=ports] .input-field .port{top:11px}
 #workspace[data-mode=ports] .field-subtitle,#workspace[data-mode=ports] .input-caption,#workspace[data-mode=ports] .grid-optional{display:none}
 #workspace[data-mode=ports] #inputs .field-action{display:none}
@@ -201,3 +199,22 @@ button{min-height:36px}
 input[type=checkbox],input[type=radio]{min-height:18px}
 .remove-asset{min-height:25px;width:25px;height:25px}
 }
+
+/* 分类启用开关保留原生表单、键盘与 checked 状态。 */
+#inputs .field-title{gap:9px;min-height:26px}
+#inputs .input-toggle{
+    appearance:none;-webkit-appearance:none;position:relative;flex:0 0 30px;
+    width:30px;height:18px;min-height:18px;padding:0;margin:0;
+    border:1px solid #746b60;border-radius:999px;background:#48423c;
+    cursor:pointer;transition:background .16s ease,border-color .16s ease;
+}
+#inputs .input-toggle::after{
+    content:'';position:absolute;left:1px;top:1px;width:14px;height:14px;
+    border-radius:50%;background:#c4bcb2;box-shadow:0 1px 3px #0003;
+    transition:transform .16s ease,background .16s ease;
+}
+#inputs .input-toggle:checked{background:#9b7953;border-color:#b99569}
+#inputs .input-toggle:checked::after{transform:translateX(12px);background:#fff5e6}
+#inputs .input-toggle:hover{border-color:var(--accent)}
+#inputs .input-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){#inputs .input-toggle,#inputs .input-toggle::after{transition:none}}

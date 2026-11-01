@@ -1,10 +1,10 @@
 # 最新源码 GitHub 同步与子项目索引
 
-- 当前状态：2026-10-25全部源码已成功推送GitHub，main与feat/fixed-text-focus-editor均同步；远端提交及根tree SHA核验通过。
+- 当前状态：2026-11-01全部源码已成功推送GitHub，main与feat/ecommerce-tutorial-redesign均同步；远端提交及根tree SHA核验通过，仓库当前为Private。
 - 下一步：后续继续在功能分支开发；GitHub默认分支已提供当前完整源码。
 - TODO：无；本记录收尾提交同步至相同两条远程分支，并核对最终提交及根tree SHA。
-- 最近验证：源码提交25bcd05c两条远程SHA一致，GitHub API根tree SHA与本地一致；当前已跟踪2,125个文件，新增历史68个blob的常见密钥特征扫描无命中，无超过50MiB的新blob；git diff --check通过。
-- branch/commit：`feat/fixed-text-focus-editor`；源码提交 `25bcd05c`；收尾文档提交见Git日志。
+- 最近验证：源码提交defeba4d两条远程SHA一致，GitHub API根tree SHA与本地一致；当前已跟踪2,242个文件，扫描当前快照及新增历史共2,332个唯一blob（新增历史559个），常见密钥特征命中均为测试凭据，无超过50MiB的新blob；git diff --check通过。
+- branch/commit：`feat/ecommerce-tutorial-redesign`；源码提交 `defeba4d`；收尾文档提交见Git日志。
 - 阻塞：无。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
@@ -56,3 +56,16 @@ README 增加源码入口，补交工作区原有的 Lookbook 教程构建脚本
 预检覆盖本次新增历史的68个blob（4,489,823字节），常见私钥、GitHub、OpenAI、Google和AWS密钥特征无命中，无超过50MiB的新blob。当前2,125个已跟踪文件随完整提交历史同步，依赖、构建产物、模型、用户数据和本地凭据继续遵循忽略规则。
 
 已执行 `git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/feat/fixed-text-focus-editor`，两条分支均成功快进至 `25bcd05c86f59d77db7b2d0a36277ea9513b20b4`。`git ls-remote`核对远端提交一致；GitHub Git Commits API返回的根tree SHA `1d01a36edfb1c31d7075838bbe648ed81f9335e4` 与本地一致，确认完整源码快照一致。本次仅同步源码与进度文档，未修改业务代码、构建或发布软件更新，未重跑功能测试。此收尾文档提交继续同步到相同两条分支，并核对最终提交及根tree SHA。
+
+
+## 2026-11-01 全部源码同步
+
+用户要求“发布全部源代码到github”。沿用现有仓库 `luojiang419/SHIYIN-AI-source`；GitHub CLI确认仓库当前为Private，保持其现有属性（前文公开属性仅为历史记录）。同步前工作区干净，远程main是当前分支祖先，本次待同步38个提交；不推送其他历史分支，不改写远程历史。
+
+当前2,242个已跟踪文件及完整提交历史一起同步，涵盖主应用、独立子项目、最新电商工作台、教程工具、配置、测试和项目文档。按既有忽略规则保留本地凭据、用户数据、依赖、模型和构建缓存；没有子模块指针需要另外发布。
+
+预检扫描当前快照及新增历史共2,332个唯一blob，含559个新增历史blob。常见私钥、GitHub及provider密钥特征无命中；通用凭据字面量9处命中经上下文复核均为隔离测试账号、mock API或本地冒烟测试配置，不包含实际服务凭据。没有敏感凭据路径或超过50MiB的新blob，`git diff --check origin/main..HEAD`通过。审计保存于 `本地资料/产出/验证输出/github-source-sync-20261101/audit.json`。
+
+`git push --atomic origin HEAD:refs/heads/main HEAD:refs/heads/feat/ecommerce-tutorial-redesign`成功，main从479eacd2快进至 `defeba4ddfb61e6cb957800a7030406acec7fedb`，并创建同SHA功能分支。`git ls-remote`确认两条分支提交一致；GitHub Git Commits API根tree SHA `684c20f8117c84b7ab8a8a0c788e59bc61b7c33d`与本地完全一致，源码核验报告为同目录的 `source-verification.json`。当日同步标记已更新为2026-11-01。
+
+本次仅发布源码和同步记录，未修改应用代码、重跑功能测试或构建安装包；无需更新本地安装目录。此收尾记录提交继续推送相同两条分支，并核对最终提交与根tree SHA。

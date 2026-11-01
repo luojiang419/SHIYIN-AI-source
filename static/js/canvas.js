@@ -11197,6 +11197,7 @@ function bindClassicSpecialNode(el, node){
         generateImageEdit:generateClassicSpecialEdit,
         createEditPendingOutputNode:createClassicSpecialPendingOutputNode,
         generatePoseReplicate:generateClassicPoseReplicate,
+        onInputLayout:target => {markClassicConnectionsDirtyForNodes([target.id]);scheduleLinksRender();},
         imageModels:providerId => allImageModels(providerId),
         createOutputNode:createClassicPoseOutputNode,
         createEditOutputNode:createClassicSpecialOutputNode,
@@ -12360,10 +12361,11 @@ function renderNode(node){
     })() : '';
     const multiViewModeHtml = node.type === 'multiView' ? `<div class="multi-view-mode-switch" role="group" aria-label="三视图模式"><button type="button" data-multi-view-mode="person" class="${classicMultiViewMode(node) === 'person' ? 'active' : ''}" aria-pressed="${classicMultiViewMode(node) === 'person'}">人物三视图</button><button type="button" data-multi-view-mode="building" class="${classicMultiViewMode(node) === 'building' ? 'active' : ''}" aria-pressed="${classicMultiViewMode(node) === 'building'}">建筑三视图</button></div>` : '';
     const multiViewInputModeHtml = node.type === 'multiView' ? `<div class="multi-view-mode-switch multi-view-input-mode-switch" role="group" aria-label="参考图输入模式"><button type="button" data-multi-view-input-mode="compact" class="${window.CanvasMultiViewInputs?.compact(node) ? 'active' : ''}" aria-pressed="${Boolean(window.CanvasMultiViewInputs?.compact(node))}">简洁模式</button><button type="button" data-multi-view-input-mode="ports" class="${!window.CanvasMultiViewInputs?.compact(node) ? 'active' : ''}" aria-pressed="${!window.CanvasMultiViewInputs?.compact(node)}">端口模式</button></div>` : '';
+    const poseInputModeHtml = node.type === 'poseReplicate' ? (window.CanvasSpecialNodes?.poseReplicateInputModeHtml?.(node) || '') : '';
     const storyboardMergeSequenceHtml = node.type === 'storyboardMerge'
         ? `<button type="button" class="storyboard-merge-sequence-toggle ${node.addSequence ? 'active' : ''}" data-storyboard-merge-sequence-toggle="${escapeAttr(node.id)}" role="switch" aria-checked="${Boolean(node.addSequence)}" title="${node.addSequence ? '关闭图片序号' : '开启图片序号'}"><i data-lucide="list-ordered"></i><span>添加序号</span></button>`
         : '';
-    el.innerHTML = `<div class="node-head"><div class="node-title-wrap"><span class="node-title">${displayTitle}</span>${groupCountHtml}</div><div class="node-head-actions" style="display:flex;align-items:center;gap:8px">${multiViewModeHtml}${multiViewInputModeHtml}${statusHtml}${storyboardMergeSequenceHtml}<button onclick="deleteNodeFromButton('${node.id}', event)" class="text-gray-300 hover:text-red-500"><i data-lucide="x" class="w-4 h-4"></i></button></div></div>`;
+    el.innerHTML = `<div class="node-head"><div class="node-title-wrap"><span class="node-title">${displayTitle}</span>${groupCountHtml}</div><div class="node-head-actions" style="display:flex;align-items:center;gap:8px">${multiViewModeHtml}${multiViewInputModeHtml}${poseInputModeHtml}${statusHtml}${storyboardMergeSequenceHtml}<button onclick="deleteNodeFromButton('${node.id}', event)" class="text-gray-300 hover:text-red-500"><i data-lucide="x" class="w-4 h-4"></i></button></div></div>`;
     if(node.type === 'poseReplicate'){
         const settings = document.createElement('button');
         settings.type = 'button'; settings.title = '组合提示词设置';

@@ -1,3 +1,32 @@
+/* 与三视图相同的标题右侧输入模式分段切换。 */
+.node-input-mode-switch {
+    display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto;
+    padding: 2px; border: 1px solid var(--line, #ddd); border-radius: 6px;
+    background: var(--soft, #f7f7f7);
+}
+.node-input-mode-switch button {
+    height: 24px; padding: 0 8px; border: 0; border-radius: 4px;
+    background: transparent; color: var(--faint, #777); font: inherit;
+    font-size: 9px; font-weight: 800; white-space: nowrap; cursor: pointer;
+}
+.node-input-mode-switch button.active {
+    background: color-mix(in srgb, var(--text, #222) 16%, var(--soft, #f7f7f7));
+    color: var(--text, #222); box-shadow: 0 2px 6px #0002;
+}
+.node-input-mode-switch button:focus-visible { outline: 2px solid var(--muted, #777); outline-offset: 1px; }
+.pose-replicate-special[data-input-mode="compact"] > .pose-replicate-input-list,
+.pose-replicate-special[data-input-mode="ports"] > .pose-replicate-inputs { display: none; }
+[data-pose-input-mode="compact"] > .pose-role-port,
+[data-pose-input-mode="compact"] > .node-port.port-in[data-input-role] { opacity: 0; pointer-events: none; }
+.pose-replicate-special[data-input-mode="compact"] .pose-replicate-column-title {
+    text-align: left; font-size: 11px; color: var(--text, #222);
+}
+.pose-replicate-special[data-input-mode="compact"] .pose-replicate-inputs { padding: 2px; gap: 8px; }
+.pose-replicate-special[data-input-mode="compact"] .pose-replicate-inputs .pose-replicate-input-card {
+    height: 140px; min-height: 140px; border-radius: 10px;
+}
+.pose-replicate-special[data-input-mode="compact"] .pose-replicate-inputs .pose-replicate-input-card img { height: 140px; }
+.pose-replicate-special[data-input-mode="ports"] .pose-replicate-input-row { min-height: 30px; }
 .pose-replicate-input-list {
     display: flex;
     flex-direction: column;

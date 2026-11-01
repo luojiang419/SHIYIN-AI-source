@@ -1,9 +1,12 @@
 'use strict';
+// 早期演示进程未提供正式节点资源时，旧入口转到本轮完整服务。
+if(!window.CanvasSpecialNodes && ['3034','3035'].includes(location.port)) location.replace('http://127.0.0.1:3037/');
 const $ = selector => document.querySelector(selector);
 const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let state, assets = {}, roles = [], plan = {valid:false,tasks:[],errors:[]}, runs = [], selectedKey = null;
 let liveReady = false, pending = false, sourceRole = null, dragging = false, saveTimer, toastTimer, planRevision = 0;
 let saveQueue = Promise.resolve();
+let editingRole = null;
 const single = role => ['pose', 'background'].includes(role);
 const group = role => state.groups[role];
 const active = role => group(role).connected ? group(role).selected.map(id => assets[id]).filter(Boolean) : [];
@@ -43,17 +46,23 @@ function tile(role, asset, scope) {
 function upload(role) { return `<button class="add-tile" data-upload="${role}" type="button" aria-label="上传${esc(roles.find(r=>r[0]===role)[1])}"><span class="plus" aria-hidden="true">+</span><span>${single(role)?'上传 / 替换':'上传图片'}</span></button>`; }
 function renderInputs() {
   $('#workspace').dataset.mode=state.mode;
-  document.querySelectorAll('[data-mode]').forEach(button=>{if(button.tagName==='BUTTON')button.setAttribute('aria-pressed',String(button.dataset.mode===state.mode));});
+  document.querySelectorAll('button[data-mode]').forEach(button=>{const active=button.dataset.mode===state.mode;button.setAttribute('aria-pressed',String(active));button.classList.toggle('active',active);});
   $('#mode-description').textContent=state.mode==='grid'?'按分类上传或拖入图片':'从左侧图片组连接到同名端口';
-  $('#sources').innerHTML=roles.map(([role,label])=>`<section class="source-node" data-drop="${role}"><div class="source-heading"><h3>${esc(label)}组</h3><span class="hint">${group(role).items.length} 张</span></div><button class="port output ${sourceRole===role?'armed':''}" data-source-port="${role}" type="button" aria-label="${esc(label)}输出端口"></button><div class="upload-grid">${group(role).items.map(id=>assets[id]?tile(role,assets[id],'source'):'').join('')}${upload(role)}</div></section>`).join('');
+  $('#sources').innerHTML=roles.map(([role,label])=>`<section class="source-node" data-drop="${role}"><div class="source-heading"><h3>${esc(label)}组</h3><button class="field-action" type="button" data-edit-role="${role}">${group(role).items.length} 张 · 编辑</button></div><button class="port output ${sourceRole===role?'armed':''}" data-source-port="${role}" type="button" aria-label="${esc(label)}输出端口"></button></section>`).join('');
   $('#inputs').innerHTML=roles.map(([role,label],i)=>{
     const g=group(role), chosen=active(role);
     const description=role==='target'?'每张目标应用全部搭配':single(role)?'可选单张 · 所有任务共用，不增加任务数':role==='shared'?'选中素材全部共用，不参与组合':'每项取一件 · 与其他服装类别全组合';
-    return `<section class="input-field ${g.connected?'':'off'}" data-drop="${role}"><button class="port input ${g.connected?'connected':''}" data-input-port="${role}" type="button" aria-label="${esc(label)}输入端口"></button><div class="field-header"><label class="field-title"><input type="checkbox" data-enable="${role}" ${g.connected?'checked':''}><h3>${String.fromCharCode(65+i)} · ${esc(label)}</h3></label><button class="field-action" data-clear="${role}" type="button">${single(role)?'不使用':'停用全部'}</button></div><div class="field-subtitle">${description}</div><div class="port-preview">${chosen.slice(0,6).map(a=>`<img src="${esc(a.url)}" alt="${esc(a.name)}">`).join('')}<span>${g.connected?`${chosen.length} 张已连接`:'未连接'}${!chosen.length&&role==='background'?' · 保留原背景':''}</span></div><div class="upload-grid">${g.items.map(id=>assets[id]?tile(role,assets[id],'input'):'').join('')}${upload(role)}</div></section>`;
+    return `<section class="input-field ${g.connected?'':'off'}" data-drop="${role}"><button class="port input ${g.connected?'connected':''}" data-input-port="${role}" type="button" aria-label="${esc(label)}输入端口"></button><div class="field-header"><label class="field-title"><input type="checkbox" data-enable="${role}" ${g.connected?'checked':''}><h3>${esc(label)}</h3></label><span class="grid-optional">${role==='target'?'必需':'可选'}</span><button class="field-action" data-clear="${role}" type="button">${single(role)?'不使用':'停用全部'}</button><button class="input-status" data-edit-role="${role}" type="button">${chosen.length?`${chosen.length} 张已连接`:role==='target'?'等待输入':'可选输入'}</button></div><div class="field-subtitle">${description}</div><div class="upload-grid">${g.items.map(id=>assets[id]?tile(role,assets[id],'input'):'').join('')}${upload(role)}</div><div class="input-caption"><span>${esc(label)}</span><span>${chosen.length?`已选 ${chosen.length} 张`:'未添加'}</span></div></section>`;
   }).join('');
   $('#policies').innerHTML=['✓ 保留人物身份',active('pose').length?'动作：使用统一参考':'动作：保留原姿态',active('background').length?'背景：使用统一参考':'背景：保留原背景'].map(x=>`<span>${x}</span>`).join('');
   requestAnimationFrame(drawWires);
+  if(editingRole)renderInputEditor();
 }
+function renderInputEditor() {
+  $('#input-editor-title').textContent=roles.find(r=>r[0]===editingRole)[1]+'素材';
+  $('#input-editor-items').innerHTML=group(editingRole).items.map(id=>assets[id]?tile(editingRole,assets[id],'editor'):'').join('')+upload(editingRole);
+}
+function openInputEditor(role) { editingRole=role;renderInputEditor();$('#input-editor').showModal(); }
 function renderPlan() {
   $('#task-count').textContent=plan.taskCount || 0;
   $('#formula').textContent=(plan.dimensions || []).map(d=>`${d.count} ${d.label}`).join(' × ')+(plan.pose?' · 共用1个动作':'')+(plan.background?' · 共用1张背景':'');
@@ -143,6 +152,8 @@ document.addEventListener('click',event=>{
   const button=event.target.closest('button');if(!button)return;
   if(button.dataset.mode){state.mode=button.dataset.mode;sourceRole=null;changed();}
   if(button.dataset.upload)chooseUpload(button.dataset.upload);
+  if(button.dataset.editRole)openInputEditor(button.dataset.editRole);
+  if(button.dataset.nodeView){state.previewNode=button.dataset.nodeView;renderNodeView();scheduleSave();}
   if(button.dataset.remove){const g=group(button.dataset.remove);g.items=g.items.filter(id=>id!==button.dataset.id);g.selected=g.selected.filter(id=>id!==button.dataset.id);if(!g.selected.length)g.connected=false;changed();}
   if(button.dataset.clear){const g=group(button.dataset.clear);g.selected=[];g.connected=false;changed();}
   if(button.dataset.detail)showTask(button.dataset.detail);
@@ -163,6 +174,8 @@ $('#generate-selected').addEventListener('click',()=>execute('live',false));
 $('#generate-all').addEventListener('click',()=>execute('live',true));
 $('#close-detail').addEventListener('click',()=>$('#task-detail').close());
 $('#close-image').addEventListener('click',()=>$('#image-view').close());
+$('#close-input-editor').addEventListener('click',()=>$('#input-editor').close());
+$('#input-editor').addEventListener('close',()=>{editingRole=null;});
 $('#sample-reset').addEventListener('click',()=>{
   for(const [role]of roles){const items=Object.values(assets).filter(a=>a.role===role&&a.source.startsWith('sample')).map(a=>a.id);const enabled=['target','pose','top','bottom'].includes(role)&&!!items.length;state.groups[role]={items,selected:enabled?items.slice(0,1):[],connected:enabled};}
   changed();toast('已恢复示例选择；历史运行结果仍保留');
@@ -188,7 +201,28 @@ async function boot() {
     if(data.previousResult)$('#previous-image').innerHTML=`<button class="image-button" data-view-image="${esc(data.previousResult)}" type="button"><img src="${esc(data.previousResult)}" alt="此前真实API生成的动作与服装组合样张"></button>`;else $('#previous').hidden=true;
     const unresolved=localStorage.getItem('outfit-demo-pending');
     if(unresolved&&!runs.some(r=>r.id===unresolved)){try{runs.unshift(await api('/api/runs/'+unresolved));localStorage.removeItem('outfit-demo-pending');}catch{toast('上次提交结果未确认；没有自动补发，请先检查运行记录');}}
-    renderInputs();await refreshPlan();renderRuns();setInterval(poll,2500);
+    renderInputs();renderNodeView();await refreshPlan();renderRuns();setInterval(poll,2500);
   }catch(e){$('#connection-status').textContent='演示加载失败：'+e.message;}
+}
+function renderNodeView() {
+  const replicate=state.previewNode==='replicate';
+  $('#workspace').hidden=replicate;$('#replicate-workspace').hidden=!replicate;
+  $('.plan-section').hidden=replicate;$('.results-section').hidden=replicate;
+  document.querySelectorAll('[data-node-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.nodeView===(replicate?'replicate':'batch'))));
+  if(replicate)renderReplicate();else requestAnimationFrame(drawWires);
+}
+function renderReplicate() {
+  const api=window.CanvasSpecialNodes;if(!api)return;
+  state.replicateNode ??= {id:'replicate-preview',type:'poseReplicate',poseReplicateSchemaVersion:2,poseReplicateMode:'depth',poseReplicateProvider:'shiying',poseReplicateModel:state.settings.model,poseReplicateInputMode:'compact'};
+  const node=state.replicateNode;
+  $('#replicate-mode-switch').innerHTML=api.poseReplicateInputModeHtml(node);
+  $('#replicate-body').innerHTML=api.poseReplicateBodyHtml(node,{providers:[{id:'shiying',name:'shiying',models:[$('#model').value]}]});
+  $('#replicate-node').querySelectorAll('.preview-pose-port').forEach(port=>port.remove());
+  for(const role of ['pose-reference','target-image','model-subject','scene','fabric-detail']){
+    const port=document.createElement('span');port.className='port in pose-role-port preview-pose-port';port.dataset.inputRole=role;port.setAttribute('aria-hidden','true');$('#replicate-node').append(port);
+  }
+  api.bindPoseReplicate($('#replicate-node'),node,{previewOnly:true,toast,onChange:(_node,meta)=>{scheduleSave();if(meta?.render)renderReplicate();}});
+  window.lucide?.createIcons?.();
+  const run=$('#replicate-body [data-special-action="run-pose-replicate"]');if(run){run.disabled=true;run.querySelector('span').textContent='在安装版画布中生成';}
 }
 boot();

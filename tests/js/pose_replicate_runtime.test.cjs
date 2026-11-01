@@ -40,7 +40,7 @@ async function run(){
     // 抠像输出可连接复刻参考端口，并在重新保存后读取最新透明 PNG。
     const cutout = {id:'cutout',type:'autoCutout',outputUrl:'cutout-v1.png'};
     const replica = {id:'replica',type:'poseReplicate'};
-    const wiring = {nodes:[cutout,replica],connections:[],CANVAS_GENERATOR_TYPES:['generator'],
+    const wiring = {nodes:[cutout,replica],connections:[],CANVAS_GENERATOR_TYPES:['generator'],CanvasBatchOutfit:{isNode:()=>false},isCanvasPlatformGroup:()=>false,
         CANVAS_MEDIA_OUTPUT_TYPES:[],window:{CanvasSpecialNodes:{outputItem:node=>({url:node.outputUrl})}}};
     vm.createContext(wiring);
     vm.runInContext(['wouldCreateGeneratorCycle','canConnect','mediaRefsFromNode','classicSpecialInputImage','classicSpecialInputImages'].map(fn).join('\n'),wiring);

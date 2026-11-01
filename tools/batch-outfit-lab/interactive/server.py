@@ -12,6 +12,8 @@ import shutil
 import threading
 import time
 import uuid
+from email import policy
+from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
@@ -290,6 +292,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
         lab = self.server.lab
+        shared_files = {'/pose-layout.css': ROOT / 'static/css/pose-replicate-node.css',
+                        '/special-node.css': ROOT / 'static/css/canvas-special-nodes.css',
+                        '/icons.js': ROOT / 'static/vendor/js/lucide.js',
+                        '/replicate-node.js': ROOT / 'static/js/canvas-special-nodes.js'}
+        if path in shared_files:
+            file = shared_files[path]
+            return self.send(file.read_bytes(), mime='text/css' if file.suffix == '.css' else 'application/javascript')
+        if path == '/api/app-settings':
+            # 布局预览不提取深度、不安装模型；仅提供显示设置。
+            return self.send({'depth_map_mode': 'person', 'depth_model_preference': 'auto'})
+        if path == '/api/person-depth/component/status':
+            return self.send({'ready': False, 'state': 'unavailable', 'install_available': False,
+                              'message': '布局预览不启动深度组件'})
         if path in {'/', '/index.html', '/app.js', '/style.css'}:
             file = LAB / ('index.html' if path == '/' else path.lstrip('/'))
             return self.send(file.read_bytes(), mime=mimetypes.guess_type(str(file))[0] or 'text/plain')
@@ -321,9 +336,17 @@ class Handler(BaseHTTPRequestHandler):
         lab = self.server.lab
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= (20 * 1024 * 1024 if path == '/api/assets' else 2 * 1024 * 1024):
+            if not 0 < size <= (20 * 1024 * 1024 if path in {'/api/assets', '/api/ai/upload'} else 2 * 1024 * 1024):
                 raise ValueError('请求为空或文件过大；图片最大20MB')
             content = self.rfile.read(size)
+            if path == '/api/ai/upload':
+                message = BytesParser(policy=policy.default).parsebytes(
+                    ('Content-Type: ' + self.headers.get('Content-Type', '') + '\r\n\r\n').encode() + content)
+                files = [lab.asset('shared', part.get_filename() or '图片', part.get_payload(decode=True))
+                         for part in message.iter_parts() if part.get_filename()]
+                if not files:
+                    raise ValueError('请选择图片')
+                return self.send({'files': files})
             if path == '/api/assets':
                 query = parse_qs(parsed.query)
                 role = query.get('role', [''])[0]
@@ -349,8 +372,8 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--port', type=int, default=3035)
-    parser.add_argument('--data-dir', type=Path, default=ROOT / '本地资料/产出/验证输出/batch-outfit-interactive-confirmation-data')
+    parser.add_argument('--port', type=int, default=3037)
+    parser.add_argument('--data-dir', type=Path, default=ROOT / '本地资料/产出/验证输出/batch-outfit-unified-confirmation-data')
     parser.add_argument('--upstream', default='http://127.0.0.1:3000')
     parser.add_argument('--sample-dir', type=Path)
     args = parser.parse_args()

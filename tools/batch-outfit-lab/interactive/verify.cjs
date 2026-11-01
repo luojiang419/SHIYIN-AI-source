@@ -45,6 +45,13 @@ function check(value,name){if(!value)throw Error(name);checks.push(name);console
   await page.locator('#close-detail').click();
   await page.locator('button[data-mode="ports"]').click();
   check(await page.locator('[data-source-port]:visible').count()===9,'端口模式显示真实素材节点');
+  check(await page.locator('#inputs .upload-grid:visible').count()===0,'端口模式只显示紧凑状态行');
+  check(await page.locator('#inputs .input-field').evaluateAll(rows=>rows.every(row=>row.getBoundingClientRect().height<=48)),'端口行高度保持紧凑');
+  const head=await page.locator('.node-heading').boundingBox(),toggle=await page.locator('.batch-node .node-input-mode-switch').boundingBox();
+  check(toggle.x>head.x+head.width/2,'模式切换统一位于节点标题右上角');
+  await page.locator('#sources [data-edit-role="top"]').click();
+  check(await page.locator('#input-editor .asset-tile').count()===2,'端口模式可打开素材组编辑');
+  await page.locator('#close-input-editor').click();
   await page.locator('#inputs [data-enable="bottom"]').uncheck();
   await page.waitForFunction(()=>document.querySelectorAll('.task-card').length===2);
   const from=await page.locator('[data-source-port="bottom"]').boundingBox();
@@ -83,6 +90,24 @@ function check(value,name){if(!value)throw Error(name);checks.push(name);console
   await page.locator('[data-select-task]').nth(2).check();await page.locator('#generate-selected').click();
   await page.waitForFunction(()=>document.querySelector('#runs').textContent.includes('验收拦截'));
   check(captured.mode==='live'&&captured.taskKeys.length===1&&captured.state.groups.background.selected.length===1,'真实按钮只发送所选单项及当前背景');
+  await page.locator('[data-node-view="replicate"]').click();
+  await page.waitForSelector('#replicate-node button[data-pose-input-mode="compact"]');
+  check(await page.locator('#replicate-node .pose-replicate-input-row:visible').count()===0,'一键复刻简洁模式隐藏端口行');
+  const chooserPose=page.waitForEvent('filechooser');await page.locator('[data-pose-replicate-upload-role="target-image"]').click();
+  await (await chooserPose).setFiles(path.join(sample,'inputs/top.jpg'));
+  await page.waitForSelector('#replicate-node .pose-replicate-target-thumb');
+  await page.locator('#replicate-node button[data-pose-input-mode="ports"]').click();
+  check(await page.locator('#replicate-node .pose-replicate-input-row:visible').count()===5,'一键复刻端口模式显示五行');
+  check(await page.locator('#replicate-node .pose-replicate-inputs:visible').count()===0,'一键复刻两种布局互斥显示');
+  await page.locator('#replicate-node button[data-pose-input-mode="compact"]').click();
+  check(await page.locator('#replicate-node .pose-replicate-target-thumb').count()===1,'一键复刻切换保留上传素材');
+  await page.waitForFunction(()=>document.querySelector('#save-status').textContent==='素材与选择已保存');
+  await page.reload();await page.waitForSelector('#replicate-node .pose-replicate-target-thumb');
+  check(await page.locator('#replicate-node button[data-pose-input-mode="compact"]').getAttribute('aria-pressed')==='true','一键复刻刷新恢复模式和素材');
+  await page.screenshot({path:path.join(output,'replicate-compact.png'),fullPage:true});
+  await page.locator('#replicate-node button[data-pose-input-mode="ports"]').click();
+  await page.screenshot({path:path.join(output,'replicate-ports.png'),fullPage:true});
+  await page.locator('[data-node-view="batch"]').click();
   for(const mode of ['grid','ports']){
    await page.locator('button[data-mode="'+mode+'"]').click();
    for(const width of [390,1440]){await page.setViewportSize({width,height:1100});check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'无横向溢出 '+mode+' '+width);}

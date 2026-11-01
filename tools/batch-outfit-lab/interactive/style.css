@@ -117,6 +117,61 @@ dialog::backdrop{background:#000a}
 #toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);background:var(--accent);color:#282018;padding:10px 20px;border-radius:9px;z-index:30;max-width:90vw}
 [hidden]{display:none!important}
 
+/* 两类节点共用正式节点的分段切换与“输入行 / 上传格子”规范。 */
+:root{--soft:var(--tile);--card:var(--panel);--card-solid:var(--panel);--faint:var(--muted);--strong:var(--text);--strong-text:var(--bg)}
+.batch-node .node-input-mode-switch button,.replicate-preview .node-input-mode-switch button{height:32px;font-size:12px;font-weight:600;min-height:32px}
+.batch-node .node-heading{margin:-20px -20px 14px;padding:14px 20px;border-bottom:1px solid var(--line)}
+#mode-description{margin-bottom:14px}
+#inputs{grid-template-columns:repeat(5,minmax(0,1fr));gap:15px}
+#workspace[data-mode=grid] .input-field{border:0;background:transparent;padding:0;opacity:1}
+#workspace[data-mode=grid] .field-title h3{font-size:14px}
+#workspace[data-mode=grid] .field-title input{width:13px;height:13px}
+.grid-optional{font-size:11px;color:var(--muted);margin-left:auto}
+#workspace[data-mode=grid] .field-subtitle{display:none}
+#workspace[data-mode=grid] .input-field>.upload-grid{min-height:157px;border:1px dashed var(--line);border-radius:12px;padding:8px;margin-top:8px;background:var(--tile);align-content:flex-start}
+#workspace[data-mode=grid] .input-field .add-tile:only-child{width:100%;height:139px;border:0}
+#workspace[data-mode=grid] .field-action{display:none}
+.input-caption{display:flex;justify-content:space-between;gap:5px;font-size:11px;color:var(--muted);margin-top:7px}
+.input-status{display:none}
+#workspace[data-mode=ports]{grid-template-columns:255px minmax(0,1fr);gap:65px;align-items:start}
+#workspace[data-mode=ports] #source-bank{padding-top:1px}
+#workspace[data-mode=ports] #sources{gap:7px}
+#workspace[data-mode=ports] #source-bank>p{margin-bottom:14px}
+#workspace[data-mode=ports] .source-node{height:40px;padding:0 12px;border-radius:8px;display:flex;align-items:center}
+#workspace[data-mode=ports] .source-heading{width:100%}
+#workspace[data-mode=ports] .source-heading h3{font-size:12px}
+#workspace[data-mode=ports] .source-heading button{padding:0;font-size:11px;border:0}
+#workspace[data-mode=ports] .source-node .port{top:11px}
+#workspace[data-mode=ports] #inputs{gap:7px}
+#workspace[data-mode=ports] .input-field{height:40px;padding:0 12px;border-radius:8px;background:var(--tile);opacity:1}
+#workspace[data-mode=ports] .field-header{height:100%;flex-wrap:nowrap}
+#workspace[data-mode=ports] .field-title h3{font-size:12px}
+#workspace[data-mode=ports] .field-title input{border-radius:50%;width:13px;height:13px}
+#workspace[data-mode=ports] .input-field .port{top:11px}
+#workspace[data-mode=ports] .field-subtitle,#workspace[data-mode=ports] .input-caption,#workspace[data-mode=ports] .grid-optional{display:none}
+#workspace[data-mode=ports] #inputs .field-action{display:none}
+#workspace[data-mode=ports] .input-status{display:block;min-width:0;margin-left:auto;padding:0;border:0;font-size:11px;color:var(--muted);background:transparent;white-space:nowrap}
+#workspace[data-mode=ports] .node-heading{margin-bottom:14px}
+#input-editor-items{max-width:700px;min-width:min(300px,70vw);padding-bottom:5px}
+.replicate-preview{position:relative;border:1px solid var(--line);border-radius:18px;max-width:1100px;margin:0 auto;background:var(--panel)}
+.replicate-preview>.node-head{padding:14px 20px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);gap:12px}
+.replicate-preview>.node-body{padding:18px}
+.replicate-preview>.preview-pose-port{left:-10px!important;transform:translateY(-50%);pointer-events:none}
+.replicate-preview .pose-replicate-component{display:none}
+.replicate-preview .pose-replicate-special{gap:14px}
+.replicate-preview .pose-replicate-input-card strong{font-size:14px}
+.replicate-preview .pose-replicate-input-card span{font-size:11px}
+.replicate-preview .pose-replicate-column-title{font-size:12px!important}
+.replicate-preview .pose-status{font-size:12px}
+.replicate-preview .pose-replicate-controls select,.replicate-preview .pose-replicate-controls label>span{font-size:12px}
+.replicate-preview .pose-replicate-prompt{font-size:13px}
+.replicate-preview .pose-replicate-input-row{min-height:38px}
+.replicate-preview .pose-replicate-input-row strong,.replicate-preview .pose-replicate-input-row b{font-size:12px}
+.replicate-preview .pose-replicate-control-panel{grid-template-columns:200px minmax(0,1fr)}
+.preview-note{max-width:1100px;margin:12px auto}
+@media(max-width:1100px){#inputs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){#inputs{grid-template-columns:repeat(2,minmax(0,1fr))}.batch-node .node-heading{margin:-15px -15px 12px;padding:12px 15px}#workspace[data-mode=ports]{grid-template-columns:105px minmax(0,1fr);gap:24px;padding:7px}#workspace[data-mode=ports] .source-heading{flex-wrap:wrap;gap:0}#workspace[data-mode=ports] .source-node{padding:3px 8px;height:48px}#workspace[data-mode=ports] .source-node .port{top:15px}#workspace[data-mode=ports] .input-field{height:48px;padding:0 8px}#workspace[data-mode=ports] .input-field .port{top:15px}#workspace[data-mode=ports] .field-title h3{font-size:11px}#workspace[data-mode=ports] .input-status{font-size:10px}#workspace[data-mode=ports] .node-heading{display:block}#workspace[data-mode=ports] .node-input-mode-switch{margin-top:8px}.replicate-preview .pose-replicate-inputs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 @media(max-width:1100px){#inputs{grid-template-columns:repeat(2,minmax(0,1fr))}
 .settings{grid-template-columns:repeat(2,minmax(0,1fr))}
 #workspace{grid-template-columns:240px minmax(0,1fr);gap:40px;padding:15px}

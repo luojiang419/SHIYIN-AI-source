@@ -66,7 +66,9 @@ class Lab:
 
     def read(self, name, default):
         path = self.data / name
-        return json.loads(path.read_text('utf-8')) if path.exists() else default
+        # Windows 读句柄与原子替换不能并发；和 write 共用锁。
+        with self.lock:
+            return json.loads(path.read_text('utf-8')) if path.exists() else default
 
     def write(self, name, value):
         path = self.data / name
@@ -80,6 +82,15 @@ class Lab:
             response = self.session.request(method, urljoin(self.base + '/', path), timeout=kwargs.pop('timeout', 30), **kwargs)
         response.raise_for_status()
         return response
+
+    def theme(self):
+        try:
+            mode = self.request('GET', '/api/preferences', timeout=5).json().get('values', {}).get('theme', 'system')
+            if mode in {'light', 'dark', 'pure-white', 'system'}:
+                return {'mode': mode, 'source': 'installed'}
+        except (requests.RequestException, ValueError):
+            pass
+        return {'mode': 'system', 'source': 'system'}
 
     def asset(self, role, name, content, source='upload'):
         image = Image.open(io.BytesIO(content))
@@ -293,19 +304,23 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(urlsplit(self.path).path)
         lab = self.server.lab
         shared_files = {'/pose-layout.css': ROOT / 'static/css/pose-replicate-node.css',
+                        '/software-theme.css': ROOT / 'static/css/studio-unified.css',
+                        '/software-theme.js': ROOT / 'static/js/theme.js',
                         '/special-node.css': ROOT / 'static/css/canvas-special-nodes.css',
                         '/icons.js': ROOT / 'static/vendor/js/lucide.js',
                         '/replicate-node.js': ROOT / 'static/js/canvas-special-nodes.js'}
         if path in shared_files:
             file = shared_files[path]
             return self.send(file.read_bytes(), mime='text/css' if file.suffix == '.css' else 'application/javascript')
+        if path == '/api/theme':
+            return self.send(lab.theme())
         if path == '/api/app-settings':
             # 布局预览不提取深度、不安装模型；仅提供显示设置。
             return self.send({'depth_map_mode': 'person', 'depth_model_preference': 'auto'})
         if path == '/api/person-depth/component/status':
             return self.send({'ready': False, 'state': 'unavailable', 'install_available': False,
                               'message': '布局预览不启动深度组件'})
-        if path in {'/', '/index.html', '/app.js', '/style.css'}:
+        if path in {'/', '/index.html', '/app.js', '/style.css', '/theme-sync.js'}:
             file = LAB / ('index.html' if path == '/' else path.lstrip('/'))
             return self.send(file.read_bytes(), mime=mimetypes.guess_type(str(file))[0] or 'text/plain')
         if path == '/api/bootstrap':

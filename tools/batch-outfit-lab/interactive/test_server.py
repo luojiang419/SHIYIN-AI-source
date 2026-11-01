@@ -34,6 +34,8 @@ class Upstream(BaseHTTPRequestHandler):
         if self.path == '/api/providers':
             return self.send({'providers': [{'id': 'shiying', 'image_models': ['gemini-3-pro-image-preview'],
                                               'image_generation_ready': True, 'has_key': True}]})
+        if self.path == '/api/preferences':
+            return self.send({'values': {'theme': 'dark', 'language': 'zh-CN'}})
         if self.path.startswith('/api/canvas-image-tasks/'):
             if self.server.missing:
                 return self.send({'detail': 'missing'}, 404)
@@ -130,6 +132,11 @@ class ServerTest(unittest.TestCase):
         payload['state']['settings']['instruction'] = 'different'
         with self.assertRaises(ValueError):
             self.lab.create_run(payload)
+
+    def test_theme_reads_only_installed_theme_and_excludes_other_preferences(self):
+        self.assertEqual({'mode': 'dark', 'source': 'installed'}, self.lab.theme())
+        self.assertEqual([], self.upstream.submissions)
+        self.assertEqual(0, self.upstream.uploads)
 
 
 if __name__ == '__main__':

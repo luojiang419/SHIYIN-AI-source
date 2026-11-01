@@ -120,7 +120,6 @@
   async function openDocumentReview(){
     if(!doc)return message('请先载入原设计');
     const request=++reviewNavigation,documentId=doc.document_id;
-    const step=$$('.flow-step')[4];step.setAttribute('aria-busy','true');
     try{
       const documentInfo=await api('/documents/'+documentId);
       const source=documentInfo.source_image_id;
@@ -134,33 +133,10 @@
       const previous=versions.find(item=>item.job_id===saved);
       const selected=versions[0].local_edit&&versions[0].created_at>(previous?.created_at||0)?versions[0]:previous||versions[0];
       if(selected.local_edit){await window.atlasLocalEditor.showOutput(selected);return;}
-      closeGallery();activateReviewStep();openReview(selected);
-    }catch(error){message('无法打开审阅：'+error.message);}finally{if(request===reviewNavigation)step.removeAttribute('aria-busy');}
+      closeGallery();activateReviewView();openReview(selected);
+    }catch(error){message('无法打开审阅：'+error.message);}
   }
   document.addEventListener('open-review',openDocumentReview);
-  // 步骤导航返回编辑工作区；与关闭审阅返回作品管理的行为分开。
-  $$('.flow-step').forEach((button,index)=>button.addEventListener('click',event=>{
-    event.stopImmediatePropagation();
-    if(index===4){
-      openDocumentReview();return;
-    }
-    reviewNavigation++;$$('.flow-step')[4].removeAttribute('aria-busy');
-    reviewModal.classList.remove('show','review-page');
-    document.body.classList.remove('review-mode');closeGallery();
-    $$('.flow-step').forEach((step,i)=>{step.classList.toggle('active',i===index);step.classList.toggle('done',i<index);});
-    if(state.cutMode)setCutMode(false);
-    state.clean=false;$('#artboard').classList.remove('clean');$('#cleanBtn').classList.remove('active');
-    $('#canvasNote').style.display='block';
-    state.showLabels=true;$('#annotationLayer').style.display='block';$('#labelBtn').classList.add('active');
-    requestAnimationFrame(()=>{
-      fitView(false);
-      if(index===0){$('#scanBtn').focus({preventScroll:true});message('上传原设计后可点击 AI 识别，或手动框选补充元素');}
-      if(index===1){$('.coord-section').open=true;$('#coordX').focus({preventScroll:true});message('选择标定框，拖动或修改坐标调整元素范围');}
-      if(index===2){$('#slotList').scrollIntoView({block:'nearest'});message(`已建立 ${slots.length} 个槽位，可选择编号检查对应元素`);}
-      if(index===3){const empty=slots.findIndex((_,i)=>!state.files[i]);if(empty>=0)select(empty);$('#dropzone').setAttribute('tabindex','0');$('#dropzone').focus({preventScroll:true});message('选择槽位并添加参考素材，完成后点击立即生成');}
-    });
-  },true));
-
   async function api(path,options={}){
     const response=await fetch('/api/atlas'+path,{...options,signal:options.signal||AbortSignal.timeout(45000)});
     const data=await response.json();
@@ -557,7 +533,7 @@
   async function prepare(options={}){
     if(!doc)throw new Error('原设计尚未载入');
     await loadGenerationSettings();
-    const generation=effectiveGenerationSettings();
+    const generation=options.generation||effectiveGenerationSettings();
     if(!generation.providerId)throw new Error('没有可用的图片平台，请先在 API 设置中配置');
     const bindings={};
     for(const [index,file] of Object.entries(state.files)){
@@ -570,11 +546,12 @@
     for(const [sid,refs] of Object.entries(localBindings))if(refs.length||!bindings[sid])bindings[sid]=refs;
     if(!Object.keys(bindings).length)throw new Error('请先向槽位添加参考图或填写局部修改要求');
     await save();
+    const maskIds=await window.atlasLocalEditor?.prepareBatchMasks(bindings)||{};
     return api('/jobs/prepare',json('POST',{document_id:doc.document_id,version:doc.version,
-      mode:generation.mode,bindings,provider_id:generation.providerId,model:generation.model,
+      mode:generation.mode,bindings,mask_ids:maskIds,provider_id:generation.providerId,model:generation.model,
       resolution:generation.resolution,adaptive_resolution:generation.adaptiveResolution,concurrency:options.concurrency||4,auto_apply:true}));
   }
-  function activateReviewStep(){const steps=$$('.flow-step');steps.forEach((step,index)=>{step.classList.toggle('active',index===4);step.classList.toggle('done',index<4);});$('#artboard').classList.add('clean');$('#canvasNote').style.display='none';}
+  function activateReviewView(){$('#artboard').classList.add('clean');$('#canvasNote').style.display='none';}
   async function monitor(identifier,presentation='review'){
     if(monitorPromise)return monitorPromise;
     monitorPromise=(async()=>{
@@ -595,7 +572,7 @@
               if(job.document_id===doc?.document_id)await window.atlasLocalEditor?.reload();
               generationNotice.textContent=text;document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{running:false,message:text}}));break;
             }
-            if(['succeeded','partial'].includes(job.status)){activateReviewStep();showJob(job,presentation);generationNotice.textContent=job.status==='partial'?'部分生成完成，已进入审阅':'生成完成，已进入审阅';}
+            if(['succeeded','partial'].includes(job.status)){activateReviewView();showJob(job,presentation);generationNotice.textContent=job.status==='partial'?'部分生成完成，已进入审阅':'生成完成，已进入审阅';}
             else {const detail=job.groups?.map(g=>g.error).filter(Boolean).join('；')||job.error||statusNames[job.status];generationNotice.textContent='生成未完成：'+detail;message(generationNotice.textContent);showJob(job,'dialog');}
             break;
           }

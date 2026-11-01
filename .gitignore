@@ -1,5 +1,6 @@
 # 本地依赖与构建产物
 node_modules/
+.venv/
 python/
 .build/
 dist/

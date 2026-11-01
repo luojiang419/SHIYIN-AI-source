@@ -8,12 +8,12 @@
     const cursor=document.createElement('div');cursor.id='atlasMaskCursor';cursor.hidden=true;area.append(cursor);
     const body=document.createElement('div');body.className='atlas-canvas-body';area.before(body);
     const rail=document.createElement('nav');rail.id='atlasToolRail';rail.setAttribute('aria-label','画布快捷工具');
-    const icons={select:'<path d="m5 3 13 9-7 1-3 7-3-17Z"/>',region:'<rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2"/>',hand:'<path d="M8 12V5a2 2 0 0 1 4 0v7-8a2 2 0 0 1 4 0v9-6a2 2 0 0 1 4 0v9c0 4-3 6-7 6-3 0-4-2-6-4l-4-4a2 2 0 0 1 3-3l2 2Z"/>',brush:'<path d="m9 13 9-10 3 3-10 9M11 15c0 5-4 6-8 5 2-1 0-6 4-7 2 0 3 1 4 2Z"/>',eraser:'<path d="m4 13 10-10 7 7-10 10H8l-5-5 1-2ZM9 8l7 7M11 20h10"/>',rect:'<rect x="3" y="5" width="18" height="14" stroke-dasharray="3 2"/>',ellipse:'<ellipse cx="12" cy="12" rx="9" ry="7" stroke-dasharray="3 2"/>',lasso:'<path d="M7 18c-4-1-5-4-4-8S9 3 15 4s8 7 4 11-12 5-13 1 4-4 4 0-1 5-3 6"/>',zoom:'<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M10 7v6M7 10h6"/>',fit:'<path d="M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6"/>'};
-    const tools=[['select','选择标定','V'],['region','新建标定框',''],['hand','手形','H'],['brush','蒙版画笔','B'],['eraser','蒙版橡皮擦','E'],['rect','矩形选区','M'],['ellipse','椭圆选区',''],['lasso','套索选区','L'],['zoom','缩放（Alt 缩小）','Z'],['fit','适配画布','']];
+    const icons={select:'<path d="m5 3 13 9-7 1-3 7-3-17Z"/>',hand:'<path d="M8 12V5a2 2 0 0 1 4 0v7-8a2 2 0 0 1 4 0v9-6a2 2 0 0 1 4 0v9c0 4-3 6-7 6-3 0-4-2-6-4l-4-4a2 2 0 0 1 3-3l2 2Z"/>',brush:'<path d="m9 13 9-10 3 3-10 9M11 15c0 5-4 6-8 5 2-1 0-6 4-7 2 0 3 1 4 2Z"/>',eraser:'<path d="m4 13 10-10 7 7-10 10H8l-5-5 1-2ZM9 8l7 7M11 20h10"/>',rect:'<rect x="3" y="5" width="18" height="14" stroke-dasharray="3 2"/>',ellipse:'<ellipse cx="12" cy="12" rx="9" ry="7" stroke-dasharray="3 2"/>',lasso:'<path d="M7 18c-4-1-5-4-4-8S9 3 15 4s8 7 4 11-12 5-13 1 4-4 4 0-1 5-3 6"/>',zoom:'<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M10 7v6M7 10h6"/>',fit:'<path d="M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6"/>'};
+    const tools=[['select','选择标定','V'],['rect','矩形选区','M'],['hand','手形','H'],['brush','蒙版画笔','B'],['eraser','蒙版橡皮擦','E'],['ellipse','椭圆选区',''],['lasso','套索选区','L'],['zoom','缩放（Alt 缩小）','Z'],['fit','适配画布','']];
     rail.innerHTML=tools.map(([id,label,key])=>`<button type="button" data-tool="${id}" title="${label}${key?' ('+key+')':''}" aria-label="${label}" aria-pressed="${id==='select'}"><svg viewBox="0 0 24 24" aria-hidden="true">${icons[id]}</svg>${key?'<kbd>'+key+'</kbd>':''}</button>`).join('')+'<button type="button" id="atlasMaskColors" title="交换前景色/背景色 (X)，恢复默认 (D)" aria-label="交换蒙版黑白颜色"><i></i><i></i></button>';
     body.append(rail,area);
     // 迁移现有按钮，保留快捷键设置、识别与显示菜单的原有事件。
-    const originalCut=q('#cutBtn');originalCut.dataset.tool='region';originalCut.title='新建标定框';originalCut.setAttribute('aria-label','新建标定框');originalCut.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true">${icons.region}</svg>`;rail.querySelector('[data-tool=region]').replaceWith(originalCut);
+    const originalCut=q('#cutBtn');originalCut.dataset.tool='rect';originalCut.title='矩形选区 (M)';originalCut.setAttribute('aria-label','矩形选区');originalCut.setAttribute('aria-keyshortcuts','M');originalCut.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true">${icons.rect}</svg><kbd>M</kbd>`;rail.querySelector('[data-tool=rect]').replaceWith(originalCut);
     const extraIcons={labelBtn:'<path d="M9 3 7 21M17 3l-2 18M3 9h18M2 15h18"/>',cleanBtn:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',scanBtn:'<path d="m12 2 2 7 7 3-7 2-2 8-3-8-7-2 7-3 3-7Z"/>',maskBtn:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="6"/>'};
     for(const [id,label] of [['maskBtn','标定遮罩显示'],['labelBtn','显示编号'],['cleanBtn','输出视图'],['scanBtn','AI 识别']]){const b=q('#'+id);b.title=label;b.setAttribute('aria-label',label);b.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true">${extraIcons[id]}</svg>`;rail.insertBefore(id==='maskBtn'?q('#maskTool'):b,q('#atlasMaskColors'));}
     q('.canvas-toolbar .toolset').hidden=true;
@@ -77,9 +77,9 @@
       if(token!==epoch)return;raw=target;clampMask();draw();
     }
     function sync(next){
-      if(!next?.result||!next?.slot){if(stroke)endStroke();if(dirty&&!pending)void save();context=null;epoch++;raw=null;signature='';editing=false;visible=false;tool='select';deselect();draw();ui();return;}
+      if(!next?.result||!next?.slot){if(stroke)endStroke();if(dirty&&!pending)void save();context=null;epoch++;raw=null;signature='';editing=false;visible=false;tool=state.cutMode?'rect':'select';deselect();draw();ui();return;}
       const changed=context?.id!==next.id||context?.sid!==next.sid;
-      if(changed){if(stroke)endStroke();if(dirty)void save();dirty=false;failed=false;editing=false;visible=false;tool='select';deselect();}
+      if(changed){if(stroke)endStroke();if(dirty)void save();dirty=false;failed=false;editing=false;visible=false;tool=state.cutMode?'rect':'select';deselect();}
       context=next;const stamp=maskSignature(next);
       if((changed||stamp!==signature)&&!stroke&&!dirty&&(!pending||changed)){signature=stamp;void load(next).catch(adapter.fail);}ui();
     }
@@ -94,8 +94,10 @@
     }
     async function use(next){
       if(stroke)endStroke();if(next==='fit'){q('#fitViewBtn').click();return;}
+      // 同一个矩形工具：蒙版编辑中建立像素选区，普通画布中新建标定框。
+      if(next==='rect'&&!editing){originalCut.click();return;}
       if(maskTools.has(next)){await ready();tool=next;visible=true;}
-      else{if(dirty)await save();editing=false;visible=false;tool=next;cursor.hidden=true;deselect();if(state.cutMode)setCutMode(false);if(state.panMode)q('#panModeBtn').click();if(next==='region')setCutMode(true);if(next==='hand')q('#panModeBtn').click();}
+      else{if(dirty)await save();editing=false;visible=false;cursor.hidden=true;deselect();if(state.cutMode)setCutMode(false);if(state.panMode)q('#panModeBtn').click();if(next==='hand')q('#panModeBtn').click();tool=next;}
       draw();ui();
     }
     function point(e){const r=art.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*raw.width,y:(e.clientY-r.top)/r.height*raw.height};}
@@ -126,9 +128,9 @@
     async function fill(color,selectedOnly=false){await ready();if(selectedOnly&&!selection)return;const ctx=raw.getContext('2d');ctx.save();slotPath(ctx);ctx.clip();if(selectedOnly)ctx.clip(selection);ctx.fillStyle=color?'white':'black';ctx.fillRect(0,0,raw.width,raw.height);ctx.restore();clampMask();dirty=true;draw();await save();}
     async function invert(){await ready();const ctx=raw.getContext('2d'),d=ctx.getImageData(0,0,raw.width,raw.height);for(let i=0;i<d.data.length;i+=4)d.data[i]=d.data[i+1]=d.data[i+2]=255-d.data[i];ctx.putImageData(d,0,0);clampMask();dirty=true;draw();await save();}
     const run=fn=>()=>command(fn).catch(()=>{});
-    originalCut.addEventListener('click',e=>{if(!editing)return;if(dirty){e.preventDefault();e.stopImmediatePropagation();void command(async()=>{await use('select');setCutMode(true);tool='region';ui();}).catch(()=>{});}else void use('select').catch(adapter.fail);},true);
+    originalCut.addEventListener('click',e=>{if(!editing)return;e.preventDefault();e.stopImmediatePropagation();void command(()=>use('rect')).catch(()=>{});},true);
     q('#cleanBtn').addEventListener('click',()=>{if(editing)void use('select').catch(adapter.fail);},true);
-    rail.addEventListener('click',e=>{const b=e.target.closest('[data-tool]'),id=b?.dataset.tool;if(b===originalCut){tool=state.cutMode?'region':'select';ui();return;}if(id)void use(id).catch(adapter.fail);});
+    rail.addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(b===originalCut)return;const id=b?.dataset.tool;if(id)void use(id).catch(adapter.fail);});
     q('#atlasMaskColors').onclick=()=>{foreground=255-foreground;ui();};
     for(const input of options.querySelectorAll('input[type=range]'))input.oninput=()=>{input.nextElementSibling.textContent=input.value+'%';};
     q('#atlasMaskWhite').onclick=run(()=>fill(255));q('#atlasMaskBlack').onclick=run(()=>fill(0));q('#atlasMaskInvert').onclick=run(invert);
@@ -143,10 +145,12 @@
       if(e.ctrlKey||e.metaKey){if(!editing)return;if(key==='i')fn=invert;else if(key==='d')fn=deselect;else return;}
       else if(e.altKey)return;
       else{try{const registry=window.ShortcutActions;if(registry?.findAction(e,'atlas',registry.sanitizeOverrides(JSON.parse(localStorage.getItem(registry.storageKey)||'{}'))))return;}catch{}
-        const id={v:'select',h:'hand',b:'brush',e:'eraser',m:'rect',l:'lasso',z:'zoom'}[key];if(id)fn=()=>use(id);else if(editing&&key==='x')fn=()=>{foreground=255-foreground;ui();};else if(editing&&key==='d')fn=()=>{foreground=0;ui();};else if(editing&&['[',']'].includes(key))fn=()=>{q('#atlasMaskSize').value=String(Math.max(1,Math.min(500,Number(q('#atlasMaskSize').value)+(key===']'?5:-5))));};else if(editing&&key==='escape')fn=()=>{if(stroke)endStroke(true);else if(selection)deselect();else return use('select');};}
+        const id={v:'select',h:'hand',b:'brush',e:'eraser',m:window.ShortcutActions?null:'rect',l:'lasso',z:'zoom'}[key];if(id)fn=()=>use(id);else if(editing&&key==='x')fn=()=>{foreground=255-foreground;ui();};else if(editing&&key==='d')fn=()=>{foreground=0;ui();};else if(editing&&['[',']'].includes(key))fn=()=>{q('#atlasMaskSize').value=String(Math.max(1,Math.min(500,Number(q('#atlasMaskSize').value)+(key===']'?5:-5))));};else if((editing||state.cutMode)&&key==='escape')fn=()=>{if(stroke)endStroke(true);else if(selection)deselect();else return use('select');};}
       if(fn){e.preventDefault();e.stopImmediatePropagation();void command(fn).catch(()=>{});}
     },true);
     window.addEventListener('beforeunload',e=>{if(dirty||pending||failedMasks.size){e.preventDefault();e.returnValue='';}});
+    // 确认、退出及其他工具也会结束框选，同步合并按钮的高亮和工具状态。
+    const updateCutMode=setCutMode;setCutMode=function(on){updateCutMode(on);if(!editing)tool=on?'rect':'select';ui();};
     return {sync,use,isPainting:()=>editing&&maskTools.has(tool),flush:async()=>{await actions;if(stroke)endStroke();if(dirty)await save();while(saves.size)await Promise.all([...saves]);for(const [key,item] of failedMasks){if(item.id!==adapter.current()?.id)continue;await adapter.persist(item.snapshot,item.sid,item.id);failedMasks.delete(key);if(context?.sid===item.sid){dirty=false;failed=false;}}await adapter.wait();if(dirty)throw Error('蒙版尚未保存，请重试');if(!pending)status('蒙版已自动保存');},open:(mode='overlay')=>command(async()=>{await ready();view=mode;tool='brush';draw();ui();}),toggle:()=>command(async()=>{if(visible)await use('select');else{await ready();draw();ui();}}),shape:kind=>command(async()=>{await ready();await adapter.change({mask_kind:kind,mask_id:null,mask_enabled:true});signature='';sync(adapter.current());}),snapshot:()=>({tool,editing,visible,view,pending,dirty,foreground,sid:context?.sid,loaded:!!raw,recoverable:failedMasks.size})};
   };
 })();

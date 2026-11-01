@@ -15,6 +15,86 @@ from canvas_core.atlas.submission import write_json
 
 
 class BatchLayerTests(fixture.LocalEditsTests):
+    def test_automatic_region_fallback_softens_only_outer_edge_and_unions_overlap(self):
+        self.document.slots[1].bbox = (22,18,28,36)
+        write_json(jobs.folder('documents',self.identifier)/'document.json',self.document.model_dump(mode='json'))
+        draft = self.draft('SLOT_01', target='auto', prompt='鞋子改为白色皮鞋')
+        mask = self.poll('masks', self.request('/masks', {'slot_id':'SLOT_01','draft_revision':draft['revision']})['id'])
+        self.assertEqual(mask['target'], 'region')
+        response = self.client.post('/api/atlas/jobs/prepare',json={'document_id':self.identifier,'version':1,'mode':'precise',
+            'bindings':{'SLOT_01':[],'SLOT_02':[]},'mask_ids':{'SLOT_01':mask['id']},'auto_apply':True})
+        self.assertEqual(response.status_code,200,response.text);job=response.json()
+        out=jobs.folder('jobs',job['job_id'])/'group-01'
+        raw=Image.open(out/'allowed.png').convert('L');alpha=Image.open(out/'display-alpha.png').convert('L')
+        self.assertEqual(raw.getpixel((8,12)),255)
+        self.assertTrue(0<alpha.getpixel((8,12))<255)
+        self.assertEqual(alpha.getpixel((22,18)),255,'相交框取并集，不能将另一区域淡回原图')
+        self.assertFalse(np.any((np.asarray(alpha)>0)&(np.asarray(raw)==0)))
+        self.client.post('/api/atlas/jobs/'+job['job_id']+'/run').raise_for_status()
+        result=self.poll_batch(job['job_id']);self.assertEqual(result['status'],'succeeded',result)
+        state=self.request('',method='GET');self.assertEqual(state['qa']['changed_outside'],0)
+        candidate=np.asarray(Image.open(out/'candidate.png').convert('RGB'))
+        x,y,w,h=job['groups'][0]['context'];layer=self.original.copy();layer.paste(Image.fromarray(candidate),(x,y))
+        expected=Image.composite(layer,self.original,alpha)
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])),np.asarray(expected))
+
+    def test_ten_slot_boundaries_and_reference_budget(self):
+        from canvas_core.atlas.submission import groups
+        for count, expected in [(0, []), (1, [1]), (10, [10]), (11, [10, 1]), (20, [10, 10]), (21, [10, 10, 1])]:
+            slots = [EditSlot(slot_id=f'SLOT_{i+1:02d}', name='区域', bbox=(0, 0, 8, 8)) for i in range(count)]
+            for mode in ('quick', 'precise'):
+                self.assertEqual([len(g) for g in groups(slots, mode, {s.slot_id: 1 for s in slots})], expected)
+        with self.assertRaises(ValueError):
+            groups(slots, 'precise', {slots[0].slot_id: 11})
+
+    def test_overlap_uses_one_request_union_guide_and_single_alpha_blend(self):
+        self.document.slots[1].bbox = (22, 18, 28, 36)
+        self.document.slots[0].protected_boxes = [(24, 20, 2, 2)]
+        write_json(jobs.folder('documents', self.identifier)/'document.json', self.document.model_dump(mode='json'))
+        self.draft('SLOT_01', prompt='上衣改白色')
+        self.draft('SLOT_02', prompt='裤子改红色')
+        from canvas_core.atlas.submission import region_mask
+        masks = {s.slot_id: region_mask(self.document, [s]).point(lambda v: 128 if v else 0) for s in self.document.slots}
+        # 模拟用户已精修的两个独立灰度蒙版，孔洞不得被邻框的矩形误填。
+        masks['SLOT_01'].putpixel((10, 16), 0)
+        with patch.object(layers, 'effective_mask', side_effect=lambda identifier, sid, config, alpha: masks[sid]):
+            response = self.client.post('/api/atlas/jobs/prepare', json={'document_id': self.identifier, 'version': 1,
+                'mode': 'precise', 'bindings': {'SLOT_01': [], 'SLOT_02': []}, 'auto_apply': True})
+        self.assertEqual(response.status_code, 200, response.text)
+        job = response.json(); self.assertEqual(job['expected_calls'], 1)
+        calls = []
+        def generate(prompt, images, aspect, output, settings=None):
+            calls.append((prompt, images))
+            group = job['groups'][0]; x, y, w, h = group['context']
+            union = np.maximum(np.asarray(masks['SLOT_01']), np.asarray(masks['SLOT_02']))
+            guide = Image.open(images[1]).convert('L'); ox, oy = group['transform']['offset']
+            np.testing.assert_array_equal(np.asarray(guide.crop((ox, oy, ox+w, oy+h))), union[y:y+h, x:x+w])
+            self.assertIn('上衣改白色', prompt); self.assertIn('裤子改红色', prompt)
+            self.assertNotIn('替换整个旧主体', prompt)
+            output.mkdir(parents=True); Image.new('RGB', guide.size, '#527c6d').save(output/'result.png')
+            return output/'result.png'
+        ai_provider.configure_runtime(generate=generate)
+        self.client.post('/api/atlas/jobs/'+job['job_id']+'/run').raise_for_status()
+        result = self.poll_batch(job['job_id']); self.assertEqual(result['status'], 'succeeded', result)
+        self.assertEqual(len(calls), 1)
+        state = self.request('', method='GET'); self.assertEqual(len(state['active']), 2)
+        union = Image.fromarray(np.maximum(np.asarray(masks['SLOT_01']), np.asarray(masks['SLOT_02'])))
+        expected = Image.composite(Image.new('RGB', self.original.size, '#527c6d'), self.original, union)
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])), np.asarray(expected))
+        state = self.request('/history/undo', {'expected_revision': state['revision']})
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])), np.asarray(self.original))
+        state = self.request('/history/redo', {'expected_revision': state['revision']})
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])), np.asarray(expected))
+
+    def test_batch_rejects_stale_explicit_masks_without_generation(self):
+        draft = self.draft()
+        mask = self.poll('masks', self.request('/masks', {'slot_id': 'SLOT_01', 'draft_revision': draft['revision']})['id'])
+        self.draft(revision=draft['revision'], prompt='新的修改要求')
+        response = self.client.post('/api/atlas/jobs/prepare', json={'document_id': self.identifier, 'version': 1,
+            'mode': 'precise', 'bindings': {'SLOT_01': []}, 'mask_ids': {'SLOT_01': mask['id']}})
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(self.calls, [])
+
     def setUp(self):
         super().setUp()
         self.client.app.include_router(layers.router, prefix='/api/atlas')
@@ -111,7 +191,7 @@ class BatchLayerTests(fixture.LocalEditsTests):
         self.document.slots=[EditSlot(slot_id=f'SLOT_{i+1:02d}',name=f'Area {i+1}',bbox=(2+i%4*23,2+i//4*11,18,8),z_index=i) for i in range(count)]
         write_json(jobs.folder('documents',self.identifier)/'document.json',self.document.model_dump(mode='json'))
         ref='112233aabbcc';path=jobs.folder('references',ref);path.mkdir(parents=True,exist_ok=True);self.original.save(path/'reference.png')
-        bindings={s.slot_id:([ref]*6 if multi and i==0 else ref) for i,s in enumerate(self.document.slots)}
+        bindings={s.slot_id:([ref]*10 if multi and i==0 else ref) for i,s in enumerate(self.document.slots)}
         response=self.client.post('/api/atlas/jobs/prepare',json={'document_id':self.identifier,'version':1,'mode':mode,'bindings':bindings,'auto_apply':auto_apply})
         self.assertEqual(response.status_code,200,response.text)
         return response.json()
@@ -123,7 +203,7 @@ class BatchLayerTests(fixture.LocalEditsTests):
         state=self.request('',method='GET');self.assertEqual(len(state['active']),7)
         self.assertTrue(all(c['activation_state']=='displayed' for c in state['candidates']))
         state=self.request('/history/undo',{'expected_revision':state['revision']})
-        self.assertGreater(len(state['active']),0);self.assertLess(len(state['active']),7)
+        self.assertEqual(state['active'], {})
         state=self.request('/history/redo',{'expected_revision':state['revision']})
         self.assertEqual(len(state['active']),7);self.assertEqual(state['qa']['changed_outside'],0)
 
@@ -199,11 +279,11 @@ class BatchLayerTests(fixture.LocalEditsTests):
         state=self.apply(state['candidates'][0],0)
         self.assertEqual(state['qa']['changed_outside'],0)
 
-    def test_real_six_reference_concurrency_retry_and_per_slot_candidates(self):
+    def test_real_ten_reference_concurrency_retry_and_per_slot_candidates(self):
         self.draft(prompt='移除手上的裙子和腰带')
-        job=self.prepare_batch();self.assertEqual([len(g['slot_ids']) for g in job['groups']],[6]*4)
-        self.assertEqual([len(g['reference_images']) for g in job['groups']],[6]*4)
-        self.assertEqual([len(g['images']) for g in job['groups']],[8]*4)
+        job=self.prepare_batch();self.assertEqual([len(g['slot_ids']) for g in job['groups']],[10,10,4])
+        self.assertEqual([len(g['reference_images']) for g in job['groups']],[10,10,4])
+        self.assertEqual([len(g['images']) for g in job['groups']],[12,12,6])
         intervals=[];lock=threading.Lock();fail_second=True
         def generate(prompt, images, aspect, output, settings=None):
             group=output.parent.name;start=time.monotonic();time.sleep(.09)
@@ -218,11 +298,11 @@ class BatchLayerTests(fixture.LocalEditsTests):
         self.client.post('/api/atlas/jobs/'+job['job_id']+'/run').raise_for_status()
         result=self.poll_batch(job['job_id']);self.assertEqual(result['status'],'partial',result)
         self.assertTrue(max(s for _,s,_ in intervals)<min(e for _,_,e in intervals))
-        state=self.request('',method='GET');self.assertEqual(len(state['candidates']),18);self.assertEqual(state['active'],{})
+        state=self.request('',method='GET');self.assertEqual(len(state['candidates']),14);self.assertEqual(state['active'],{})
         fail_second=False
         response=self.client.post('/api/atlas/jobs/'+job['job_id']+'/retry',json={'group_ids':['group-02']});self.assertEqual(response.status_code,200,response.text)
         result=self.poll_batch(job['job_id']);self.assertEqual(result['status'],'succeeded',result)
-        self.assertEqual([g['attempt'] for g in result['groups']],[1,2,1,1])
+        self.assertEqual([g['attempt'] for g in result['groups']],[1,2,1])
         state=self.request('',method='GET');self.assertEqual(len(state['candidates']),24)
         first=next(c for c in state['candidates'] if c['slot_id']=='SLOT_01')
         self.assertEqual(first['draft']['prompt'],'移除手上的裙子和腰带')
@@ -232,11 +312,11 @@ class BatchLayerTests(fixture.LocalEditsTests):
         self.assertEqual(Image.open(io.BytesIO(self.client.get(applied['export_url']).content)).size,(96,72))
 
     def test_multireference_early_split_and_cancel_discards_late_results(self):
-        job=self.prepare_batch(13,multi=True);self.assertEqual([len(g['slot_ids']) for g in job['groups']],[1,6,6])
+        job=self.prepare_batch(13,multi=True);self.assertEqual([len(g['slot_ids']) for g in job['groups']],[1,10,2])
         self.assertTrue(all(ref['slot_id']=='SLOT_01' for ref in job['groups'][0]['reference_images']))
         copied=self.client.post('/api/atlas/jobs/'+job['job_id']+'/copy-document');self.assertEqual(copied.status_code,200,copied.text)
         state=self.client.get('/api/atlas/documents/'+copied.json()['document_id']+'/local').json()
-        self.assertEqual(len(state['drafts']['SLOT_01']['references']),6)
+        self.assertEqual(len(state['drafts']['SLOT_01']['references']),10)
         started=threading.Event();release=threading.Event()
         def generate(prompt,images,aspect,output,settings=None):
             started.set();release.wait(3);output.mkdir(parents=True);Image.open(images[0]).save(output/'result.png');return output/'result.png'

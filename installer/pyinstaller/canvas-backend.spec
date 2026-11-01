@@ -90,6 +90,7 @@ a = Analysis(
         # SAM 不使用这些可选训练/音频依赖；避免探测到半打包模块后错误导入。
         "sklearn",
         "librosa",
+        "soundfile",
         "torchaudio",
         "torchcodec",
         "av",

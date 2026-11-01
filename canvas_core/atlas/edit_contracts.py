@@ -60,6 +60,7 @@ class PrepareRequest(BaseModel):
     resolution: Literal["2K", "4K"] = "2K"
     adaptive_resolution: bool = False
     auto_apply: bool = False
+    mask_ids: dict[str, str] = Field(default_factory=dict, max_length=99)
 
 
 class RetryRequest(BaseModel):

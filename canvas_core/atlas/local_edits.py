@@ -14,7 +14,7 @@ from typing import Literal
 import numpy as np
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from PIL import Image
+from PIL import Image, ImageChops
 from pydantic import BaseModel, Field
 
 from . import ai_provider, edit_jobs as jobs, local_masks
@@ -28,7 +28,7 @@ ALIGNMENT_POLICY = "display-generated-v1"
 
 class Draft(BaseModel):
     prompt: str = Field(default="", max_length=5000)
-    references: list[str] = Field(default_factory=list, max_length=6)
+    references: list[str] = Field(default_factory=list, max_length=10)
     provider_id: str = "shiying"
     model: str = ""
     resolution: Literal["2K", "4K"] = "2K"
@@ -236,6 +236,7 @@ def compose(identifier, state, target: Path) -> dict:
     result = original.copy()
     support = np.zeros((original.height, original.width), bool)
     settings = state.get("layers", {})
+    pending_key, pending_layer, pending_alpha = None, None, None
     for sid, cid in sorted(state["active"].items(), key=lambda item: (settings.get(item[0], {}).get("order", int(item[0][5:])), item[0])):
         out = asset(identifier, "candidates", cid)
         candidate = jobs.read(out / "status.json")
@@ -265,7 +266,16 @@ def compose(identifier, state, target: Path) -> dict:
             raise HTTPException(409, "补丁尺寸不一致，已阻止应用")
         layer = original.copy()
         layer.paste(color, (x, y))
-        result = Image.composite(layer, result, alpha)
+        # 同次请求同组来自同一完成图，重叠灰度蒙版取并集，不能重复混合边缘。
+        group_key = (candidate.get("batch_job_id"), candidate.get("batch_group_id")) if candidate.get("batch_group_id") else (sid, cid)
+        if pending_key != group_key:
+            if pending_layer is not None:
+                result = Image.composite(pending_layer, result, pending_alpha)
+            pending_key, pending_layer, pending_alpha = group_key, layer, alpha
+        else:
+            pending_alpha = ImageChops.lighter(pending_alpha, alpha)
+    if pending_layer is not None:
+        result = Image.composite(pending_layer, result, pending_alpha)
     changed = np.any(np.asarray(result) != np.asarray(original), axis=2)
     outside = int(np.count_nonzero(changed & ~support))
     if outside:
@@ -329,7 +339,7 @@ def commit_document_change(identifier, before, document, state, active, *, histo
 
 @router.get("/local/capabilities")
 def capabilities():
-    return {"fashion": local_masks.availability(), "installation": {**MODEL_INSTALL, "component": local_masks.installation_status()}, "max_references": 6,
+    return {"fashion": local_masks.availability(), "installation": {**MODEL_INSTALL, "component": local_masks.installation_status()}, "max_references": 10,
             "targets": list(local_masks.TARGETS), "automatic_retries": 0}
 
 

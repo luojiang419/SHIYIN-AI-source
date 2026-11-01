@@ -1,6 +1,6 @@
 const TOPAZ_NODE_ADVANCED_DEFAULTS = Object.freeze({
     preblur:0, noise:0, details:0, halo:0, blur:0, compression:0, pre_noise:0,
-    estimate:0, blend:0, grain:0, grain_size:0, device:'-2', vram:1,
+    estimate:0, blend:0, grain:0, grain_size:1, device:'-2', vram:1,
     instances:0, download_models:true, color_correction:true,
     encoder:'auto', audio_mode:'aac', audio_bitrate_kbps:320
 });
@@ -18,6 +18,7 @@ function normalizeTopazVideoNode(node){
     node.quality = ['high','balanced','compact'].includes(node.quality) ? node.quality : 'balanced';
     const savedAdvanced = node.topazAdvanced || {};
     node.topazAdvanced = {...TOPAZ_NODE_ADVANCED_DEFAULTS, ...savedAdvanced};
+    node.topazAdvanced.grain_size = Math.max(1, Number(node.topazAdvanced.grain_size) || 1);
     if(Number(node.topazEncoderPolicyVersion || 0) < 2){
         if(!savedAdvanced.encoder || savedAdvanced.encoder === 'h264_nvenc') node.topazAdvanced.encoder = 'auto';
         node.topazEncoderPolicyVersion = 2;
@@ -98,7 +99,7 @@ function topazAdvancedSettingsContentHtml(node){
             ${topazRangeField('pre_noise',topazText('预加噪','Pre-noise'),advanced.pre_noise,0,0.1,0.005)}
             ${topazRangeField('blend',topazText('保留原始细节','Recover original detail'),advanced.blend,0,1,0.05)}
             ${topazRangeField('grain',topazText('胶片颗粒','Grain amount'),advanced.grain,0,0.1,0.005)}
-            ${topazRangeField('grain_size',topazText('颗粒尺寸','Grain size'),advanced.grain_size,0,5,0.1)}
+            ${topazRangeField('grain_size',topazText('颗粒尺寸','Grain size'),advanced.grain_size,1,5,0.1)}
             <div class="topaz-advanced-title">${topazText('性能与模型','Performance and model')}</div>
             <div class="topaz-advanced-grid">
                 <label><span>${topazText('自动分析帧','Estimate frames')}</span><input type="number" min="0" max="100" step="1" value="${Number(advanced.estimate)}" data-topaz-advanced="estimate"></label>

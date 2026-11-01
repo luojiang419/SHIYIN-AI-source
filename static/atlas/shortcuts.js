@@ -10,7 +10,7 @@
     'atlas.toggleOutput':'cleanBtn',
     'atlas.recognize':'scanBtn',
   };
-  const titles=new Map(Object.values(buttons).map(id=>{const button=document.getElementById(id);return [id,button?.getAttribute('title')||button?.textContent.trim()||''];}));
+  const titles=new Map(Object.values(buttons).map(id=>{const button=document.getElementById(id);return [id,button?.getAttribute('aria-label')||button?.getAttribute('title')||button?.textContent.trim()||''];}));
   let overrides={},revision=0;
   function apply(value,{persist=true}={}){
     overrides=registry.sanitizeOverrides(value);revision++;
@@ -19,6 +19,7 @@
     for(const [action,id] of Object.entries(buttons)){
       const button=document.getElementById(id);if(!button)continue;
       button.title=titles.get(id)+(bindings[action]?`（${bindings[action]}）`:'');
+      const badge=button.querySelector('kbd');if(badge){badge.textContent=bindings[action]||'';badge.hidden=!bindings[action];}
       if(bindings[action])button.setAttribute('aria-keyshortcuts',bindings[action].replace('Ctrl','Control').replace('Space','Spacebar'));
       else button.removeAttribute('aria-keyshortcuts');
     }

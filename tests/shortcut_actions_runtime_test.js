@@ -10,8 +10,10 @@ assert.ok(shortcuts);
 assert.equal(shortcuts.actions.length, 66);
 for(const id of ['atlas.manualSelect','atlas.toggleMask','atlas.toggleLabels','atlas.toggleOutput','atlas.recognize']){
     assert.equal(shortcuts.get(id).context,'atlas');
-    assert.equal(shortcuts.resolvedBindings()[id],'');
+    assert.equal(shortcuts.resolvedBindings()[id],id==='atlas.manualSelect'?'M':'');
 }
+assert.equal(shortcuts.findAction({code:'KeyM',key:'m'},'atlas').id,'atlas.manualSelect');
+assert.equal(shortcuts.findAction({code:'KeyM',key:'m'},'atlas',{'atlas.manualSelect':''}),null);
 assert.equal(shortcuts.findAction({code:'KeyM',altKey:true},'atlas',{'atlas.toggleMask':'Alt+M'}).id,'atlas.toggleMask');
 assert.equal(shortcuts.conflicts({'atlas.toggleLabels':'Alt+M'},'atlas.toggleMask','Alt+M')[0].id,'atlas.toggleLabels');
 assert.equal(shortcuts.conflicts({'canvas.run':'Alt+M'},'atlas.toggleMask','Alt+M').length,0);

@@ -51,7 +51,7 @@ async def prefs(request:Request):
     return preferences
 @app.get('/reference.jpg')
 def reference():return FileResponse(ROOT/'atlas-reconstruct-vision/atlas-architecture-package/reference.jpg')
-app.mount('/static',StaticFiles(directory=ROOT/'static'),name='shared-static')
+app.mount('/static',StaticFiles(directory=Path(os.environ.get('ATLAS_TEST_STATIC_ROOT',ROOT/'static'))),name='shared-static')
 app.mount('/',StaticFiles(directory=Path(os.environ.get('ATLAS_TEST_WEB_ROOT',ROOT/'static/atlas')),html=True),name='formal-atlas')
 
 if __name__=='__main__':

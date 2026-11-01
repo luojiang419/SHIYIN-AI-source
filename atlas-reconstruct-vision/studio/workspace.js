@@ -108,8 +108,6 @@
   const layerHandle=q('#atlasLayersHandle'),sidebarButtons={slots:slotsToggle,queue:queueHandle,layers:layerHandle},sidebarPanes={slots:slotPanel,queue:queueDock,layers:dock};
   sidebarContent.append(queueDock);queueDock.append(queuePreview);sidebarRail.append(queueHandle,layerHandle);
   const sidebarTitles={slots:'编号槽位',queue:'生成版本',layers:'图层'};
-  // 原流程按钮在目标捕获阶段终止后续监听，提前于它路由到槽位栏。
-  document.addEventListener('click',e=>{const step=e.target.closest('.flow-step');if(step&&['2','3'].includes(step.dataset.flow))setSidebar('slots');},true);
   const updateSlotCount=()=>{const count=Object.keys(state.files).length;q('#atlasSlotsCount').textContent=count+'/'+slots.length;};
   new MutationObserver(updateSlotCount).observe(q('#slotList'),{childList:true,subtree:true,attributes:true,attributeFilter:['class']});updateSlotCount();
   for(const [view,button] of Object.entries(sidebarButtons)){
@@ -153,5 +151,9 @@
   document.addEventListener('atlas-document-changed',event=>{if(event.detail?.preserveEditor&&!editor.hidden){editorSize();fitSlotFromCard(state.selected);return;}editorManual=false;editorSlot='';clearVisualFocus();});
   document.addEventListener('slot-selected',()=>{const sid=slots[state.selected]?.id;if(sid!==editorSlot){editorSlot=sid;editorManual=false;}placeEditorBelow();});
   window.addEventListener('resize',()=>{stopViewMotion();reflowEditor();});
-  window.AtlasWorkspace={showComposite:(fit=true)=>{if(queuePreview.classList.contains('show'))queuePreview.querySelector('.atlas-queue-close').click();if(fit){clearVisualFocus();window.atlasLocalEditor?.close();fitView(false);}},showLayers:open,show:view=>setSidebar(view),exitFocus:exitVisualFocus,stopMotion:stopViewMotion};
+  function resizeView(){
+    if(!area.clientWidth||!area.clientHeight||sidebarMotion||focusExiting||area.classList.contains('atlas-version-mode'))return;
+    stopViewMotion();if(focusActive)fitSlotFromCard(state.selected);else fitView(false);
+  }
+  window.AtlasWorkspace={showComposite:(fit=true)=>{if(queuePreview.classList.contains('show'))queuePreview.querySelector('.atlas-queue-close').click();if(fit){clearVisualFocus();window.atlasLocalEditor?.close();fitView(false);}},showLayers:open,show:view=>setSidebar(view),exitFocus:exitVisualFocus,stopMotion:stopViewMotion,resizeView};
 })();

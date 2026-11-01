@@ -216,6 +216,7 @@ from canvas_core.topaz_video import (
     probe_video,
     resolve_target_dimensions,
     resolve_topaz_installation,
+    resolve_topaz_output_encoder,
     topaz_child_environment,
 )
 from canvas_core.ecommerce import (
@@ -5022,7 +5023,7 @@ class TopazAdvancedSettingsRequest(BaseModel):
     estimate: int = Field(default=0, ge=0, le=100)
     blend: float = Field(default=0.0, ge=0.0, le=1.0)
     grain: float = Field(default=0.0, ge=0.0, le=0.1)
-    grain_size: float = Field(default=0.0, ge=0.0, le=5.0)
+    grain_size: float = Field(default=1.0, ge=0.0, le=5.0)
     device: str = Field(default="-2", max_length=80)
     vram: float = Field(default=1.0, ge=0.1, le=1.0)
     instances: int = Field(default=0, ge=0, le=3)
@@ -25087,9 +25088,10 @@ async def run_topaz_video_task(task_id: str) -> None:
             temporary_path_obj = final_path.with_name(f".{final_path.stem}.topaz-part-{task_id[-8:]}.mp4")
             temporary_path = str(temporary_path_obj)
             command = build_topaz_upscale_command(
-                installation, input_path, temporary_path_obj, settings, available_models=model_ids
+                installation, input_path, temporary_path_obj, settings, available_models=model_ids,
+                input_decoder=str(metadata.get("decoder") or ""),
             )
-            resolved_encoder = command[command.index("-c:v") + 1]
+            resolved_encoder = resolve_topaz_output_encoder(settings)
             update_topaz_video_task(
                 task_id,
                 {
@@ -25097,6 +25099,7 @@ async def run_topaz_video_task(task_id: str) -> None:
                     "message": "Topaz 正在高清放大",
                     "progress": 0.0,
                     "input": metadata,
+                    "settings": settings.public(),
                     "output_width": output_width,
                     "output_height": output_height,
                     "encoder": resolved_encoder,

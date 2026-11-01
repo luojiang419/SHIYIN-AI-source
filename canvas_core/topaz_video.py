@@ -6,7 +6,7 @@ import os
 import re
 import shutil
 import subprocess
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -135,7 +135,7 @@ class TopazUpscaleSettings:
     estimate: int = 0
     blend: float = 0.0
     grain: float = 0.0
-    grain_size: float = 0.0
+    grain_size: float = 1.0
     device: str = "-2"
     vram: float = 1.0
     instances: int = 0
@@ -193,6 +193,10 @@ class TopazUpscaleSettings:
             raise TopazVideoError("输出宽度必须是 16-16384 之间的偶数")
         if self.output_height and (self.output_height < 16 or self.output_height > 16384 or self.output_height % 2):
             raise TopazVideoError("输出高度必须是 16-16384 之间的偶数")
+        # 原生滤镜允许输入 0–5，但开启颗粒且尺寸小于 1 会初始化失败。
+        # 兼容旧工程保存的小数值，保留颗粒量并使用最小有效尺寸。
+        if self.grain > 0 and self.grain_size < 1:
+            return replace(self, grain_size=1.0)
         return self
 
     def public(self) -> dict[str, Any]:
@@ -434,7 +438,7 @@ def resolve_target_dimensions(width: int, height: int, target: str) -> tuple[int
 
 
 def topaz_filter_expression(settings: TopazUpscaleSettings) -> str:
-    settings.validated()
+    settings = settings.validated()
     values: list[tuple[str, str]] = [("model", settings.model)]
     if settings.output_width and settings.output_height:
         values.extend((("scale", "0"), ("w", str(settings.output_width)), ("h", str(settings.output_height))))
@@ -511,6 +515,7 @@ def build_topaz_upscale_command(
     settings: TopazUpscaleSettings,
     *,
     available_models: Iterable[str] | None = None,
+    input_decoder: str = "",
 ) -> list[str]:
     if not installation.ready or not installation.ffmpeg_path:
         raise TopazVideoError(installation.error or "Topaz Video AI 尚未就绪")
@@ -524,12 +529,15 @@ def build_topaz_upscale_command(
         raise TopazVideoError("Topaz 输出只支持 MP4、MOV 或 MKV")
     if not destination.parent.is_dir():
         raise TopazVideoError("Topaz 输出目录不存在")
-    settings.validated(available_models=available_models)
+    settings = settings.validated(available_models=available_models)
+    if input_decoder not in {"", "h264", "hevc", "h264_cuvid", "hevc_cuvid"}:
+        raise TopazVideoError("不支持的 Topaz 输入解码器")
     command = [
         str(installation.ffmpeg_path),
         "-hide_banner",
         "-nostdin",
         "-y",
+        *(["-c:v", input_decoder] if input_decoder else []),
         "-i",
         str(source),
         "-map",
@@ -657,33 +665,69 @@ def parse_ffprobe_video(payload: str) -> dict[str, Any]:
     }
 
 
-def probe_video(installation: TopazInstallation, input_path: Path) -> dict[str, Any]:
-    if not installation.ready or not installation.ffprobe_path:
-        raise TopazVideoError(installation.error or "Topaz Video AI 尚未就绪")
-    source = input_path.expanduser().resolve(strict=True)
+def resolve_topaz_input_decoder(installation: TopazInstallation, codec: str) -> str:
+    """新版 Topaz 可禁用 H.264/HEVC 软件解码，不能让它默认选择 Intel QSV。"""
+    if codec not in {"h264", "hevc"}:
+        return ""
     try:
         result = subprocess.run(
-            [
-                str(installation.ffprobe_path),
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=codec_type,codec_name,width,height,pix_fmt,duration:format=duration",
-                "-of",
-                "json",
-                str(source),
-            ],
+            [str(installation.ffmpeg_path), "-hide_banner", "-decoders"],
             capture_output=True,
             text=True,
-            timeout=60,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            cwd=installation.install_dir,
+            env=topaz_child_environment(installation),
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
+        raise TopazVideoError(f"无法读取 Topaz 输入解码能力：{exc}") from exc
+    decoders = set(re.findall(r"^\s*V[.A-Z]{5}\s+(\S+)", result.stdout or "", re.M))
+    if result.returncode == 0:
+        # 旧版优先软件解码，保持兼容；现有 Topaz 输出链路使用 NVIDIA 编码。
+        for name in (codec, f"{codec}_cuvid"):
+            if name in decoders:
+                return name
+    raise TopazVideoError(f"当前 Topaz 缺少可用的 {codec.upper()} 软件或 NVIDIA 解码器，请检查 Topaz 安装与显卡驱动")
+
+
+def _run_video_probe(installation: TopazInstallation, source: Path, options: list[str]) -> str:
+    try:
+        result = subprocess.run(
+            [str(installation.ffprobe_path), "-v", "error", *options, "-show_entries",
+             "stream=codec_type,codec_name,width,height,pix_fmt,duration:format=duration", "-of", "json", str(source)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+            cwd=installation.install_dir, env=topaz_child_environment(installation),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
         raise TopazVideoError(f"无法读取输入视频信息：{exc}") from exc
     if result.returncode != 0:
-        raise TopazVideoError((result.stderr or "无法读取输入视频信息").strip()[:500])
-    return parse_ffprobe_video(result.stdout)
+        detail = (result.stderr or "").strip()[:500]
+        raise TopazVideoError(f"Topaz 视频探测失败（退出码 0x{result.returncode & 0xffffffff:08X}）" + (f"：{detail}" if detail else ""))
+    return result.stdout
+
+
+def probe_video(installation: TopazInstallation, input_path: Path) -> dict[str, Any]:
+    if not installation.ready or not installation.ffprobe_path:
+        raise TopazVideoError(installation.error or "Topaz Video AI 尚未就绪")
+    source = input_path.expanduser().resolve(strict=True)
+    # 先仅读容器头，避免探测 H.264/HEVC 时误开不适用的硬件解码器并崩溃。
+    try:
+        header = json.loads(_run_video_probe(installation, source, ["-nofind_stream_info"]))
+        stream = next((item for item in header.get("streams", [])
+                       if isinstance(item, dict) and item.get("codec_type") == "video"), {})
+        codec = str(stream.get("codec_name") or "")
+    except (TopazVideoError, ValueError, AttributeError, TypeError):
+        # 旧探测程序或需要读取包才能识别的容器，仍使用原完整探测路径。
+        codec = ""
+    decoder = resolve_topaz_input_decoder(installation, codec)
+    metadata = parse_ffprobe_video(_run_video_probe(installation, source, ["-c:v", decoder] if decoder else []))
+    if decoder:
+        metadata["decoder"] = decoder
+    return metadata
 
 
 def parse_ffmpeg_progress(lines: Iterable[str], duration_seconds: float) -> dict[str, Any]:

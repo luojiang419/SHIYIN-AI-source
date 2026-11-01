@@ -120,7 +120,6 @@
   async function openDocumentReview(){
     if(!doc)return message('请先载入原设计');
     const request=++reviewNavigation,documentId=doc.document_id;
-    const step=$$('.flow-step')[4];step.setAttribute('aria-busy','true');
     try{
       const documentInfo=await api('/documents/'+documentId);
       const source=documentInfo.source_image_id;
@@ -134,33 +133,10 @@
       const previous=versions.find(item=>item.job_id===saved);
       const selected=versions[0].local_edit&&versions[0].created_at>(previous?.created_at||0)?versions[0]:previous||versions[0];
       if(selected.local_edit){await window.atlasLocalEditor.showOutput(selected);return;}
-      closeGallery();activateReviewStep();openReview(selected);
-    }catch(error){message('无法打开审阅：'+error.message);}finally{if(request===reviewNavigation)step.removeAttribute('aria-busy');}
+      closeGallery();activateReviewView();openReview(selected);
+    }catch(error){message('无法打开审阅：'+error.message);}
   }
   document.addEventListener('open-review',openDocumentReview);
-  // 步骤导航返回编辑工作区；与关闭审阅返回作品管理的行为分开。
-  $$('.flow-step').forEach((button,index)=>button.addEventListener('click',event=>{
-    event.stopImmediatePropagation();
-    if(index===4){
-      openDocumentReview();return;
-    }
-    reviewNavigation++;$$('.flow-step')[4].removeAttribute('aria-busy');
-    reviewModal.classList.remove('show','review-page');
-    document.body.classList.remove('review-mode');closeGallery();
-    $$('.flow-step').forEach((step,i)=>{step.classList.toggle('active',i===index);step.classList.toggle('done',i<index);});
-    if(state.cutMode)setCutMode(false);
-    state.clean=false;$('#artboard').classList.remove('clean');$('#cleanBtn').classList.remove('active');
-    $('#canvasNote').style.display='block';
-    state.showLabels=true;$('#annotationLayer').style.display='block';$('#labelBtn').classList.add('active');
-    requestAnimationFrame(()=>{
-      fitView(false);
-      if(index===0){$('#scanBtn').focus({preventScroll:true});message('上传原设计后可点击 AI 识别，或手动框选补充元素');}
-      if(index===1){$('.coord-section').open=true;$('#coordX').focus({preventScroll:true});message('选择标定框，拖动或修改坐标调整元素范围');}
-      if(index===2){$('#slotList').scrollIntoView({block:'nearest'});message(`已建立 ${slots.length} 个槽位，可选择编号检查对应元素`);}
-      if(index===3){const empty=slots.findIndex((_,i)=>!state.files[i]);if(empty>=0)select(empty);$('#dropzone').setAttribute('tabindex','0');$('#dropzone').focus({preventScroll:true});message('选择槽位并添加参考素材，完成后点击立即生成');}
-    });
-  },true));
-
   async function api(path,options={}){
     const response=await fetch('/api/atlas'+path,{...options,signal:options.signal||AbortSignal.timeout(45000)});
     const data=await response.json();
@@ -515,7 +491,7 @@
   function resetCompare(){previewState.zoom=1;previewState.panX=0;previewState.panY=0;applyCompare();}
   function setCompareMode(mode){const swipe=mode==='swipe';$('#compareSurface').classList.toggle('swipe',swipe);$('#compareSurface').classList.toggle('split',!swipe);$('#compareDivider').hidden=!swipe;$('#compareViewport').classList.toggle('swipe-active',swipe);$$('.compare-mode').forEach(button=>button.classList.toggle('active',button.dataset.compareMode===mode));applyCompare();}
   function showComparison(job){setCompareCanvas(job.canvas?.width||canvas.width,job.canvas?.height||canvas.height);const hasResult=Boolean(job.output_url);$('#compareToolbar').hidden=false;$('#originalPreview').src=job.original_url;$('#resultPreview').src=job.output_url||job.annotated_url;$('#compareViewport .result-label').textContent=hasResult?'生成结果':'标定图';setCompareMode('split');resetCompare();}
-  function link(label,href,download=false){const a=document.createElement('a');a.className='btn';a.textContent=label;a.href=href;if(download)a.download='';else a.target='_blank';$('#jobLinks').append(a);}
+  function link(label,href,download=false){const a=document.createElement('a');a.className='btn';a.textContent=label;a.href=href;if(download){const match=href.match(/\/jobs\/([a-f0-9]{12})\/download\/(result|qa|package)$/);a.download=match?`atlas-${match[1]}-${{result:'final.png',qa:'job.json',package:'submission.zip'}[match[2]]}`:'';}else a.target='_blank';$('#jobLinks').append(a);}
   function showJob(job,presentation='dialog'){
     if(job.source_image_id&&job.output_url)localStorage.setItem('atlas-review-source:'+job.source_image_id,job.job_id);
     currentJob=job;localStorage.setItem('atlas-ai-job',job.job_id);
@@ -557,7 +533,7 @@
   async function prepare(options={}){
     if(!doc)throw new Error('原设计尚未载入');
     await loadGenerationSettings();
-    const generation=effectiveGenerationSettings();
+    const generation=options.generation||effectiveGenerationSettings();
     if(!generation.providerId)throw new Error('没有可用的图片平台，请先在 API 设置中配置');
     const bindings={};
     for(const [index,file] of Object.entries(state.files)){
@@ -570,11 +546,12 @@
     for(const [sid,refs] of Object.entries(localBindings))if(refs.length||!bindings[sid])bindings[sid]=refs;
     if(!Object.keys(bindings).length)throw new Error('请先向槽位添加参考图或填写局部修改要求');
     await save();
+    const maskIds=await window.atlasLocalEditor?.prepareBatchMasks(bindings)||{};
     return api('/jobs/prepare',json('POST',{document_id:doc.document_id,version:doc.version,
-      mode:generation.mode,bindings,provider_id:generation.providerId,model:generation.model,
+      mode:generation.mode,bindings,mask_ids:maskIds,provider_id:generation.providerId,model:generation.model,
       resolution:generation.resolution,adaptive_resolution:generation.adaptiveResolution,concurrency:options.concurrency||4,auto_apply:true}));
   }
-  function activateReviewStep(){const steps=$$('.flow-step');steps.forEach((step,index)=>{step.classList.toggle('active',index===4);step.classList.toggle('done',index<4);});$('#artboard').classList.add('clean');$('#canvasNote').style.display='none';}
+  function activateReviewView(){$('#artboard').classList.add('clean');$('#canvasNote').style.display='none';}
   async function monitor(identifier,presentation='review'){
     if(monitorPromise)return monitorPromise;
     monitorPromise=(async()=>{
@@ -595,7 +572,7 @@
               if(job.document_id===doc?.document_id)await window.atlasLocalEditor?.reload();
               generationNotice.textContent=text;document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{running:false,message:text}}));break;
             }
-            if(['succeeded','partial'].includes(job.status)){activateReviewStep();showJob(job,presentation);generationNotice.textContent=job.status==='partial'?'部分生成完成，已进入审阅':'生成完成，已进入审阅';}
+            if(['succeeded','partial'].includes(job.status)){activateReviewView();showJob(job,presentation);generationNotice.textContent=job.status==='partial'?'部分生成完成，已进入审阅':'生成完成，已进入审阅';}
             else {const detail=job.groups?.map(g=>g.error).filter(Boolean).join('；')||job.error||statusNames[job.status];generationNotice.textContent='生成未完成：'+detail;message(generationNotice.textContent);showJob(job,'dialog');}
             break;
           }
@@ -627,7 +604,7 @@
   function renderGallery(){ensureGalleryControls();const visible=galleryJobs.filter(job=>galleryTab==='trash'?job.trashed_at:!job.trashed_at&&(galleryTab!=='favorite'||job.favorite));$('#galleryNotice').textContent=visible.length?`共 ${visible.length} 个作品，双击缩略图进入全屏审阅。`:'暂无作品。';$('#galleryGrid').replaceChildren();$$('.gallery-tab').forEach(button=>button.classList.toggle('active',button.dataset.tab===galleryTab));$('#emptyTrash').hidden=galleryTab!=='trash'||!visible.length;for(const job of visible){const card=document.createElement('article');card.className=`work-card ${job.status}`;card.innerHTML=`<label class="work-select"><input type="checkbox" ${gallerySelection.has(job.job_id)?'checked':''} aria-label="选择 ${escapeHtml(job.job_id)}"></label><img class="work-thumb" src="${job.output_url||job.annotated_url}" alt="${escapeHtml(job.job_id)} 缩略图"><div class="work-meta"><b>${escapeHtml(job.job_id)}</b><span>${job.mode==='precise'?'精确模式':'快速模式'} · <em class="work-status">${statusNames[job.status]||job.status}</em></span></div><div class="work-menu"><button data-action="favorite" aria-label="${job.favorite?'取消收藏':'收藏'}">${job.favorite?'取消收藏':'收藏'}</button><button data-action="download" aria-label="下载">下载</button><button data-action="trash" aria-label="${galleryTab==='trash'?'还原':'删除'}">${galleryTab==='trash'?'还原':'删除'}</button></div>`;card.querySelector('input').onchange=e=>{e.target.checked?gallerySelection.add(job.job_id):gallerySelection.delete(job.job_id);updateDownload();};card.ondblclick=e=>{if(e.target.closest('button,input'))return;document.body.classList.remove('gallery-mode');galleryModal.classList.remove('show','gallery-page');showJob(job,'review');if(job.status==='running')monitor(job.job_id,'review');};card.querySelector('.work-menu').onclick=async e=>{const button=e.target.closest('button[data-action]'),action=button?.dataset.action;if(!action)return;e.stopPropagation();if(action==='download')return downloadJob(job);const payload=action==='favorite'?{favorite:!job.favorite}:{trashed:galleryTab!=='trash'};try{await api('/jobs/'+job.job_id+'/library',json('PATCH',payload));await loadGallery();}catch(error){message(error.message);}};$('#galleryGrid').append(card);}updateDownload();}
   function updateDownload(){$('#galleryDownload').disabled=!gallerySelection.size;}
   async function loadGallery(){galleryJobs=await api('/jobs?include_trashed=true');renderGallery();}
-  async function downloadJob(job){const href=job.result_download_url||job.output_url;if(!href)return message('该作品尚无可下载结果');const a=document.createElement('a');a.href=href;a.download='';a.click();}
+  async function downloadJob(job){const href=job.result_download_url||job.output_url;if(!href)return message('该作品尚无可下载结果');const a=document.createElement('a');a.href=href;a.download=`atlas-${job.job_id}-final.png`;document.body.append(a);a.click();a.remove();}
   async function downloadSelected(){for(const job of galleryJobs.filter(job=>gallerySelection.has(job.job_id)))await downloadJob(job);}
   async function emptyTrash(){try{const result=await api('/jobs/trash',{method:'DELETE'});gallerySelection.clear();await loadGallery();message(`已永久删除 ${result.removed} 个作品`);}catch(error){message(error.message);}}
   historyButton.onclick=async()=>{try{await loadGallery();document.body.classList.add('gallery-mode');galleryModal.classList.add('gallery-page','show');}catch(e){message(e.message);}};

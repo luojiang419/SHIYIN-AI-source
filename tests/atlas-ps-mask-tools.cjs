@@ -9,9 +9,35 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
   page.on('request',r=>{if(r.method()==='POST'&&/\/local\/(masks|candidates)$|\/jobs\/(prepare|run)$/.test(new URL(r.url()).pathname))requests.push(r.url());});
   await page.goto(process.env.ATLAS_TEST_URL||'http://127.0.0.1:8958/');
   // 安装版恢复账号/能力目录期间已可读文档，但上传仍锁定，必须等待初始化解锁。
-  await page.waitForFunction(()=>window.atlasLocalEditor?.getState()&&atlasLocalHost.getDocument()&&!document.querySelector('#templateInput').disabled);
+  await page.waitForFunction(()=>window.atlasLocalEditor&&window.atlasLocalHost&&!document.querySelector('#templateInput').disabled);
   await page.locator('#templateInput').setInputFiles(path.resolve('atlas-reconstruct-vision/atlas-architecture-package/reference.jpg'));
   await page.waitForFunction(()=>atlasLocalHost.getSlots().length===0&&!document.querySelector('#templateInput').disabled);
+  // 合并后仅有一个矩形入口：没有完成图层也能用 M 新建标定框。
+  const rectangle=page.locator('[data-tool=rect]');
+  assert.equal(await rectangle.count(),1);assert.equal(await page.locator('[data-tool=region]').count(),0);
+  assert.equal(await rectangle.getAttribute('id'),'cutBtn');assert.equal(await rectangle.locator('kbd').textContent(),'M');
+  await page.locator('body').click({position:{x:4,y:4}});await page.keyboard.press('m');
+  await page.waitForFunction(()=>state.cutMode);assert.equal(await rectangle.getAttribute('aria-pressed'),'true');
+  await page.evaluate(()=>{const input=document.createElement('textarea');input.id='rectangleTyping';document.body.append(input);input.focus();});
+  await page.keyboard.press('m');assert.equal(await page.evaluate(()=>state.cutMode),true);
+  await page.evaluate(()=>document.getElementById('rectangleTyping').remove());
+  await page.locator('body').click({position:{x:4,y:4}});await page.keyboard.press('m');
+  assert.equal(await page.evaluate(()=>state.cutMode),false);await page.keyboard.press('m');
+  await page.evaluate(()=>AtlasLayers.maskTools.sync(null));assert.equal(await rectangle.getAttribute('aria-pressed'),'true');
+  await page.keyboard.press('Escape');await page.waitForFunction(()=>!state.cutMode);
+  assert.equal(await rectangle.getAttribute('aria-pressed'),'false');
+  await rectangle.click();await page.waitForFunction(()=>state.cutMode);
+  const board=await page.locator('#artboard').boundingBox();
+  await page.mouse.move(board.x+board.width*.6,board.y+board.height*.6);await page.mouse.down();
+  await page.mouse.move(board.x+board.width*.8,board.y+board.height*.8,{steps:4});await page.mouse.up();
+  await page.keyboard.press('Enter');await page.waitForFunction(()=>atlasLocalHost.getSlots().length===1&&!state.cutMode);
+  assert.ok(await page.evaluate(()=>slots[0].w>=12&&slots[0].h>=12));
+  assert.equal(await rectangle.getAttribute('aria-pressed'),'false');
+  await page.evaluate(async()=>{await atlasLocalHost.saveDocument();slots.splice(0);build();await atlasLocalHost.saveDocument();await atlasLocalEditor.reload();});
+  await rectangle.click();await page.waitForFunction(()=>state.cutMode);
+  await page.locator('[data-tool=hand]').click();await page.waitForFunction(()=>state.panMode&&!state.cutMode);
+  assert.equal(await rectangle.getAttribute('aria-pressed'),'false');
+  await page.locator('[data-tool=select]').click();await page.waitForFunction(()=>!state.panMode);
   await page.evaluate(async()=>{
    slots.push({id:'01',name:'上层',meta:'scene',x:200,y:200,w:240,h:240,z:1,ai:{protected_boxes:[]}},
     {id:'02',name:'下层',meta:'scene',x:180,y:180,w:300,h:300,z:2,ai:{protected_boxes:[]}},
@@ -64,7 +90,11 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
   assert.equal(await page.evaluate(()=>atlasLocalEditor.getState().layers.SLOT_01.mask_enabled),false);
   await page.locator('#atlasMaskDisable').click();await flush();assert.deepEqual(await pixel(),[255,0,0,255]);
   await page.locator('#atlasMaskInvert').click();await flush();assert.deepEqual(await pixel(),[0,0,255,255]);
-  await page.locator('[data-tool=rect]').click();a=await at(270,270);b=await at(330,330);
+  await rectangle.click();await page.waitForFunction(()=>AtlasLayers.maskTools.snapshot().tool==='rect');
+  await page.locator('#atlasMaskOptions b').click();await page.keyboard.press('m');
+  await page.waitForFunction(()=>AtlasLayers.maskTools.snapshot().tool==='rect');
+  assert.equal(await page.evaluate(()=>state.cutMode),false);assert.equal(await page.evaluate(()=>slots.length),3);
+  a=await at(270,270);b=await at(330,330);
   await page.mouse.move(a.x,a.y);await page.mouse.down();await page.mouse.move(b.x,b.y,{steps:4});await page.mouse.up();
   assert.equal(await page.locator('#atlasMaskFillBlack').isEnabled(),true);await page.locator('#atlasMaskFillBlack').click();await flush();
   assert.deepEqual(await pixel(),[255,0,0,255]);assert.deepEqual(await pixel(240,240),[0,0,255,255]);

@@ -20,9 +20,11 @@ from canvas_core.topaz_video import (
     parse_ffmpeg_progress,
     parse_ffprobe_video,
     preferred_topaz_model,
+    probe_video,
     inspect_authenticode,
     resolve_target_dimensions,
     resolve_topaz_output_encoder,
+    resolve_topaz_input_decoder,
     resolve_topaz_installation,
     topaz_child_environment,
     topaz_filter_available,
@@ -228,6 +230,73 @@ class TopazVideoTests(unittest.TestCase):
             child = topaz_child_environment(installation)
         self.assertEqual(child["TVAI_MODEL_DIR"], str(installation.model_dir))
         self.assertEqual(os.environ.get("TVAI_MODEL_DIR"), before)
+
+    def test_h264_probe_and_upscale_share_supported_decoder(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            installation = self.ready_installation(root)
+            source = root / "input clip.mp4"
+            source.write_bytes(b"video")
+            metadata = json.dumps({"streams": [{"codec_type": "video", "codec_name": "h264",
+                                               "width": 1344, "height": 768, "duration": "10.125"}]})
+            def run(command, **kwargs):
+                if "-decoders" in command:
+                    return subprocess.CompletedProcess(command, 0, " V....D h264_qsv Intel\n V..... h264_cuvid NVIDIA\n", "")
+                # 新版 Topaz 默认 QSV 会直接崩溃；容器头及指定 CUVID 均正常。
+                if "-nofind_stream_info" not in command and "h264_cuvid" not in command:
+                    return subprocess.CompletedProcess(command, 0xC0000005, "", "")
+                return subprocess.CompletedProcess(command, 0, metadata, "")
+            with patch("canvas_core.topaz_video.subprocess.run", side_effect=run) as invoked:
+                result = probe_video(installation, source)
+            self.assertEqual(result["decoder"], "h264_cuvid")
+            self.assertEqual(result["width"], 1344)
+            self.assertEqual(invoked.call_count, 3)
+            command = build_topaz_upscale_command(installation, source, root / "out.mp4",
+                                                  TopazUpscaleSettings(), input_decoder=result["decoder"])
+            self.assertLess(command.index("h264_cuvid"), command.index("-i"))
+            self.assertGreater(command.index("h264_nvenc"), command.index("-i"))
+            self.assertIn("0:a?", command)
+
+    def test_input_decoder_prefers_legacy_software_and_supports_hevc(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            installation = self.ready_installation(Path(temp_dir))
+            for codec in ("h264", "hevc"):
+                for software in (True, False):
+                    with self.subTest(codec=codec, software=software):
+                        listing = f" V..... {codec}_cuvid NVIDIA\n" + (f" V....D {codec} software\n" if software else "")
+                        with patch("canvas_core.topaz_video.subprocess.run", return_value=subprocess.CompletedProcess([], 0, listing, "")):
+                            self.assertEqual(resolve_topaz_input_decoder(installation, codec), codec if software else f"{codec}_cuvid")
+            with patch("canvas_core.topaz_video.subprocess.run") as run:
+                self.assertEqual(resolve_topaz_input_decoder(installation, "mpeg4"), "")
+                run.assert_not_called()
+
+    def test_no_decoder_does_not_silently_use_qsv(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            installation = self.ready_installation(Path(temp_dir))
+            with patch("canvas_core.topaz_video.subprocess.run", return_value=subprocess.CompletedProcess([], 0, " V....D h264_qsv Intel\n", "")):
+                with self.assertRaisesRegex(TopazVideoError, "缺少可用"):
+                    resolve_topaz_input_decoder(installation, "h264")
+
+    def test_legacy_grain_size_keeps_grain_with_valid_native_size(self):
+        settings = TopazUpscaleSettings(grain=.025, grain_size=.2, blend=.05)
+        effective = settings.validated()
+        self.assertEqual(effective.grain_size, 1)
+        self.assertEqual(effective.grain, .025)
+        self.assertEqual(effective.blend, .05)
+        self.assertEqual(settings.grain_size, .2)
+        self.assertIn(":gsize=1:", topaz_filter_expression(settings))
+        self.assertIn(":grain=0.025:", topaz_filter_expression(settings))
+        self.assertEqual(TopazUpscaleSettings(grain=0, grain_size=0).validated().grain_size, 0)
+
+    def test_probe_crash_preserves_exit_code_without_stderr(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            installation = self.ready_installation(root)
+            source = root / "input.mp4"
+            source.write_bytes(b"video")
+            with patch("canvas_core.topaz_video.subprocess.run", return_value=subprocess.CompletedProcess([], -1073741819, "", "")):
+                with self.assertRaisesRegex(TopazVideoError, "0xC0000005"):
+                    probe_video(installation, source)
 
     def test_parses_ffprobe_and_ffmpeg_progress(self):
         metadata = parse_ffprobe_video(

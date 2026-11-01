@@ -65,6 +65,8 @@ def capabilities() -> dict:
         "analysis_model": os.getenv("ATLAS_ANALYSIS_MODEL", "gemini-2.5-flash"),
         "resolution": "2K",
         "max_images": 14,
+        "max_replacement_references": 10,
+        "max_group_slots": 10,
         "automatic_retries": 0,
     }
 

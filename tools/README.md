@@ -11,6 +11,7 @@
 | 模型与组件 | `build/prepare/publish/sync-*-depth-*`、`build-cutout-runtime-package.py` |
 | 回归检查 | `smoke-*`、`verify-*`、项目 `tests/` |
 | 创意设计增量 | `patch-commerce-creative-backend.py`：只增补当前安装后端的创意模块；验证后按任务记录同步，不构建全量安装器 |
+| Atlas 蒙版编辑增量 | `patch-atlas-union-backend.py`：核对旧源码基线后仅替换七个 Atlas 冻结模块，保留其他安装版模块；见[任务 295](../开发任务/295-重构视界十框合并蒙版编辑.md) |
 | 研究与效果分析 | `analyze-*`、`generate-levis-*`、`pose-replicate-*`、`lookbook-*` |
 
 ## 独立工具与实验项目

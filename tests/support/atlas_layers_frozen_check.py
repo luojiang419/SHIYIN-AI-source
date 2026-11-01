@@ -26,17 +26,17 @@ def main():
     parser.add_argument('binary',type=Path);parser.add_argument('output',type=Path)
     args=parser.parse_args();binary=args.binary.resolve();out=args.output.resolve();out.mkdir(parents=True,exist_ok=True)
     lock=threading.Lock();calls=[];mode={'phase':'initial','fail':True};entered=threading.Event();release=threading.Event()
-    initial_barrier=threading.Barrier(4)
+    initial_barrier=threading.Barrier(3)
     class Model(BaseHTTPRequestHandler):
         def do_POST(self):
             payload=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             parts=payload['contents'][0]['parts'];prompt=parts[0]['text']
             policies=json.JSONDecoder().raw_decode(prompt[prompt.index('[{"slot_id"'):])[0]
             images=[p['inlineData']['data'] for p in parts if 'inlineData' in p]
-            assert len(images)<=8
+            assert len(images)<=12
             with lock:
                 record={'started':time.monotonic(),'phase':mode['phase'],'ids':[p['slot_id'] for p in policies],'images':len(images)};calls.append(record)
-                fail=mode['phase']=='retry' and record['ids']==['SLOT_07'] and mode['fail']
+                fail=mode['phase']=='retry' and record['ids']==['SLOT_11'] and mode['fail']
                 if fail:mode['fail']=False
                 cancelled=mode['phase']=='cancel'
             if record['phase']=='initial':initial_barrier.wait(timeout=20)
@@ -57,7 +57,7 @@ def main():
     with socket.socket() as probe:
         probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
     data=out/('data-'+secrets.token_hex(3));log=(out/'backend.log').open('wb')
-    process=subprocess.Popen([str(binary),'--data-dir',str(data),'--app-root',str(ROOT/'app'),'--host','127.0.0.1','--port',str(port),'--runtime-mode','desktop'],cwd=ROOT,stdout=log,stderr=log,
+    process=subprocess.Popen([str(binary),'--data-dir',str(data),'--app-root',str(ROOT),'--host','127.0.0.1','--port',str(port),'--runtime-mode','desktop'],cwd=ROOT,stdout=log,stderr=log,
         env=dict(os.environ,HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1'),creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
     try:
         with httpx.Client(base_url=f'http://127.0.0.1:{port}',timeout=40,trust_env=False) as client:
@@ -70,7 +70,7 @@ def main():
             else:raise RuntimeError('冻结后端启动超时')
             client.post('/api/account/register',json={'account':'atlascheck'+secrets.token_hex(3),'password':secrets.token_urlsafe(20)}).raise_for_status()
             client.put('/api/providers',json=[{'id':'shiying','name':'隔离HTTP测试模型','base_url':f'http://127.0.0.1:{relay.server_port}','protocol':'gemini','image_models':['gemini-3-pro-image-preview'],'api_key':'local-test-only'}]).raise_for_status()
-            cap=client.get('/api/atlas/capabilities').json();assert cap['max_replacement_references']==6 and cap['max_concurrency']==4
+            cap=client.get('/api/atlas/capabilities').json();assert cap['max_replacement_references']==10 and cap['max_concurrency']==4
             source=Image.fromarray(np.random.default_rng(42).integers(0,256,(72,96,3),dtype=np.uint8));image=io.BytesIO();source.save(image,format='PNG')
             response=client.post('/api/atlas/documents',files={'image':('source.png',image.getvalue(),'image/png')});response.raise_for_status();document=response.json();did=document['document_id'];base='/api/atlas/documents/'+did+'/local'
             document.update(reviewed=True,slots=[{'slot_id':f'SLOT_{i+1:02d}','name':f'Area {i+1}','bbox':[2+i%4*23,2+i//4*11,18,8],'z_index':i} for i in range(24)])
@@ -89,9 +89,9 @@ def main():
             def prepare(count):
                 payload={'document_id':did,'version':document['version'],'mode':'quick','bindings':{s['slot_id']:ref for s in document['slots'][:count]},'concurrency':4,'provider_id':'shiying','model':'gemini-3-pro-image-preview'}
                 return client.post('/api/atlas/jobs/prepare',json=payload).raise_for_status().json()
-            job=prepare(24);assert [len(g['slot_ids']) for g in job['groups']]==[6]*4
+            job=prepare(24);assert [len(g['slot_ids']) for g in job['groups']]==[10,10,4]
             client.post('/api/atlas/jobs/'+job['job_id']+'/run').raise_for_status();job=poll(job['job_id']);assert job['status']=='succeeded',job
-            initial=[c for c in calls if c['phase']=='initial'];assert len(initial)==4 and max(c['started'] for c in initial)<min(c['finished'] for c in initial),initial
+            initial=[c for c in calls if c['phase']=='initial'];assert len(initial)==3 and max(c['started'] for c in initial)<min(c['finished'] for c in initial),initial
             value=state();assert len(value['candidates'])==24 and not value['active']
             assert next(c for c in value['candidates'] if c['slot_id']=='SLOT_01')['draft']['prompt']==saved_prompt
             value=client.post(base+'/layers/apply',json={'expected_revision':value['revision'],'candidate_ids':[c['id'] for c in value['candidates']]}).raise_for_status().json()
@@ -109,7 +109,7 @@ def main():
             patch=Image.open(io.BytesIO(client.get(value['layer_previews']['SLOT_01']['url']).raise_for_status().content)).convert('RGBA');assert patch.getpixel((9,4))[3]==0
             assert client.put(base+'/layers',json={'expected_revision':0,'layers':settings}).status_code==409
             with lock:mode['phase']='retry'
-            retry=prepare(7);client.post('/api/atlas/jobs/'+retry['job_id']+'/run').raise_for_status();retry=poll(retry['job_id']);assert retry['status']=='partial',retry
+            retry=prepare(11);client.post('/api/atlas/jobs/'+retry['job_id']+'/run').raise_for_status();retry=poll(retry['job_id']);assert retry['status']=='partial',retry
             # HTTP 503不能证明上游未接单；必须先明确确认未知结果，不能盲目重试。
             assert retry['groups'][1]['status']=='unknown' and 'HTTP 503' in retry['groups'][1]['error']
             calls_before=len(calls)
@@ -118,7 +118,7 @@ def main():
             client.post('/api/atlas/jobs/'+retry['job_id']+'/retry',json={'group_ids':['group-02'],'acknowledge_uncertain':True}).raise_for_status();retry=poll(retry['job_id']);assert retry['status']=='succeeded' and [g['attempt'] for g in retry['groups']]==[1,2]
             candidates=len(state()['candidates'])
             with lock:mode['phase']='cancel'
-            cancelled=prepare(7);client.post('/api/atlas/jobs/'+cancelled['job_id']+'/run').raise_for_status();assert entered.wait(5)
+            cancelled=prepare(11);client.post('/api/atlas/jobs/'+cancelled['job_id']+'/run').raise_for_status();assert entered.wait(5)
             assert client.post('/api/atlas/jobs/'+cancelled['job_id']+'/cancel').raise_for_status().json()['status']=='cancelled';release.set();time.sleep(1)
             assert len(state()['candidates'])==candidates and poll(cancelled['job_id'])['status']=='cancelled'
             # 新版本接口必须在实际冻结EXE中可用；删除列表不影响活动补丁和导出。
@@ -133,7 +133,7 @@ def main():
             assert set(deleted['hidden'])=={group_vid,local_vid}
             restored=client.post(versions,json={'action':'undo'}).raise_for_status().json();assert restored['hidden']==[group_vid]
             cleared=client.post(versions,json={'action':'clear'}).raise_for_status().json()
-            assert local_vid in cleared['hidden'] and len(cleared['hidden'])==9,cleared
+            assert local_vid in cleared['hidden'] and len(cleared['hidden'])==8,cleared
             with httpx.Client(base_url=client.base_url,cookies=client.cookies,trust_env=False,timeout=20) as reloaded:
                 assert reloaded.get(versions).raise_for_status().json()==cleared
                 restored=reloaded.post(versions,json={'action':'undo'}).raise_for_status().json();assert restored['hidden']==[group_vid]
@@ -177,9 +177,9 @@ def main():
                 other.post('/api/account/register',json={'account':'other'+secrets.token_hex(3),'password':secrets.token_urlsafe(20)}).raise_for_status()
                 assert other.get('/api/atlas/documents/'+did).status_code==404
                 assert other.get(versions).raise_for_status().json()=={'hidden':[],'can_undo':False,'undo_count':0}
-            report={'status':'passed','binary':str(binary),'six_frame_groups':4,'group_http_images':8,'real_http_concurrency':initial,'per_slot_candidates':24,'explicit_apply':True,'persistent_layers':True,'mask_upload':True,'retry_attempts':[1,2],'cancel_discards_late_results':True,'stale_revision_blocked':True,'account_isolation':True,'output_size':[96,72],'changed_outside':0,'external_model_calls':0}
+            report={'status':'passed','binary':str(binary),'group_sizes':[len(g['slot_ids']) for g in job['groups']],'group_http_images':[c['images'] for c in initial],'real_http_concurrency':initial,'per_slot_candidates':24,'explicit_apply':True,'persistent_layers':True,'mask_upload':True,'retry_attempts':[1,2],'cancel_discards_late_results':True,'stale_revision_blocked':True,'account_isolation':True,'output_size':[96,72],'changed_outside':0,'external_model_calls':0}
             report.update(save_does_not_generate=True,batch_prompt_snapshot=True,preview_patches=24,preview_cache_reused=True,preview_mask_hole=True)
-            report.update(version_delete_group_and_local=True,version_clear_all=9,version_undo_persisted=True,
+            report.update(version_delete_group_and_local=True,version_clear_all=len(cleared['hidden']),version_undo_persisted=True,
                           version_delete_keeps_active_export=True,version_account_isolation=True)
             report.update(overlap_single_apply=True,annotation_delete_undo_redo=True,delete_preserves_other_layer=True,
                           mask_hole_reveals_lower_layer=True,opacity_composite_pixel=[127,0,128],delete_undo_restores_export=True)

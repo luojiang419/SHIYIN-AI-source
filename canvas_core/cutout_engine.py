@@ -154,7 +154,8 @@ class SamSegmenter:
                     # 明确关闭可选探测，避免 Transformers 因“能找到目录”误加载不完整训练依赖。
                     import_utils = importlib.import_module("transformers.utils.import_utils")
                     utils = importlib.import_module("transformers.utils")
-                    for name in ("sklearn", "librosa", "torchaudio", "torchcodec", "torchvision", "scipy", "pandas"):
+                    # audio_utils 单独探测 soundfile，关闭 librosa 并不能阻止其导入。
+                    for name in ("sklearn", "librosa", "soundfile", "torchaudio", "torchcodec", "torchvision", "scipy", "pandas"):
                         attribute = f"is_{name}_available"
                         if hasattr(import_utils, attribute):
                             setattr(import_utils, attribute, lambda: False)
@@ -163,7 +164,7 @@ class SamSegmenter:
                 SamProcessor = importlib.import_module("transformers.models.sam.processing_sam").SamProcessor
             except ImportError as exc:
                 logging.getLogger(__name__).exception("SAM 推理组件加载失败")
-                raise RuntimeError("抠像推理组件缺失，请安装包含抠像组件的完整热更新包") from exc
+                raise RuntimeError(f"抠像运行时加载失败：{exc}；已下载的模型会保留，请重试，若仍失败请更新应用") from exc
 
             self._device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
             dtype = torch.float16 if self._device.type == "cuda" else torch.float32

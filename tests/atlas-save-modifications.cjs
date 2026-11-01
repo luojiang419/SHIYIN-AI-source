@@ -1,4 +1,4 @@
-// 正式页面+HTTP：只保存不生成，逐框草稿持久化，再由图层入口按六框分组。
+// 正式页面+HTTP：只保存不生成，逐框草稿持久化，再由图层入口按十框合并分组。
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
@@ -16,7 +16,7 @@ const fs=require('node:fs/promises');
       if(/\/jobs\/[^/]+\/run$/.test(pathname))calls.run++;
     });
     page.on('response',response=>{if(response.url().includes('/api/atlas/')&&response.status()>=400&&!(expectedFailure&&response.status()===503))failures.push([response.status(),response.url()]);});
-    await page.goto(process.env.ATLAS_TEST_URL||'http://127.0.0.1:8950/');await page.waitForFunction(()=>AtlasLayers?.snapshot().configs.length===9);
+    await page.goto(process.env.ATLAS_TEST_URL||'http://127.0.0.1:8950/');await page.waitForFunction(()=>window.atlasLocalEditor&&window.atlasLocalHost&&!document.querySelector('#templateInput').disabled);await page.locator('#templateInput').setInputFiles(require('node:path').resolve('atlas-reconstruct-vision/atlas-architecture-package/reference.jpg'));await page.waitForFunction(()=>atlasLocalHost.getSlots().length===0&&!document.querySelector('#templateInput').disabled);
     await page.evaluate(async()=>{
       slots.length=0;state.files={};state.urls={};
       for(let i=0;i<8;i++)slots.push({id:String(i+1).padStart(2,'0'),key:'manual-'+i,name:'手动切割元素 '+(i+1),meta:'scene',x:5+i%4*185,y:5+Math.floor(i/4)*380,w:160,h:300,z:i+1,ai:{protected_boxes:[]}});
@@ -26,11 +26,11 @@ const fs=require('node:fs/promises');
     const save=async()=>{await page.locator('#atlasLocalSave').click();await page.waitForFunction(()=>!document.querySelector('#atlasLocalSave').disabled&&document.querySelector('#atlasLocalNotice').textContent.includes('修改已保存'));};
     let reference;
     for(let i=0;i<8;i++){
-      await open(i);await page.locator('#atlasLocalPrompt').fill('只修改第'+(i+1)+'处颜色，保留其他区域');
+      await open(i);await page.locator('#atlasLocalPrompt').fill('只修改第'+(i+1)+'处颜色，保留其他区域');await page.evaluate(()=>{document.querySelector('#atlasLocalTarget').value='region';document.querySelector('#atlasLocalTarget').dispatchEvent(new Event('change'));});
       if(i===0){
         const chooser=page.waitForEvent('filechooser');await page.locator('#atlasLocalAdd').click();
         await (await chooser).setFiles({name:'reference.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=','base64')});
-        await page.waitForFunction(()=>document.querySelector('#atlasLocalAdd span').textContent==='1/6'&&!document.querySelector('#atlasLocalSave').disabled);
+        await page.waitForFunction(()=>document.querySelector('#atlasLocalAdd span').textContent==='1/10'&&!document.querySelector('#atlasLocalSave').disabled);
         await page.locator('#atlasLocalParams').click();await page.locator('#atlasLocalProvider').selectOption('test-provider');await page.locator('#atlasLocalResolution').selectOption('4K');await page.locator('#atlasLocalTarget').selectOption('region');await page.locator('#atlasLocalFeather').selectOption('4');
         await page.locator('#atlasLocalParams').click();
       }
@@ -54,9 +54,7 @@ const fs=require('node:fs/promises');
     });assert.deepEqual(layout,{right:true,sameRow:true});
     await fs.mkdir('.codex-artifacts/atlas-save-modifications',{recursive:true});await page.locator('#atlasLocalPanel').screenshot({path:'.codex-artifacts/atlas-save-modifications/editor.png',animations:'disabled'});
     await page.locator('#atlasLocalClose').click();await page.locator('#atlasLayersHandle').click();await page.waitForFunction(()=>document.querySelector('#atlasSharedSidebar').dataset.moving!=='true');
-    assert.match(await page.locator('[data-id="SLOT_01"] .layer-copy b').textContent(),/待生成.*第1处/);
-    assert.match(await page.locator('[data-id="SLOT_01"] .layer-copy small').textContent(),/修改已保存，待分组生成/);
-    assert.match(await page.locator('#atlasPlan').textContent(),/7 个图层 · 2 次请求/);
+    assert.match(await page.locator('#atlasPlan').textContent(),/7 个待生成区域 · 1 次请求/);
     await page.locator('#atlasSharedSidebar').screenshot({path:'.codex-artifacts/atlas-save-modifications/layers.png'});
     await page.setViewportSize({width:600,height:860});await open(0);await save();
     await page.waitForFunction(()=>{const panel=document.querySelector('#atlasLocalPanel').getBoundingClientRect(),button=document.querySelector('#atlasLocalSave').getBoundingClientRect();return button.bottom<panel.bottom;});
@@ -75,11 +73,19 @@ const fs=require('node:fs/promises');
     assert.deepEqual(Object.keys(prepared.bindings).sort(),Array.from({length:7},(_,i)=>'SLOT_0'+(i+1)));
     assert.deepEqual(prepared.bindings.SLOT_01,[reference]);assert.deepEqual(prepared.bindings.SLOT_07,[]);
     const job=await page.evaluate(async()=>{const id=atlasLocalHost.getDocument().document_id;return (await fetch('/api/atlas/jobs').then(r=>r.json())).find(j=>j.document_id===id);});
-    assert.deepEqual(job.groups.map(g=>g.slot_ids.length),[6,1]);assert.deepEqual(job.groups[0].reference_images.map(ref=>ref.slot_id),['SLOT_01']);
-    assert.deepEqual(calls,{masks:0,candidates:0,prepare:1,run:1});
+    assert.deepEqual(job.groups.map(g=>g.slot_ids.length),[7]);assert.deepEqual(job.groups[0].reference_images.map(ref=>ref.slot_id),['SLOT_01']);
+    assert.deepEqual(calls,{masks:7,candidates:0,prepare:1,run:1});
     const candidates=await page.evaluate(()=>atlasLocalEditor.getState().candidates);
     assert.ok(candidates.every(c=>c.draft.prompt.includes('第'+Number(c.slot_id.slice(5))+'处颜色')));assert.equal(Object.keys(await page.evaluate(()=>atlasLocalEditor.getState().active)).length,7);
+    // 从局部面板继续修改时，同图已有的七处要求统一提交，不再逐框生成。
+    await page.waitForFunction(()=>!document.querySelector('#renderBtn').disabled);
+    await open(0);await page.locator('#atlasLocalPrompt').fill('只修改第1处颜色并保持裤脚连续');
+    await page.locator('#atlasLocalGenerate').click();
+    await page.waitForFunction(()=>atlasLocalEditor.getState().candidates.filter(c=>c.status==='succeeded').length===14,null,{timeout:45000});
+    await page.waitForFunction(()=>!document.querySelector('#renderBtn').disabled);
+    assert.deepEqual(calls,{masks:8,candidates:0,prepare:2,run:2});
+    assert.equal(Object.keys(prepared.mask_ids).length,7);
     assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);
-    console.log(JSON.stringify({status:'passed',saveDoesNotGenerate:true,sevenLayersGroups:[6,1],referencesAndParametersPersist:true,retryKeepsInput:true,deletedDraftExcluded:true,saveToRightOfGenerate:true,compact,reloadRecovery:true,automaticDisplay:true,calls,pageErrors:errors,apiFailures:failures}));
+    console.log(JSON.stringify({status:'passed',saveDoesNotGenerate:true,sevenLayersGroups:[7],referencesAndParametersPersist:true,retryKeepsInput:true,deletedDraftExcluded:true,saveToRightOfGenerate:true,compact,reloadRecovery:true,automaticDisplay:true,calls,pageErrors:errors,apiFailures:failures}));
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

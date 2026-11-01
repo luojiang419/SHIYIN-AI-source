@@ -51,7 +51,7 @@
         {id:'selected.batch', category:'选中节点功能', name:'批量换装选中图片/分组', context:'canvas', defaultBinding:''},
         {id:'selected.arrangeGroup', category:'选中节点功能', name:'整理选中分组内容', context:'canvas', defaultBinding:''},
 
-        {id:'atlas.manualSelect', category:'重构视界', name:'手动框选', context:'atlas', defaultBinding:''},
+        {id:'atlas.manualSelect', category:'重构视界', name:'矩形选区 / 新建标定框', context:'atlas', defaultBinding:'M'},
         {id:'atlas.toggleMask', category:'重构视界', name:'显示遮罩', context:'atlas', defaultBinding:''},
         {id:'atlas.toggleLabels', category:'重构视界', name:'显示编号', context:'atlas', defaultBinding:''},
         {id:'atlas.toggleOutput', category:'重构视界', name:'输出视图', context:'atlas', defaultBinding:''},

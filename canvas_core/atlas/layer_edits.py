@@ -114,10 +114,13 @@ def preview_patch(identifier, sid, cid, config, layered=True):
         x,y,w,h = candidate["context"]
         patch = Image.open(out / "color.png").convert("RGBA")
         patch.putalpha(alpha.crop((x,y,x+w,y+h)))
+        if candidate.get("batch_group_id"):
+            sx,sy,sw,sh = bbox
+            patch = patch.crop((sx-x,sy-y,sx-x+sw,sy-y+sh))
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_suffix(".tmp")
         patch.save(temporary, format="PNG");temporary.replace(target)
-    return {"url": jobs.url(target), "context": candidate["context"], "candidate_id": cid}
+    return {"url": jobs.url(target), "context": bbox if candidate.get("batch_group_id") else candidate["context"], "candidate_id": cid}
 
 
 @router.put("/documents/{identifier}/local/layers")
@@ -236,8 +239,9 @@ def create_candidate(identifier, sid, color, alpha, context, state, **extra):
     source = Image.open(local.source_path(identifier)).convert("RGB")
     x,y,w,h = context;layer = source.copy();layer.paste(color, (x,y))
     Image.composite(layer, source, alpha).save(out / "preview.png")
-    color.resize((72,80)).save(out / "thumbnail.png")
     slot = local.slot_for(identifier, sid)
+    sx,sy,sw,sh = slot.bbox
+    color.crop((sx-x,sy-y,sx-x+sw,sy-y+sh)).resize((72,80)).save(out / "thumbnail.png")
     item = {"id": cid, "slot_id": sid, "bbox": list(slot.bbox), "source_id": state["source_id"], "slot_signature": local.signature(slot),
             "batch_snapshot": {"signature": local.signature(slot), "draft_revision": state["drafts"].get(sid, {}).get("revision", 0)},
             "draft": {"prompt": "导入图层结果", "source_mode": "original", "feather": 0}, "target": "region",
@@ -263,18 +267,23 @@ def ingest_job(out, job):
         for sid in group["slot_ids"]:
             slot = next(s for s in frozen.slots if s.slot_id == sid)
             x,y,w,h = slot.bbox
-            mask = ImageChops.multiply(allowed, region_mask(frozen, [slot]))
-            color = candidate.crop((x-gx,y-gy,x-gx+w,y-gy+h))
+            own_mask = out / group["group_id"] / f"{sid}-mask.png"
+            mask = Image.open(own_mask).convert("L") if own_mask.is_file() else ImageChops.multiply(allowed, region_mask(frozen, [slot]))
+            own_alpha = out / group["group_id"] / f"{sid}-alpha.png"
+            alpha = Image.open(own_alpha).convert("L") if own_alpha.is_file() else mask
+            color = candidate
             # 被删除的槽位只保留原任务候选，不往已变化文档写入补丁。
             if not any(s.slot_id == sid for s in jobs.get_document(identifier).slots):
                 continue
-            cid = create_candidate(identifier, sid, color, mask, list(slot.bbox), state,
+            cid = create_candidate(identifier, sid, color, alpha, group["context"], state,
+                batch_group_id=group["group_id"],
                 alignment=group.get("alignment"), alignment_warning=group.get("alignment_warning", ""),
                 content_warning=group.get("content_warning", ""), alignment_policy="display-generated-v1",
                 auto_apply=job.get("auto_apply", False), activation_anchor=job.get("activation_anchors", {}).get(sid),
                 batch_snapshot=job["slot_snapshots"][sid], slot_signature=job["slot_snapshots"][sid]["signature"],
                 batch_job_id=job["job_id"], draft={"prompt": submission.get("local_drafts", {}).get(sid, {}).get("prompt", ""), "source_mode": "original", "feather": 0})
             group["layer_candidates"].append(cid)
+            mask.save(local.asset(identifier, "candidates", cid) / "mask.png")
             generated.append(cid)
     if generated and job.get("auto_apply"):
         local.activate_generated(identifier, generated, job["job_id"])

@@ -5,9 +5,22 @@
 })(typeof globalThis==='object'?globalThis:this,function(){
     'use strict';
     const ROLE_NAMES={top:'上衣',bottom:'裙装 / 下装',boots:'鞋靴',reference:'其他参考'};
+    const CATEGORIES=[
+        {id:'target',role:'batch-targets',label:'目标人物',icon:'user-round'},
+        {id:'pose',role:'batch-pose',label:'参考动作',icon:'person-standing',single:true},
+        {id:'background',role:'batch-background',label:'背景参考',icon:'image',single:true},
+        {id:'top',role:'batch-top',label:'上装',icon:'shirt',clothing:true},
+        {id:'bottom',role:'batch-bottom',label:'下装',icon:'columns-2',clothing:true},
+        {id:'boots',role:'batch-boots',label:'鞋靴',icon:'footprints',clothing:true},
+        {id:'outer',role:'batch-outer',label:'外套',icon:'shirt',clothing:true},
+        {id:'accessory',role:'batch-accessory',label:'配饰',icon:'shopping-bag',clothing:true},
+        {id:'shared',role:'batch-shared',label:'共享参考',icon:'layers'}
+    ];
+    const CATEGORY_LABELS=Object.fromEntries(CATEGORIES.map(item=>[item.id,item.label]));
     const clone=value=>JSON.parse(JSON.stringify(value));
     const unique=items=>{const seen=new Set();return (items||[]).filter(item=>item?.url&&!seen.has(item.url)&&seen.add(item.url));};
     function build(input){
+        if(input.config?.schema==='categories-v2')return buildCategories(input);
         const targets=unique(input.targets),shared=unique(input.shared),config=input.config||{};
         const overrides=config.overrides||{},roles=config.roles||{},disabled=new Set(config.disabled||[]);
         const active=shared.filter(item=>!disabled.has(item.id));
@@ -58,5 +71,72 @@
             tasks,errors:[...new Set(errors)],valid:!errors.length,
             settings:clone(input.settings||{}),config:clone(config)};
     }
-    return {ROLE_NAMES,build};
+    function buildCategories(input){
+        const config=input.config||{},errors=[],groups={},disabled=config.inputs||{};
+        for(const category of CATEGORIES){
+            const selection=disabled[category.id]||{};
+            groups[category.id]=selection.enabled===false?[]:unique(input.groups?.[category.id]).filter(ref=>!(selection.disabled||[]).includes(ref.id)).map(ref=>({...ref,role:category.id}));
+            if(category.single&&groups[category.id].length>1)errors.push(`${category.label}只允许一张，请移除多余图片。`);
+        }
+        const targets=groups.target,clothing=CATEGORIES.filter(c=>c.clothing&&groups[c.id].length);
+        if(!targets.length)errors.push('请上传或连接至少一张目标人物图片。');
+        if(!clothing.length)errors.push('请启用至少一类服装或配饰。');
+        const all=Object.values(groups).flat();
+        if(all.some(ref=>String(ref.url).startsWith('blob:')))errors.push('请等待图片上传完成后再执行。');
+        const overrides=config.overrides||{},taskOverrides=config.taskOverrides||{};
+        if(/⟦ref:/.test([config.instruction,...Object.values(overrides).map(o=>o.note||''),...Object.values(taskOverrides).map(o=>o.note||'')].join('\n')))errors.push('补充要求暂不接受额外@引用，请从分类输入添加参考图。');
+        const maxTasks=Math.min(100,Number(input.maxTasks)||100),tasks=[];
+        let anticipated=0;
+        for(const target of targets){
+            const baseOverride=overrides[target.id]||{};
+            if(baseOverride.enabled===false)continue;
+            const baseExcluded=new Set(baseOverride.excluded||[]);
+            const categoryChoices=clothing.map(c=>groups[c.id].filter(ref=>!baseExcluded.has(ref.id))).filter(refs=>refs.length);
+            if(!categoryChoices.length){errors.push(`${target.name}没有可用的服装参考。`);continue;}
+            anticipated+=categoryChoices.reduce((count,refs)=>count*refs.length,1);
+            if(anticipated>maxTasks){errors.push(`本轮组合超过${maxTasks}项，请减少目标或服装候选数量。`);break;}
+            let combinations=[[]];
+            for(const choices of categoryChoices)combinations=combinations.flatMap(combo=>choices.map(ref=>[...combo,ref]));
+            for(const combination of combinations){
+                const id='task-'+encodeURIComponent(JSON.stringify([target.id,...combination.map(ref=>ref.id)]));
+                const override={...baseOverride,...(taskOverrides[id]||{})};
+                if(override.enabled===false)continue;
+                const excluded=new Set([...baseExcluded,...(override.excluded||[])]);
+                const refs=[...groups.pose,...groups.background,...combination,...groups.shared].filter(ref=>!excluded.has(ref.id));
+                if(!refs.some(ref=>CATEGORIES.some(c=>c.clothing&&c.id===ref.role))){errors.push(`${target.name}的搭配没有可用服装。`);continue;}
+                const attachments=[target,...refs];
+                if(new Set(attachments.map(ref=>ref.url)).size!==attachments.length)errors.push(`${target.name}的一项任务包含重复角色图片，请检查人物、动作、背景和衣物。`);
+                if(attachments.length>(input.maxReferences||14))errors.push(`${target.name}的参考数量超过当前模型上限。`);
+                const pose=refs.some(ref=>ref.role==='pose'),background=refs.some(ref=>ref.role==='background');
+                const keep=config.preserve||{};
+                const lines=['图1是本项唯一待编辑的目标人物。'];
+                if(keep.identity!==false)lines.push('保留图1人物的身份、面部特征、发型、肤色和身形比例。');
+                refs.forEach((ref,index)=>{
+                    const number=index+2;
+                    if(ref.role==='pose')lines.push(`图${number}只作为动作参考：让图1人物执行该图的身体、头部、手臂、手部和腿部姿态，不复制其人物身份、衣物或背景。`);
+                    else if(ref.role==='background')lines.push(`将目标背景替换为图${number}的环境；只参考场景，不复制其中人物、服装或动作。使人物与新场景的透视、光线、比例和接触阴影自然匹配。`);
+                    else if(ref.role==='shared')lines.push(`图${number}仅补充风格、材质和细节，不覆盖已指定的人物身份、动作、服装或背景。`);
+                    else lines.push(`将图${number}中的${CATEGORY_LABELS[ref.role]}应用到图1对应画内部位，保留指定衣物的颜色、版型、材质和细节，不复制参考人物、其他衣物、身体动作或背景。`);
+                });
+                if(!pose&&keep.pose!==false)lines.push('保留图1原有身体姿态和手的位置。');
+                if(!background&&keep.scene!==false)lines.push('保留图1原背景、光线、场景道具与镜头透视。');
+                if(override.framing==='close')lines.push('本项为局部近景，保持原有可见范围，不扩图、不拉远，不补全画外身体或衣物。');
+                else if(pose)lines.push('在原人物景别基础上适配新动作，不为局部目标补出画外身体。');
+                else if(keep.frame!==false)lines.push('保留原人物大小、景别和裁切边界，不扩图、不补全画外身体。');
+                lines.push('未指定替换的衣物保持原样，衣物贴合身体，褶皱、解剖、透视与遮挡自然。只输出一张完整照片，无拼贴、分屏或说明文字。');
+                if(String(config.instruction||'').trim())lines.push('共同补充要求：'+config.instruction.trim());
+                if(String(override.note||'').trim())lines.push('本项补充要求：'+override.note.trim());
+                tasks.push({id,index:tasks.length,target:clone(target),shared:clone(refs),candidates:clone([...(groups.pose||[]),...(groups.background||[]),...combination,...groups.shared]),
+                    reference_images:attachments.map(ref=>({url:ref.url,name:ref.name,kind:'image'})),reference_roles:attachments.map(ref=>CATEGORY_LABELS[ref.role]),
+                    prompt:lines.join('\n'),excluded:[...excluded],framing:override.framing||'original',status:'planned',attempt:0,
+                    label:target.name+' · '+combination.map(ref=>ref.name).join(' + ')});
+            }
+        }
+        if(targets.length&&!tasks.length&&!errors.length)errors.push('请至少启用一个目标任务。');
+        const shared=unique(CATEGORIES.filter(c=>c.id!=='target').flatMap(c=>groups[c.id]));
+        return {schema:'batch-outfit-plan.v2',taskCount:tasks.length,targets:clone(targets),shared:clone(shared),groups:clone(groups),
+            tasks,errors:[...new Set(errors)],valid:!errors.length,settings:clone(input.settings||{}),config:clone(config),
+            dimensions:[{label:'目标',count:targets.length},...clothing.map(c=>({label:c.label,count:groups[c.id].length}))]};
+    }
+    return {ROLE_NAMES,CATEGORIES,CATEGORY_LABELS,build};
 });

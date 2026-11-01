@@ -4635,7 +4635,8 @@ function addBatchGeneratorNode(point){
     const p = point || defaultPoint(120, 0);
     const selection = defaultImageGenerationSelection();
     return addNode(applyPersonalGenerationDefaults({
-        id:uid('batch'), type:'batchGenerator', x:p.x, y:p.y, title:'批量换装', batchMode:'shared-outfit', w:660,
+        id:uid('batch'), type:'batchGenerator', x:p.x, y:p.y, title:'批量换装', batchMode:'shared-outfit', w:900,
+        batchOutfit:{schema:'categories-v2',inputs:{},overrides:{},taskOverrides:{},preserve:{identity:true,pose:true,scene:true,frame:true}},batchOutfitInputMode:'compact',
         apiProvider:selection.providerId, model:selection.model,
         prompt:'', ratio:'source', resolution:'2k', quality:'auto',
         customRatio:'', customSize:'', customRatioWidth:'', customRatioHeight:'',
@@ -4892,7 +4893,7 @@ function classicMultiViewRoleAllowsMultiple(nodeId, inputRole){
     return nodes.find(item => item.id === nodeId)?.type === 'multiView' && CLASSIC_MULTI_VIEW_MULTI_INPUT_ROLES.has(inputRole);
 }
 function classicFilmInputAllowsMultiple(nodeId, inputRole){
-    if(CanvasBatchOutfit.isNode(nodes.find(n=>n.id===nodeId)))return ['','batch-targets','batch-shared'].includes(inputRole);
+    if(CanvasBatchOutfit.isNode(nodes.find(n=>n.id===nodeId)))return ['',...CanvasBatchOutfit.inputRoles(nodes.find(n=>n.id===nodeId))].includes(inputRole);
     if(inputRole === 'workflow') return nodes.find(item => item.id === nodeId)?.type === 'film-prepare-assets';
     const target=nodes.find(item => item.id === nodeId);
     if(target?.type === 'linkfox-video') return inputRole === 'reference-image';
@@ -24309,7 +24310,7 @@ function canConnect(fromId, toId, inputRole=''){
     if(CanvasBatchOutfit.isNode(to)){
         const imageSource=['image','group','output','autoCutout','relight','depthMap','dwpose','angle','panorama',...CANVAS_IMAGE_OUTPUT_TYPES].includes(from.type)
             ||mediaRefsFromNode(from).some(ref=>ref?.url&&mediaKindForRef(ref)==='image');
-        return ['','batch-targets','batch-shared'].includes(inputRole)&&imageSource&&!wouldCreateGeneratorCycle(fromId,toId);
+        return ['',...CanvasBatchOutfit.inputRoles(to)].includes(inputRole)&&imageSource&&!wouldCreateGeneratorCycle(fromId,toId);
     }
     if(isCanvasPlatformGroup(to)&&to.relightExportSourceId) return from.type==='relight'&&to.relightExportSourceId===from.id&&!wouldCreateGeneratorCycle(fromId,toId);
     if(to.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && (CANVAS_MEDIA_OUTPUT_TYPES.includes(from.type) || ['image','group','output','relight','autoCutout','depthMap','panorama','dwpose','angle','poseReplicate','director3d'].includes(from.type) || mediaRefsFromNode(from).some(ref=>ref.url&&mediaKindForRef(ref)==='image'));

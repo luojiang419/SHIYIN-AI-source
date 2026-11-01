@@ -13,6 +13,9 @@ spec=importlib.util.spec_from_file_location('outfit_demo',LAB/'server.py')
 demo=importlib.util.module_from_spec(spec);spec.loader.exec_module(demo)
 
 class Handler(demo.base.Handler):
+    def send(self,*args,**kwargs):
+        try:return super().send(*args,**kwargs)
+        except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):return
     def project(self,canvas_id):
         path=self.server.data_dir/'canvases'/f'{canvas_id}.json'
         if not canvas_id.replace('-','').isalnum():raise ValueError('无效画布标识')
@@ -59,9 +62,11 @@ class Handler(demo.base.Handler):
         return self.send({'task_id':task_id,'status':'queued'})
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--port',type=int,default=3032);parser.add_argument('--delay',type=float,default=2);args=parser.parse_args()
-    server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
-    server.data_dir=demo.ROOT/'本地资料/产出/验证输出/batch-outfit-production-data'
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--port',type=int,default=3032);parser.add_argument('--delay',type=float,default=2);parser.add_argument('--data-dir',type=Path);args=parser.parse_args()
+    class FixtureServer(ThreadingHTTPServer):
+        request_queue_size=128
+    server=FixtureServer(('127.0.0.1',args.port),Handler)
+    server.data_dir=args.data_dir or demo.ROOT/'本地资料/产出/验证输出/batch-outfit-production-data'
     for name in ['canvases','media']:(server.data_dir/name).mkdir(parents=True,exist_ok=True)
     server.lock=threading.Lock();server.config_delay=server.capability_delay=0;server.fail_config_once=False;server.mock_generation=False
     server.tasks={};server.requests=[];server.delay=args.delay

@@ -1,5 +1,22 @@
 # 批量节点双输入演示
 
+## 分类功能已接入正式项目（2026-11-02）
+
+用户确认的两种输入布局、九类输入、统一动作/背景、服装全组合、精致开关和软件主题已接入正式经典画布。新建“批量换装”默认 `batchOutfit.schema=categories-v2`，标题切换“简洁模式 / 端口模式”；旧双输入shared-outfit与历史逐图节点保持原语义。安装版已选择性同步前端，刷新并新建节点即可使用；3037仍是独立演示。
+
+分类输入模块在 `static/js/canvas-batch-outfit-categories.js`，与旧输入共用原计划器、任务保存/续查/失败重试和输出链路。动作和背景各一张，服装各类每次取一件，共享参考全部使用；最多100项组合、14张单项参考，每类最多20张手动图。手动图与连线候选可选用和移除，未选类别保留原衣物。逐项详情可设置该套搭配的排除项、景别和补充要求，也可只生成这一项。执行中的请求被冻结，切换布局不清空输入。
+
+```powershell
+node --test tools/batch-outfit-lab/planner.test.cjs tools/batch-outfit-lab/categories.test.cjs
+python tools/batch-outfit-lab/production_server.py --port 3043 --delay 1
+$env:OUTFIT_PRODUCTION_ORIGIN='http://127.0.0.1:3043'
+node tools/batch-outfit-lab/production-verify.cjs
+node tools/batch-outfit-lab/categories-verify.cjs
+python -m pytest tests/test_canvas_batch_generator.py tests/test_canvas_outfit_task_idempotency.py -q
+```
+
+可用 `OUTFIT_PRODUCTION_VERIFY_DIR`、`OUTFIT_CATEGORIES_VERIFY_DIR` 分别指定旧/新协议证据目录。两种正式画布验收均加载实际源码，只在服务端模拟供应商响应；本轮24项计划器、53项画布操作、9项相关Python回归通过，安装版实际静态服务另完成9项页面检查，新增计费生成0。完整交付与回退见 [任务275](../../开发任务/275-批量节点双输入与逐项例外演示.md)。
+
 ## 统一节点输入布局（2026-11-01 更新）
 
 当前确认入口：<http://127.0.0.1:3037/>。旧3035入口刷新后自动转入；新服务从旧演示复制现有素材、选择和运行记录，保存到 `D:/APP/shiying-TOOLS/本地资料/产出/验证输出/batch-outfit-unified-confirmation-data/`。启动脚本默认端口已更新为3037。

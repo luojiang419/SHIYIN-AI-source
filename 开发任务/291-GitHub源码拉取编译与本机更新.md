@@ -1,7 +1,7 @@
 # GitHub 源码拉取、编译与本机更新
 
-当前状态：最新源码已拉取并编译，本地安装目录已更新为 2.0.14，实际安装版启动与健康验证通过。
-下一步：用户从原有快捷方式或安装目录启动程序进行交互验收。未进行人工界面与收费生成测试。
+当前状态：远程 `main` 的最新源码 `fc2e33de` 已拉取并编译，本地安装目录已更新为 2.0.14，实际安装版启动、健康检查和启动维护均通过。
+下一步：用户可直接继续使用已运行的本机安装版。未进行收费生成测试。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
 
@@ -49,3 +49,12 @@ Git 交付：交付记录和避坑指南共4文件已暂存，但本地提交因
 
 
 后续Git交付：2026-11-02 用户授权统一推送全部源码和任务文档，已核实GitHub账号并补齐仓库级提交身份。本任务此前“未提交/未推送”是历史阶段记录，统一交付与新设备入口见[任务296](296-源码与任务文档跨设备接力.md)。
+
+## 2026-11-02：远程 main `fc2e33de` 再次拉取并更新安装版
+
+- 用户要求以 GitHub `main` 最新源码覆盖本地并编译到 `D:\Program Files\SHIYIN AI`。工作树开始时无未提交文件；远程从 `6a45381d` 更新到 `fc2e33de43560b1354ed1c32cc0bd11362c0be98`，当前源码工作树与该提交同步。
+- 未运行 `installer:build`、全量安装器或热更新发布。完成前端资源构建、`cargo build --release --locked --manifest-path src-tauri/Cargo.toml` 和 PyInstaller 冻结后端构建；候选目录为 `dist/local-source-fc2e33de/stage`，共 5470 个文件、550953433 字节。
+- 候选桌面冒烟通过：健康状态 `ok`、版本 `2.0.14`、单实例限制和宿主退出后的后端联动均正常。进程树私有内存约 1007.62 MiB，未启用 250 MiB 参考值强制门禁，不将该参考项报告为通过。
+- 部署前查询安装版任务库，没有 queued/running/pending/finalizing/recovery_pending 等活跃任务。替换前的应用文件已移至 `D:\Program Files\SHIYIN AI\backup\local-source-fc2e33de-20261102-094036`；只更新宿主、冻结后端、前端、技能、连接器和许可证。用户 data、账号、作品、配置、固定模型和可选运行时均不在写入范围。
+- 用户 data 部署前后均为 78556 个文件、80678944725 字节；候选目录全部 5470 个文件与安装目录对应文件的 SHA-256 一致。实际安装版窗口标题和页面均显示 `SHIYIN AI V2.0.14`，`/api/health` 返回 `ok`、`database=ok`、`schema_version=4`，全部启动维护步骤完成。`tests/test_build_layout.py` 与 `tests/test_hot_update_release_guard.py` 共 13 项通过。
+- 缓存上限检查：`.build` 约 1.45 GiB、`.codex-tmp` 约 7.89 GiB，均低于 20 GiB。构建产生的受跟踪前端和 Tauri schema 文件已经恢复到远程源码内容；没有提交构建产物或用户数据。

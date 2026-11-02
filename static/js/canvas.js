@@ -12055,6 +12055,7 @@ async function runStoryboardMergeNode(nodeId){
         const file = await uploadCroppedBlob(blob, `storyboard_merge_${Date.now()}.png`);
         if(!file?.url) throw new Error('拼图上传失败');
         const out = outputForNode(node, 520, true);
+        node.storyboardMergeConnectionVersion = 1;
         out.images = [{url:file.url, name:file.name || 'storyboard_merge.png', kind:'image', natural_w:canvasWidth, natural_h:canvasHeight}];
         out._pending = [];
         node.outputUrl = file.url;
@@ -24511,12 +24512,32 @@ function canConnect(fromId, toId, inputRole=''){
     if(from.type === 'llm') return CANVAS_GENERATOR_TYPES.includes(to.type);
     return CANVAS_GENERATOR_TYPES.includes(to.type) && ['image','prompt','loop','group','promptGroup','output','llm','panorama','dwpose','autoCutout','relight','depthMap','angle'].includes(from.type);
 }
+function repairStoryboardMergeOutputConnections(){
+    let changed = false;
+    nodes.filter(node => node.type === 'storyboardMerge' && node.outputUrl && !node.storyboardMergeConnectionVersion).forEach(node => {
+        // 只迁移一次；已主动断开的新连接不自动恢复。归属和结果同时一致才补线。
+        node.storyboardMergeConnectionVersion = 1;
+        changed = true;
+        if(connections.some(connection => connection.from === node.id && isCanvasPlatformGroup(nodes.find(n => n.id === connection.to)))) return;
+        const targets = nodes.filter(target => isCanvasPlatformGroup(target)
+            && target.platformIncoming?.[node.id] === node.outputUrl
+            && (target.images || []).some(item => outputUrlValue(item) === node.outputUrl)
+            && canConnect(node.id,target.id));
+        if(targets.length !== 1) return;
+        const connection = {id:uid('c'),from:node.id,to:targets[0].id};
+        connections.push(connection);
+        indexClassicConnectionModel(connection);
+        markClassicConnectionStructureDirty();
+    });
+    return changed;
+}
 function sanitizeConnections(){
+    const repaired = repairStoryboardMergeOutputConnections();
     const source = connections || [];
     const migrated = migrateClassicMultiViewConnections(source);
     const changed = migrated !== source;
     connections = migrated.filter(c => canConnect(c.from, c.to, c.inputRole || ''));
-    if(changed) scheduleSave();
+    if(changed || repaired) scheduleSave();
 }
 function endDrag(event=null){
     const hadContentDrag = Boolean(dragNode?.moved || resizeNode || llmPaneDrag || knifeChanged || tempLink);

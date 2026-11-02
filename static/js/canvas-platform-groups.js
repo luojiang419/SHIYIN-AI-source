@@ -125,7 +125,7 @@ window.installCanvasPlatformGroups = function () {
             groups().forEach(group => {
                 const incoming = connections.filter(c => c.to === group.id).map(c => byId.get(c.from)).filter(Boolean);
                 if (group.type === 'group' && incoming.some(source => source.type === 'image' || CANVAS_MEDIA_OUTPUT_TYPES.includes(source.type)
-                    || ['relight','autoCutout','poseReplicate','colorFidelityFit','depthMap','depthVideo','angle','dwpose','panorama'].includes(source.type))) {
+                    || ['relight','autoCutout','poseReplicate','colorFidelityFit','depthMap','depthVideo','angle','dwpose','panorama','storyboardMerge'].includes(source.type))) {
                     group.type = 'output'; group.images = group.images || []; changed = true;
                 }
                 if (group.type !== 'output') return;
@@ -482,7 +482,7 @@ window.installCanvasPlatformGroups = function () {
         if (isCanvasPlatformGroup(target) && source && source.id !== target.id) {
             return !target.items?.includes(source.id) && !wouldCreateGeneratorCycle(from, to)
                 && (source.type === 'image' || CANVAS_MEDIA_OUTPUT_TYPES.includes(source.type)
-                    || ['relight','autoCutout','poseReplicate','colorFidelityFit','depthMap','depthVideo','angle','dwpose','panorama'].includes(source.type));
+                    || ['relight','autoCutout','poseReplicate','colorFidelityFit','depthMap','depthVideo','angle','dwpose','panorama','storyboardMerge'].includes(source.type));
         }
         return platformOriginalConnect(from, to, role);
     };

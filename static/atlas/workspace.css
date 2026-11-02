@@ -50,3 +50,16 @@
 #annotationLayer .hotspot{border-radius:var(--atlas-slot-radius)}
 #annotationLayer .hotspot-outline rect{rx:var(--atlas-slot-radius);ry:var(--atlas-slot-radius)}
 #annotationLayer .hotspot .mask-fill{border-radius:inherit}
+
+/* 标定图层的进度覆盖在缩略图内，计时更新不重建卡片。 */
+.atlas-edit-layer .layer-generating{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:rgba(12,14,18,.82);color:#fff;font:9px/1.15 system-ui}
+.atlas-edit-layer .layer-spinner{width:13px;height:13px;flex-shrink:0;border:2px solid #ffffff40;border-top-color:#fff;border-radius:50%;animation:atlas-layer-spin .85s linear infinite}
+.atlas-edit-layer .layer-generating time{font-size:9px;font-variant-numeric:tabular-nums}
+@keyframes atlas-layer-spin{to{transform:rotate(360deg)}}
+.atlas-edit-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.atlas-edit-controls #atlasGenerate{flex:1;padding:7px 12px}
+.atlas-edit-controls #atlasLayerNotice{width:100%;margin:0}
+.atlas-layer-foot{display:flex;gap:6px;padding:7px 10px}
+.atlas-layer-foot button{flex:1;font-size:10px}
+
+#atlasSharedSidebar .atlas-layers-panel .atlas-layer-foot{display:flex;flex-shrink:0}

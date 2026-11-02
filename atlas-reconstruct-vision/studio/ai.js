@@ -555,8 +555,9 @@
   async function monitor(identifier,presentation='review'){
     if(monitorPromise)return monitorPromise;
     monitorPromise=(async()=>{
+      const batchDocumentId=doc?.document_id;
       currentBatchId=identifier;lock(true);generationNotice.hidden=false;
-      document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{running:true,message:'各组正在并发生成，可继续查看画布。'}}));
+      document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{documentId:doc?.document_id,running:true,phase:'submitted'}}));
       let started=Date.now(),phase='生成中';
       const tick=()=>{const elapsed=Math.max(0,Math.floor((Date.now()-started)/1000));generationNotice.textContent=`${phase} · ${Math.floor(elapsed/60)}分${String(elapsed%60).padStart(2,'0')}秒 · 可继续查看画布和作品`;$('#renderBtn').textContent=phase;};
       tick();const timer=setInterval(tick,1000);
@@ -570,7 +571,7 @@
             if(job.document_id){
               const text=job.status==='cancelled'?'已取消采用后续结果；在途请求可能已计费。':['succeeded','partial'].includes(job.status)?(job.groups.some(g=>g.auto_retained>0)?'生成完成；较早或范围已变化的结果已保留到生成版本，当前画面保持最新操作。':'分组结果已显示，可继续编辑或撤销；历史版本可在生成版本中对比。'):'生成未完成，请到生成版本查看失败组。';
               if(job.document_id===doc?.document_id)await window.atlasLocalEditor?.reload();
-              generationNotice.textContent=text;document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{running:false,message:text}}));break;
+              generationNotice.textContent=text;document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{documentId:job.document_id,running:false,message:text}}));break;
             }
             if(['succeeded','partial'].includes(job.status)){activateReviewView();showJob(job,presentation);generationNotice.textContent=job.status==='partial'?'部分生成完成，已进入审阅':'生成完成，已进入审阅';}
             else {const detail=job.groups?.map(g=>g.error).filter(Boolean).join('；')||job.error||statusNames[job.status];generationNotice.textContent='生成未完成：'+detail;message(generationNotice.textContent);showJob(job,'dialog');}
@@ -579,7 +580,7 @@
           tick();await new Promise(r=>setTimeout(r,2000));
         }
       }catch(error){generationNotice.textContent='暂时无法获取进度，请到作品管理查看任务；请勿重复提交。';message(generationNotice.textContent);}
-      finally{clearInterval(timer);if(currentBatchId===identifier)currentBatchId='';document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{running:false,message:generationNotice.textContent}}));lock(false);}
+      finally{clearInterval(timer);if(currentBatchId===identifier)currentBatchId='';document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{documentId:batchDocumentId,running:false,phase:'finished'}}));lock(false);}
     })();
     try{await monitorPromise;}finally{monitorPromise=null;}
   }
@@ -587,10 +588,22 @@
     lock(true);localStorage.setItem('atlas-ai-job',identifier);
     generationNotice.hidden=false;generationNotice.textContent='正在提交生成任务…';
     try{const running=await api('/jobs/'+identifier+'/run',{method:'POST'});window.AtlasGenerationQueue?.upsert(running);await monitor(identifier,presentation);}
-    catch(e){lock(false);generationNotice.textContent='提交状态未确认，请到作品管理查看；请勿重复提交。';message(e.message);}
+    catch(e){document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{documentId:doc?.document_id,running:false,phase:'unknown',message:'提交状态待确认，请查看生成版本'}}));lock(false);generationNotice.textContent='提交状态未确认，请到作品管理查看；请勿重复提交。';message(e.message);}
   }
   $('#exportBtn').addEventListener('click',async()=>{try{await loadGenerationSettings();renderGenerationSettings();generationDialog.showModal();}catch(e){message(e.message);}});
-  async function runBatch(options={}){if(busy||!doc)return;lock(true);generationNotice.hidden=false;generationNotice.textContent='正在上传参考图并准备生成…';try{await window.AtlasLayers?.flush();const job=await prepare(options);await runPrepared(job.job_id,'review');}catch(e){generationNotice.textContent='准备失败：'+e.message;message(e.message);throw e;}finally{lock(false);}}
+  async function runBatch(options={}){
+    if(busy||!doc)return;
+    const documentId=doc.document_id;lock(true);generationNotice.hidden=false;generationNotice.textContent='正在准备生成…';
+    const publish=detail=>document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{documentId,...detail}}));
+    try{
+      await window.AtlasLayers?.flush();
+      const bindings=await window.atlasLocalEditor?.batchBindings()||{};
+      const slotIds=[...new Set([...Object.keys(bindings),...Object.keys(state.files).map(i=>slots[Number(i)]).filter(Boolean).map(s=>'SLOT_'+s.id)])];
+      publish({running:true,phase:'preparing',slotIds,startedAt:Date.now()});
+      const job=await prepare(options);await runPrepared(job.job_id,'review');
+    }catch(e){publish({running:false,phase:'failed',message:e.message});generationNotice.textContent='准备失败：'+e.message;message(e.message);throw e;}
+    finally{lock(false);}
+  }
   $('#renderBtn').addEventListener('click',()=>runBatch().catch(()=>{}));
   $('#retryFailed').addEventListener('click',async()=>{
     if(!currentJob)return;

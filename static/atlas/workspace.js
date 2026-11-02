@@ -109,8 +109,8 @@
   queueDock.setAttribute('aria-label','生成版本面板');queueDock.querySelector('.atlas-queue-head b').textContent='生成版本';
   // 原组件刷新任务时仍会写入旧名称，只同步标签，保留原计数节点与任务闭包。
   new MutationObserver(()=>{const label=queueHandle.getAttribute('aria-label')||'';if(label.includes('生成队列'))queueHandle.setAttribute('aria-label',label.replaceAll('生成队列','生成版本'));}).observe(queueHandle,{attributes:true,attributeFilter:['aria-label']});
-  const layerHandle=q('#atlasLayersHandle'),sidebarButtons={slots:slotsToggle,queue:queueHandle,layers:layerHandle},sidebarPanes={slots:slotPanel,queue:queueDock,layers:dock};
-  sidebarContent.append(queueDock);queueDock.append(queuePreview);sidebarRail.append(queueHandle,layerHandle);
+  const layerHandle=q('#atlasLayersHandle'),sidebarButtons={slots:slotsToggle,layers:layerHandle,queue:queueHandle},sidebarPanes={slots:slotPanel,queue:queueDock,layers:dock};
+  sidebarContent.append(queueDock);queueDock.append(queuePreview);sidebarRail.append(layerHandle,queueHandle);
   const sidebarTitles={slots:'编号槽位',queue:'生成版本',layers:'图层'};
   const updateSlotCount=()=>{const count=Object.keys(state.files).length;q('#atlasSlotsCount').textContent=count+'/'+slots.length;};
   new MutationObserver(updateSlotCount).observe(q('#slotList'),{childList:true,subtree:true,attributes:true,attributeFilter:['class']});updateSlotCount();

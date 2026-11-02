@@ -139,6 +139,7 @@
     previewSpinner.hidden = !isRunning(job);
     preview.classList.add('show');
   }
+  const publish=()=>document.dispatchEvent(new Event('atlas-queue-updated'));
   function render() {
     const visible = visibleJobs();
     clearButton.disabled=mutating||!libraryReady||!visible.some(job=>!job.preparing);
@@ -181,6 +182,7 @@
     }
     if (selectedId) renderPreview();
     compareButton.disabled=!compareTarget();
+    publish();
   }
   function updateTimes() {
     for (const button of list.querySelectorAll('.atlas-queue-job')) {
@@ -225,7 +227,7 @@
       for (const job of records) storeJob(job);
       if (local) { localJobs.clear(); for (const job of local) localJobs.set(job.job_id, job); }
       errorNote.hidden = true;
-      if (signature() !== lastSignature) render();
+      if (signature() !== lastSignature) render();else publish();
     } catch (error) {
       errorNote.textContent = '列表暂时无法更新';
       errorNote.hidden = false;
@@ -269,6 +271,7 @@
     }
   }, true);
   window.AtlasGenerationQueue = {refresh, upsert,
+    snapshot:()=>structuredClone([...jobs.values(),...localJobs.values()]),
     setLocal(records) { localJobs.clear(); for (const job of records) localJobs.set(job.job_id, job); if (signature() !== lastSignature) render(); },
     show(id) { if (!lookup(id)) return; selectedId = id; open(); render(); renderPreview(); },
   };

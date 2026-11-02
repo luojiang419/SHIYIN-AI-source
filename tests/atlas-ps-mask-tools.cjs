@@ -44,8 +44,8 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
     {id:'03',name:'待生成',meta:'scene',x:500,y:500,w:100,h:100,z:3,ai:{protected_boxes:[]}});
    state.selected=0;build();select(0,false);await atlasLocalHost.saveDocument();await atlasLocalEditor.reload();
   });
-  assert.equal(await page.locator('.atlas-edit-layer').count(),0);assert.equal(await page.locator('#atlasLayerCount').textContent(),'0');
-  assert.match(await page.locator('#atlasLayers').textContent(),/暂无已生成/);
+  assert.equal(await page.locator('.atlas-edit-layer').count(),3);assert.equal(await page.locator('#atlasLayerCount').textContent(),'3');
+  assert.match(await page.locator('#atlasLayers').textContent(),/待编辑/);
   await page.evaluate(async()=>{
    const base='/api/atlas/documents/'+atlasLocalHost.getDocument().document_id+'/local';
    for(const [sid,color,size] of [['SLOT_02','#ff0000',300],['SLOT_01','#0000ff',240]]){
@@ -55,8 +55,8 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
    }
   });
   await page.waitForFunction(()=>AtlasLayers.snapshot().preview.ready);
-  assert.equal(await page.locator('.atlas-edit-layer').count(),2);assert.equal(await page.locator('#atlasLayerCount').textContent(),'2');
-  assert.equal(await page.locator('.atlas-edit-layer[data-id=SLOT_03]').count(),0);
+  assert.equal(await page.locator('.atlas-edit-layer').count(),3);assert.equal(await page.locator('#atlasLayerCount').textContent(),'3');
+  assert.equal(await page.locator('.atlas-edit-layer[data-id=SLOT_03]').count(),1);
   const upper=()=>page.locator('.atlas-edit-layer[data-id=SLOT_01]');
   let a,b;
   async function flush(){await page.evaluate(()=>AtlasLayers.flush());await page.waitForFunction(()=>!AtlasLayers.maskTools.snapshot().pending);}
@@ -76,7 +76,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
   await page.locator('#atlasMaskDeselect').click();
   // 保存新草稿不移除仍在显示的历史完成图层。
   await page.evaluate(async()=>{const state=atlasLocalEditor.getState(),base='/api/atlas/documents/'+atlasLocalHost.getDocument().document_id+'/local';const r=await fetch(base+'/drafts/SLOT_01',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:'下一轮修改草稿',target:'region',expected_revision:state.drafts.SLOT_01?.revision||0})});if(!r.ok)throw Error(await r.text());await atlasLocalEditor.reload();});
-  assert.equal(await page.locator('.atlas-edit-layer').count(),2);assert.equal(await page.evaluate(()=>atlasLocalEditor.getState().candidates.find(c=>c.id===atlasLocalEditor.getState().active.SLOT_01).stale),true);
+  assert.equal(await page.locator('.atlas-edit-layer').count(),3);assert.equal(await page.evaluate(()=>atlasLocalEditor.getState().candidates.find(c=>c.id===atlasLocalEditor.getState().active.SLOT_01).stale),true);
   await page.locator('[data-tool=brush]').click();await page.waitForFunction(()=>AtlasLayers.maskTools.snapshot().loaded);
   assert.equal(await page.locator('#atlasToolRail').isVisible(),true);
   await page.locator('#atlasMaskSize').fill('50');await clickPixel(300,300);
@@ -118,7 +118,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),fs=require(
   await upper().locator('[data-action=mask]').click({modifiers:['Shift']});await flush();assert.deepEqual(await pixel(280,280),[0,0,255,255]);
   await upper().locator('[data-action=mask]').click({modifiers:['Shift']});await flush();assert.deepEqual(await pixel(280,280),[255,0,0,255]);
   await page.reload();await page.waitForFunction(()=>atlasLocalEditor?.getState()?.layers?.SLOT_01?.mask_id&&AtlasLayers.snapshot().preview.ready);
-  assert.equal(await page.locator('.atlas-edit-layer').count(),2);assert.deepEqual(await pixel(280,280),[255,0,0,255]);
+  assert.equal(await page.locator('.atlas-edit-layer').count(),3);assert.deepEqual(await pixel(280,280),[255,0,0,255]);
   await upper().locator('[data-action=mask]').click();await page.waitForFunction(()=>AtlasLayers.maskTools.snapshot().loaded);await page.locator('#atlasMaskDelete').click();await flush();assert.deepEqual(await pixel(280,280),[0,0,255,255]);
   // 软边/不透明度使用灰度 alpha，导出保持半透明混合。
   await page.locator('[data-tool=brush]').click();await page.locator('#atlasMaskSize').fill('80');

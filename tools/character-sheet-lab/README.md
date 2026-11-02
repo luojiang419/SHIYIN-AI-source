@@ -1,6 +1,6 @@
 # 角色设定设计器演示
 
-集成前独立演示，入口：<http://127.0.0.1:8972/>。正式画布节点待用户确认。
+正式功能已接入“无限画布 → 影视制作 → 资产筹备 → 角色设计器”。节点点击“设计角色”打开共用创意设计骨架的全屏页，沿用软件主题、已有图片API、标准输出组和作品管理。本目录保留独立演示与验证工具，正式应用运行不依赖演示端口。
 
 ```powershell
 git clone https://github.com/ukr8b3g-cmyk/H3-Character-Sheet-Designer.git 本地资料/研究素材/H3-Character-Sheet-Designer
@@ -23,4 +23,4 @@ python tools/character-sheet-lab/server.py
 
 `canvas_server.py` 为隔离验证工具，加载正式 `static/canvas.html`，不访问用户画布。需要 `--artifacts` 指定验证产出目录，`--sample-file` 指定测试参考图。默认禁止生成，明确加 `--live` 后才调用安装版配置 API，默认限制 2 次真实生成；`--web-root` 可切换到安装版 `app/web` 验证实际资源。该工具不作为产品运行依赖。
 
-`sync_installed.py --report <本地报告路径>` 只准备同步计划；加 `--apply` 后备份并更新本机 Web 文件。脚本以改造前 `e921f725` 为三方合并基线（可用 `--base-ref` 明确调整），保留安装版其他修改和运行时 HTML 参数，不构建安装器或发布热更新。
+`sync_installed.py --report <本地报告路径>` 只准备同步计划；加 `--apply` 后备份并更新本机 Web 文件。脚本以改造前 `e921f725` 为三方合并基线；安装版已集成旧版本时必须通过 `--base-ref` 指定其对应版本（本轮为 `3ce3a6dc`），保留安装版其他修改和运行时 HTML 参数。同步包含用途分类菜单和专用样式的缓存标识，不构建安装器或发布热更新。

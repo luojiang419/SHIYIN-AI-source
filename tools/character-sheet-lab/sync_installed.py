@@ -12,7 +12,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[2]
-STAMP = '20261102.4'
+STAMP = '20261102.5'
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--installed', type=Path, default=Path('D:/Program Files/SHIYIN AI'))
 parser.add_argument('--report', type=Path, required=True)
@@ -51,6 +51,8 @@ def html(relative):
         for name in ['ecommerce-creative.css', 'canvas-character-sheet.css']:
             if f'/static/css/{name}?' not in target:
                 additions.append(tag(source, name, 'link'))
+            elif name == 'canvas-character-sheet.css':
+                target = re.sub(r'<link\b[^>]*href="/static/css/canvas-character-sheet\.css\?[^\"]*"[^>]*>', lambda _: tag(source, name, 'link'), target)
         if additions:
             assert target.count('</head>') == 1
             target = target.replace('</head>', '    ' + '\n    '.join(additions) + '\n</head>')
@@ -67,7 +69,7 @@ def html(relative):
             anchor = re.search(r'^[ \t]*<button[^\n]*onclick="menuAdd\(\x27film-prepare-assets\x27\)"[^\n]*?</button>', target, re.M)
             assert button and anchor, '安装页缺少资产筹备菜单入口'
             target = target[:anchor.end()] + '\n                            ' + button[0] + target[anchor.end():]
-        target = bump(bump(target, 'canvas.js'), 'canvas-film-nodes.js')
+        target = bump(bump(bump(target, 'canvas.js'), 'canvas-film-nodes.js'), 'canvas-purpose-menu.js')
     else:
         if '/static/js/creative-workspace.js?' not in target:
             anchor = re.search(r'^[ \t]*<script[^\n]*src="/static/js/ecommerce-creative\.js\?[^\n]*', target, re.M)
@@ -94,7 +96,7 @@ def merge_script(relative):
 new_files = ['js/character-sheet-core.js', 'js/canvas-character-sheet.js', 'js/creative-workspace.js',
              'css/canvas-character-sheet.css', 'vendor/character-sheet/LICENSE.txt', 'vendor/character-sheet/NOTICE.txt']
 plan = {name: (ROOT / 'static' / name).read_bytes() for name in new_files}
-for name in ['js/canvas.js', 'js/canvas-film-nodes.js', 'js/ecommerce-creative.js']:
+for name in ['js/canvas.js', 'js/canvas-film-nodes.js', 'js/canvas-purpose-menu.js', 'js/ecommerce-creative.js']:
     plan[name] = merge_script(name)
 for name in ['canvas.html', 'ecommerce.html']:
     plan[name] = html(name)

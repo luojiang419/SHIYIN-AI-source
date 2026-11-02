@@ -23,3 +23,4 @@
 - 同步卡片显示真实阶段、百分比、速度与SVG动效；轮询只更新进度，不重建SVG和结果区；完成后更新目录，新增或更新内容优先。
 - 目录与文件来自本机API `/api/pose-gallery/catalog/{kind}`、`/api/pose-gallery/files/{path}`；同步为 `/api/pose-gallery/sync` 的 GET/POST。均沿用正常登录权限。新本地API参考在调用图片模型前编码为标准 data URL。
 - `tools/adopt-pose-gallery-offline.py` 可在不联网、不覆盖已有缓存的情况下保存旧安装图库；`tools/patch-pose-gallery-cache-backend.py` 仅添加同步模块及注册，核验其余冻结模块不变。
+- 正式页面与角色设计器共同沿用 `studio-unified.css` 主题；本模块在根区域映射软件主题变量，表单、按钮、焦点与滚动条随主题实时变化。后端首次更新后需要重开软件加载同步接口；旧运行进程仍可使用已安装静态图库，按钮明确提示重启。

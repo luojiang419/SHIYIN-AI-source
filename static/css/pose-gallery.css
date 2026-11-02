@@ -6,6 +6,9 @@ body:has(#poseGalleryRoot:not([hidden])) { overflow:hidden; }
 .asset-tabs { max-width:100%; overflow-x:auto; flex-shrink:0; }
 .asset-tabs button { flex-shrink:0; }
 .pose-gallery-root { flex:1; min-height:0; display:flex; flex-direction:column; gap:10px; overflow:hidden; }
+.pose-gallery-root,.pg-header-actions{--panel:var(--studio-panel);--card:var(--studio-panel-raised);--soft:var(--studio-control);--soft-2:var(--studio-control-hover);--line:var(--studio-border);--line-2:var(--studio-border-strong);--text:var(--studio-text);--muted:var(--studio-muted);--strong:var(--studio-accent);--strong-text:var(--studio-accent-contrast);--danger:var(--studio-danger);--shadow:var(--studio-shadow-color);color-scheme:inherit}
+.pose-gallery-root :is(button,a,select,input,textarea):focus-visible,.pg-header-actions button:focus-visible{outline:2px solid var(--studio-text-soft);outline-offset:3px}
+.pose-gallery-root :is(.pg-scroll,.pg-recent-list){scrollbar-color:var(--studio-border-strong) transparent}
 .pg-header-actions { display:flex; flex-wrap:nowrap; align-items:center; gap:8px; }
 .pg-header-actions .pg-btn { height:32px; white-space:nowrap; }
 .pg-muted { color:var(--muted); font-size:12px; line-height:1.6; margin:5px 0; }

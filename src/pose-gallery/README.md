@@ -1,0 +1,14 @@
+# 角色参考与合成工作台
+
+入口在素材库“角色合成”标签。原生界面继承素材库主题，使用上游参考图库、现有素材、作品、上传与原创姿势示意组合人物、服装、姿势和补充参考。
+
+- 上游：<https://github.com/anhao/ai-pose-gallery-zh>，固定版本 `36ff730bea10788f4a991b410cb42bc36a776da2`。
+- `upstream-recipe.ts` 改编上游 `src/services/aiGenerator.ts` 的风格、配方编译和拼图；`types.ts` 为上游类型。许可见 `LICENSE`。按用户明确要求，将上游图片、深度图和三类中文目录安装到本机供个人非商业使用；图片和原始图库数据在Git中忽略，不提交至源码仓库。
+- `workbench.js` 为本软件原生集成。`poses.js` 是独立绘制的原创二维关节动作示意。
+- 构建：`npm run pose-gallery:build`，产物 `static/vendor/js/pose-gallery-workbench.js` 随普通web资源分发。
+- 模型目录 `/api/runtime/providers`；不指定平台时由后端解析当前图片默认配置，生图复用持久任务 `/api/online-image-tasks`，已有历史机制自动入作品库。
+- 配方/任务按账号隔离存储，任务恢复只查询不重发。请求提交前保存发送中状态；无法确定是否提交成功时显示待核对提示，不自动收费重试。
+- 本机素材准备：`python tools/prepare-pose-gallery-library.py`；需要已经拉取上游源码。增量复制11,572个文件（约1.10GiB），包含1,499人物、1,407服装和1,439姿势目录。静态目录为 `static/assets/pose-gallery/library/`，保留许可与SHA-256清单。
+- 本机部署：`python tools/sync-pose-gallery-local.py`；先验证源文件，保留安装原件，仅修补素材库入口和更新本功能资源，不覆盖安装版其他已有差异。
+
+任务与验收记录：[任务300](../../开发任务/300-AI角色参考与合成工作台集成.md)。

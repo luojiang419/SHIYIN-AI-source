@@ -1,0 +1,303 @@
+import {buildRecipePrompt, STYLE_PRESETS, stitchRecipeCanvas} from './upstream-recipe';
+import {builtinPoses} from './poses';
+
+const LIBRARY='/static/assets/pose-gallery/library/';
+const LABELS={portrait:'人物',costume:'服装',pose:'姿势',extra:'补充参考'};
+const ROLES={portrait:'subject',costume:'full_garment',pose:'pose',extra:'style'};
+const activeTask=()=>['submitting','queued','running','jimeng_pending','recovery_pending'].includes(state.task?.status);
+const empty=()=>({portrait:null,costume:null,pose:null,extraImages:[]});
+let host,ready=false,key='',providers=[],gallery={portrait:[],costume:[],pose:[]},media=[],poses=[];
+let state={recipe:empty(),uploads:[],style:'none',provider:'',model:'',ratio:'3:4',resolution:'1k',instruction:'',task:null,history:[],result:null};
+let role='portrait',source='gallery',category='',angle='',query='',page=0,busy=false,polling=false,uploading=false,message='',error=false,composing=false;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl=v=>typeof v==='string'&&(/^(\/assets\/|\/output\/|\/static\/assets\/)/.test(v)&&!v.includes('..')||/^data:image\/(png|jpeg|webp);base64,/.test(v));
+const url=v=>safeUrl(v)?v:'';
+async function api(path,options){
+    const res=await fetch(path,options),data=await res.json().catch(()=>({}));
+    if(!res.ok){const e=new Error(typeof data.detail==='string'?data.detail:`请求失败（${res.status}）`);e.status=res.status;throw e;}
+    return data;
+}
+const post=(path,data)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+function save(){
+    if(!key)return;
+    try{localStorage.setItem(key,JSON.stringify(state));}
+    catch(_){message='浏览器存储空间不足，请保留任务编号，生成结果仍会保存到作品管理。';error=true;}
+}
+function notify(text,bad=false){message=text;error=bad;draw();}
+function normalize(item,type){
+    const path=p=>p?LIBRARY+p.replace(/^\/+/, ''):'';
+    return {...item,url:path(item.原图),thumb:path(item.缩略图),name:item.标题||item.服装名称||item.姿势名称||item.id,
+        category:item.体系||item.分类||item.分区||'',angle:item.角度||'',collection:type};
+}
+function scanMedia(data,label){
+    const out=[],seen=new Set();
+    function walk(value,depth=0){
+        if(!value||typeof value!=='object'||depth>12)return;
+        if(Array.isArray(value)){value.forEach(x=>walk(x,depth+1));return;}
+        const u=value.url||value.image_url;
+        if(safeUrl(u)&&!seen.has(u)&&!/^data:/.test(u)&&!(/video|audio/.test(value.media_type||value.kind||'')||/\.(mp4|mov|webm|mp3|wav)(\?|$)/i.test(u))){
+            seen.add(u);out.push({id:label+':'+(value.id||u),url:u,thumb:u,name:value.name||value.title||'参考图片',category:label});
+        }
+        ['library','libraries','categories','items','files','works','folders','children'].forEach(k=>walk(value[k],depth+1));
+    }
+    walk(data);return out;
+}
+async function reload(){
+    const paths=['/api/runtime/providers','/api/asset-library','/api/local-assets?limit=500','/api/works?media_type=image&limit=200'];
+    const results=await Promise.allSettled(paths.map(p=>api(p)));
+    if(results[0].status==='rejected')throw results[0].reason;
+    providers=(results[0].value.providers||[]).filter(p=>p.enabled!==false&&p.image_models?.length);
+    media=results.slice(1).flatMap((r,i)=>r.status==='fulfilled'?scanMedia(r.value,['服装素材','本地素材','作品'][i]):[]);
+    const failed=results.slice(1).filter(r=>r.status==='rejected').length;
+    if(state.provider&&!providers.some(p=>p.id===state.provider)){state.provider='';state.model='';save();}
+    notify(failed?`模型目录已更新，${failed}个素材来源暂不可用，可稍后刷新。`:'已更新当前 API 目录与本机素材。',!!failed);
+}
+async function init(){
+    try{
+        const account=(await api('/api/account/me')).account;
+        if(!account?.id&&!account?.account_id)throw new Error('请登录后打开角色合成工作台');
+        key='shiyin-role-studio-v1:'+(account.account_id||account.id);
+        try{
+            const s=JSON.parse(localStorage.getItem(key)||'null');
+            if(s){state={...state,...s,recipe:{...empty(),...s.recipe}};state.uploads=(s.uploads||[]).filter(x=>safeUrl(x.url));state.history=(s.history||[]).filter(x=>safeUrl(x.url)).slice(0,24);}
+        }catch(_){}
+        poses=builtinPoses();
+        await reload();
+        const results=await Promise.allSettled(['portrait','costume','pose'].map(async type=>{
+            const data=await api(LIBRARY+'data/'+type+'-zh.json');gallery[type]=data.map(x=>normalize(x,type));
+        }));
+        if(results.some(r=>r.status==='rejected'))message='部分上游图库未安装，可使用本机素材、上传参考与原创姿势。';
+        ready=true;
+        if(state.task?.status==='submitting'){
+            // POST响应丢失时只查持久任务列表，以本地请求标识找回任务；绝不自动重发。
+            await recoverSubmission();
+        }
+        draw();
+        if(state.task?.id&&['queued','running','jimeng_pending','recovery_pending'].includes(state.task.status))void poll();
+    }catch(e){notify(e.message,true);}
+}
+function recipe(){
+    const ref=(item,type)=>item?{...item,source:item.collection?undefined:'upload',原图:item.url,预览图:item.url,缩略图:item.thumb||item.url,
+        标题:item.name,发型名称:item.发型名称||'',发长:item.发长||'',分类:item.category||'',服装名称:item.name,姿势名称:item.name,角度:item.angle||'正面'}:null;
+    return {portrait:ref(state.recipe.portrait,'portrait'),costume:ref(state.recipe.costume,'costume'),pose:ref(state.recipe.pose,'pose'),extraImages:state.recipe.extraImages};
+}
+function prompt(){
+    const r=recipe();let text=buildRecipePrompt(r,state.style);
+    if(state.instruction.trim())text+='\n补充要求：'+state.instruction.trim();
+    return text;
+}
+function entries(){return ['portrait','costume','pose'].flatMap(r=>state.recipe[r]?[{...state.recipe[r],role:r}]:[]).concat((state.recipe.extraImages||[]).map(x=>({...x,role:'extra'})));}
+function choices(){
+    if(source==='gallery')return gallery[role]||[];
+    if(source==='poses')return poses;
+    if(source==='uploads')return state.uploads;
+    return media.filter(x=>source==='media'||x.category===source);
+}
+function filtered(){return choices().filter(x=>(!category||x.category===category)&&(!angle||x.angle===angle)&&(!query||[x.name,x.category,x.检索,x.id].join(' ').toLowerCase().includes(query.toLowerCase())));}
+const btn=(action,label,extra='')=>`<button class="pg-btn" type="button" data-pg="${action}" ${extra}>${label}</button>`;
+const option=(value,label,selected)=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`;
+function libraryHtml(){
+    const all=choices(),categories=[...new Set(all.map(x=>x.category).filter(Boolean))];
+    const items=filtered(),pages=Math.max(1,Math.ceil(items.length/48));page=Math.min(page,pages-1);
+    return `<div class="pg-tabs">${Object.entries(LABELS).map(([id,name])=>btn('role',name,`data-role="${id}" aria-pressed="${role===id}"`)).join('')}</div>
+    <label class="pg-field">参考来源<select data-pg-field="source">${[['gallery','上游参考图库'],['media','全部本机素材'],['服装素材','服装素材'],['本地素材','本地素材'],['作品','已有作品'],['uploads','本工作台上传'],['poses','原创姿势示意']].map(([id,label])=>option(id,label,source)).join('')}</select></label>
+    <div class="pg-controls"><label class="pg-field">分类<select data-pg-field="category">${option('','全部分类',category)}${categories.map(x=>option(x,x,category)).join('')}</select></label>${role==='pose'?`<label class="pg-field">角度<select data-pg-field="angle">${['','正面','俯视','仰视','侧面','斜侧'].map(x=>option(x,x||'全部角度',angle)).join('')}</select></label>`:''}</div>
+    <label class="pg-field" style="margin-top:12px">搜索<input data-pg-field="query" type="search" value="${esc(query)}" placeholder="名称、分类、关键词"></label>
+    <div class="pg-actions">${btn('upload',uploading?'上传中…':`上传${LABELS[role]}`,uploading?'disabled':'')}${btn('random','随机选取')}</div>
+    <p class="pg-muted">${items.length} 张参考 · 点击加入${LABELS[role]}${role==='extra'?'（最多4张）':''}</p>
+    <div class="pg-grid">${items.slice(page*48,page*48+48).map(x=>`<button class="pg-card" type="button" data-pg="select" data-id="${esc(x.id)}" aria-pressed="${entries().some(r=>r.id===x.id)}" title="${esc(x.name)}"><img src="${esc(url(x.thumb||x.url))}" loading="lazy" alt="${esc(x.name)}"><span>${esc(x.name)}</span></button>`).join('')}</div>
+    ${!items.length?'<div class="pg-empty">暂无符合条件的参考。可切换来源、调整搜索或上传图片。</div>':''}
+    <div class="pg-actions" style="margin-top:12px">${btn('previous','上一页',page===0?'disabled':'')}<span class="pg-muted">${page+1} / ${pages}</span>${btn('next','下一页',page>=pages-1?'disabled':'')}</div>`;
+}
+function drawLibrary(){const panel=host?.querySelector('[data-pg-library]');if(panel)panel.innerHTML=libraryHtml();}
+function draw(){
+    if(!host)return;
+    const scrolls=[...host.querySelectorAll('.pg-scroll')].map(e=>e.scrollTop);
+    const focused=host.contains(document.activeElement)?document.activeElement:null;
+    const focusField=focused?.dataset.pgField,focusStart=focused?.selectionStart,focusEnd=focused?.selectionEnd;
+    const openPrompt=host.querySelector('details')?.open;
+    const p=providers.find(p=>p.id===state.provider),models=p?.image_models||[];
+    host.innerHTML=`<div class="pg-layout">
+    <section class="pg-panel pg-library-panel"><header><h2>参考图库</h2><span class="pg-muted">选材</span></header><div class="pg-scroll" data-pg-library>${libraryHtml()}</div></section>
+    <section class="pg-panel"><header><h2>合成配方</h2><span class="pg-muted">${entries().length} 张参考</span></header><div class="pg-scroll">
+    <div class="pg-slots">${['portrait','costume','pose'].map(r=>{const x=state.recipe[r];return `<div class="pg-slot ${role===r?'active':''}"><button class="pg-slot-title" type="button" data-pg="role" data-role="${r}">${LABELS[r]}</button>${x?`<button type="button" data-pg="role" data-role="${r}"><img src="${esc(url(x.thumb||x.url))}" alt="${esc(x.name)}"></button><button class="pg-remove" type="button" data-pg="remove" data-role="${r}">移除</button>`:`<button class="pg-add" type="button" data-pg="role" data-role="${r}" aria-label="选择${LABELS[r]}">＋</button>`}</div>`;}).join('')}</div>
+    <div class="pg-actions">${btn('role','添加补充参考','data-role="extra"')}${btn('collage','下载参考拼图')}${state.recipe.pose?.collection==='pose'?btn('depth',state.recipe.pose.useDepth?'切回白模姿势':'使用姿势深度图'):''}</div>
+    <div class="pg-extras">${state.recipe.extraImages.map((x,i)=>`<div class="pg-extra"><img src="${esc(url(x.url))}" alt=""><span>图${entries().filter(x=>x.role!=='extra').length+i+1} ${esc(x.name)}</span><button type="button" data-pg="remove-extra" data-index="${i}" aria-label="移除补充参考">×</button></div>`).join('')}</div>
+    <label class="pg-field">画面风格<select data-pg-field="style">${Object.entries(STYLE_PRESETS).map(([id,x])=>option(id,x.label,state.style)).join('')}</select></label>
+    <label class="pg-field">图片 API<select data-pg-field="provider">${option('','跟随当前软件默认配置',state.provider)}${providers.map(p=>option(p.id,p.name+(p.image_generation_ready===false?'（未就绪）':''),state.provider)).join('')}</select></label>
+    <label class="pg-field">图片模型<select data-pg-field="model">${option('','使用平台默认模型',state.model)}${models.map(m=>option(m,m,state.model)).join('')}</select></label>
+    <div class="pg-controls"><label class="pg-field">画幅<select data-pg-field="ratio">${['1:1','3:4','4:3','9:16','16:9','2:3','3:2'].map(x=>option(x,x,state.ratio)).join('')}</select></label><label class="pg-field">分辨率<select data-pg-field="resolution">${['1k','2k','4k'].map(x=>option(x,x.toUpperCase(),state.resolution)).join('')}</select></label></div>
+    <label class="pg-field" style="margin-top:12px">补充要求<textarea data-pg-field="instruction" maxlength="4000" placeholder="例如：米色摄影棚背景，保留人物面容及服装细节">${esc(state.instruction)}</textarea></label>
+    <details ${openPrompt?'open':''}><summary class="pg-muted">查看实际合成提示词（按图1、图2…发送）</summary><pre class="pg-prompt" data-pg-prompt>${esc(prompt())}</pre>${btn('copy','复制提示词')}</details>
+    <button class="pg-btn primary" style="width:100%;margin-top:14px" type="button" data-pg="generate" ${!ready||busy||uploading||!entries().length||activeTask()?'disabled':''}>${busy?'正在生成…':activeTask()?'等待当前任务完成':'生成图片 · 自动保存到作品管理'}</button>
+    </div></section>
+    <section class="pg-panel pg-output-panel"><header><h2>合成作品</h2><span class="pg-muted">自动入库</span></header><div class="pg-scroll">
+    <div class="pg-message ${error?'error':''}" role="status" aria-live="polite">${esc(message||'选择参考图片，开始你的第一次合成。')}</div>
+    ${state.task?`<p class="pg-muted" style="overflow-wrap:anywhere">任务：${esc(state.task.id||state.task.requestId||'准备中')}<br>状态：${esc(state.task.status)}</p>`:''}
+    ${state.task?.status==='submitting'?btn('recover','重新查询已提交任务')+btn('acknowledge','已核对作品与任务，解除提交锁'):''}
+    ${state.task?.id&&['queued','running','jimeng_pending','recovery_pending'].includes(state.task.status)?btn('poll','查询任务进度'):''}
+    ${state.result?.url?`<img class="pg-result" src="${esc(url(state.result.url))}" alt="合成结果" data-pg="preview"><p class="pg-muted">${esc(state.result.provider||'')} · ${esc(state.result.model||'')}</p><div class="pg-actions"><a class="pg-btn" href="${esc(url(state.result.url))}" download>下载原图</a>${btn('reuse','用作人物参考')}${btn('works','打开作品管理')}</div>`:'<div class="pg-empty">你的合成作品将出现在这里。<br>所有成功生成的图片都会保存到作品管理。</div>'}
+    ${state.history.length?'<h2 style="margin-top:20px">最近合成</h2>':''}<div class="pg-history">${state.history.map((x,i)=>`<button type="button" data-pg="history" data-index="${i}" title="${esc(x.model)}"><img src="${esc(url(x.url))}" loading="lazy" alt="历史作品 ${i+1}"></button>`).join('')}</div>
+    </div></section></div>
+    <div class="pg-footer">改编自 <a href="https://github.com/anhao/ai-pose-gallery-zh" target="_blank" rel="noopener noreferrer">AI Pose Gallery 中文版</a> · 图库仅供个人非商业使用，图片权利归原作者。代码与素材许可见 <a href="/static/assets/pose-gallery/LICENSE" target="_blank" rel="noopener">许可说明</a>。</div>
+    <input type="file" data-pg-upload accept="image/png,image/jpeg,image/webp" ${role==='extra'?'multiple':''} hidden>`;
+    host.querySelectorAll('.pg-scroll').forEach((e,i)=>e.scrollTop=scrolls[i]||0);
+    if(focusField){const el=host.querySelector(`[data-pg-field="${focusField}"]`);el?.focus({preventScroll:true});if(el?.setSelectionRange&&focusStart!==null&&focusStart!==undefined)el.setSelectionRange(focusStart,focusEnd);}
+}
+function select(item){
+    if(role==='extra'){
+        if(state.recipe.extraImages.length>=4)return notify('最多添加4张补充参考，请先移除一张。',true);
+        state.recipe.extraImages.push({...item,name:item.name||'补充参考'});
+    }else state.recipe[role]={...item};
+    save();draw();
+}
+async function upload(files){
+    if(uploading)return;
+    uploading=true;const targetRole=role;notify('正在保存参考图片…');
+    try{
+        const valid=[...files].filter(f=>/^image\/(png|jpeg|webp)$/.test(f.type));
+        if(!valid.length)throw new Error('请上传 PNG、JPEG 或 WebP 图片');
+        if(valid.some(f=>f.size>50*1024*1024))throw new Error('单张图片不能超过50MB');
+        const form=new FormData();valid.slice(0,targetRole==='extra'?4-state.recipe.extraImages.length:1).forEach(f=>form.append('files',f));
+        const data=await api('/api/ai/upload',{method:'POST',body:form});
+        for(const x of data.files||[]){
+            if(!safeUrl(x.url))continue;
+            const item={id:crypto.randomUUID(),name:x.name||'上传参考',url:x.url,thumb:x.url,category:'上传'};
+            state.uploads=[item,...state.uploads].slice(0,100);
+            if(targetRole==='extra')state.recipe.extraImages.push(item);else state.recipe[targetRole]=item;
+        }
+        source='uploads';category='';query='';page=0;save();notify('参考图片已保存。');
+    }catch(e){notify(e.message,true);}finally{uploading=false;draw();}
+}
+function dimensions(){
+    const sizes={'1:1':[1024,1024],'3:4':[768,1024],'4:3':[1024,768],'9:16':[576,1024],'16:9':[1024,576],'2:3':[682,1024],'3:2':[1024,682]};
+    const factor={'1k':1,'2k':2,'4k':4}[state.resolution]||1;
+    return (sizes[state.ratio]||sizes['3:4']).map(x=>x*factor).join('x');
+}
+async function persistBuiltins(){
+    for(const item of entries()){
+        if(!item.builtin||!item.url.startsWith('data:'))continue;
+        const data=await post('/api/ai/upload-base64',{name:item.name+'.png',content_type:'image/png',data:item.url});
+        const saved=data.files?.[0];if(!saved?.url)throw new Error('姿势示意保存失败');
+        if(item.role==='extra')state.recipe.extraImages.find(x=>x.id===item.id).url=saved.url;else state.recipe[item.role].url=saved.url;
+    }
+}
+async function generate(){
+    if(busy||uploading||!entries().length||activeTask())return;
+    busy=true;notify('正在准备参考与生图任务…');
+    try{
+        await persistBuiltins();
+        const requestId=crypto.randomUUID();
+        state.task={status:'submitting',requestId,started:Date.now()};save();draw();
+        const payload={prompt:prompt(),provider_id:state.provider,model:state.model,size:dimensions(),quality:'auto',n:1,auto_optimize_prompt:false,
+            reference_images:entries().map((x,i)=>({url:x.url,name:x.name,role:ROLES[x.role],asset_index:i+1,role_label:LABELS[x.role]})),
+            prompt_context:{source:'pose-gallery-workbench',pose_gallery_request_id:requestId,style:state.style,aspect_ratio:state.ratio,resolution:state.resolution}};
+        const task=await post('/api/online-image-tasks',payload);
+        state.task={...state.task,id:task.task_id||task.id,status:task.status||'queued'};save();
+        notify('任务已提交，生成期间可以切换标签或刷新页面。');void poll();
+    }catch(e){
+        if(state.task?.status==='submitting'){
+            if(e.status&&e.status<500){state.task.status='failed';save();notify(e.message,true);}
+            else notify('提交结果暂不确定，请查询已提交任务或到作品管理核对。不会自动重新提交。'+e.message,true);
+        }else notify(e.message,true);
+        busy=false;draw();
+    }
+}
+async function recoverSubmission(){
+    if(state.task?.status!=='submitting')return;
+    const data=await api('/api/online-image-tasks?limit=200');
+    const match=(data.tasks||[]).find(t=>(t.request?.prompt_context||t.prompt_context)?.pose_gallery_request_id===state.task.requestId);
+    if(match){state.task={...state.task,id:match.task_id||match.id,status:match.status};save();if(match.status==='succeeded')complete(match);else if(match.status==='failed')notify(match.error||'任务失败',true);else void poll();}
+    else notify('暂未找到提交记录。请检查作品管理及稍后查询；核对后可解除提交锁再手动生成。',true);
+}
+function complete(task){
+    const r=task.result||{},images=r.images||[];
+    if(!images.length){notify('任务已结束但没有返回图片，请检查作品管理。',true);return;}
+    const history=images.filter(safeUrl).map((u,i)=>({id:(task.task_id||task.id)+'-'+i,url:u,model:r.model||task.model||'',provider:r.provider_name||r.provider_id||task.provider_id||'',created:Date.now()}));
+    state.result=history[0];state.history=[...history,...state.history.filter(x=>!history.some(h=>h.id===x.id))].slice(0,24);save();
+    notify('生成完成，已自动保存到作品管理。');
+    try{window.parent.postMessage({type:'works-updated'},location.origin);}catch(_){}
+}
+async function poll(){
+    if(polling||!state.task?.id)return;
+    polling=true;busy=true;draw();
+    try{
+        const id=state.task.id;
+        for(let i=0;i<600;i++){
+            let task;
+            try{task=await api('/api/online-image-tasks/'+encodeURIComponent(id));}
+            catch(e){if(e.status===404){state.task.status='missing';save();}throw e;}
+            state.task.status=task.status;save();
+            if(task.status==='succeeded'){complete(task);break;}
+            if(['failed','cancelled','interrupted'].includes(task.status))throw new Error(task.error||'生成任务已停止');
+            if(['jimeng_pending','recovery_pending'].includes(task.status)){notify(task.message||'云端仍在排队，请稍后查询进度。');break;}
+            message='正在合成图片，结果会自动保存到作品管理。';error=false;draw();
+            await new Promise(resolve=>setTimeout(resolve,2500));
+        }
+    }catch(e){notify(e.message+'；任务不会自动重新提交，可稍后查询进度。',true);}
+    finally{polling=false;busy=false;draw();}
+}
+function download(href,name){const a=document.createElement('a');a.href=href;a.download=name;a.click();}
+async function click(event){
+    const el=event.target.closest('[data-pg]');if(!el||!(host.contains(el)||document.getElementById('poseGalleryHeaderActions')?.contains(el))||el.disabled)return;
+    const action=el.dataset.pg;
+    try{
+        if(action==='role'){role=el.dataset.role;if(role==='extra'&&source==='gallery')source='media';category='';angle='';query='';page=0;draw();}
+        if(action==='select'){const x=choices().find(x=>x.id===el.dataset.id);if(x)select(x);}
+        if(action==='remove'){state.recipe[el.dataset.role]=null;save();draw();}
+        if(action==='remove-extra'){state.recipe.extraImages.splice(Number(el.dataset.index),1);save();draw();}
+        if(action==='refresh')await reload();
+        if(action==='clear'){state.recipe=empty();state.instruction='';save();draw();}
+        if(action==='random'){const list=filtered();if(list.length)select(list[Math.floor(Math.random()*list.length)]);}
+        if(action==='depth'){
+            const x=state.recipe.pose;x.useDepth=!x.useDepth;
+            const changePath=(p,folder)=>x.useDepth?p.replace('/'+folder+'/', '/'+folder+'/depth/').replace(/\.(png|jpe?g)$/i,'.webp'):p.replace('/'+folder+'/depth/','/'+folder+'/');
+            if(x.useDepth){x.originalUrl=x.url;x.originalThumb=x.thumb;x.url=changePath(x.url,'img');x.thumb=changePath(x.thumb,'thumbs');}
+            else{x.url=x.originalUrl;x.thumb=x.originalThumb;}
+            save();draw();
+        }
+        if(action==='previous'||action==='next'){page+=action==='next'?1:-1;drawLibrary();}
+        if(action==='upload')host.querySelector('[data-pg-upload]').click();
+        if(action==='generate')await generate();
+        if(action==='poll')await poll();
+        if(action==='recover')await recoverSubmission();
+        if(action==='acknowledge'){state.task=null;busy=false;save();notify('已解除提交锁，可以手动发起新的生成。');}
+        if(action==='copy'){await navigator.clipboard.writeText(prompt());notify('已复制提示词。');}
+        if(action==='collage')download(await stitchRecipeCanvas(recipe()),'角色合成参考拼图.jpg');
+        if(action==='history'){state.result=state.history[Number(el.dataset.index)];save();draw();}
+        if(action==='reuse'){state.recipe.portrait={id:crypto.randomUUID(),url:state.result.url,name:'合成角色'};save();draw();}
+        if(action==='works'){
+            const parent=window.parent,button=parent.document.querySelector('[onclick*="\'works\'"]');
+            if(button)button.click();else window.open('/static/works.html','_blank','noopener');
+        }
+        if(action==='preview'){
+            const dialog=document.createElement('dialog');dialog.className='pg-dialog';dialog.innerHTML=`${btn('close-dialog','关闭')}<img src="${esc(url(state.result.url))}" alt="合成作品大图">`;
+            dialog.querySelector('button').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove());host.append(dialog);dialog.showModal();
+        }
+    }catch(e){notify(e.message,true);}
+}
+function change(event){
+    const el=event.target;
+    if(el.matches('[data-pg-upload]')){void upload(el.files);return;}
+    const f=el.dataset.pgField;if(!f)return;
+    if(f==='instruction'){state.instruction=el.value;save();const pre=host.querySelector('[data-pg-prompt]');if(pre)pre.textContent=prompt();return;}
+    if(f==='query'){query=el.value;page=0;if(composing||event.isComposing)return;const start=el.selectionStart;drawLibrary();const input=host.querySelector('[data-pg-field=query]');input.focus();if(start!==null)input.setSelectionRange(start,start);return;}
+    if(event.type==='input')return;
+    if(f==='source'){source=el.value;category='';angle='';query='';page=0;}
+    else if(f==='category'){category=el.value;page=0;}
+    else if(f==='angle'){angle=el.value;page=0;}
+    else{state[f]=el.value;if(f==='provider')state.model='';save();}
+    draw();
+}
+window.PoseGalleryWorkbench={
+    mount(element){
+        if(host)return;
+        host=element;host.addEventListener('click',click);host.addEventListener('change',change);host.addEventListener('input',change);
+        document.getElementById('poseGalleryHeaderActions')?.addEventListener('click',click);
+        host.addEventListener('compositionstart',()=>{composing=true;});host.addEventListener('compositionend',e=>{composing=false;change(e);});
+        host.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
+        host.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();void upload(e.dataTransfer.files);}});
+        host.addEventListener('paste',e=>{const files=[...e.clipboardData.items].filter(x=>x.type.startsWith('image/')).map(x=>x.getAsFile());if(files.length){e.preventDefault();void upload(files);}});
+        message='正在加载图库与当前 API 配置…';draw();void init();
+    },
+};

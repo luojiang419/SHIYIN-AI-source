@@ -15,3 +15,11 @@
 - 仅更新界面时执行 `python tools/sync-pose-gallery-local.py --web-only`，保留已安装图库。手动浏览器验证：`node tests/support/pose_gallery_ui_check.cjs` 与 `node tests/support/pose_gallery_preview_check.cjs`；均不调用付费生成。后者检查固定结果区、SVG生命周期、缩放/平移/循环切图和iframe顶层预览。
 
 任务与验收记录：[任务300](../../开发任务/300-AI角色参考与合成工作台集成.md)。
+
+## 上游增量离线图库
+
+- 后端 `canvas_core/pose_gallery_cache.py` 将目录及图片保留到 `data/reference-gallery/ai-pose-gallery/`；已安装基线优先本地硬链接，跨盘时复制，不重复联网下载已有图片。
+- 打开工作台时后台自动检查（成功后6小时内不重复自动检查），人物、服装、姿势上传按钮左侧均可手动“同步上游图库”。手动操作每次检查固定上游当前版本，按 Git blob 指纹只补新增、变更、缺失或损坏文件。
+- 同步卡片显示真实阶段、百分比、速度与SVG动效；轮询只更新进度，不重建SVG和结果区；完成后更新目录，新增或更新内容优先。
+- 目录与文件来自本机API `/api/pose-gallery/catalog/{kind}`、`/api/pose-gallery/files/{path}`；同步为 `/api/pose-gallery/sync` 的 GET/POST。均沿用正常登录权限。新本地API参考在调用图片模型前编码为标准 data URL。
+- `tools/adopt-pose-gallery-offline.py` 可在不联网、不覆盖已有缓存的情况下保存旧安装图库；`tools/patch-pose-gallery-cache-backend.py` 仅添加同步模块及注册，核验其余冻结模块不变。

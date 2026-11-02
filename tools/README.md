@@ -18,6 +18,7 @@
 
 - [character-sheet-lab](<character-sheet-lab/README.md>)：角色设定设计器、13 视图编译与真实 API 集成前演示。
 - [角色合成工作台](../src/pose-gallery/README.md)：`prepare-pose-gallery-library.py` 准备个人自用图库，`sync-pose-gallery-local.py` 备份并增量同步本机安装版。
+- 图库离线同步：`adopt-pose-gallery-offline.py` 保留现有图库；`patch-pose-gallery-cache-backend.py` 准备后端增量；`verify-pose-gallery-cache-frozen.py` 隔离启动校验冻结产物；`install-pose-gallery-cache-backend.py` 备份并更新安装磁盘；`pose-gallery-cache-lab.py` 用隔离API验证目录与同步。
 
 - [atlas-batch-layers-demo](<atlas-batch-layers-demo/README.md>)
 - [atlas-local-edit-demo](<atlas-local-edit-demo/README.md>)

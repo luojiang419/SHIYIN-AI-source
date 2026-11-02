@@ -31706,6 +31706,8 @@ from canvas_core.prompt_provenance import register_prompt_provenance
 register_prompt_provenance(app, globals())
 from canvas_core.commerce_creative import register_commerce_creative
 register_commerce_creative(app, globals())
+from canvas_core.pose_gallery_cache import register_pose_gallery_cache
+register_pose_gallery_cache(app, globals())
 
 if __name__ == "__main__":
     # 关闭服务端协议级 WebSocket ping：部分客户端（如 PS UXP 面板）不会自动回 pong，

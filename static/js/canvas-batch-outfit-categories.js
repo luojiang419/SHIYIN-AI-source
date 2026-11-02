@@ -18,7 +18,8 @@ window.installCanvasBatchOutfitCategories=function(host){
         // 动作/背景手动图与一键复刻一样优先，移除后恢复原连线。
         const refs=category.single&&manual.length?manual:[...manual,...wired];
         const seen=new Set();
-        return refs.filter(ref=>!seen.has(ref.url)&&seen.add(ref.url));
+        const letter=String.fromCharCode(65+categories.indexOf(category));
+        return refs.filter(ref=>!seen.has(ref.url)&&seen.add(ref.url)).map((ref,index)=>({...ref,displayName:letter+(index+1)}));
     }
     function collect(node,role){
         const category=categoryFor(role);if(!category)return [];
@@ -33,16 +34,17 @@ window.installCanvasBatchOutfitCategories=function(host){
     function thumb(ref){return `<img src="${escape(canvasDisplayMediaUrl(ref.url))}" alt="${escape(ref.name||'图片')}" draggable="false">`;}
     function card(node,category,ref){
         const disabled=settings(node,category.id).disabled||[];
-        return `<span class="bo-category-thumb"><label class="bo-category-pick"><input type="checkbox" data-outfit-pick="${category.id}" data-ref-id="${escape(ref.id)}" aria-label="选择${escape(ref.name)}" ${!disabled.includes(ref.id)?'checked':''}></label><button type="button" class="bo-image-preview" data-outfit-image="${escape(ref.url)}" aria-label="放大${escape(ref.name)}">${thumb(ref)}</button><small>${escape(ref.name||'图片')}</small><button type="button" class="bo-category-remove" data-outfit-remove="${category.id}" data-ref-id="${escape(ref.id)}" aria-label="移除${escape(ref.name)}">×</button></span>`;
+        const name=ref.displayName;
+        return `<span class="bo-category-thumb"><label class="bo-category-pick"><input type="checkbox" data-outfit-pick="${category.id}" data-ref-id="${escape(ref.id)}" aria-label="选择${name}" ${!disabled.includes(ref.id)?'checked':''}></label><button type="button" class="bo-image-preview" data-outfit-image="${escape(ref.url)}" aria-label="放大${name}">${thumb({...ref,name})}</button><small>${name}</small><button type="button" class="bo-category-remove" data-outfit-remove="${category.id}" data-ref-id="${escape(ref.id)}" aria-label="移除${name}">×</button></span>`;
     }
     function renderInputs(node){
         const locked=host.busy(node),uploading=pending.has(node.id);
-        return `<div class="bo-category-inputs" data-input-mode="${compact(node)?'compact':'ports'}">${categories.map(category=>{
+        return `<div class="bo-category-inputs" data-input-mode="${compact(node)?'compact':'ports'}">${categories.map((category,index)=>{
             const config=settings(node,category.id),refs=available(node,category),active=collect(node,category.role);
             const source=refs.some(ref=>ref.manual)?'手动':'已连接';
             const description=category.single?'可选单张 · 所有组合共用':category.id==='target'?'每张目标执行全部搭配':category.id==='shared'?'全部共用 · 不增加任务数':'每项取一件 · 跨类别全组合';
             return `<section class="bo-category" data-bo-input="${category.role}" data-outfit-drop="${category.id}">
-                <div class="bo-row bo-category-header"><label><input class="bo-mini-switch" type="checkbox" role="switch" data-outfit-enabled="${category.id}" aria-label="启用${category.label}" ${config.enabled!==false?'checked':''} ${locked||uploading?'disabled':''}><b>${category.label}</b></label><span>${active.length?`${active.length} 张${source}`:category.id==='target'?'等待输入':'可选输入'}</span></div>
+                <div class="bo-row bo-category-header"><label><input class="bo-mini-switch" type="checkbox" role="switch" data-outfit-enabled="${category.id}" aria-label="启用${category.label}" ${config.enabled!==false?'checked':''} ${locked||uploading?'disabled':''}><b>${String.fromCharCode(65+index)} · ${category.label}</b></label><span>${active.length?`${active.length} 张${source}`:category.id==='target'?'等待输入':'可选输入'}</span></div>
                 <div class="bo-category-description">${description}</div>
                 <div class="bo-category-materials">${refs.map(ref=>card(node,category,ref)).join('')}<button type="button" class="bo-category-upload" data-outfit-upload="${category.id}" ${locked||uploading?'disabled':''}><i data-lucide="${category.icon}"></i><b>${refs.length?(category.single?'替换图片':'添加图片'):'上传'+category.label}</b><small>点击 / 拖入图片</small></button></div>
                 <div class="bo-category-caption"><span>${active.length?'已选 '+active.length+' 张':'未添加'}</span><button type="button" data-outfit-clear="${category.id}">${refs.some(ref=>ref.manual)?'移除手动图':config.enabled===false?'启用':'停用'}</button></div>
@@ -123,6 +125,6 @@ window.installCanvasBatchOutfitCategories=function(host){
             button.onclick=event=>{event.preventDefault();event.stopPropagation();pushUndo();node.batchOutfitInputMode=button.dataset.outfitMode;host.notify(node);};
         });
     }
-    function ports(node){return isNode(node)?categories.map(c=>[c.role,c.label,0]):null;}
+    function ports(node){return isNode(node)?categories.map((c,index)=>[c.role,String.fromCharCode(65+index)+' · '+c.label,0]):null;}
     return {isNode,collect,inputGroups,renderInputs,bind,mount,ports,uploading:node=>pending.has(node.id)};
 };

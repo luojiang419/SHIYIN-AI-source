@@ -3,6 +3,8 @@
   "private": true,
   "version": "2.0.14",
   "scripts": {
+    "director:build": "node tools/build-director.mjs",
+    "director:test": "node --test tests/director-workbench.test.mjs",
     "pose-gallery:build": "esbuild src/pose-gallery/workbench.js --bundle --minify --format=iife --target=chrome110 --outfile=static/vendor/js/pose-gallery-workbench.js",
     "relight:build": "npm run build --prefix tools/relight-lab/frontend",
     "canvas:engine-build": "esbuild src/canvas-engine-upstream/bridge.tsx --bundle --minify --format=iife --target=chrome110 --outfile=static/vendor/js/infinite-canvas-engine.js",
@@ -25,6 +27,7 @@
     "tailwindcss": "3.4.17"
   },
   "dependencies": {
+    "mp4-muxer": "5.2.2",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
   }

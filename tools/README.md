@@ -17,6 +17,8 @@
 ## 独立工具与实验项目
 
 - [character-sheet-lab](<character-sheet-lab/README.md>)：角色设定设计器、13 视图编译与真实 API 集成前演示。
+- [3D 导演台增强](../src/director/README.md)：`npm run director:build` 构建，`sync-director-local.py` 合并并备份安装版增量，`smoke-director-real.py` 验证真实助手工具循环。
+
 - [角色合成工作台](../src/pose-gallery/README.md)：`prepare-pose-gallery-library.py` 准备个人自用图库，`sync-pose-gallery-local.py` 备份并增量同步本机安装版。
 - 图库离线同步：`adopt-pose-gallery-offline.py` 保留现有图库；`patch-pose-gallery-cache-backend.py` 准备后端增量；`verify-pose-gallery-cache-frozen.py` 隔离启动校验冻结产物；`install-pose-gallery-cache-backend.py` 备份并更新安装磁盘；`pose-gallery-cache-lab.py` 用隔离API验证目录与同步。
 

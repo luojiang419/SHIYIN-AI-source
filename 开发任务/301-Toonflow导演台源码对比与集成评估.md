@@ -1,15 +1,44 @@
 # 301-Toonflow导演台源码对比与集成评估
 
-- 当前状态：源码拉取、差异对比与集成评估全部完成。
-- 下一步：本轮评估已交付；后续实现建议从视频回传闭环和可维护源码开始。
-- TODO：无本轮未完成项；功能适配建议尚未实施。
-- 最近验证：上游 commit 与干净工作区、本报告 6 个本地链接、可读 JS 的 node --check、git diff --check 均通过；全库布局检查遇到两条原有失效链接，详见末尾。
-- branch：docs/toonflow-director-comparison；基准 commit 2232ad22；评估文档与索引随本文件最新本地提交归档。今日 GitHub 同步标记为 2026-11-02，按约定本轮不再 push。
-- 阻塞：无评估阻塞。保留其他任务工作区改动，未修改应用或安装目录。
+- 当前状态：推荐功能适配、验证及本机安装版更新全部完成。
+- 下一步：用户刷新软件页面，进入 3D 导演台右上角“AI 导演”使用新功能。
+- TODO：无本轮未完成项。
+- 最近验证：16 项 Node/真实浏览器测试、56 项既有画布/Blender 回归通过；默认助手真实 6 轮局部编辑通过；ffprobe 验证 H.264 1280×720、30fps、9 帧、0.300000 秒。
+- branch：feat/director-ai-workbench；基准 commit 2c727417；交付记录随本文件最新本地提交归档。今日 GitHub 同步标记为 2026-11-02，按约定本轮不再 push。
+- 阻塞：无。保留其他任务工作区改动。原编辑器完整未压缩源码未找到，使用固定 SHA256 的现有编辑器作为兼容基座，为新增功能建立独立源码与可重复构建入口。
 
 [CODEX_LONG_TASK_CONTINUE_V3]
 
-## 范围与验收
+## 2026-11-02 功能适配阶段
+
+用户进一步要求“现在帮我适配推荐的新功能到本项目”。本阶段范围：视频回传闭环；独立扩展源码与构建；可排序机位锚点和运镜生成；含完整场景快照的多方案；灯光、阴影和天空；复用现有助手接口的 AI 私有工具草稿编辑；文本/图片/视频参考输入；首次引导与自由取景。保留原有对象编辑、模型库、群演、多机位、时间轴及 Blender 链路。
+
+新增 AI 功能使用本地应用层的 readDocument/editDocument/finish JSON 工具循环，通过现有 `/api/canvas-llm` 调用已配置的模型，不强制供应商原生 function calling。限制编辑范围、原子应用批次、验证关联和数值，取消或过期结果不提交；预览成功后形成新方案。场景快照保留资源 ID，避免多方案共用场景污染。
+
+验收：旧工程正常打开；同一工程保存/重开后方案和锚点不丢失；修改相机不改变其他对象/轨道；非法或取消的 AI 编辑不修改工程；灯光在截图/视频一致；经典/全能画布支持参考输入和图像/视频输出；本机安装版实际提供新资源。单元验证覆盖事务、范围、时间轴和历史恢复，实际浏览器覆盖原编辑器与新增面板和媒体回传。
+
+### 已完成实现与验证
+
+- `src/director/`：独立源码、原生工程原子草稿与范围控制、按稳定 ID 编辑、机位锚点及顺序校验、完整场景快照的 12 方案、灯光/阴影/天空、自由取景和首次引导。基座通过固定 SHA256 和逐处接口匹配在构建时接入，不修改原压缩文件。
+- AI 复用现有 `/api/providers`、`/api/canvas-llm`。应用层工具协议在首轮提供精确 schema，严格拒绝未知参数，最多 16 轮 / 10 分钟，连续 3 次工具错误停止；取消、校验失败或场景变更不提交。
+- 两种画布支持文本/图片/视频参考，保留 image/video 输出类型，MP4 上传完成后确认。安装版合并保留已存在的 `film-character-sheet` 分支和其他功能。
+- 视频最终使用 WebCodecs + `mp4-muxer@5.2.2`，按 30fps 显式时间戳逐帧编码，摆脱 MediaRecorder 启动等待与墙钟导致的空文件、片长和帧率漂移。保持 1280×720、约 6 Mbps，支持亚秒片段；上限 300 秒、100 MB，需支持 H.264 WebCodecs 的环境。
+- `node --test tests/director-workbench.test.mjs tests/director-browser.test.mjs`：16 项通过。包含真实 WebGL、WASD 自由取景、机位排序/截图、PNG 参考上传、方案切换与重开、灯光/阴影/天空、AI 请求/预览隔离/取消、H.264 编码/回传及浏览器片长核验。
+- `python -m pytest tests/test_canvas_special_nodes.py tests/test_blender_director_canvas.py tests/test_blender_bridge.py -q`：56 项通过。
+- `python tools/smoke-director-real.py --max-rounds 8`：默认助手 `custom-api-3 / gpt-5.6-terra` 真实 6 轮通过，将指定机位 FOV 改为 62，其他对象和原工程未修改。结果存于 `本地资料/产出/验证输出/director-workbench/真实AI验证.json`；不保存会话凭据。
+- ffprobe：实际 MP4 为 h264、1280×720、30/1、9 帧、0.300000 秒；截图与视频位于同一验证输出目录。
+- 布局检查仍报告 `避坑指南/README.md` 两条原有失效链接；非本轮内容，保留原样。本轮新增链接另行核验。
+- 第一次安装同步已完成并保留回退原件：`D:/Program Files/SHIYIN AI/backup/director-ai-20261102-132640-477a32`；最终逐帧编码版本随后再次定向同步，不重启软件，不改用户 data。
+- 最终安装同步完成：`D:/Program Files/SHIYIN AI/backup/director-ai-20261102-133340-c0ac58`。10 个定向文件校验通过；已登录安装版 3000 端口实际返回的 JS/CSS/NOTICE 与文件 SHA256 一致，HTML 为 no-store 且引用按文件 mtime 更新的资源版本；保留安装版独有的角色设定分支及其他修改。
+- 安装版实际 HTTP 页面已用独立浏览器会话打开，Three 视口和“创作/机位/方案/灯光”均载入，默认模型为 `gpt-5.6-terra`；未重启当前软件、未编辑真实用户画布。证据见 [安装版界面](../本地资料/产出/验证输出/director-workbench/安装版实际界面.png) 和该目录的 `安装版验证.json`。
+- 最终构建资源：`static/director/assets/workbench-CK2YABNE.js`、`workbench-LX5IRERY.css`。正式版本仍为 2.0.14，未发布分发中心热更新或构建安装包。
+- 构建结束后缓存检查 `.build` 1.446 GiB、`.codex-tmp` 9.484 GiB，均未超 20 GiB；本轮文档本地链接检查通过。完整布局检查的两条既有失效链接保留。
+
+源码说明与继续开发入口：[导演台增强源码](../src/director/README.md)。验证过的协议、预览和帧时序经验见 [避坑记录](../避坑指南/3D导演台草稿协议与视频帧时序.md)。
+
+REA 静态分析已执行，返回 `ev_82ae881a712714a642f9a8d1638a6ba667298ebde3365e923c47cf44300a8e72`，大型打包文件触及分析 worker 内存上限，语义图不完整；不据此推断完整行为，继续使用 esbuild 可读输出及实际浏览器验证，不修改 REA 配置。
+
+## 初次源码评估范围（适配前）
 
 用户要求拉取 https://github.com/HBAI-Ltd/Toonflow-app，比较当前项目与该项目的 3D 导演台，评估值得集成适配的功能。本轮交付源码证据和建议，不修改应用功能。
 
@@ -151,7 +180,7 @@ Toonflow 根 LICENSE 为 MIT，Copyright (c) 2026 HBAI-Ltd，允许复制、修�
 - [Blender 后端](../main.py#L15488) 与 [插件](../tools/plugins/blender-addon/shiyin_blender_bridge/__init__.py)：相机及静帧/动画渲染白名单。
 - [内页入口](../static/director/index.html) 与 [本地可读产物](../本地资料/产出/分析报告/Toonflow导演台/current-director-readable.js)：姿态预设 L7135；体型 L25401；动画采样 L25753；工程保存/本地资产 L25876；宿主协议 L26670；曲线编辑 L27089；时间轴 L27218；FBX/OBJ 渲染 L37309；多方位截图 L37889；MP4 发送 L37903；固定灯光 L38006。
 
-## 本轮交付与验证
+## 源码评估阶段的交付与验证（适配前）
 
 - 已拉取上游源码，确认 commit、节点依赖、MIT 许可和工作区无修改。
 - 已核对本项目内页、宿主、画布和 Blender 后端/插件的关键调用链。

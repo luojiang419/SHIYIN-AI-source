@@ -16,6 +16,8 @@
 
 ## 独立工具与实验项目
 
+- [3D 导演台增强](../src/director/README.md)：`npm run director:build` 构建，`sync-director-local.py` 合并并备份安装版增量，`smoke-director-real.py` 验证真实助手工具循环。
+
 - [角色合成工作台](../src/pose-gallery/README.md)：`prepare-pose-gallery-library.py` 准备个人自用图库，`sync-pose-gallery-local.py` 备份并增量同步本机安装版。
 
 - [atlas-batch-layers-demo](<atlas-batch-layers-demo/README.md>)

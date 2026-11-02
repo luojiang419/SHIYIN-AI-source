@@ -12562,7 +12562,7 @@ function createSmartPoseOutputNode(sourceNode, item){
 function createSmartDirectorOutputNode(sourceNode, item){
     if(!sourceNode?.id || !item?.url) return null;
     pushUndo();
-    const output = {id:uid('smart'), type:'smart-image', x:0, y:0, title:'导演台截图', images:[{...item, kind:'image'}], directorSourceNodeId:sourceNode.id, scale:MEDIA_NODE_DEFAULT_SCALE, created_at:Date.now()};
+    const output = {id:uid('smart'), type:'smart-image', x:0, y:0, title:item.kind === 'video' ? '导演台视频' : '导演台截图', images:[{...item, kind:item.kind || 'image'}], directorSourceNodeId:sourceNode.id, scale:MEDIA_NODE_DEFAULT_SCALE, created_at:Date.now()};
     const point = smartFreeNodePoint(sourceNode, output, 'downstream'); output.x = point.x; output.y = point.y;
     nodes.push(output); connectInputNode(sourceNode.id, output.id);
     selectedId = output.id; selectedIds = []; selectedImage = {nodeId:output.id, index:0}; render(); scheduleSave();
@@ -12813,7 +12813,12 @@ function bindSmartSpecialNode(el, node){
     if(node.specialType === 'dwpose') api.bindPose(el, node, options);
     if(node.specialType === 'depth-map') api.bindDepthMap?.(el, node, options);
     if(node.specialType === 'depth-video') api.bindDepthVideo?.(el, node, options);
-    if(node.specialType === 'director3d') api.bindDirector3d?.(el, node, {...options, createDirectorOutputNode:createSmartDirectorOutputNode});
+    if(node.specialType === 'director3d') api.bindDirector3d?.(el, node, {...options, createDirectorOutputNode:createSmartDirectorOutputNode,
+        isAlive:target => nodes.includes(target),
+        getDirectorInputs:target => workflowInputNodesFor(target).flatMap(source => [
+            ...promptTextItemsForNode(source).map(text => ({kind:'text',text,name:'画布文本'})),
+            ...imagesForNode(source).filter(item => item?.url && ['image','video'].includes(mediaKindForItem(item))).map(item => ({...item, kind:mediaKindForItem(item)}))
+        ])});
     if(node.specialType === 'pose-replicate') api.bindPoseReplicate?.(el, node, {...options,onInputLayout:scheduleConnectionLayerRefresh});
     if(node.specialType === 'angle') api.bindAngle(el, node, options);
 }

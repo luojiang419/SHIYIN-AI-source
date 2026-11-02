@@ -11259,7 +11259,12 @@ function bindClassicSpecialNode(el, node){
     if(node.type === 'relight') window.CanvasRelightNode.bind(el,node,{...options,isAlive:()=>nodes.includes(node),getInputImage:()=>classicSpecialInputImage(node),exportImage:()=>exportRelightImage(node),saveResult:(file,settings)=>saveRelightResult(node,file,settings),onOutput:()=>{syncRelightOutputs(node);options.onOutput();}});
     if(node.type === 'depthMap') api.bindDepthMap?.(el, node, options);
     if(node.type === 'depthVideo') api.bindDepthVideo?.(el, node, options);
-    if(node.type === 'director3d') api.bindDirector3d?.(el, node, {...options, createDirectorOutputNode:createClassicDirectorOutputNode});
+    if(node.type === 'director3d') api.bindDirector3d?.(el, node, {...options, createDirectorOutputNode:createClassicDirectorOutputNode,
+        isAlive:target => nodes.includes(target),
+        getDirectorInputs:target => generatorSources(target).flatMap(source => [
+            ...(source.prompt ? [{kind:'text', text:source.prompt, name:source.label || '画布文本'}] : []),
+            ...(source.refs || []).filter(ref => ref?.url && ['image','video'].includes(mediaKindForRef(ref))).map(ref => ({...ref, kind:mediaKindForRef(ref)}))
+        ])});
     if(node.type === 'poseReplicate') api.bindPoseReplicate(el, node, options);
     if(node.type === 'colorFidelityFit') api.bindColorFidelityFit?.(el, node, options);
     if(node.type === 'angle') api.bindAngle(el, node, options);
@@ -12689,7 +12694,7 @@ function renderNode(node){
         : videoPorts.length
             ? 'video-role-port'
             : 'pose-role-port';
-    const canInput = isCanvasPlatformGroup(node) || inputPorts.length > 0 || ['generator','batchGenerator','comfy','ltxDirector','output','llm','msgen','video','linkfox-video','topazVideo','rh','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','resultCompare','angle','storyboardMerge','lookbook'].includes(node.type) || (node.type === 'loop' && (node.imageInput || node.showPrompt));
+    const canInput = isCanvasPlatformGroup(node) || inputPorts.length > 0 || ['director3d','generator','batchGenerator','comfy','ltxDirector','output','llm','msgen','video','linkfox-video','topazVideo','rh','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','resultCompare','angle','storyboardMerge','lookbook'].includes(node.type) || (node.type === 'loop' && (node.imageInput || node.showPrompt));
     const canOutput = window.CanvasFilmWorkflow?.isStep(node.type) || window.CanvasLookbookNode?.canOutput?.(node.type) || window.CanvasEcommerceNodes?.canOutput?.(node.type) || window.CanvasFilmNodes?.canOutput?.(node.type) || ['image','prompt','loop','group','promptGroup','generator','batchGenerator','comfy','ltxDirector','llm','msgen','video','linkfox-video','topazVideo','rh','blenderDirector','director3d','output','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','director3d','poseReplicate','colorFidelityFit','angle','storyboardMerge'].includes(node.type);
     if(node.type === 'linkfox-video'){
         const ports=window.CanvasLinkfoxVideo.inputPorts(node);
@@ -14888,7 +14893,7 @@ function renderLoopBody(node){
 function createClassicDirectorOutputNode(sourceNode, item){
     if(!sourceNode?.id || !item?.url) return null;
     pushUndo();
-    const out = {id:uid('out'), type:'output', x:(Number(sourceNode.x)||0)+Math.max(460,Number(sourceNode.w)||460)+100, y:(Number(sourceNode.y)||0)+((sourceNode.directorCaptures||[]).length*180), images:[{...item,kind:'image'}], directorSourceNodeId:sourceNode.id};
+    const out = {id:uid('out'), type:'output', x:(Number(sourceNode.x)||0)+Math.max(460,Number(sourceNode.w)||460)+100, y:(Number(sourceNode.y)||0)+((sourceNode.directorCaptures||[]).length*180), images:[{...item,kind:item.kind || 'image'}], directorSourceNodeId:sourceNode.id};
     nodes.push(out); positionCanvasNodeRelative(out, sourceNode, 'downstream');
     connections.push({id:uid('c'), from:sourceNode.id, to:out.id});
     selected.clear(); selected.add(out.id); render(); scheduleSave();
@@ -17379,7 +17384,7 @@ function mediaRefsFromNode(node, context={}){
             return {url, name:outputImageName(url) || `output-${i + 1}`, kind, nodeId:node.id, outputIndex:i};
         }).filter(Boolean);
     }
-    if(node.type === 'director3d') return (node.directorCaptures || []).filter(item => item?.url).map((item, i) => ({...item, kind:'image', nodeId:node.id, outputIndex:i}));
+    if(node.type === 'director3d') return [...(node.directorCaptures || []), ...(node.directorVideos || [])].filter(item => item?.url).map((item, i) => ({...item, kind:item.kind || 'image', nodeId:node.id, outputIndex:i}));
     if(['panorama','dwpose','autoCutout','relight','depthMap','depthVideo','angle'].includes(node.type)){
         const item = window.CanvasSpecialNodes?.outputItem(node);
         const kind = node.type === 'depthVideo' ? 'video' : 'image';
@@ -24367,6 +24372,8 @@ function canConnect(fromId, toId, inputRole=''){
             ||mediaRefsFromNode(from).some(ref=>ref?.url&&mediaKindForRef(ref)==='image');
         return ['',...CanvasBatchOutfit.inputRoles(to)].includes(inputRole)&&imageSource&&!wouldCreateGeneratorCycle(fromId,toId);
     }
+    if(to.type === 'director3d') return !wouldCreateGeneratorCycle(fromId,toId) && (['prompt','promptGroup','loop','llm'].includes(from.type)
+        || mediaRefsFromNode(from).some(ref => ref?.url && ['image','video'].includes(mediaKindForRef(ref))));
     if(isCanvasPlatformGroup(to)&&to.relightExportSourceId) return from.type==='relight'&&to.relightExportSourceId===from.id&&!wouldCreateGeneratorCycle(fromId,toId);
     if(to.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && (CANVAS_MEDIA_OUTPUT_TYPES.includes(from.type) || ['image','group','output','relight','autoCutout','depthMap','panorama','dwpose','angle','poseReplicate','director3d'].includes(from.type) || mediaRefsFromNode(from).some(ref=>ref.url&&mediaKindForRef(ref)==='image'));
     if(to.type==='autoCutout')return !wouldCreateGeneratorCycle(fromId,toId) && mediaRefsFromNode(from).some(ref=>ref.url&&(ref.kind||'image')==='image');

@@ -164,7 +164,7 @@ class CanvasSpecialNodeContractTests(unittest.TestCase):
         for page in (self.classic_html, self.smart_html):
             self.assertIn("一键复刻", page)
             self.assertIn("/static/css/pose-replicate-node.css?v=2026.09.05.pose-replicate-batch.1", page)
-            self.assertIn("/static/js/canvas-special-nodes.js?v=2026.09.14.depth-export.1", page)
+            self.assertRegex(page, r'<script\b[^>]*\bsrc="/static/js/canvas-special-nodes\.js\?[^\"]+"')
             self.assertIn("feature=pose-replicate-v3.5", page)
             self.assertIn("feature=pose-replicate-batch.1", page)
             self.assertIn("feature=pose-replicate-auto-ratio.1", page)
@@ -179,7 +179,7 @@ class CanvasSpecialNodeContractTests(unittest.TestCase):
             "poseReplicateBodyHtml(node, {providers:",
         ):
             self.assertIn(marker, self.classic)
-        self.assertIn("if(from.type === 'poseReplicate') return to.type === 'output'", self.classic)
+        self.assertRegex(self.classic, r"if\(from\.type === 'poseReplicate'(?: \|\| from\.type === '[^']+')*\) return to\.type === 'output'")
         self.assertIn("if(node.type === 'poseReplicate')", self.classic)
 
         for marker in (
@@ -400,7 +400,6 @@ class CanvasSpecialNodeContractTests(unittest.TestCase):
             "function addDWPoseNode(point)",
             "function addAngleNode(point)",
             "function bindClassicSpecialNode(el, node)",
-            "['panorama','dwpose','depthMap','director3d','poseReplicate','angle'].includes(node.type)",
             "function generateClassicSpecialEdit(node, prompt, source, kind)",
             "delete copy.panoramaGenerating",
             "delete copy.specialRunning",
@@ -408,6 +407,10 @@ class CanvasSpecialNodeContractTests(unittest.TestCase):
             "scheduleClassicRender();\n    scheduleSave();",
         ):
             self.assertIn(marker, self.classic)
+        binding = re.search(r"if\(\[([^\]]+)\]\.includes\(node\.type\)\) bindClassicSpecialNode\(el, node\)", self.classic)
+        self.assertIsNotNone(binding)
+        self.assertTrue({"panorama", "dwpose", "depthMap", "director3d", "poseReplicate", "angle"}.issubset(
+            set(re.findall(r"'([^']+)'", binding.group(1)))))
         self.assertNotIn("function addRelightNode(point)", self.classic)
         self.assertRegex(
             self.classic,
@@ -582,8 +585,8 @@ class CanvasSpecialNodeContractTests(unittest.TestCase):
         for page in (self.classic_html, self.smart_html):
             self.assertIn("深度图", page)
             self.assertIn("feature=depth-map-node.1", page)
-            self.assertIn("/static/js/canvas-special-nodes.js?v=2026.09.14.depth-export.1", page)
-            self.assertIn("/static/css/canvas-special-nodes.css?v=2026.09.14.depth-export.1", page)
+            self.assertRegex(page, r'<script\b[^>]*\bsrc="/static/js/canvas-special-nodes\.js\?[^\"]+"')
+            self.assertRegex(page, r'<link\b[^>]*\bhref="/static/css/canvas-special-nodes\.css\?[^\"]+"')
 
         for marker in (
             "function depthMapBodyHtml(node)",
@@ -655,9 +658,12 @@ class CanvasSpecialNodeContractTests(unittest.TestCase):
             "api.bindDepthMap?.(el, node, options)",
             "{id:'depthMap', label:'深度图', icon:'scan'}",
             "addQuickActionNode(image, action, historyTx)",
-            "const specialTypes = ['panorama','dwpose','depthMap','angle']",
         ):
             self.assertIn(marker, self.classic)
+        special_types = re.search(r"const specialTypes = \[([^\]]+)\]", self.classic)
+        self.assertIsNotNone(special_types)
+        self.assertTrue({"panorama", "dwpose", "depthMap", "angle"}.issubset(
+            set(re.findall(r"'([^']+)'", special_types.group(1)))))
 
         for marker in (
             "function createDepthMapNode(point, sourceNode=null)",

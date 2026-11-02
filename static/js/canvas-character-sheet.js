@@ -139,11 +139,11 @@
     function open(node,context={}){
         if(editor?.node===node){editor.dialog.focus();return;}
         if(editor)close();normalize(node);
-        const dialog=document.createElement('dialog');dialog.className='cs-editor';dialog.setAttribute('aria-label','角色设定设计器全屏设计页');
+        const dialog=document.createElement('dialog');dialog.className='cs-editor';dialog.setAttribute('aria-label','角色设计器全屏设计页');
         const state={node,context,dialog,focus:document.activeElement,pendingUploads:0};editor=state;
         const settings=node.characterSheet,select=(field,label,options)=>`<label class="cd-field"><span>${label}</span><select data-cs-setting="${field}">${Object.entries(options).map(([value,text])=>`<option value="${value}" ${settings[field]===value?'selected':''}>${text}</option>`).join('')}</select></label>`;
         dialog.innerHTML=`
-            <header class="cs-editor-header"><button type="button" class="cd-button cs-back" data-cs-close><i data-lucide="arrow-left"></i>返回画布</button><div class="cs-editor-title"><strong>角色设定设计器</strong><span data-cs-saved>设置随节点自动保存</span></div><span class="cs-header-size" data-cs-size></span></header>
+            <header class="cs-editor-header"><button type="button" class="cd-button cs-back" data-cs-close><i data-lucide="arrow-left"></i>返回画布</button><div class="cs-editor-title"><strong>角色设计器</strong><span data-cs-saved>设置随节点自动保存</span></div><span class="cs-header-size" data-cs-size></span></header>
             <div class="cs-editor-workspace"></div><input type="file" data-cs-file accept="image/png,image/jpeg,image/webp" hidden>
             <aside class="cd-brief cs-options" data-cs-controls><fieldset>
                 <div class="cd-section-title"><h2>角色设定</h2><small>视图与造型</small></div>

@@ -9,7 +9,7 @@
         'film-line-art': ['source'],
     };
     const TITLES = {
-        'film-character-sheet':'角色设定设计器',
+        'film-character-sheet':'角色设计器',
         'film-storyboard':'分镜合成',
         'film-video':'生成视频',
         'film-line-art':'生成线稿分镜',

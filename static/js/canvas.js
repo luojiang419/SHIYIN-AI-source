@@ -1116,7 +1116,7 @@ const CANVAS_VIDEO_ONLY_NODE_TYPES = new Set([
 const CLASSIC_QUICK_TOOLBAR_DEFS = [
     {id:'relight',label:'重新打光',icon:'sun',action:()=>createNodeByType('relight')},
     {id:'film-prepare-assets', label:'准备资产', icon:'boxes', action:() => createNodeByType('film-prepare-assets')},
-    {id:'film-character-sheet', label:'角色设定设计器', icon:'contact-round', action:() => createNodeByType('film-character-sheet')},
+    {id:'film-character-sheet', label:'角色设计器', icon:'contact-round', action:() => createNodeByType('film-character-sheet')},
     {id:'film-confirm-shots', label:'确认镜头', icon:'list-checks', action:() => createNodeByType('film-confirm-shots')},
     {id:'image', label:'上传', icon:'upload', action:() => addImageNode()},
     {id:'prompt', label:'提示词', icon:'text-cursor-input', action:() => addPromptNode()},
@@ -5773,7 +5773,7 @@ function linkCreateOptions(state){
                 {type:'generator', label:tr('canvas.apiGenerate'), icon:'wand-sparkles'},
                 {type:'resultCompare', label:'结果对比', icon:'columns-2'},
                 {type:'video', label:tr('canvas.videoGenerateNode'), icon:'clapperboard'},
-            {type:'film-character-sheet', label:'角色设定设计器', icon:'contact-round', inputRole:'character'},
+            {type:'film-character-sheet', label:'角色设计器', icon:'contact-round', inputRole:'character'},
             {type:'film-storyboard', label:'分镜合成', icon:'panels-top-left'},
             {type:'storyboardMerge', label:'拼图', icon:'columns-3'},
             {type:'film-line-art', label:'生成线稿分镜', icon:'pencil-ruler'},
@@ -5830,7 +5830,7 @@ function imageLinkAdvertisingGroups(state){
     if(state.originKind !== 'out' || !['image','generator'].includes(origin?.type) || (origin.type === 'image' && origin.url && mediaKindForNode(origin) !== 'image')) return [];
     return linkAdvertisingAllowsFilm() ? [{label:'影视制作', icon:'clapperboard', items:[
         {type:'film-workflow', label:'创建影视工作流', icon:'workflow'},
-        {type:'film-character-sheet', label:'角色设定设计器', icon:'contact-round', inputRole:'character'},
+        {type:'film-character-sheet', label:'角色设计器', icon:'contact-round', inputRole:'character'},
         {type:'panorama', label:'720°取景器', icon:'scan-line'},
         {type:'multiView', label:'创建三视图', icon:'panels-top-left', inputRole:'model-front'},
         {type:'dwpose', label:'动作提取', icon:'person-standing'},
@@ -11881,7 +11881,7 @@ async function runCharacterSheetNode(node,opts={}){
             reference_images:refs,auto_optimize_prompt:false,
             prompt_context:{node_type:'film-character-sheet',character_sheet:{adapter:compiled.adapterVersion,settings:compiled.settings,
                 layout:compiled.layout,reference_plan:compiled.referencePlan}}};
-        const run=runSnapshot(node,compiled.prompt,refs);run.node.characterSheet=compiled.settings;run.node.model=model;run.node.apiProvider=providerId;run.taskLabel='角色设定设计器';
+        const run=runSnapshot(node,compiled.prompt,refs);run.node.characterSheet=compiled.settings;run.node.model=model;run.node.apiProvider=providerId;run.taskLabel='角色设计器';
         out=outputForNode(node,560,true);pendingId=uid('p');
         const pending=makePendingForRun(pendingId,run,node,{refs,requestSize:compiled.size},{canvasTaskType:'online-image',
             providerId,model,appendGenerated:true});

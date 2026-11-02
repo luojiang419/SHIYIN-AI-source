@@ -80,7 +80,7 @@ const web=process.argv[4]?path.resolve(process.argv[4]):path.join(root,'static')
         assert.deepEqual(submitted[0].reference_images.map(x=>x.role),['subject','full_garment','pose','style']);
         assert.equal(submitted[0].provider_id,'fixture');assert.equal(submitted[0].auto_optimize_prompt,false);
         assert(submitted[0].prompt.includes('图4'));assert(submitted[0].prompt.includes('米色背景'));
-        const [download]=await Promise.all([page.waitForEvent('download',{timeout:10000}),page.locator('[data-pg=collage]').click()]).catch(async e=>{console.error('拼图页面状态：',await page.locator('.pg-message').textContent());throw e;});
+        const [download]=await Promise.all([page.waitForEvent('download',{timeout:10000}),page.locator('[data-pg=collage]').click()]).catch(async e=>{console.error('拼图页面状态：',await page.locator('.pg-message').allTextContents());throw e;});
         await download.saveAs(path.join(output,'reference-collage.jpg'));
         // 原有标签切换后保留同一工作台与配方。
         await page.locator('#assetTabLocal').click();assert.equal(await page.locator('#poseGalleryRoot').isVisible(),false);
@@ -89,14 +89,14 @@ const web=process.argv[4]?path.resolve(process.argv[4]):path.join(root,'static')
         assert.equal(submitted.length,1);assert.equal(await page.locator('.pg-extra').count(),1);
         // 刷新未完成任务，只查询原ID，不重复付费POST。
         mode='pending';nextStatus='running';await page.locator('[data-pg=generate]').click();
-        await page.waitForFunction(()=>document.querySelector('.pg-message').textContent.includes('正在合成'));
+        await page.waitForSelector('.pg-generation-overlay svg');
         await page.reload();await page.locator('#assetTabRoleStudio').click();
-        nextStatus='succeeded';await page.waitForFunction(()=>document.querySelector('.pg-message')?.textContent.includes('生成完成'));
+        nextStatus='succeeded';await page.waitForFunction(()=>document.querySelector('.pg-output-panel')?.dataset.taskStatus==='succeeded'&&!document.querySelector('.pg-generation-overlay'));
         assert.equal(submitted.length,2);
         // POST响应丢失：列表通过请求标识找回，仍然只提交一次。
         mode='lost';await page.locator('[data-pg=generate]').click();await page.waitForSelector('[data-pg=recover]');
         mode='success';await page.reload();await page.locator('#assetTabRoleStudio').click();
-        await page.waitForFunction(()=>document.querySelector('.pg-message')?.textContent.includes('生成完成'));
+        await page.waitForFunction(()=>document.querySelector('.pg-output-panel')?.dataset.taskStatus==='succeeded'&&!document.querySelector('.pg-generation-overlay'));
         assert.equal(submitted.length,3);
         mode='failure';await page.locator('[data-pg=generate]').click();await page.waitForFunction(()=>document.querySelector('.pg-message').textContent.includes('测试上游返回失败'));
         assert.equal(submitted.length,4);assert.equal(await page.locator('[data-pg=generate]').isEnabled(),true);

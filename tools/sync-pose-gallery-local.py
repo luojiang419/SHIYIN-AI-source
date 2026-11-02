@@ -1,5 +1,6 @@
 """备份并仅同步角色合成工作台相关web文件和用户自用图库。保留安装版其他修改。"""
 import datetime
+import argparse
 import hashlib
 import json
 import re
@@ -8,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = Path(r"D:\Program Files\SHIYIN AI")
-VERSION = "20261102.2"
+VERSION = "20261102.4"
 
 
 def patch_html(text):
@@ -55,7 +56,7 @@ def patch_js(text):
     return text.replace(anchor, anchor + source[start:end], 1)
 
 
-def main():
+def main(web_only=False):
     assert (INSTALL / 'SHIYIN AI.exe').is_file(), '安装位置不符'
     web = INSTALL / 'app/web'
     html = (web / 'asset-manager.html').read_text(encoding='utf-8')
@@ -63,8 +64,10 @@ def main():
     patches = {'asset-manager.html': patch_html(html).encode('utf-8'), 'js/asset-manager.js': patch_js(js).encode('utf-8')}
     library = ROOT / 'static/assets/pose-gallery/library'
     manifest = json.loads((library / 'manifest.json').read_text(encoding='utf-8'))
-    files = ['css/pose-gallery.css', 'vendor/js/pose-gallery-workbench.js', 'assets/pose-gallery/LICENSE', 'assets/pose-gallery/library/manifest.json']
-    for row in manifest['files']:
+    files = ['css/pose-gallery.css', 'css/pose-gallery-viewer.css', 'vendor/js/pose-gallery-workbench.js', 'assets/pose-gallery/LICENSE']
+    if not web_only:
+        files.append('assets/pose-gallery/library/manifest.json')
+    for row in ([] if web_only else manifest['files']):
         relative = Path(row['path'])
         assert not relative.is_absolute() and '..' not in relative.parts
         file = library / relative
@@ -93,7 +96,7 @@ def main():
         write(rel, content)
     for rel in files:
         write(rel, (ROOT / 'static' / rel).read_bytes())
-    report = {'install': str(INSTALL), 'backup': str(backup), 'files_changed': len(changed), 'files': changed,
+    report = {'install': str(INSTALL), 'backup': str(backup), 'files_changed': len(changed), 'files': changed, 'web_only': web_only,
               'library_files': len(manifest['files']), 'scope': '仅角色合成web及用户自用参考图库；保留账号、配置、data、固定模型与其他安装版修改'}
     (backup / 'sync-report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     evidence = ROOT / '本地资料/产出/验证输出/角色合成工作台-20261102'
@@ -103,4 +106,6 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--web-only', action='store_true', help='只同步工作台web文件，保留已经安装的个人图库')
+    main(web_only=parser.parse_args().web_only)

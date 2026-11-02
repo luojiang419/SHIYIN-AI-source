@@ -5,10 +5,13 @@
 - 上游：<https://github.com/anhao/ai-pose-gallery-zh>，固定版本 `36ff730bea10788f4a991b410cb42bc36a776da2`。
 - `upstream-recipe.ts` 改编上游 `src/services/aiGenerator.ts` 的风格、配方编译和拼图；`types.ts` 为上游类型。许可见 `LICENSE`。按用户明确要求，将上游图片、深度图和三类中文目录安装到本机供个人非商业使用；图片和原始图库数据在Git中忽略，不提交至源码仓库。
 - `workbench.js` 为本软件原生集成。`poses.js` 是独立绘制的原创二维关节动作示意。
+- 结果区固定于可用窗口内：完成后只显示图片、平台/模型、操作和分页缩略图；生成时使用全能模式的居中模糊蒙层与计时，SVG复用 `canvas-generation-wait.js/css`，轮询不重启动画。
+- `viewer.js` 与 `static/css/pose-gallery-viewer.css` 提供顶层全屏预览，支持滚轮/按钮缩放、拖动平移、左右键循环、Esc退出和三次贝塞尔过渡；嵌入主界面时覆盖整个同源主窗口。切图重置视图，重新打开保持当前图片，并尊重减少动态效果偏好。
 - 构建：`npm run pose-gallery:build`，产物 `static/vendor/js/pose-gallery-workbench.js` 随普通web资源分发。
 - 模型目录 `/api/runtime/providers`；不指定平台时由后端解析当前图片默认配置，生图复用持久任务 `/api/online-image-tasks`，已有历史机制自动入作品库。
 - 配方/任务按账号隔离存储，任务恢复只查询不重发。请求提交前保存发送中状态；无法确定是否提交成功时显示待核对提示，不自动收费重试。
 - 本机素材准备：`python tools/prepare-pose-gallery-library.py`；需要已经拉取上游源码。增量复制11,572个文件（约1.10GiB），包含1,499人物、1,407服装和1,439姿势目录。静态目录为 `static/assets/pose-gallery/library/`，保留许可与SHA-256清单。
 - 本机部署：`python tools/sync-pose-gallery-local.py`；先验证源文件，保留安装原件，仅修补素材库入口和更新本功能资源，不覆盖安装版其他已有差异。
+- 仅更新界面时执行 `python tools/sync-pose-gallery-local.py --web-only`，保留已安装图库。手动浏览器验证：`node tests/support/pose_gallery_ui_check.cjs` 与 `node tests/support/pose_gallery_preview_check.cjs`；均不调用付费生成。后者检查固定结果区、SVG生命周期、缩放/平移/循环切图和iframe顶层预览。
 
 任务与验收记录：[任务300](../../开发任务/300-AI角色参考与合成工作台集成.md)。

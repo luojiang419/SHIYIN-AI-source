@@ -1,5 +1,7 @@
 import {buildRecipePrompt, STYLE_PRESETS, stitchRecipeCanvas} from './upstream-recipe';
 import {builtinPoses} from './poses';
+import {openImageViewer} from './viewer';
+import '../../static/js/canvas-generation-wait.js';
 
 const LIBRARY='/static/assets/pose-gallery/library/';
 const LABELS={portrait:'人物',costume:'服装',pose:'姿势',extra:'补充参考'};
@@ -9,6 +11,7 @@ const empty=()=>({portrait:null,costume:null,pose:null,extraImages:[]});
 let host,ready=false,key='',providers=[],gallery={portrait:[],costume:[],pose:[]},media=[],poses=[];
 let state={recipe:empty(),uploads:[],style:'none',provider:'',model:'',ratio:'3:4',resolution:'1k',instruction:'',task:null,history:[],result:null};
 let role='portrait',source='gallery',category='',angle='',query='',page=0,busy=false,polling=false,uploading=false,message='',error=false,composing=false;
+let historyPage=0,outputSignature='',elapsedTimer=null;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeUrl=v=>typeof v==='string'&&(/^(\/assets\/|\/output\/|\/static\/assets\/)/.test(v)&&!v.includes('..')||/^data:image\/(png|jpeg|webp);base64,/.test(v));
 const url=v=>safeUrl(v)?v:'';
@@ -110,12 +113,40 @@ function libraryHtml(){
     <div class="pg-actions" style="margin-top:12px">${btn('previous','上一页',page===0?'disabled':'')}<span class="pg-muted">${page+1} / ${pages}</span>${btn('next','下一页',page>=pages-1?'disabled':'')}</div>`;
 }
 function drawLibrary(){const panel=host?.querySelector('[data-pg-library]');if(panel)panel.innerHTML=libraryHtml();}
+function updateElapsed(){
+    if(document.hidden||host?.hidden)return;
+    const elapsed=Math.max(0,Math.floor((Date.now()-(state.task?.started||Date.now()))/1000));
+    const timer=host?.querySelector('[data-pg-elapsed]');
+    if(timer)timer.textContent=String(Math.floor(elapsed/60)).padStart(2,'0')+':'+String(elapsed%60).padStart(2,'0');
+}
+function renderOutput(){
+    const panel=host?.querySelector('.pg-output-panel');if(!panel)return;
+    panel.dataset.taskStatus=state.task?.status||'idle';
+    const generating=busy||(activeTask()&&!(state.task?.status==='submitting'&&error));
+    const phase=window.CanvasGenerationWait.phase(state.task||{status:'running'});
+    const pages=Math.max(1,Math.ceil(state.history.length/4));historyPage=Math.min(historyPage,pages-1);
+    const html=`<div class="pg-output-body">
+    <div class="pg-result-stage" aria-busy="${generating}">
+    ${state.result?.url?`<img class="pg-result" src="${esc(url(state.result.url))}" alt="合成结果" data-pg="preview" role="button" tabindex="0" aria-label="全屏浏览合成图片">`:'<div class="pg-empty">选择参考，开始合成</div>'}
+    ${generating?`<div class="pg-generation-overlay" role="status" aria-live="polite"><div class="pg-generation-art generation-wait-host">${window.CanvasGenerationWait.markup({kind:'image',phase})}</div><span class="pg-generation-time" data-pg-elapsed>00:00</span></div>`:''}
+    </div>
+    ${error?`<div class="pg-message error" role="alert">${esc(message)}</div>`:''}
+    ${state.task?.status==='submitting'&&error?`<div class="pg-recovery-actions">${btn('recover','重新查询已提交任务')}${btn('acknowledge','已核对作品与任务，解除提交锁')}</div>`:''}
+    ${state.task?.id&&['jimeng_pending','recovery_pending'].includes(state.task.status)||error&&activeTask()&&state.task?.id?`<div class="pg-recovery-actions">${btn('poll','查询任务进度')}</div>`:''}
+    ${state.result?.url?`<p class="pg-result-meta" title="${esc(state.result.provider||'')} · ${esc(state.result.model||'')}">${esc(state.result.provider||'')} · ${esc(state.result.model||'')}</p><div class="pg-result-actions"><a class="pg-btn" href="${esc(url(state.result.url))}" download>下载原图</a>${btn('reuse','用作人物参考')}${btn('works','打开作品管理')}</div>`:''}
+    ${state.history.length?`<div class="pg-history-head"><h2>最近合成</h2>${pages>1?`<div>${btn('history-previous','‹','aria-label="上一页合成记录"')}<span>${historyPage+1}/${pages}</span>${btn('history-next','›','aria-label="下一页合成记录"')}</div>`:''}</div><div class="pg-history">${state.history.slice(historyPage*4,historyPage*4+4).map((x,i)=>`<button type="button" data-pg="history" data-index="${historyPage*4+i}" aria-pressed="${x.id===state.result?.id}" title="${esc(x.model)}"><img src="${esc(url(x.url))}" loading="lazy" alt="历史作品 ${historyPage*4+i+1}"></button>`).join('')}</div>`:''}
+    </div>`;
+    // 轮询只更新状态变化，保留相同SVG节点与预览，不周期性重启动画。
+    if(outputSignature!==html||!panel.firstElementChild){panel.innerHTML=html;outputSignature=html;}
+    updateElapsed();
+}
 function draw(){
     if(!host)return;
     const scrolls=[...host.querySelectorAll('.pg-scroll')].map(e=>e.scrollTop);
     const focused=host.contains(document.activeElement)?document.activeElement:null;
     const focusField=focused?.dataset.pgField,focusStart=focused?.selectionStart,focusEnd=focused?.selectionEnd;
     const openPrompt=host.querySelector('details')?.open;
+    const previousOutput=host.querySelector('.pg-output-panel');
     const p=providers.find(p=>p.id===state.provider),models=p?.image_models||[];
     host.innerHTML=`<div class="pg-layout">
     <section class="pg-panel pg-library-panel"><header><h2>参考图库</h2><span class="pg-muted">选材</span></header><div class="pg-scroll" data-pg-library>${libraryHtml()}</div></section>
@@ -131,16 +162,11 @@ function draw(){
     <details ${openPrompt?'open':''}><summary class="pg-muted">查看实际合成提示词（按图1、图2…发送）</summary><pre class="pg-prompt" data-pg-prompt>${esc(prompt())}</pre>${btn('copy','复制提示词')}</details>
     <button class="pg-btn primary" style="width:100%;margin-top:14px" type="button" data-pg="generate" ${!ready||busy||uploading||!entries().length||activeTask()?'disabled':''}>${busy?'正在生成…':activeTask()?'等待当前任务完成':'生成图片 · 自动保存到作品管理'}</button>
     </div></section>
-    <section class="pg-panel pg-output-panel"><header><h2>合成作品</h2><span class="pg-muted">自动入库</span></header><div class="pg-scroll">
-    <div class="pg-message ${error?'error':''}" role="status" aria-live="polite">${esc(message||'选择参考图片，开始你的第一次合成。')}</div>
-    ${state.task?`<p class="pg-muted" style="overflow-wrap:anywhere">任务：${esc(state.task.id||state.task.requestId||'准备中')}<br>状态：${esc(state.task.status)}</p>`:''}
-    ${state.task?.status==='submitting'?btn('recover','重新查询已提交任务')+btn('acknowledge','已核对作品与任务，解除提交锁'):''}
-    ${state.task?.id&&['queued','running','jimeng_pending','recovery_pending'].includes(state.task.status)?btn('poll','查询任务进度'):''}
-    ${state.result?.url?`<img class="pg-result" src="${esc(url(state.result.url))}" alt="合成结果" data-pg="preview"><p class="pg-muted">${esc(state.result.provider||'')} · ${esc(state.result.model||'')}</p><div class="pg-actions"><a class="pg-btn" href="${esc(url(state.result.url))}" download>下载原图</a>${btn('reuse','用作人物参考')}${btn('works','打开作品管理')}</div>`:'<div class="pg-empty">你的合成作品将出现在这里。<br>所有成功生成的图片都会保存到作品管理。</div>'}
-    ${state.history.length?'<h2 style="margin-top:20px">最近合成</h2>':''}<div class="pg-history">${state.history.map((x,i)=>`<button type="button" data-pg="history" data-index="${i}" title="${esc(x.model)}"><img src="${esc(url(x.url))}" loading="lazy" alt="历史作品 ${i+1}"></button>`).join('')}</div>
-    </div></section></div>
+    <section class="pg-panel pg-output-panel" aria-label="合成作品"></section></div>
     <div class="pg-footer">改编自 <a href="https://github.com/anhao/ai-pose-gallery-zh" target="_blank" rel="noopener noreferrer">AI Pose Gallery 中文版</a> · 图库仅供个人非商业使用，图片权利归原作者。代码与素材许可见 <a href="/static/assets/pose-gallery/LICENSE" target="_blank" rel="noopener">许可说明</a>。</div>
     <input type="file" data-pg-upload accept="image/png,image/jpeg,image/webp" ${role==='extra'?'multiple':''} hidden>`;
+    if(previousOutput)host.querySelector('.pg-output-panel').replaceWith(previousOutput);
+    renderOutput();
     host.querySelectorAll('.pg-scroll').forEach((e,i)=>e.scrollTop=scrolls[i]||0);
     if(focusField){const el=host.querySelector(`[data-pg-field="${focusField}"]`);el?.focus({preventScroll:true});if(el?.setSelectionRange&&focusStart!==null&&focusStart!==undefined)el.setSelectionRange(focusStart,focusEnd);}
 }
@@ -214,7 +240,7 @@ function complete(task){
     const r=task.result||{},images=r.images||[];
     if(!images.length){notify('任务已结束但没有返回图片，请检查作品管理。',true);return;}
     const history=images.filter(safeUrl).map((u,i)=>({id:(task.task_id||task.id)+'-'+i,url:u,model:r.model||task.model||'',provider:r.provider_name||r.provider_id||task.provider_id||'',created:Date.now()}));
-    state.result=history[0];state.history=[...history,...state.history.filter(x=>!history.some(h=>h.id===x.id))].slice(0,24);save();
+    state.result=history[0];state.history=[...history,...state.history.filter(x=>!history.some(h=>h.id===x.id))].slice(0,24);historyPage=0;save();
     notify('生成完成，已自动保存到作品管理。');
     try{window.parent.postMessage({type:'works-updated'},location.origin);}catch(_){}
 }
@@ -231,7 +257,7 @@ async function poll(){
             if(task.status==='succeeded'){complete(task);break;}
             if(['failed','cancelled','interrupted'].includes(task.status))throw new Error(task.error||'生成任务已停止');
             if(['jimeng_pending','recovery_pending'].includes(task.status)){notify(task.message||'云端仍在排队，请稍后查询进度。');break;}
-            message='正在合成图片，结果会自动保存到作品管理。';error=false;draw();
+            message='正在合成图片，结果会自动保存到作品管理。';error=false;renderOutput();
             await new Promise(resolve=>setTimeout(resolve,2500));
         }
     }catch(e){notify(e.message+'；任务不会自动重新提交，可稍后查询进度。',true);}
@@ -265,14 +291,16 @@ async function click(event){
         if(action==='copy'){await navigator.clipboard.writeText(prompt());notify('已复制提示词。');}
         if(action==='collage')download(await stitchRecipeCanvas(recipe()),'角色合成参考拼图.jpg');
         if(action==='history'){state.result=state.history[Number(el.dataset.index)];save();draw();}
+        if(action==='history-previous'||action==='history-next'){const pages=Math.ceil(state.history.length/4);historyPage=(historyPage+(action==='history-next'?1:-1)+pages)%pages;renderOutput();}
         if(action==='reuse'){state.recipe.portrait={id:crypto.randomUUID(),url:state.result.url,name:'合成角色'};save();draw();}
         if(action==='works'){
             const parent=window.parent,button=parent.document.querySelector('[onclick*="\'works\'"]');
             if(button)button.click();else window.open('/static/works.html','_blank','noopener');
         }
         if(action==='preview'){
-            const dialog=document.createElement('dialog');dialog.className='pg-dialog';dialog.innerHTML=`${btn('close-dialog','关闭')}<img src="${esc(url(state.result.url))}" alt="合成作品大图">`;
-            dialog.querySelector('button').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove());host.append(dialog);dialog.showModal();
+            const items=[...state.history,state.result].filter((x,i,list)=>x&&safeUrl(x.url)&&list.findIndex(y=>y?.url===x.url)===i);
+            const index=Math.max(0,items.findIndex(x=>x.url===state.result?.url));
+            openImageViewer({items,index,onSelect:item=>{state.result=item;save();draw();},onClose:()=>host.querySelector('.pg-result')?.focus({preventScroll:true})});
         }
     }catch(e){notify(e.message,true);}
 }
@@ -293,6 +321,8 @@ window.PoseGalleryWorkbench={
     mount(element){
         if(host)return;
         host=element;host.addEventListener('click',click);host.addEventListener('change',change);host.addEventListener('input',change);
+        host.addEventListener('keydown',e=>{if(e.target.matches('.pg-result')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click();}});
+        elapsedTimer=setInterval(updateElapsed,1000);window.addEventListener('pagehide',()=>clearInterval(elapsedTimer),{once:true});
         document.getElementById('poseGalleryHeaderActions')?.addEventListener('click',click);
         host.addEventListener('compositionstart',()=>{composing=true;});host.addEventListener('compositionend',e=>{composing=false;change(e);});
         host.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});

@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = Path(r"D:\Program Files\SHIYIN AI")
-VERSION = "20261102.8"
+VERSION = "20261102.9"
 
 
 def patch_html(text):

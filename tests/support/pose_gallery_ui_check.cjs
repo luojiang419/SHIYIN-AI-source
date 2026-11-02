@@ -132,8 +132,23 @@ const web=process.argv[4]?path.resolve(process.argv[4]):path.join(root,'static')
         catalogVersion=2;await page.locator('#refreshBtn').click();
         await page.getByTitle('refresh-check-2',{exact:true}).waitFor();
         assert.equal(await page.locator('[data-pg-library] .pg-card').count(),1);
+        // 作品请求挂起时，图库仍须立即显示；超时后也可选择参考并生成。
+        await page.unroute('**/api/runtime/providers');
+        let releaseWorks;
+        const worksPending=new Promise(resolve=>{releaseWorks=resolve;});
+        await page.route('**/api/works?**',async route=>{await worksPending;await route.fulfill({json:{works:[]}}).catch(()=>{});});
+        await page.reload();await page.locator('#assetTabRoleStudio').click();
+        await page.waitForFunction(()=>document.querySelectorAll('[data-pg-library] .pg-card').length===48,null,{timeout:5000});
+        await page.locator('[data-pg=select]').first().click();
+        await page.waitForFunction(()=>document.querySelector('[data-pg=generate]')?.disabled===false,null,{timeout:10000});
+        releaseWorks();
+        await page.locator('[data-pg-field=source]').selectOption('服装素材');
+        assert.equal(await page.locator('[data-pg-library] .pg-card').count(),0);
+        await page.locator('[data-pg=sync-gallery]').click();
+        assert.equal(await page.locator('[data-pg-field=source]').inputValue(),'gallery');
+        assert.equal(await page.locator('[data-pg-library] .pg-card').count(),48);
         assert.deepEqual(errors,[]);
-        fs.writeFileSync(path.join(output,'report.json'),JSON.stringify({passed:true,checks:['3类真实图库分页','角度分类筛选','人物服装姿势补充参考编号','深度图切换','上传','API模型选择','拼图下载','原标签兼容','刷新恢复','运行任务不重复提交','响应丢失任务找回','失败显示与手动重试','三主题','390px无横向溢出','中文输入法','账号隔离','首次加载失败重试','两种入口刷新图库','模型接口故障隔离'],postCount:submitted.length,pageErrors:errors},null,2));
-        console.log('PASS: 16 项原有场景及初始化重试、图库刷新、API故障隔离，4 次模拟任务提交，真实 API 调用 0 次');
+        fs.writeFileSync(path.join(output,'report.json'),JSON.stringify({passed:true,checks:['3类真实图库分页','角度分类筛选','人物服装姿势补充参考编号','深度图切换','上传','API模型选择','拼图下载','原标签兼容','刷新恢复','运行任务不重复提交','响应丢失任务找回','失败显示与手动重试','三主题','390px无横向溢出','中文输入法','账号隔离','首次加载失败重试','两种入口刷新图库','模型接口故障隔离','作品请求挂起不阻塞图库与操作','手动同步展示上游来源'],postCount:submitted.length,pageErrors:errors},null,2));
+        console.log('PASS: 21 项场景含作品请求挂起及同步来源切换，4 次模拟任务提交，真实生成 API 调用 0 次');
     }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -48,7 +48,8 @@ function scanMedia(data,label){
 }
 async function reload(){
     const paths=['/api/runtime/providers','/api/asset-library','/api/local-assets?limit=500','/api/works?media_type=image&limit=200'];
-    const results=await Promise.allSettled(paths.map(p=>api(p)));
+    // 作品/素材只是附加来源；请求挂起必须有界，不能一直卡住工作台。
+    const results=await Promise.allSettled(paths.map(p=>api(p,{signal:AbortSignal.timeout(8000)})));
     if(results[0].status==='rejected')throw results[0].reason;
     providers=(results[0].value.providers||[]).filter(p=>p.enabled!==false&&p.image_models?.length);
     media=results.slice(1).flatMap((r,i)=>r.status==='fulfilled'?scanMedia(r.value,['服装素材','本地素材','作品'][i]):[]);
@@ -85,8 +86,8 @@ async function init(){
             if(s){state={...state,...s,recipe:{...empty(),...s.recipe}};state.uploads=(s.uploads||[]).filter(x=>safeUrl(x.url));state.history=(s.history||[]).filter(x=>safeUrl(x.url)).slice(0,24);}
         }catch(_){}
         poses=builtinPoses();
-        await reload().catch(e=>notify(e.message,true));
-        await loadGallery();
+        // 图库无需等待作品扫描、模型或其他本机素材，先独立显示可用参考。
+        await Promise.all([reload().catch(e=>notify(e.message,true)),loadGallery()]);
         ready=true;
         if(state.task?.status==='submitting'){
             // POST响应丢失时只查持久任务列表，以本地请求标识找回任务；绝不自动重发。
@@ -98,7 +99,7 @@ async function init(){
 }
 async function refresh(){
     if(!ready)await init();
-    else{await reload().catch(e=>notify(e.message,true));await loadGallery();}
+    else await Promise.all([reload().catch(e=>notify(e.message,true)),loadGallery()]);
 }
 function recipe(){
     const ref=(item,type)=>item?{...item,source:item.collection?undefined:'upload',原图:item.url,预览图:item.url,缩略图:item.thumb||item.url,
@@ -310,7 +311,12 @@ async function click(event){
         }
         if(action==='previous'||action==='next'){page+=action==='next'?1:-1;drawLibrary();}
         if(action==='upload')host.querySelector('[data-pg-upload]').click();
-        if(action==='sync-gallery'){if(!ready)await init();if(ready)await startGallerySync(role);}
+        if(action==='sync-gallery'){
+            source='gallery';category='';angle='';query='';page=0;
+            if(!ready)await init();
+            drawLibrary();
+            if(ready)await startGallerySync(role);
+        }
         if(action==='generate')await generate();
         if(action==='poll')await poll();
         if(action==='recover')await recoverSubmission();

@@ -16,6 +16,7 @@
 
 ## 独立工具与实验项目
 
+- [character-sheet-lab](<character-sheet-lab/README.md>)：角色设定设计器、13 视图编译与真实 API 集成前演示。
 - [atlas-batch-layers-demo](<atlas-batch-layers-demo/README.md>)
 - [atlas-local-edit-demo](<atlas-local-edit-demo/README.md>)
 - [batch-outfit-lab](<batch-outfit-lab/README.md>)

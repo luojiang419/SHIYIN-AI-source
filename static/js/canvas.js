@@ -9717,7 +9717,7 @@ function engineNodeContentRevision(node){
         // 节点版本会让输入事件重建节点，从而中断焦点和中文输入法组合状态。
         if(this === node && node.type === 'lookbook' && ['lookbookPrompt','lookbookInputRevision'].includes(key)) return undefined;
         // 文字和样式即时同步到原节点，避免中文输入、选区和拖动滑杆被重建中断。
-        if(this === node && node.type === 'text' && ['text','textStyle','w','h'].includes(key)) return undefined;
+        if(this === node && node.type === 'text' && ['text','textStyle','textWrapWidth','w','h'].includes(key)) return undefined;
         if(['_ltxEditor','_activeLoopCtx','_blenderState'].includes(key)) return undefined;
         if(value && typeof value === 'object'){
             if(value instanceof Element || seen.has(value)) return undefined;

@@ -17,6 +17,8 @@
 ## 独立工具与实验项目
 
 - [character-sheet-lab](<character-sheet-lab/README.md>)：角色设定设计器、13 视图编译与真实 API 集成前演示。
+- [角色合成工作台](../src/pose-gallery/README.md)：`prepare-pose-gallery-library.py` 准备个人自用图库，`sync-pose-gallery-local.py` 备份并增量同步本机安装版。
+
 - [atlas-batch-layers-demo](<atlas-batch-layers-demo/README.md>)
 - [atlas-local-edit-demo](<atlas-local-edit-demo/README.md>)
 - [batch-outfit-lab](<batch-outfit-lab/README.md>)

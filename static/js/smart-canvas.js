@@ -10488,7 +10488,7 @@ function smartNodeHtml(node){
     const multiViewModeHtml = node.specialType === 'multi-view' ? `<div class="multi-view-mode-switch" role="group" aria-label="三视图模式"><button type="button" data-multi-view-mode="person" class="${smartMultiViewMode(node) === 'person' ? 'active' : ''}" aria-pressed="${smartMultiViewMode(node) === 'person'}">人物三视图</button><button type="button" data-multi-view-mode="building" class="${smartMultiViewMode(node) === 'building' ? 'active' : ''}" aria-pressed="${smartMultiViewMode(node) === 'building'}">建筑三视图</button></div>` : '';
     const hint = isSpecial ? '' : isSmartGroup ? '双击添加 · 拖入归组 · 选中后生成' : slotFailed ? escapeHtml(tr('smart.slotFailedHint')) : isPending ? escapeHtml(tr('smart.hintPending')) : (displayCount > 1 ? escapeHtml(tr('smart.hintMulti')) : displayCount ? escapeHtml(tr('smart.hintSingle')) : escapeHtml(tr('smart.hintEmpty')));
     return `<div class="image-node ${isFunctional ? 'functional-node' : ''} ${smartLodSafe ? 'smart-lod-safe' : ''} ${isSpecial ? `smart-special-node smart-${escapeAttr(node.specialType)}-node` : ''} ${usesContentHeight ? 'smart-auto-height-node' : ''} ${isEmpty ? 'empty-node' : ''} ${isGroup ? 'group-node' : ''} ${isHistory ? 'history-group-node' : ''} ${isPrompt ? 'prompt-smart-node' : ''} ${isLoop ? 'loop-smart-node' : ''} ${isSmartGroup ? 'smart-group-node' : ''} ${isCompactMember ? 'smart-group-member-node' : ''} ${isNodeSelected(node.id) ? 'selected' : ''} ${(dragState?.groupIds?.includes(node.id) || dragState?.id === node.id) ? 'dragging' : ''} ${node.running ? 'node-running' : ''} ${isPending ? 'node-pending' : ''}" data-id="${escapeHtml(node.id)}" style="left:${node.x || 0}px;top:${node.y || 0}px;width:${layout.width}px;height:${usesContentHeight ? 'auto' : `${layout.height}px`}">
-        <div class="node-head"><div class="node-title-wrap"><div class="node-title">${title}</div>${smartGroupCountHtml}</div><div class="node-actions">${multiViewModeHtml}${deleteBtn}</div></div>
+        <div class="node-head"><div class="node-title-wrap"><div class="node-title">${title}</div>${smartGroupCountHtml}</div><div class="node-actions">${multiViewModeHtml}${node.specialType === 'pose-replicate' ? (window.CanvasSpecialNodes?.poseReplicateInputModeHtml?.(node) || '') : ''}${deleteBtn}</div></div>
         ${!isEmpty && !isGroup ? `<div class="floating-node-actions"><button class="mini-x node-delete" type="button" title="${escapeHtml(tr('smart.deleteNode'))}"><i data-lucide="trash-2"></i></button></div>` : ''}
         ${smartNodeToolbarHtmlForRender(node)}
         ${runTimePillHtml(node)}
@@ -12814,7 +12814,7 @@ function bindSmartSpecialNode(el, node){
     if(node.specialType === 'depth-map') api.bindDepthMap?.(el, node, options);
     if(node.specialType === 'depth-video') api.bindDepthVideo?.(el, node, options);
     if(node.specialType === 'director3d') api.bindDirector3d?.(el, node, {...options, createDirectorOutputNode:createSmartDirectorOutputNode});
-    if(node.specialType === 'pose-replicate') api.bindPoseReplicate?.(el, node, options);
+    if(node.specialType === 'pose-replicate') api.bindPoseReplicate?.(el, node, {...options,onInputLayout:scheduleConnectionLayerRefresh});
     if(node.specialType === 'angle') api.bindAngle(el, node, options);
 }
 function bindNodeEvents(nodeIndex=new Map(nodes.map(node => [node.id, node])), nodeIds=null){

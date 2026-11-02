@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def verify() -> None:
     mapping = json.loads((ROOT / "文档/目录迁移映射.json").read_text(encoding="utf-8"))["moves"]
     errors: list[str] = []
-    root_files = {".gitignore", "AGENTS.md", "CLAUDE.local.md", "README.md", "LICENSE", "VERSION",
+    # Git worktree 的 .git 是元数据文件，普通 checkout 中则是目录。
+    root_files = {".git", ".gitignore", "AGENTS.md", "CLAUDE.local.md", "README.md", "LICENSE", "VERSION",
                   "main.py", "backend_entry.py", "package.json", "package-lock.json", "pytest.ini",
                   "skills-lock.json", "SHIYIN AI.exe"}
     for path in ROOT.iterdir():

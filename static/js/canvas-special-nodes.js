@@ -1159,7 +1159,32 @@
         const provider = providers.find(item => item?.id === node.poseReplicateProvider);
         node.poseReplicateModel = String(node.poseReplicateModel || (modern ? 'gemini-3-pro-image-preview' : provider?.models?.[0] || ''));
         node.poseReplicatePrompt = String(node.poseReplicatePrompt || '');
+        node.poseReplicateInputMode = node.poseReplicateInputMode === 'ports' ? 'ports' : 'compact';
         return node;
+    }
+    function poseReplicateInputModeHtml(node){
+        const compact = node.poseReplicateInputMode !== 'ports';
+        return `<div class="node-input-mode-switch" role="group" aria-label="一键复刻输入模式"><button type="button" data-pose-input-mode="compact" class="${compact ? 'active' : ''}" aria-pressed="${compact}">简洁模式</button><button type="button" data-pose-input-mode="ports" class="${!compact ? 'active' : ''}" aria-pressed="${!compact}">端口模式</button></div>`;
+    }
+    function syncPoseReplicateInputLayout(root, node){
+        const compact = node.poseReplicateInputMode !== 'ports';
+        root.dataset.poseInputMode = compact ? 'compact' : 'ports';
+        const body = root.querySelector('[data-special-node="pose-replicate"]');
+        if(body) body.dataset.inputMode = root.dataset.poseInputMode;
+        root.querySelectorAll('[data-pose-input-mode]').forEach(button => {
+            const active = button.dataset.poseInputMode === root.dataset.poseInputMode;
+            button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));
+        });
+        const box = root.getBoundingClientRect();
+        const scale = root.offsetHeight ? box.height / root.offsetHeight : 1;
+        if(!scale) return;
+        root.querySelectorAll('.pose-role-port[data-input-role],.node-port.port-in[data-input-role]').forEach(port => {
+            const role = port.dataset.inputRole;
+            const anchor = compact ? root.querySelector(`[data-pose-replicate-slot="${role}"]`) : root.querySelector(`[data-pose-replicate-input-role="${role}"]`);
+            if(!anchor) return;
+            const rect = anchor.getBoundingClientRect();
+            port.style.top = `${(rect.top + rect.height / 2 - box.top) / scale - (root.clientTop || 0)}px`;
+        });
     }
     function poseReplicateBodyHtml(node, options={}){
         normalizePoseReplicateNode(node, options);
@@ -1197,7 +1222,7 @@
                             : '请上传或连接目标图片和服装参考';
         const ratios = ['source','1:1','16:9','9:16','4:3','3:4','4:5'];
         const resolutions = ['1k','2k','4k'];
-        return `<div class="special-node pose-replicate-special" data-special-node="pose-replicate">
+        return `<div class="special-node pose-replicate-special" data-special-node="pose-replicate" data-input-mode="${node.poseReplicateInputMode}">
             <div class="pose-replicate-input-list" aria-label="一键复刻输入端口">
                 ${poseReplicateInputRow(action, 'pose-reference', '目标图片', Boolean(manualInputs['pose-reference']))}
                 ${poseReplicateInputRow(targets, 'target-image', '服装参考', Boolean(manualInputs['target-image']))}
@@ -1208,9 +1233,9 @@
             <div class="pose-replicate-inputs">
                 ${poseReplicateImageCard(action, 'pose-reference', '目标图片', 'person-standing', '上传目标图片', '将以此图生成深度图或骨架图', {editable:true, manual:Boolean(manualInputs['pose-reference'])})}
                 ${poseReplicateTargetGrid(targets, Boolean(manualInputs['target-image']))}
-                ${poseReplicateImageCard(fabricDetail, 'fabric-detail', targets.length > 1 ? '面料细节 · 批量不生效' : '面料细节 · 可选', 'layers', '上传面料细节', '单图基础深度换装：清晰有色织纹自动增强；无法可靠识别时保留原图。批量请到批量换款逐款绑定细节。', {editable:true, manual:Boolean(manualInputs['fabric-detail'])})}
                 ${poseReplicateImageCard(modelSubject, 'model-subject', '模特主体 · 可选', 'user-round', '上传模特主体', undefined, {editable:true, manual:Boolean(manualInputs['model-subject'])})}
                 ${poseReplicateImageCard(scene, 'scene', '场景 · 可选', 'image', '上传场景', undefined, {editable:true, manual:Boolean(manualInputs.scene)})}
+                ${poseReplicateImageCard(fabricDetail, 'fabric-detail', targets.length > 1 ? '面料细节 · 批量不生效' : '面料细节 · 可选', 'layers', '上传面料细节', '单图基础深度换装；批量请逐款绑定细节。', {editable:true, manual:Boolean(manualInputs['fabric-detail'])})}
             </div>
             <div class="pose-replicate-control-panel">
                 ${poseReplicateImageCard(control, 'control-map', mode === 'depth' ? '内部控制图 · 深度' : '内部控制图 · 骨架', status === 'running' ? 'loader-2' : mode === 'depth' ? 'scan-line' : 'activity', status === 'running' ? '控制图提取中' : status === 'failed' ? '提取失败' : '添加目标图片后自动生成', '内部生成，不占用输入端口')}
@@ -2643,6 +2668,23 @@
     function bindPoseReplicate(root, node, options={}){
         if(!root || !node) return;
         poseReplicateManualInputs(node);
+        syncPoseReplicateInputLayout(root, node);
+        requestAnimationFrame(() => {
+            if(!root.isConnected) return;
+            syncPoseReplicateInputLayout(root, node);
+            options.onInputLayout?.(node);
+        });
+        root.querySelectorAll('[data-pose-input-mode]').forEach(button => {
+            ['pointerdown','mousedown'].forEach(type => button.addEventListener(type, event => event.stopPropagation()));
+            button.addEventListener('click', event => {
+                event.preventDefault(); event.stopPropagation();
+                const mode = button.dataset.poseInputMode;
+                if(node.poseReplicateInputMode === mode) return;
+                node.poseReplicateInputMode = mode;
+                syncPoseReplicateInputLayout(root, node);
+                notify(options, node, true);
+            });
+        });
         if(node.poseReplicateMode === 'depth') registerPersonDepthBinding(node, options);
         const action = poseReplicateInput(node, options, 'pose-reference');
         const targets = poseReplicateInputs(node, options, 'target-image');
@@ -2793,6 +2835,7 @@
         });
 
         if(action?.url){
+            if(options.previewOnly) return;
             if(node.poseReplicateMode === 'depth'){
                 const depthSignature = `depth|${activeDepthMapMode()}|${sourceSignature(action)}`;
                 if(activeDepthMapStatus()?.ready && (node.poseDepthStatus !== 'failed' || node.poseDepthFailedSignature !== depthSignature)) runPersonDepth(node, options, false).catch(() => {});
@@ -3252,7 +3295,7 @@
 
     window.CanvasSpecialNodes = {
         DEFAULT_PANORAMA_PROMPT, DEFAULT_ANGLE_PROMPT,
-        panoramaBodyHtml, poseBodyHtml, depthMapBodyHtml, depthVideoBodyHtml, director3dBodyHtml, poseReplicateBodyHtml, angleBodyHtml, angleReferenceForNode, colorFidelityFitBodyHtml,
+        panoramaBodyHtml, poseBodyHtml, depthMapBodyHtml, depthVideoBodyHtml, director3dBodyHtml, poseReplicateBodyHtml, poseReplicateInputModeHtml, syncPoseReplicateInputLayout, angleBodyHtml, angleReferenceForNode, colorFidelityFitBodyHtml,
         bindPanorama, bindPose, bindDepthMap, bindDepthVideo, bindDirector3d, bindPoseReplicate, bindAngle, bindColorFidelityFit,
         buildAnglePrompt, outputItem, sourceSignature, uploadBlob, normalizePanorama, normalizeAngle, generateReferenceDepth,
         disposePanoramaCanvas, disposePanoramasIn, normalizeEditGeneration,

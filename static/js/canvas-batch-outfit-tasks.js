@@ -14,7 +14,7 @@ window.installCanvasBatchOutfitTasks = function(){
         refreshRunNodes(node,output(node,run));scheduleSave();
     }
     function summary(node){
-        const run=node.batchOutfitRun;if(!run)return '每张目标独立换装，共用同一套衣物。';
+        const run=node.batchOutfitRun;if(!run)return node.batchOutfit?.schema==='categories-v2'?'每张目标执行全部服装组合；动作与背景由所有任务共用。':'每张目标独立换装，共用同一套衣物。';
         const count=status=>run.tasks.filter(t=>t.status===status).length;
         return `本轮 ${run.tasks.length} 项 · ${count('succeeded')} 完成 / ${count('failed')} 失败 / ${count('unknown')} 待确认${node.running?' · 执行中':''}`;
     }
@@ -128,8 +128,13 @@ window.installCanvasBatchOutfitTasks = function(){
             return;
         }
         if(node.batchOutfitRun?.tasks.some(t=>t.status==='unknown'))return showErrorModal('请先查询待确认的原任务，避免重复提交。','批量换装');
-        const plan=CanvasBatchOutfit.plan(node);
+        let plan=CanvasBatchOutfit.plan(node);
         if(!plan.valid){if(options.cascade)throw new Error(plan.errors.join('；'));return CanvasBatchOutfit.openPreview(node,0);}
+        if(options.taskIds){
+            const ids=new Set(options.taskIds),selected=plan.tasks.filter(task=>ids.has(task.id));
+            if(!selected.length||selected.length!==ids.size)return showErrorModal('所选搭配已变化，请重新查看任务计划。','批量换装');
+            plan={...plan,tasks:selected.map((task,index)=>({...task,index})),taskCount:selected.length,selectedOnly:true};
+        }
         if(plan.taskCount>CANVAS_OUTPUT_MEDIA_LIMIT)return showErrorModal(`单轮最多 ${CANVAS_OUTPUT_MEDIA_LIMIT} 项，请分批连接目标。`,'批量换装');
         submitting.add(node);node.running=true;refreshNodes([node.id]);
         const canvasId=String(canvas?.id||'');

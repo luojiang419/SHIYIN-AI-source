@@ -4635,7 +4635,8 @@ function addBatchGeneratorNode(point){
     const p = point || defaultPoint(120, 0);
     const selection = defaultImageGenerationSelection();
     return addNode(applyPersonalGenerationDefaults({
-        id:uid('batch'), type:'batchGenerator', x:p.x, y:p.y, title:'批量换装', batchMode:'shared-outfit', w:660,
+        id:uid('batch'), type:'batchGenerator', x:p.x, y:p.y, title:'批量换装', batchMode:'shared-outfit', w:900,
+        batchOutfit:{schema:'categories-v2',inputs:{},overrides:{},taskOverrides:{},preserve:{identity:true,pose:true,scene:true,frame:true}},batchOutfitInputMode:'compact',
         apiProvider:selection.providerId, model:selection.model,
         prompt:'', ratio:'source', resolution:'2k', quality:'auto',
         customRatio:'', customSize:'', customRatioWidth:'', customRatioHeight:'',
@@ -4892,7 +4893,7 @@ function classicMultiViewRoleAllowsMultiple(nodeId, inputRole){
     return nodes.find(item => item.id === nodeId)?.type === 'multiView' && CLASSIC_MULTI_VIEW_MULTI_INPUT_ROLES.has(inputRole);
 }
 function classicFilmInputAllowsMultiple(nodeId, inputRole){
-    if(CanvasBatchOutfit.isNode(nodes.find(n=>n.id===nodeId)))return ['','batch-targets','batch-shared'].includes(inputRole);
+    if(CanvasBatchOutfit.isNode(nodes.find(n=>n.id===nodeId)))return ['',...CanvasBatchOutfit.inputRoles(nodes.find(n=>n.id===nodeId))].includes(inputRole);
     if(inputRole === 'workflow') return nodes.find(item => item.id === nodeId)?.type === 'film-prepare-assets';
     const target=nodes.find(item => item.id === nodeId);
     if(target?.type === 'linkfox-video') return inputRole === 'reference-image';
@@ -11197,6 +11198,7 @@ function bindClassicSpecialNode(el, node){
         generateImageEdit:generateClassicSpecialEdit,
         createEditPendingOutputNode:createClassicSpecialPendingOutputNode,
         generatePoseReplicate:generateClassicPoseReplicate,
+        onInputLayout:target => {markClassicConnectionsDirtyForNodes([target.id]);scheduleLinksRender();},
         imageModels:providerId => allImageModels(providerId),
         createOutputNode:createClassicPoseOutputNode,
         createEditOutputNode:createClassicSpecialOutputNode,
@@ -12360,10 +12362,11 @@ function renderNode(node){
     })() : '';
     const multiViewModeHtml = node.type === 'multiView' ? `<div class="multi-view-mode-switch" role="group" aria-label="三视图模式"><button type="button" data-multi-view-mode="person" class="${classicMultiViewMode(node) === 'person' ? 'active' : ''}" aria-pressed="${classicMultiViewMode(node) === 'person'}">人物三视图</button><button type="button" data-multi-view-mode="building" class="${classicMultiViewMode(node) === 'building' ? 'active' : ''}" aria-pressed="${classicMultiViewMode(node) === 'building'}">建筑三视图</button></div>` : '';
     const multiViewInputModeHtml = node.type === 'multiView' ? `<div class="multi-view-mode-switch multi-view-input-mode-switch" role="group" aria-label="参考图输入模式"><button type="button" data-multi-view-input-mode="compact" class="${window.CanvasMultiViewInputs?.compact(node) ? 'active' : ''}" aria-pressed="${Boolean(window.CanvasMultiViewInputs?.compact(node))}">简洁模式</button><button type="button" data-multi-view-input-mode="ports" class="${!window.CanvasMultiViewInputs?.compact(node) ? 'active' : ''}" aria-pressed="${!window.CanvasMultiViewInputs?.compact(node)}">端口模式</button></div>` : '';
+    const poseInputModeHtml = node.type === 'poseReplicate' ? (window.CanvasSpecialNodes?.poseReplicateInputModeHtml?.(node) || '') : '';
     const storyboardMergeSequenceHtml = node.type === 'storyboardMerge'
         ? `<button type="button" class="storyboard-merge-sequence-toggle ${node.addSequence ? 'active' : ''}" data-storyboard-merge-sequence-toggle="${escapeAttr(node.id)}" role="switch" aria-checked="${Boolean(node.addSequence)}" title="${node.addSequence ? '关闭图片序号' : '开启图片序号'}"><i data-lucide="list-ordered"></i><span>添加序号</span></button>`
         : '';
-    el.innerHTML = `<div class="node-head"><div class="node-title-wrap"><span class="node-title">${displayTitle}</span>${groupCountHtml}</div><div class="node-head-actions" style="display:flex;align-items:center;gap:8px">${multiViewModeHtml}${multiViewInputModeHtml}${statusHtml}${storyboardMergeSequenceHtml}<button onclick="deleteNodeFromButton('${node.id}', event)" class="text-gray-300 hover:text-red-500"><i data-lucide="x" class="w-4 h-4"></i></button></div></div>`;
+    el.innerHTML = `<div class="node-head"><div class="node-title-wrap"><span class="node-title">${displayTitle}</span>${groupCountHtml}</div><div class="node-head-actions" style="display:flex;align-items:center;gap:8px">${multiViewModeHtml}${multiViewInputModeHtml}${poseInputModeHtml}${statusHtml}${storyboardMergeSequenceHtml}<button onclick="deleteNodeFromButton('${node.id}', event)" class="text-gray-300 hover:text-red-500"><i data-lucide="x" class="w-4 h-4"></i></button></div></div>`;
     if(node.type === 'poseReplicate'){
         const settings = document.createElement('button');
         settings.type = 'button'; settings.title = '组合提示词设置';
@@ -24307,7 +24310,7 @@ function canConnect(fromId, toId, inputRole=''){
     if(CanvasBatchOutfit.isNode(to)){
         const imageSource=['image','group','output','autoCutout','relight','depthMap','dwpose','angle','panorama',...CANVAS_IMAGE_OUTPUT_TYPES].includes(from.type)
             ||mediaRefsFromNode(from).some(ref=>ref?.url&&mediaKindForRef(ref)==='image');
-        return ['','batch-targets','batch-shared'].includes(inputRole)&&imageSource&&!wouldCreateGeneratorCycle(fromId,toId);
+        return ['',...CanvasBatchOutfit.inputRoles(to)].includes(inputRole)&&imageSource&&!wouldCreateGeneratorCycle(fromId,toId);
     }
     if(isCanvasPlatformGroup(to)&&to.relightExportSourceId) return from.type==='relight'&&to.relightExportSourceId===from.id&&!wouldCreateGeneratorCycle(fromId,toId);
     if(to.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && (CANVAS_MEDIA_OUTPUT_TYPES.includes(from.type) || ['image','group','output','relight','autoCutout','depthMap','panorama','dwpose','angle','poseReplicate','director3d'].includes(from.type) || mediaRefsFromNode(from).some(ref=>ref.url&&mediaKindForRef(ref)==='image'));

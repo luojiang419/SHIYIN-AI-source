@@ -111,14 +111,15 @@ const output=path.join(root,'.codex-tmp/multi-view-compact');
         });
         await page.waitForFunction(()=>document.querySelector('#errorModal.open'));
         await page.evaluate(id=>{document.getElementById('errorModal').classList.remove('open');nodes.find(n=>n.id===id).multiViewStatus='running';render();},id);
-        assert.equal(await card('accessory').locator('input[type=file]').isDisabled(),true);
+        assert.equal(await card('accessory').locator('input[type=file]').isDisabled(),false);
         await card('accessory').locator('[data-multi-view-upload-role]').evaluate((el,bytes)=>{
             const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array(bytes)],'busy.png',{type:'image/png'}));
             el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
         },[...png]);
-        assert.equal(uploads,uploadCount);
+        await page.waitForFunction(count=>document.querySelectorAll('[data-multi-view-card="accessory"] img').length>count,1);
+        assert.equal(uploads,uploadCount+1);
         await page.evaluate(id=>{nodes.find(n=>n.id===id).multiViewStatus='idle';render();},id);
-        results.push({case:'upload-failure-nonimage-and-busy-protection',passed:true});
+        results.push({case:'upload-failure-nonimage-and-editable-person-running',passed:true});
         const generation=await page.evaluate(async id=>{
             const node=nodes.find(n=>n.id===id),payloads=[];
             node.multiViewOptionalOutputs=['detail','front','side','back'];
@@ -139,7 +140,7 @@ const output=path.join(root,'.codex-tmp/multi-view-compact');
             const node=nodes.find(n=>n.id===id),refs=classicMultiViewInputRefs(node);
             return {mode:node.multiViewInputMode,height:node.h,tabs:node.multiViewInputTabs,side:refs.sideDetails.length,accessories:refs.accessories.length,linked:connections.some(c=>c.id==='linked-model')};
         },id);
-        assert.equal(restored.mode,'compact');assert.equal(restored.side,2);assert.equal(restored.accessories,1);assert.equal(restored.linked,true);assert.equal(restored.tabs.detail,'side-detail');
+        assert.equal(restored.mode,'compact');assert.equal(restored.side,2);assert.equal(restored.accessories,2);assert.equal(restored.linked,true);assert.equal(restored.tabs.detail,'side-detail');
         results.push({case:'actual-save-and-reload',passed:true,restored});
         // 旧节点自动紧凑化；建筑输入的五张图片也使用格子。
         const legacy=await page.evaluate(()=>{

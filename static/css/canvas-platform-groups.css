@@ -54,6 +54,8 @@
 .node.group-node {z-index:1}
 .platform-group-pending {position:absolute; left:24px; right:24px; display:grid; gap:28px; z-index:2}
 .platform-group-pending .output-img-wrap {position:relative; min-width:0; width:100%; height:240px; margin:0}
+.platform-group-pending-sequenced {pointer-events:none; grid-auto-rows:240px}
+.platform-group-pending-sequenced .output-img-wrap {pointer-events:auto}
 .platform-media-time {position:absolute; bottom:9px; right:9px; z-index:20; pointer-events:none; padding:4px 8px; border-radius:9px; background:var(--group-badge); color:#fff; font:600 12px/1.3 system-ui,sans-serif; backdrop-filter:blur(7px)}
 .platform-file-card {display:flex; width:100%; height:100%; min-height:180px; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:16px; text-align:center; color:var(--text); background:var(--soft); border-radius:16px; overflow-wrap:anywhere}
 .platform-file-card span {font:700 24px system-ui;color:var(--muted)}

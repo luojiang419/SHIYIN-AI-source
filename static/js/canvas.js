@@ -1002,7 +1002,7 @@ function pruneCanvasRuntimeCollections(options={}){
     (nodes || []).forEach(node => {
         if(dropOrphanPending && node.type === 'output' && Array.isArray(node._pending)){
             const pending = node._pending;
-            const retainedPending = pending.filter(item => item?.canvasTaskId || item?.recoverTaskId);
+            const retainedPending = pending.filter(item => item?.canvasTaskId || item?.recoverTaskId || (item?.failed && item?.multiViewSequence));
             if(retainedPending.length !== pending.length){
                 node._pending = retainedPending;
                 changed = true;
@@ -9995,12 +9995,12 @@ function renderPendingOutput(pending, useGridLayout=false){
         const taskId = pending.recoverTaskId || '';
         const querying = Boolean(pending.querying);
         const msg = pending.error || tr('canvas.generationFailed');
-        const sub = taskId ? `任务 ID：${escapeHtml(taskId)}` : '没有任务 ID，无法查询';
+        const sub = taskId ? `任务 ID：${escapeHtml(taskId)}` : pending.multiViewIndex != null ? escapeHtml(msg) : '没有任务 ID，无法查询';
         return `<div class="output-img-wrap loading-wrap recoverable" data-pending-id="${escapeAttr(pending.id)}"${pendingOutputStyle(pending, useGridLayout)}>
             <span class="output-time-pill failed">失败</span>
             <div class="output-recover-state">
                 <i data-lucide="refresh-cw" class="${querying ? 'spinning' : ''}"></i>
-                <div class="output-recover-title">${querying ? '查询中' : '任务未丢失'}</div>
+                <div class="output-recover-title">${querying ? '查询中' : pending.multiViewIndex != null && !taskId ? '生成失败' : '任务未丢失'}</div>
                 <div class="output-recover-sub" title="${escapeAttr(msg)}">${sub}</div>
                 <button class="output-recover-query" type="button" ${taskId && !querying ? '' : 'disabled'}>${querying ? '查询中...' : '查询结果'}</button>
             </div>
@@ -10744,7 +10744,7 @@ async function resolveClassicMultiViewDrop(transfer){
 function bindClassicMultiViewInputs(root,node){
     const inputs = window.CanvasMultiViewInputs;
     if(!inputs) return;
-    const busy = () => Boolean(window.CanvasBuildingMultiView?.isBusy(node) || node.multiViewStatus === 'running');
+    const busy = () => classicMultiViewMode(node) === 'building' && Boolean(window.CanvasBuildingMultiView?.isBusy(node));
     root.querySelectorAll('[data-multi-view-input-mode]').forEach(button => button.addEventListener('click',event => {
         event.preventDefault();event.stopPropagation();
         const mode = button.dataset.multiViewInputMode;
@@ -10772,7 +10772,7 @@ function classicMultiViewBodyHtml(node){
     sanitizeClassicMultiViewSettings(node);
     const buildingMode = classicMultiViewMode(node) === 'building';
     const buildingBusy = buildingMode && window.CanvasBuildingMultiView?.isBusy(node);
-    const buildingControlDisabled = buildingBusy || node.multiViewStatus === 'running' ? 'disabled' : '';
+    const buildingControlDisabled = buildingBusy ? 'disabled' : '';
     const outputPlan = window.CanvasBuildingMultiView.personOutputPlan(node);
     const plannedCount = node.multiViewStatus === 'running' ? (node.multiViewRunIndices?.length || outputPlan.length) : outputPlan.length;
     const inputSlots = classicMultiViewInputSlots(node);
@@ -10788,14 +10788,14 @@ function classicMultiViewBodyHtml(node){
     const outputCount = activeOutputs.map(outputUrlValue).filter(Boolean).length;
     const status = buildingMode
         ? classicBuildingStatus(node, outputCount)
-        : node.multiViewStatus === 'running' ? `正在输出端生成 ${Math.max(0, plannedCount - outputCount)} 张资产…` : node.multiViewStatus === 'error' ? (node.multiViewError || '生成失败，请重试') : outputCount > 0 ? `${outputCount} 张资产已在右侧输出节点中生成` : '连接任意一张模特或产品图片后点击生成';
-    const promptEditor = buildingMode ? `<label class="classic-building-prompt"><span>建筑风格需求</span><textarea data-building-prompt placeholder="建筑类型、年代、材质、环境、真实感要求" ${buildingControlDisabled}>${escapeHtml(node.buildingPrompt || '')}</textarea></label>` : window.CanvasBuildingMultiView.personControlsHtml(node, escapeHtml);
+        : node.multiViewStatus === 'running' ? `正在输出端生成 ${node.multiViewPendingCount ?? Math.max(0, plannedCount - outputCount)} 张资产…` : node.multiViewStatus === 'error' ? (node.multiViewError || '生成失败，请重试') : outputCount > 0 ? `${outputCount} 张资产已在右侧输出节点中生成` : '连接任意一张模特或产品图片后点击生成';
+    const promptEditor = buildingMode ? `<label class="classic-building-prompt"><span>建筑风格需求</span><textarea data-building-prompt placeholder="建筑类型、年代、材质、环境、真实感要求" ${buildingControlDisabled}>${escapeHtml(node.buildingPrompt || '')}</textarea></label>` : window.CanvasBuildingMultiView.personControlsHtml(node, escapeHtml, {editableWhileRunning:true});
     const summary = buildingMode
         ? '<div><strong>建筑多视图</strong><small>线稿锚定 · 四向建筑勘景资产</small></div><span>6 个输入 · 5 个输出槽</span>'
         : '<div><strong>多视图节点</strong><small>输入端口按「模特 / 上装 / 下装 / 细节」对应</small></div><span>13 个输入 · 默认 1 张输出</span>';
     const runControls = buildingMode
         ? classicBuildingActionsHtml(node)
-        : `<button type="button" class="gen-btn" data-multi-view-run ${node.multiViewStatus === 'running' ? 'disabled' : ''}><i data-lucide="${node.multiViewStatus === 'running' ? 'loader-2' : 'sparkles'}"></i><span>${node.multiViewStatus === 'running' ? '生成中' : '生成三视图'}</span></button>`;
+        : `<button type="button" class="gen-btn" data-multi-view-run><i data-lucide="sparkles"></i><span>${node.multiViewStatus === 'running' ? '追加生成' : '生成三视图'}</span></button>`;
     return `<div class="classic-multi-view-special">
         <div class="classic-multi-view-summary">${summary}</div>
         ${window.CanvasMultiViewInputs?.compact(node)
@@ -11014,14 +11014,34 @@ async function handleClassicBuildingAction(nodeId, action){
         showErrorModal(message,'建筑三视图');
     }
 }
+function reserveClassicMultiViewSequence(out){
+    // 给历史结果补齐序号；新任务只在尾部预留，返回顺序不会改变卡片顺序。
+    const entries = [...(out.images || []), ...(out._pending || [])];
+    let sequence = Math.max(Number(out.multiViewNextSequence) || 0, ...entries.map(item => Number(item?.multiViewSequence) || 0));
+    out.images = (out.images || []).map(item => typeof item === 'string' ? {url:item} : item);
+    for(const item of [...out.images, ...(out._pending || [])]){
+        if(!item.multiViewSequence) item.multiViewSequence = ++sequence;
+    }
+    out.multiViewNextSequence = sequence;
+    return sequence;
+}
+function syncClassicMultiViewRunState(node, out){
+    if(!node) return;
+    const pending = (out?._pending || []).filter(item => item.multiViewIndex != null && item.run?.node?.id === node.id);
+    const active = pending.filter(item => !item.failed);
+    node.multiViewPendingCount = active.length;
+    node.multiViewStatus = active.length ? 'running' : pending.some(item => item.failed) ? 'error' : 'done';
+    node.runStatus = active.length ? 'running' : node.multiViewStatus === 'error' ? 'failed' : 'done';
+    node.running = false;
+}
 async function runClassicMultiViewNode(nodeId){
     const node = nodes.find(item => item.id === nodeId && item.type === 'multiView');
-    if(!node || node.multiViewStatus === 'running') return;
+    if(!node) return;
     if(classicMultiViewMode(node) === 'building'){
         await runClassicBuildingNode(node);
         return;
     }
-    const refs = classicMultiViewInputRefs(node);
+    const refs = JSON.parse(JSON.stringify(classicMultiViewInputRefs(node)));
     if(!refs.modelAny && !refs.productAny){ showErrorModal('请至少连接一张模特或产品图片','创建三视图'); return; }
     sanitizeClassicMultiViewSettings(node);
     const providerId = node.apiProvider;
@@ -11032,95 +11052,115 @@ async function runClassicMultiViewNode(nodeId){
     const outputPlan = window.CanvasBuildingMultiView.personOutputPlan(node);
     const extraPrompt = node.multiViewPrompt || '';
     const indices = outputPlan.map(item => item.index);
+    const runId = uid('multi-view-run');
+    node.multiViewLatestRunId = runId;
     node.multiViewRunIndices = indices;
     const startedAt = nowMs();
     node.multiViewStatus = 'running';
     node.multiViewError = '';
-    node.generatedOutputs = [];
     node.multiViewOutputs = [null, null, null, null, null];
-    node.multiViewOutputLayout = {type:'grid-split', groupId:uid('multi-view-grid'), cols:Math.max(1, indices.length - 1), rows:indices.length > 1 ? 2 : 1};
+    const layout = {type:'grid-split', groupId:uid('multi-view-grid'), cols:Math.max(1, indices.length - 1), rows:indices.length > 1 ? 2 : 1};
+    node.multiViewOutputLayout = layout;
     const out = outputForNode(node, 780, true);
+    const pendingSlots = [];
     if(out){
-        // 输出节点使用普通图片生成节点的缩略图规格；清除旧版固定高度，
-        // 让节点高度随当前图片数量自然增长，无需用户拖拽才能看到完整预览。
-        out.w = normalizedMultiViewOutputWidth(out);
-        delete out.h;
-        out.images = [];
-        out.outputLayout = {...node.multiViewOutputLayout};
-        out._pending = indices.map(index => ({
-            id:uid('multi-view-pending'), startedAt, multiViewIndex:index,
+        // 只迁移旧输出节点；已整理的平台组保留现有尺寸与成员。
+        if(!out.platformLayoutVersion){
+            out.w = normalizedMultiViewOutputWidth(out);
+            delete out.h;
+        }
+        let sequence = reserveClassicMultiViewSequence(out);
+        out.outputLayout = {...layout};
+        pendingSlots.push(...indices.map(index => ({
+            id:uid('multi-view-pending'), startedAt, multiViewIndex:index, multiViewRunId:runId, multiViewSequence:++sequence,
             previewSize:index === 0 ? {w:16,h:9} : index === 1 ? {w:3,h:4} : {w:9,h:16},
             canvasTaskType:'multi-view-image', providerId, model,
-            multiViewLayout:{...node.multiViewOutputLayout},
+            multiViewLayout:{...layout},
             run:{node:{id:node.id,type:'multiView'}},
-            grid:classicMultiViewGridForIndex(index, node.multiViewOutputLayout.groupId, indices)
-        }));
+            grid:classicMultiViewGridForIndex(index, layout.groupId, indices)
+        })));
+        out.multiViewNextSequence = sequence;
+        out._pending = [...(out._pending || []), ...pendingSlots];
     }
+    syncClassicMultiViewRunState(node, out);
     render();
     scheduleSave();
-    const pendingForIndex = index => out?._pending?.find(item => item.multiViewIndex === index);
+    const pendingForIndex = index => pendingSlots.find(item => item.multiViewIndex === index);
     const taskFor = async (view, outputKind='view', index=0) => {
-        const viewRefs = classicMultiViewReferencePlan(view, refs, outputKind);
-        const ratio = outputKind === 'board' ? '16:9' : outputKind === 'detail' ? '3:4' : '9:16';
-        const taskLabel = outputKind === 'board' ? '三视图横板' : outputKind === 'detail' ? '独立细节图' : `${view}视图`;
-        const payload = {
-            prompt:classicMultiViewPrompt(view, refs, outputKind, viewRefs, extraPrompt),
-            provider_id:providerId,
-            model,
-            size:apiImageSize('custom', resolution, ratio),
-            reference_images:viewRefs.slice(0, CANVAS_REFERENCE_IMAGE_MAX),
-            auto_optimize_prompt:true,
-            prompt_context:{node_type:'multi-view', view, output_kind:outputKind, reference_count:viewRefs.length}
-        };
-        if(quality) payload.quality = quality;
-        const task = await createCanvasImageTask(payload);
-        if(!task?.task_id) throw new Error(`${taskLabel}任务创建失败`);
-        if(task.provider_id){
-            node.apiProvider = task.provider_id;
-            node.model = task.model || node.model;
-        }
         const pending = pendingForIndex(index);
-        if(pending) pending.canvasTaskId = task.task_id;
-        refreshRunNodes(node, out);
-        const result = await waitCanvasImageTaskResult(task.task_id);
-        const raw = result.image_items?.[0] || (result.images || [])[0];
-        const url = outputUrlValue(raw);
-        if(!url) throw new Error(`${taskLabel}没有返回图片`);
-        const name = outputKind === 'board' ? 'multi-view-board.png' : outputKind === 'detail' ? 'multi-view-detail.png' : `multi-view-${view}.png`;
-        const item = raw && typeof raw === 'object' ? {...raw, url, name:raw.name || name, kind:'image'} : {url, name, kind:'image'};
-        item.run = {...runSnapshot(node,payload.prompt,payload.reference_images),image_request:JSON.parse(JSON.stringify(payload)),request:requestMetaFromResult(result)};
-        item.multiViewIndex = index;
-        item.grid = classicMultiViewGridForIndex(index, node.multiViewOutputLayout.groupId, indices);
-        if(pending){
-            out._pending = (out._pending || []).filter(entry => entry.id !== pending.id);
-            appendOutputImages(out, [item], null, [], node.multiViewOutputLayout);
+        try {
+            const viewRefs = classicMultiViewReferencePlan(view, refs, outputKind);
+            const ratio = outputKind === 'board' ? '16:9' : outputKind === 'detail' ? '3:4' : '9:16';
+            const taskLabel = outputKind === 'board' ? '三视图横板' : outputKind === 'detail' ? '独立细节图' : `${view}视图`;
+            const payload = {
+                prompt:classicMultiViewPrompt(view, refs, outputKind, viewRefs, extraPrompt),
+                provider_id:providerId,
+                model,
+                size:apiImageSize('custom', resolution, ratio),
+                reference_images:viewRefs.slice(0, CANVAS_REFERENCE_IMAGE_MAX),
+                auto_optimize_prompt:true,
+                prompt_context:{node_type:'multi-view', view, output_kind:outputKind, reference_count:viewRefs.length}
+            };
+            if(quality) payload.quality = quality;
+            const taskRun = runSnapshot(node,payload.prompt,payload.reference_images);
+            if(pending) pending.run = taskRun;
+            const task = await createCanvasImageTask(payload);
+            if(!task?.task_id) throw new Error(`${taskLabel}任务创建失败`);
+            if(task.provider_id && node.multiViewLatestRunId === runId && node.apiProvider === providerId && node.model === model){
+                node.apiProvider = task.provider_id;
+                node.model = task.model || node.model;
+            }
+            if(pending) pending.canvasTaskId = task.task_id;
+            refreshRunNodes(node, out);
+            scheduleSave();
+            const result = await waitCanvasImageTaskResult(task.task_id);
+            const raw = result.image_items?.[0] || (result.images || [])[0];
+            const url = outputUrlValue(raw);
+            if(!url) throw new Error(`${taskLabel}没有返回图片`);
+            if(pending && !out?._pending?.some(entry => entry.id === pending.id)) return null;
+            const name = outputKind === 'board' ? 'multi-view-board.png' : outputKind === 'detail' ? 'multi-view-detail.png' : `multi-view-${view}.png`;
+            const item = raw && typeof raw === 'object' ? {...raw, url, name:raw.name || name, kind:'image'} : {url, name, kind:'image'};
+            item.run = {...taskRun,image_request:JSON.parse(JSON.stringify(payload)),request:requestMetaFromResult(result)};
+            item.multiViewIndex = index;
+            item.multiViewRunId = runId;
+            item.multiViewSequence = pending?.multiViewSequence;
+            item.grid = classicMultiViewGridForIndex(index, layout.groupId, indices);
+            if(pending && out._pending?.some(entry => entry.id === pending.id)){
+                out._pending = (out._pending || []).filter(entry => entry.id !== pending.id);
+                appendOutputImages(out, [item], null, [{run:item.run}], layout);
+            }
+            if(node.multiViewLatestRunId === runId) node.multiViewOutputs[index] = item;
+            syncClassicMultiViewRunState(node, out);
+            refreshRunNodes(node, out);
+            scheduleSave();
+            return item;
+        } catch(error){
+            if(pending && out?._pending?.includes(pending)){
+                pending.failed = true;
+                pending.error = error.message || '生成失败，请重新生成';
+            }
+            syncClassicMultiViewRunState(node, out);
+            refreshRunNodes(node, out);
+            scheduleSave();
+            throw error;
         }
-        node.multiViewOutputs[index] = item;
-        refreshRunNodes(node, out);
-        scheduleSave();
-        return item;
     };
     try {
         // 仅提交横板和勾选项；等待全部任务结束，保留已成功结果。
         const settled = await Promise.allSettled(outputPlan.map(item => taskFor(item.view, item.outputKind, item.index)));
-        const outputs = settled.filter(item => item.status === 'fulfilled').map(item => item.value);
-        mergeGeneratedOutputs(node, outputs, false);
+        const outputs = settled.filter(item => item.status === 'fulfilled').map(item => item.value).filter(Boolean);
+        mergeGeneratedOutputs(node, outputs, true);
         const failed = settled.filter(item => item.status === 'rejected');
+        syncClassicMultiViewRunState(node, out);
         if(failed.length) throw new Error(`${failed.length} 张生成失败，已保留 ${outputs.length} 张成功图片：${failed[0].reason?.message || '请重试'}`);
-        node.multiViewStatus = 'done';
         node.multiViewRunAt = nowMs();
         node.multiViewElapsedMs = node.multiViewRunAt - startedAt;
-        node.runStatus = 'done';
-        selected.clear();
-        selected.add(node.id);
         render();
         scheduleSave();
         setStatus(`三视图已生成 ${outputs.length} 张资产`);
     } catch(error){
-        if(out) out._pending = [];
-        node.multiViewStatus = 'error';
         node.multiViewError = error.message || '三视图生成失败';
-        node.runStatus = 'failed';
+        syncClassicMultiViewRunState(node, out);
         node.runError = node.multiViewError;
         render();
         scheduleSave();
@@ -12827,7 +12867,10 @@ function bindOutputWrap(wrap, node){
             e.stopPropagation();
             const pid = wrap.dataset.pendingId;
             if(pid){
+                const pending = (node._pending || []).find(p => p.id === pid);
                 node._pending = (node._pending || []).filter(p => p.id !== pid);
+                if(pending?.multiViewIndex != null) syncClassicMultiViewRunState(nodes.find(n => n.id === pending.run?.node?.id), node);
+                scheduleSave();
             } else {
                 const url = img?.dataset.url || video?.dataset.url || audio?.dataset.url || wrap.dataset.outputUrl || wrap.dataset.missingUrl || '';
                 node.images = (node.images || []).filter(item => outputUrlValue(item) !== url);
@@ -19958,7 +20001,9 @@ function completeRecoverPendingOutput(out, pending, result){
     if(!out || !pending || !result) return;
     const images = (result.image_items?.length ? result.image_items : result.images || []).map(item=>pending.storyboardBatchId
         ? {...(typeof item==='object' ? item : {url:item}),storyboardBatchId:pending.storyboardBatchId,storyboardIndex:pending.batchIndex}
-        : item);
+        : pending.multiViewIndex != null ? {...(typeof item === 'object' ? item : {url:item}),
+            multiViewIndex:pending.multiViewIndex, multiViewRunId:pending.multiViewRunId, multiViewSequence:pending.multiViewSequence,
+            grid:pending.grid} : item);
     if(!images.length) return;
     const meta = {
         runMs: nowMs() - Number(pending.startedAt || nowMs()),
@@ -19966,13 +20011,20 @@ function completeRecoverPendingOutput(out, pending, result){
     };
     meta.run.request = requestMetaFromResult(result);
     out._pending = (out._pending || []).filter(p => p.id !== pending.id);
-    appendOutputImages(out, images, meta.run?.refs?.[0], [meta]);
+    appendOutputImages(out, images, meta.run?.refs?.[0], [meta], pending.multiViewLayout || null);
     const gen = nodes.find(n => n.id === meta.run?.node?.id);
     if(gen){
-        mergeGeneratedOutputs(gen, images, Boolean(pending.appendGenerated));
+        mergeGeneratedOutputs(gen, images, pending.multiViewIndex != null || Boolean(pending.appendGenerated));
         gen.runStatus = 'done';
         gen.runError = '';
         gen.running = false;
+        if(pending.multiViewIndex != null){
+            if(!pending.multiViewRunId || gen.multiViewLatestRunId === pending.multiViewRunId){
+                gen.multiViewOutputs ||= [];
+                gen.multiViewOutputs[pending.multiViewIndex] = images[0];
+            }
+            syncClassicMultiViewRunState(gen, out);
+        }
     }
     orderFilmStoryboardResults(out,pending,gen);
     addGenerationLog({run:meta.run, outputs:images, runMs:meta.runMs || 0});
@@ -20095,25 +20147,22 @@ function completeCanvasImageTask(taskId, result){
         const url = outputUrlValue(raw);
         if(url){
             const grid = {...(pending.grid || classicMultiViewGridForIndex(pending.multiViewIndex, '', gen?.multiViewRunIndices)), groupId:pending.multiViewLayout?.groupId || pending.grid?.groupId || ''};
-            const item = raw && typeof raw === 'object' ? {...raw, url, kind:'image', multiViewIndex:pending.multiViewIndex, grid} : {url, kind:'image', multiViewIndex:pending.multiViewIndex, grid};
+            const item = {...(raw && typeof raw === 'object' ? raw : {}), url, kind:'image', multiViewIndex:pending.multiViewIndex,
+                multiViewSequence:pending.multiViewSequence, multiViewRunId:pending.multiViewRunId, grid};
             appendOutputImages(out, [item], meta.run?.refs?.[0], [meta], pending.multiViewLayout || out.outputLayout);
             if(gen) gen.multiViewOutputs = gen.multiViewOutputs || [null, null, null, null, null];
-            if(gen) gen.multiViewOutputs[pending.multiViewIndex] = item;
+            if(gen && (!pending.multiViewRunId || pending.multiViewRunId === gen.multiViewLatestRunId)) gen.multiViewOutputs[pending.multiViewIndex] = item;
         }
     } else {
         appendOutputImages(out, images, meta.run?.refs?.[0], [meta]);
     }
     if(gen){
         if(pending.multiViewIndex == null) mergeGeneratedOutputs(gen, images, Boolean(pending.appendGenerated));
-        else if(!(out._pending || []).some(item => item.multiViewIndex != null)) {
-            mergeGeneratedOutputs(gen, (gen.multiViewOutputs || []).filter(Boolean), false);
-            gen.multiViewStatus = 'done';
-        } else {
-            gen.multiViewStatus = 'running';
-        }
+        else mergeGeneratedOutputs(gen, images, true);
         gen.runStatus = 'done';
         gen.runError = '';
         gen.running = false;
+        if(pending.multiViewIndex != null) syncClassicMultiViewRunState(gen, out);
     }
     orderFilmStoryboardResults(out,pending,gen);
     addGenerationLog({run:meta.run, outputs:images, runMs:meta.runMs || 0});
@@ -20128,7 +20177,7 @@ function failCanvasImageTask(taskId, message, taskData={}){
     const runMs = nowMs() - Number(pending.startedAt || nowMs());
     const recoverTaskId = taskData?.upstream_task_id || taskData?.task_id || extractUpstreamTaskId(message);
     const gen = nodes.find(n => n.id === run?.node?.id);
-    if(recoverTaskId || pending.storyboardBatchId){
+    if(recoverTaskId || pending.storyboardBatchId || pending.multiViewIndex != null){
         pending.failed = true;
         pending.querying = false;
         pending.error = message || tr('canvas.generationFailed');
@@ -20141,6 +20190,7 @@ function failCanvasImageTask(taskId, message, taskData={}){
             if(pending.multiViewIndex != null){ gen.multiViewStatus = 'error'; gen.multiViewError = pending.error; }
             if(pending?.cascadeTargetId) gen._cascadeFailed = true;
             gen.running = pending.storyboardBatchId ? classicFilmHasActiveRun(gen,out) : false;
+            if(pending.multiViewIndex != null) syncClassicMultiViewRunState(gen, out);
         }
         addGenerationLog({run, outputs:[], runMs, error:pending.error});
         refreshRunNodes(gen, out);
@@ -20421,7 +20471,7 @@ function appendOutputImages(out, images, compareRef, metas=[], layout=null){
     const list = (images || []).filter(Boolean);
     if(!out || !list.length) return;
     if(layout?.type === 'grid-split'){
-        if(out.outputLayout?.groupId !== layout.groupId) out.images = [];
+        if(out.outputLayout?.groupId !== layout.groupId && !list.some(item => item?.multiViewSequence)) out.images = [];
         out.outputLayout = layout;
     } else if(out.outputLayout) {
         delete out.outputLayout;
@@ -20434,6 +20484,8 @@ function appendOutputImages(out, images, compareRef, metas=[], layout=null){
         if(source.name) item.name = source.name;
         if(source.kind || source.mediaKind) item.kind = source.kind || source.mediaKind;
         if(source.multiViewIndex != null) item.multiViewIndex = source.multiViewIndex;
+        if(source.multiViewSequence) item.multiViewSequence = source.multiViewSequence;
+        if(source.multiViewRunId) item.multiViewRunId = source.multiViewRunId;
         if(source.outfitBatchId){item.outfitBatchId=source.outfitBatchId;item.outfitIndex=source.outfitIndex;item.outfitVariant=source.outfitVariant;}
         if(source.storyboardBatchId){ item.storyboardBatchId=source.storyboardBatchId; item.storyboardIndex=Number(source.storyboardIndex)||0; }
         if(source.lookbookTaskId) item.lookbookTaskId = String(source.lookbookTaskId);
@@ -20445,6 +20497,7 @@ function appendOutputImages(out, images, compareRef, metas=[], layout=null){
         if(meta.grid) item.grid = meta.grid;
         return item;
     })].slice(-CANVAS_OUTPUT_MEDIA_LIMIT);
+    if(list.some(item => item?.multiViewSequence)) out.images.sort((a,b) => (Number(a.multiViewSequence) || 0) - (Number(b.multiViewSequence) || 0));
     if(out.imageComparisons){
         const retained = new Set(out.images.map(outputUrlValue).filter(Boolean));
         Object.keys(out.imageComparisons).forEach(url => {
@@ -20537,7 +20590,8 @@ function syncOutputLightboxGroupNumber(){
     const item = currentOutputLightboxItemNodeId
         ? members.find(node => node.id === currentOutputLightboxItemNodeId)
         : members.find(node => node.url === currentOutputLightboxUrl);
-    const number = item && mediaKindForNode(item) === 'image' ? members.indexOf(item) + 1 : 0;
+    const number = item && mediaKindForNode(item) === 'image'
+        ? (item.platformOwnerId === group?.id && item.platformMultiViewSequence) || members.indexOf(item) + 1 : 0;
     outputGroupNumber.hidden = !number;
     outputGroupNumber.textContent = number ? String(number) : '';
     outputGroupNumber.setAttribute('aria-label', number ? `组内编号 ${number}` : '');

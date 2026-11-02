@@ -61,7 +61,7 @@ def test_prompt_ports_only_accept_prompt_sources_and_inactive_connections_are_hi
 
 
 def test_shared_script_and_building_styles_are_loaded_by_both_canvases():
-    script = 'src="/static/js/canvas-building-multi-view.js?v=2026.08.22.building-mode.3&multi-view=20261013.1&feature=group-preview-side-detail.1"'
+    script = 'src="/static/js/canvas-building-multi-view.js?'
     assert script in CANVAS_HTML
     assert script in SMART_HTML
     # 脚本查询参数顺序会随发布改变，检查本次功能缓存标识。

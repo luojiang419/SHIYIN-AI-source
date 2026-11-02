@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = Path(r"D:\Program Files\SHIYIN AI")
-VERSION = "20261102.7"
+VERSION = "20261102.8"
 
 
 def patch_html(text):
@@ -59,9 +59,12 @@ def patch_js(text):
 def main(web_only=False):
     assert (INSTALL / 'SHIYIN AI.exe').is_file(), '安装位置不符'
     web = INSTALL / 'app/web'
-    html = (web / 'asset-manager.html').read_text(encoding='utf-8')
-    js = (web / 'js/asset-manager.js').read_text(encoding='utf-8')
-    patches = {'asset-manager.html': patch_html(html).encode('utf-8'), 'js/asset-manager.js': patch_js(js).encode('utf-8')}
+    patches = {}
+    for relative, patch in [('asset-manager.html', patch_html), ('js/asset-manager.js', patch_js)]:
+        original = (web / relative).read_bytes()
+        text = original.decode('utf-8').replace('\r\n', '\n')
+        updated = patch(text)
+        patches[relative] = original if updated == text else updated.replace('\n', '\r\n' if b'\r\n' in original else '\n').encode('utf-8')
     library = ROOT / 'static/assets/pose-gallery/library'
     manifest_path = library / 'manifest.json'
     if web_only and not manifest_path.is_file():

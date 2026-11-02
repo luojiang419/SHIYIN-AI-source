@@ -98,7 +98,7 @@ const web=process.argv[4]?path.resolve(process.argv[4]):path.join(root,'static')
         mode='success';await page.reload();await page.locator('#assetTabRoleStudio').click();
         await page.waitForFunction(()=>document.querySelector('.pg-output-panel')?.dataset.taskStatus==='succeeded'&&!document.querySelector('.pg-generation-overlay'));
         assert.equal(submitted.length,3);
-        mode='failure';await page.locator('[data-pg=generate]').click();await page.waitForFunction(()=>document.querySelector('.pg-message').textContent.includes('测试上游返回失败'));
+        mode='failure';await page.locator('[data-pg=generate]').click();await page.waitForFunction(()=>document.querySelector('.pg-message')?.textContent.includes('测试上游返回失败'));
         assert.equal(submitted.length,4);assert.equal(await page.locator('[data-pg=generate]').isEnabled(),true);
         mode='success';
         for(const theme of ['light','dark','pure-white']){
@@ -113,8 +113,27 @@ const web=process.argv[4]?path.resolve(process.argv[4]):path.join(root,'static')
         await input.dispatchEvent('compositionend');assert.equal(await page.locator('[data-pg-field=query]').inputValue(),'站姿');
         account='other-account';await page.reload();await page.locator('#assetTabRoleStudio').click();await page.waitForTimeout(500);
         assert.equal(await page.locator('.pg-slot img').count(),0);assert.equal(await page.locator('.pg-result').count(),0);
+        // 首次账号加载失败后，页头刷新必须重试初始化，而不是只刷新API目录。
+        const accountFault=route=>route.fulfill({status:503,json:{detail:'fixture account temporarily unavailable'}});
+        await page.route('**/api/account/me',accountFault);
+        await page.reload();await page.locator('#assetTabRoleStudio').click();
+        await page.waitForFunction(()=>document.querySelector('.pg-message.error')?.textContent.includes('fixture account'));
+        await page.unroute('**/api/account/me',accountFault);
+        await page.locator('[data-pg=refresh]').click();
+        await page.waitForFunction(()=>document.querySelectorAll('[data-pg-library] .pg-card').length===48);
+        assert.equal(await page.locator('[data-pg=sync-gallery]').isEnabled(),true);
+        // 已初始化后刷新也必须重读图库；模型目录故障不应阻止参考图库加载。
+        let catalogVersion=1;
+        await page.route('**/api/pose-gallery/catalog/costume',route=>route.fulfill({json:[{id:'refresh-check',标题:'refresh-check-'+catalogVersion,原图:'img/portrait/f71f980dde3.webp'}]}));
+        await page.route('**/api/runtime/providers',route=>route.fulfill({status:503,json:{detail:'fixture providers temporarily unavailable'}}));
+        await page.locator('[data-pg=refresh]').click();
+        await page.locator('[data-pg-library] [data-role=costume]').click();
+        await page.getByTitle('refresh-check-1',{exact:true}).waitFor();
+        catalogVersion=2;await page.locator('#refreshBtn').click();
+        await page.getByTitle('refresh-check-2',{exact:true}).waitFor();
+        assert.equal(await page.locator('[data-pg-library] .pg-card').count(),1);
         assert.deepEqual(errors,[]);
-        fs.writeFileSync(path.join(output,'report.json'),JSON.stringify({passed:true,checks:['3类真实图库分页','角度分类筛选','人物服装姿势补充参考编号','深度图切换','上传','API模型选择','拼图下载','原标签兼容','刷新恢复','运行任务不重复提交','响应丢失任务找回','失败显示与手动重试','三主题','390px无横向溢出','中文输入法','账号隔离'],postCount:submitted.length,pageErrors:errors},null,2));
-        console.log('PASS: 16 项场景，4 次模拟任务提交，真实 API 调用 0 次');
+        fs.writeFileSync(path.join(output,'report.json'),JSON.stringify({passed:true,checks:['3类真实图库分页','角度分类筛选','人物服装姿势补充参考编号','深度图切换','上传','API模型选择','拼图下载','原标签兼容','刷新恢复','运行任务不重复提交','响应丢失任务找回','失败显示与手动重试','三主题','390px无横向溢出','中文输入法','账号隔离','首次加载失败重试','两种入口刷新图库','模型接口故障隔离'],postCount:submitted.length,pageErrors:errors},null,2));
+        console.log('PASS: 16 项原有场景及初始化重试、图库刷新、API故障隔离，4 次模拟任务提交，真实 API 调用 0 次');
     }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

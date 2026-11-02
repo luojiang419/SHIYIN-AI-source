@@ -1,7 +1,7 @@
 import {buildRecipePrompt, STYLE_PRESETS, stitchRecipeCanvas} from './upstream-recipe';
 import {builtinPoses} from './poses';
 import {openImageViewer} from './viewer';
-import {initializeGallerySync, gallerySyncMarkup, updateGallerySync, gallerySyncAvailable, gallerySyncActive, startGallerySync, localGalleryReference} from './offline-library';
+import {initializeGallerySync, gallerySyncMarkup, updateGallerySync, gallerySyncActive, startGallerySync, localGalleryReference} from './offline-library';
 import '../../static/js/canvas-generation-wait.js';
 
 const LIBRARY='/static/assets/pose-gallery/library/';
@@ -56,6 +56,25 @@ async function reload(){
     if(state.provider&&!providers.some(p=>p.id===state.provider)){state.provider='';state.model='';save();}
     notify(failed?`模型目录已更新，${failed}个素材来源暂不可用，可稍后刷新。`:'已更新当前 API 目录与本机素材。',!!failed);
 }
+async function loadGallery(){
+    const local=await initializeGallerySync({api,root:()=>host,catalogs:data=>{
+        for(const type of ['portrait','costume','pose'])if(data[type])gallery[type]=data[type].map(item=>normalize(item,type,true));
+        for(const type of ['portrait','costume','pose'])if(state.recipe[type]?.collection){
+            const updated=gallery[type].find(item=>item.id===state.recipe[type].id);
+            if(updated){
+                if(type==='pose'&&state.recipe[type].useDepth){
+                    const depth=p=>p.replace('/img/','/img/depth/').replace('/thumbs/','/thumbs/depth/').replace(/\.(png|jpe?g|webp)$/i,'.webp');
+                    state.recipe[type]={...updated,useDepth:true,originalUrl:updated.url,originalThumb:updated.thumb,url:depth(updated.url),thumb:depth(updated.thumb)};
+                }else state.recipe[type]=updated;
+            }
+        }
+    },refreshed:()=>{page=0;save();drawLibrary();}});
+    const results=local?[]:await Promise.allSettled(['portrait','costume','pose'].filter(type=>!gallery[type].length).map(async type=>{
+        const data=await api(LIBRARY+'data/'+type+'-zh.json');gallery[type]=data.map(x=>normalize(x,type));
+    }));
+    if(results.some(r=>r.status==='rejected'))message='部分上游图库未安装，可使用本机素材、上传参考与原创姿势。';
+    drawLibrary();
+}
 async function init(){
     try{
         const account=(await api('/api/account/me')).account;
@@ -66,23 +85,8 @@ async function init(){
             if(s){state={...state,...s,recipe:{...empty(),...s.recipe}};state.uploads=(s.uploads||[]).filter(x=>safeUrl(x.url));state.history=(s.history||[]).filter(x=>safeUrl(x.url)).slice(0,24);}
         }catch(_){}
         poses=builtinPoses();
-        await reload();
-        const local=await initializeGallerySync({api,root:()=>host,catalogs:data=>{
-            for(const type of ['portrait','costume','pose'])gallery[type]=(data[type]||[]).map(item=>normalize(item,type,true));
-            for(const type of ['portrait','costume','pose'])if(state.recipe[type]?.collection){
-                const updated=gallery[type].find(item=>item.id===state.recipe[type].id);
-                if(updated){
-                    if(type==='pose'&&state.recipe[type].useDepth){
-                        const depth=p=>p.replace('/img/','/img/depth/').replace('/thumbs/','/thumbs/depth/').replace(/\.(png|jpe?g|webp)$/i,'.webp');
-                        state.recipe[type]={...updated,useDepth:true,originalUrl:updated.url,originalThumb:updated.thumb,url:depth(updated.url),thumb:depth(updated.thumb)};
-                    }else state.recipe[type]=updated;
-                }
-            }
-        },refreshed:()=>{page=0;save();drawLibrary();}});
-        const results=local?[]:await Promise.allSettled(['portrait','costume','pose'].map(async type=>{
-            const data=await api(LIBRARY+'data/'+type+'-zh.json');gallery[type]=data.map(x=>normalize(x,type));
-        }));
-        if(results.some(r=>r.status==='rejected'))message='部分上游图库未安装，可使用本机素材、上传参考与原创姿势。';
+        await reload().catch(e=>notify(e.message,true));
+        await loadGallery();
         ready=true;
         if(state.task?.status==='submitting'){
             // POST响应丢失时只查持久任务列表，以本地请求标识找回任务；绝不自动重发。
@@ -91,6 +95,10 @@ async function init(){
         draw();
         if(state.task?.id&&['queued','running','jimeng_pending','recovery_pending'].includes(state.task.status))void poll();
     }catch(e){notify(e.message,true);}
+}
+async function refresh(){
+    if(!ready)await init();
+    else{await reload().catch(e=>notify(e.message,true));await loadGallery();}
 }
 function recipe(){
     const ref=(item,type)=>item?{...item,source:item.collection?undefined:'upload',原图:item.url,预览图:item.url,缩略图:item.thumb||item.url,
@@ -119,7 +127,7 @@ function libraryHtml(){
     <label class="pg-field">参考来源<select data-pg-field="source">${[['gallery','上游参考图库'],['media','全部本机素材'],['服装素材','服装素材'],['本地素材','本地素材'],['作品','已有作品'],['uploads','本工作台上传'],['poses','原创姿势示意']].map(([id,label])=>option(id,label,source)).join('')}</select></label>
     <div class="pg-controls"><label class="pg-field">分类<select data-pg-field="category">${option('','全部分类',category)}${categories.map(x=>option(x,x,category)).join('')}</select></label>${role==='pose'?`<label class="pg-field">角度<select data-pg-field="angle">${['','正面','俯视','仰视','侧面','斜侧'].map(x=>option(x,x||'全部角度',angle)).join('')}</select></label>`:''}</div>
     <label class="pg-field" style="margin-top:12px">搜索<input data-pg-field="query" type="search" value="${esc(query)}" placeholder="名称、分类、关键词"></label>
-    <div class="pg-actions">${role!=='extra'?btn('sync-gallery','同步上游图库',!gallerySyncAvailable()||gallerySyncActive()?'disabled':''):''}${btn('upload',uploading?'上传中…':`上传${LABELS[role]}`,uploading?'disabled':'')}${btn('random','随机选取')}</div>
+    <div class="pg-actions">${role!=='extra'?btn('sync-gallery','同步上游图库',gallerySyncActive()?'disabled':''):''}${btn('upload',uploading?'上传中…':`上传${LABELS[role]}`,uploading?'disabled':'')}${btn('random','随机选取')}</div>
     ${role!=='extra'?gallerySyncMarkup():''}
     <p class="pg-muted">${items.length} 张参考 · 点击加入${LABELS[role]}${role==='extra'?'（最多4张）':''}</p>
     <div class="pg-grid">${items.slice(page*48,page*48+48).map(x=>`<button class="pg-card" type="button" data-pg="select" data-id="${esc(x.id)}" aria-pressed="${entries().some(r=>r.id===x.id)}" title="${esc(x.name)}"><img src="${esc(url(x.thumb||x.url))}" loading="lazy" alt="${esc(x.name)}"><span>${esc(x.name)}</span></button>`).join('')}</div>
@@ -290,7 +298,7 @@ async function click(event){
         if(action==='select'){const x=choices().find(x=>x.id===el.dataset.id);if(x)select(x);}
         if(action==='remove'){state.recipe[el.dataset.role]=null;save();draw();}
         if(action==='remove-extra'){state.recipe.extraImages.splice(Number(el.dataset.index),1);save();draw();}
-        if(action==='refresh')await reload();
+        if(action==='refresh')await refresh();
         if(action==='clear'){state.recipe=empty();state.instruction='';save();draw();}
         if(action==='random'){const list=filtered();if(list.length)select(list[Math.floor(Math.random()*list.length)]);}
         if(action==='depth'){
@@ -302,7 +310,7 @@ async function click(event){
         }
         if(action==='previous'||action==='next'){page+=action==='next'?1:-1;drawLibrary();}
         if(action==='upload')host.querySelector('[data-pg-upload]').click();
-        if(action==='sync-gallery')await startGallerySync(role);
+        if(action==='sync-gallery'){if(!ready)await init();if(ready)await startGallerySync(role);}
         if(action==='generate')await generate();
         if(action==='poll')await poll();
         if(action==='recover')await recoverSubmission();
@@ -343,6 +351,7 @@ window.PoseGalleryWorkbench={
         host.addEventListener('keydown',e=>{if(e.target.matches('.pg-result')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click();}});
         elapsedTimer=setInterval(updateElapsed,1000);window.addEventListener('pagehide',()=>clearInterval(elapsedTimer),{once:true});
         document.getElementById('poseGalleryHeaderActions')?.addEventListener('click',click);
+        document.getElementById('refreshBtn')?.addEventListener('click',()=>{if(!host.hidden)void refresh().catch(e=>notify(e.message,true));});
         host.addEventListener('compositionstart',()=>{composing=true;});host.addEventListener('compositionend',e=>{composing=false;change(e);});
         host.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
         host.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();void upload(e.dataTransfer.files);}});

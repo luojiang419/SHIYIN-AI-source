@@ -10,7 +10,7 @@ export function gallerySyncMarkup(){
 export function updateGallerySync(){
     if(!context)return;
     const root=context.root(),panel=root?.querySelector('[data-pg-gallery-sync]');
-    root?.querySelectorAll('[data-pg="sync-gallery"]').forEach(button=>{button.disabled=!supported||active();button.title=supported?'只下载新增、变更或缺失的资源':'更新后重新打开软件可启用同步';});
+    root?.querySelectorAll('[data-pg="sync-gallery"]').forEach(button=>{button.disabled=active();button.title=supported?'只下载新增、变更或缺失的资源':'重新连接图库服务并刷新本地目录';});
     if(!panel)return;
     panel.hidden=!current||current.status==='idle';
     if(panel.hidden)return;
@@ -31,14 +31,19 @@ export function updateGallerySync(){
                 : '无需重复下载已有图片';
 }
 async function catalogs(){
-    const values=await Promise.all(['portrait','costume','pose'].map(async kind=>[kind,await context.api('/api/pose-gallery/catalog/'+kind,{cache:'no-store'})]));
-    context.catalogs(Object.fromEntries(values));
+    const results=await Promise.allSettled(['portrait','costume','pose'].map(async kind=>{
+        const rows=await context.api('/api/pose-gallery/catalog/'+kind,{cache:'no-store'});
+        if(!Array.isArray(rows))throw new Error('图库目录响应无效');
+        return [kind,rows];
+    }));
+    context.catalogs(Object.fromEntries(results.filter(r=>r.status==='fulfilled').map(r=>r.value)));
+    const failed=results.find(r=>r.status==='rejected');
+    if(failed)throw failed.reason;
 }
 async function accept(next){
     current=next;updateGallerySync();
     if(next.id&&!active()&&completed!==next.id){
-        completed=next.id;
-        await catalogs();context.refreshed();updateGallerySync();
+        await catalogs();completed=next.id;context.refreshed();updateGallerySync();
     }
     clearTimeout(timer);
     if(active())timer=setTimeout(poll,700);
@@ -48,21 +53,32 @@ async function poll(){
     catch(_){timer=setTimeout(poll,2500);}
 }
 export async function startGallerySync(kind='all',automatic=false){
+    if(active())return;
+    if(!supported&&context)await initializeGallerySync(context,{automatic:false});
     if(!supported||active())return;
     try{await accept(await context.api('/api/pose-gallery/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,automatic})}));}
     catch(error){current={status:'failed',progress:0,message:'同步未完成，本地图库仍可使用',error:error.message,automatic};updateGallerySync();}
 }
-export async function initializeGallerySync(options){
+export async function initializeGallerySync(options,{automatic=true}={}){
     context=options;
+    clearTimeout(timer);
+    let status=null,loaded=false;
     try{
-        const status=await options.api('/api/pose-gallery/sync',{cache:'no-store'});
+        status=await options.api('/api/pose-gallery/sync',{cache:'no-store'});
         if(!['idle','checking','downloading','publishing','succeeded','failed'].includes(status.status))throw new Error('unsupported');
-        supported=true;await catalogs();
-        if(status.id&&!['checking','downloading','publishing'].includes(status.status))completed=status.id;
-        await accept(status);
-        if(!active())void startGallerySync('all',true);
-        return true;
-    }catch(_){supported=false;updateGallerySync();return false;}
+        supported=true;current=status;
+    }catch(error){supported=false;current={status:'failed',message:'图库连接暂不可用，可点击同步重试',error:error.message};}
+    // 进度接口与三类目录独立加载；单个接口失败不丢弃其他本地参考。
+    try{await catalogs();loaded=true;}
+    catch(error){if(!active())current={status:'failed',message:'部分图库未加载，可点击同步重试',error:error.message};}
+    if(!automatic)options.refreshed();
+    updateGallerySync();
+    if(status&&supported){
+        if(status.id&&!active())completed=status.id;
+        if(active())timer=setTimeout(poll,700);
+        else if(automatic)void startGallerySync('all',true);
+    }
+    return loaded;
 }
 export async function localGalleryReference(reference){
     if(!reference.url.startsWith('/api/pose-gallery/files/'))return reference;

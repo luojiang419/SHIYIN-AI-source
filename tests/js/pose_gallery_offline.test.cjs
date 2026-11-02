@@ -5,6 +5,41 @@ const path=require('node:path');
 const source=fs.readFileSync(path.resolve(__dirname,'../../src/pose-gallery/offline-library.js'),'utf8');
 const load=async suffix=>{global.window={addEventListener(){}};return import('data:text/javascript;base64,'+Buffer.from(source+'\n//'+suffix).toString('base64'));};
 
+test('status outage still loads local catalogs and manual sync reconnects without reloading the page',async()=>{
+    const library=await load('reconnect');
+    let online=false,postCount=0,rows={},refreshes=0;
+    const button={};
+    const options={root:()=>({querySelector:()=>null,querySelectorAll:()=>[button]}),
+        api:async(url,options)=>{
+            if(url.includes('/catalog/'))return [{id:url.split('/').pop()}];
+            if(!online)throw new Error('temporary outage');
+            if(options.method==='POST')postCount++;
+            return {status:'succeeded',id:'existing-sync'};
+        },catalogs:value=>{rows={...rows,...value};},refreshed:()=>refreshes++};
+    assert.equal(await library.initializeGallerySync(options,{automatic:false}),true);
+    assert.equal(library.gallerySyncAvailable(),false);
+    assert.deepEqual(Object.keys(rows).sort(),['costume','portrait','pose']);
+    assert.equal(button.disabled,false);assert.match(button.title,/重新连接/);
+    online=true;await library.startGallerySync('costume');
+    assert.equal(library.gallerySyncAvailable(),true);assert.equal(postCount,1);assert(refreshes>=2);
+});
+
+test('one broken catalog preserves the other roles and leaves sync available for retry',async()=>{
+    const library=await load('partial-catalog');
+    let rows;
+    const button={};
+    const loaded=await library.initializeGallerySync({
+        root:()=>({querySelector:()=>null,querySelectorAll:()=>[button]}),
+        api:async url=>{
+            if(url.endsWith('/costume'))throw new Error('costume unavailable');
+            if(url.includes('/catalog/'))return [{id:'available'}];
+            return {status:'idle'};
+        },catalogs:value=>{rows=value;},refreshed(){}
+    },{automatic:false});
+    assert.equal(loaded,false);assert.deepEqual(Object.keys(rows).sort(),['portrait','pose']);
+    assert.equal(library.gallerySyncAvailable(),true);assert.equal(button.disabled,false);
+});
+
 test('local API references become standard data URLs without altering roles or ordinary assets',async()=>{
     const library=await load('encoding');
     const originalFetch=global.fetch,originalReader=global.FileReader;

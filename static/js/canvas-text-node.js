@@ -6,6 +6,7 @@
     const pendingEdits = new Set();
     const activeResizes = new Set();
     const editSessions = new WeakMap();
+    const contexts = new WeakMap();
     let panel = null, context = null, selectedId = '', styleSession = null;
     const number = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.max(min,Math.min(max,Number(value))) : fallback;
     const color = value => /^#[\da-f]{6}$/i.test(String(value || '')) ? value : '';
@@ -24,6 +25,7 @@
         node.textStyle = style;
         node.text = String(node.text ?? '').slice(0,20000);
         node.w = number(node.w,80,4000,360);
+        node.textWrapWidth = number(node.textWrapWidth,80,4000,node.w);
         return node;
     }
     function create(id,point){ return normalize({id,type:'text',x:point.x,y:point.y,w:360,text:'双击编辑文字'}); }
@@ -43,19 +45,24 @@
     }
     function measure(node,el,ctx){
         if(!el.isConnected) return;
-        node.h = Math.ceil(el.offsetHeight);
-        ctx.geometry(node.id);
+        const w = Math.ceil(el.offsetWidth), h = Math.ceil(el.offsetHeight);
+        if(node.w === w && node.h === h) return;
+        node.w = w; node.h = h;
+        ctx?.geometry(node.id);
     }
     function sync(node,el){
         normalize(node);
         const s=node.textStyle, text=el.querySelector('.canvas-text-content');
-        el.style.width=node.w+'px';
+        el.style.width='max-content';
+        el.style.maxWidth=Math.max(node.textWrapWidth,s.padding*2+s.size)+'px';
+        el.style.height='auto';
         el.style.padding=s.padding+'px';
         el.style.borderRadius=s.radius+'px';
         el.style.setProperty('--canvas-text-background',s.background?s.backgroundColor:'transparent');
         Object.assign(text.style,{fontFamily:s.font==='sans-serif'?'Inter,"Microsoft YaHei",sans-serif':s.font,fontSize:s.size+'px',fontWeight:s.weight,lineHeight:s.lineHeight,letterSpacing:s.letterSpacing+'px',textAlign:s.align,color:s.color || 'var(--text)',opacity:s.opacity/100,textShadow:s.shadow?`${s.shadowX}px ${s.shadowY}px ${s.shadowBlur}px ${s.shadowColor}99`:'none'});
         if(!text.isContentEditable && text.textContent!==node.text) text.textContent=node.text;
         el.querySelector('.canvas-text-label').textContent=`文字 · ${Math.round(s.size)} px`;
+        measure(node,el,contexts.get(el));
     }
     function edit(node,el,ctx,selectAll=false){
         const text=el?.querySelector('.canvas-text-content');
@@ -76,6 +83,8 @@
         normalize(node);
         const el=document.createElement('div');
         el.className='node text-node';el.dataset.id=node.id;
+        el.setAttribute('data-text-focus-ignore','');
+        contexts.set(el,ctx);
         el.style.left=node.x+'px';el.style.top=node.y+'px';
         el.innerHTML='<span class="canvas-text-label"></span><button type="button" class="canvas-text-edit" data-text-edit>编辑文字</button><div class="canvas-text-content" role="textbox" aria-label="画布文字，双击编辑" aria-multiline="true" spellcheck="false" data-placeholder="输入文字"></div><button type="button" class="canvas-text-handle text-width-handle" aria-label="拖动调整换行宽度" title="调整换行宽度"></button><button type="button" class="canvas-text-handle text-scale-handle" aria-label="拖动等比缩放文字" title="等比缩放文字"></button>';
         const text=el.querySelector('.canvas-text-content'), button=el.querySelector('[data-text-edit]');
@@ -103,13 +112,13 @@
             handle.addEventListener('pointerdown',event=>{
                 if(event.button!==0)return;
                 event.preventDefault();event.stopPropagation();text.blur();ctx.select(node.id);
-                const session=begin(node,ctx), x=event.clientX, y=event.clientY, width=node.w, font=node.textStyle.size, height=el.offsetHeight;
+                const session=begin(node,ctx), x=event.clientX, y=event.clientY, width=node.w, wrapWidth=node.textWrapWidth, font=node.textStyle.size, height=el.offsetHeight;
                 const scale=ctx.scale(), corner=handle.classList.contains('text-scale-handle');
                 activeResizes.add(node.id);handle.setPointerCapture(event.pointerId);
                 const move=e=>{
                     const dx=(e.clientX-x)/scale,dy=(e.clientY-y)/scale;
-                    if(corner){const ratio=Math.max(.1,1+(dx*width+dy*height)/(width*width+height*height));node.textStyle.size=number(font*ratio,12,240,font);node.w=number(width*(node.textStyle.size/font),80,4000,width);}
-                    else node.w=number(width+dx,80,4000,width);
+                    if(corner){const ratio=Math.max(.1,1+(dx*width+dy*height)/(width*width+height*height));node.textStyle.size=number(font*ratio,12,240,font);node.textWrapWidth=number(wrapWidth*(node.textStyle.size/font),80,4000,wrapWidth);}
+                    else node.textWrapWidth=number(width+dx,80,4000,width);
                     sync(node,el);measure(node,el,ctx);syncPanelValues(node);ctx.save();
                 };
                 const end=()=>{activeResizes.delete(node.id);handle.removeEventListener('pointermove',move);handle.removeEventListener('pointerup',end);handle.removeEventListener('pointercancel',end);measure(node,el,ctx);finish(session,ctx);};

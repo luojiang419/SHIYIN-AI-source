@@ -1,7 +1,7 @@
 (function(){
     'use strict';
 
-    const TYPES = ['film-storyboard','film-video'];
+    const TYPES = ['film-storyboard','film-video','film-character-sheet'];
     const LINE_ART_TYPE = 'film-line-art';
     const ROLE_ORDER = {
         'film-storyboard': ['actor','outfit','prop','scene','sketch','depth','reference'],
@@ -9,11 +9,13 @@
         'film-line-art': ['source'],
     };
     const TITLES = {
+        'film-character-sheet':'角色设定设计器',
         'film-storyboard':'分镜合成',
         'film-video':'生成视频',
         'film-line-art':'生成线稿分镜',
     };
     const SIZES = {
+        'film-character-sheet': {w:440,h:0},
         'film-storyboard': {w:520,h:0},
         'film-video': {w:520,h:0},
         'film-line-art': {w:520,h:0},
@@ -81,6 +83,7 @@
     }
     function normalize(node){
         if(!node || !isType(node.type)) return node;
+        if(node.type === 'film-character-sheet') return window.CanvasCharacterSheet.normalize(node);
         node.actorCount = clamp(node.actorCount || 1, 1, 8);
         node.prompt = String(node.prompt || '');
         node.running = Boolean(node.running);
@@ -149,6 +152,7 @@
     }
     function inputPorts(nodeOrType){
         const node = typeof nodeOrType === 'string' ? {type:nodeOrType,actorCount:1} : normalize(nodeOrType || {});
+        if(node.type === 'film-character-sheet') return window.CanvasCharacterSheet.inputPorts();
         const count = effectiveActorCount(node);
         if(node.type === 'film-storyboard'){
             return [
@@ -441,6 +445,7 @@
     }
     function bodyHtml(node, options={}){
         normalize(node);
+        if(node.type === 'film-character-sheet') return window.CanvasCharacterSheet.bodyHtml(node);
         const isLineArt = node.type === LINE_ART_TYPE;
         const action = isLineArt ? '生成线稿分镜' : node.type === 'film-storyboard' ? '生成分镜图' : '生成视频';
         const parseText = node.type === 'film-storyboard' ? '解析画面' : '解析动作';
@@ -665,6 +670,11 @@
         throw new Error(`${label}等待超时（超过 30 分钟）`);
     }
     function bind(root,node,options={}){
+        if(node.type === 'film-character-sheet') return window.CanvasCharacterSheet.bind(root,node,{
+            assets:options.assets,providerOptions:options.imageProviderOptions,modelOptions:options.imageModelOptions,
+            defaultModel:options.defaultImageModel,upload:options.uploadReference,resolveUrl:options.resolveUrl,
+            run:options.run,onChange:options.onChange,
+        });
         if(node.apiProvider === 'linkfox') window.CanvasLinkfoxVideo.bindUnified(root,node,()=>notify(options,node,true));
         normalize(node);
         const sceneDetails=root.querySelector('.film-scene-matches');

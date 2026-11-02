@@ -1109,12 +1109,14 @@ const CANVAS_WORK_MODE_KEY = 'canvas_work_mode_v1';
 const QUICK_TOOLBAR_MAX_ITEMS = 18;
 const MEDIA_TOOLBAR_MAX_ITEMS = 8;
 const CANVAS_VIDEO_ONLY_NODE_TYPES = new Set([
+    'film-character-sheet',
     'video','linkfox-video','film-storyboard','film-line-art','film-video','storyboardMerge',
     'topazVideo','director3d','dwpose','depthVideo','blenderDirector','film-bridge-import','h3-video','ecom-video'
 ]);
 const CLASSIC_QUICK_TOOLBAR_DEFS = [
     {id:'relight',label:'重新打光',icon:'sun',action:()=>createNodeByType('relight')},
     {id:'film-prepare-assets', label:'准备资产', icon:'boxes', action:() => createNodeByType('film-prepare-assets')},
+    {id:'film-character-sheet', label:'角色设定设计器', icon:'contact-round', action:() => createNodeByType('film-character-sheet')},
     {id:'film-confirm-shots', label:'确认镜头', icon:'list-checks', action:() => createNodeByType('film-confirm-shots')},
     {id:'image', label:'上传', icon:'upload', action:() => addImageNode()},
     {id:'prompt', label:'提示词', icon:'text-cursor-input', action:() => addPromptNode()},
@@ -4727,7 +4729,7 @@ function addFilmNode(type, point){
         model:imageDefaults.model,
     });
     if(!node) return null;
-    node.id = uid(type === 'film-video' ? 'film-video' : type === 'film-line-art' ? 'film-line-art' : 'film-storyboard');
+    node.id = uid(type);
     if(type === 'film-video' && node.apiProvider === 'kling-cli') ensureKlingCapabilities();
     return addNode(applyPersonalGenerationDefaults(node, type === 'film-video' ? 'video' : 'image'));
 }
@@ -4896,6 +4898,7 @@ function classicFilmInputAllowsMultiple(nodeId, inputRole){
     if(CanvasBatchOutfit.isNode(nodes.find(n=>n.id===nodeId)))return ['',...CanvasBatchOutfit.inputRoles(nodes.find(n=>n.id===nodeId))].includes(inputRole);
     if(inputRole === 'workflow') return nodes.find(item => item.id === nodeId)?.type === 'film-prepare-assets';
     const target=nodes.find(item => item.id === nodeId);
+    if(target?.type === 'film-character-sheet') return false;
     if(target?.type === 'linkfox-video') return inputRole === 'reference-image';
     if(['video','ecom-video'].includes(target?.type)) return ['reference-video','reference-audio'].includes(inputRole);
     return Boolean(target && (target.type === 'film-storyboard' || target.type === 'film-video' || target.type === 'film-line-art') && inputRole);
@@ -5770,6 +5773,7 @@ function linkCreateOptions(state){
                 {type:'generator', label:tr('canvas.apiGenerate'), icon:'wand-sparkles'},
                 {type:'resultCompare', label:'结果对比', icon:'columns-2'},
                 {type:'video', label:tr('canvas.videoGenerateNode'), icon:'clapperboard'},
+            {type:'film-character-sheet', label:'角色设定设计器', icon:'contact-round', inputRole:'character'},
             {type:'film-storyboard', label:'分镜合成', icon:'panels-top-left'},
             {type:'storyboardMerge', label:'拼图', icon:'columns-3'},
             {type:'film-line-art', label:'生成线稿分镜', icon:'pencil-ruler'},
@@ -5826,6 +5830,7 @@ function imageLinkAdvertisingGroups(state){
     if(state.originKind !== 'out' || !['image','generator'].includes(origin?.type) || (origin.type === 'image' && origin.url && mediaKindForNode(origin) !== 'image')) return [];
     return linkAdvertisingAllowsFilm() ? [{label:'影视制作', icon:'clapperboard', items:[
         {type:'film-workflow', label:'创建影视工作流', icon:'workflow'},
+        {type:'film-character-sheet', label:'角色设定设计器', icon:'contact-round', inputRole:'character'},
         {type:'panorama', label:'720°取景器', icon:'scan-line'},
         {type:'multiView', label:'创建三视图', icon:'panels-top-left', inputRole:'model-front'},
         {type:'dwpose', label:'动作提取', icon:'person-standing'},
@@ -5844,7 +5849,7 @@ function linkCreateButtonHtml(option){
 }
 function linkFilmStageMenuHtml(items){
     const phases = [
-        {title:'01 资产筹备', description:'建立可复用的角色与造型参考。', types:['multiView']},
+        {title:'01 资产筹备', description:'建立可复用的角色与造型参考。', types:['film-character-sheet','multiView']},
         {title:'02 镜头预演', description:'规划机位、动作与画面结构参考。', types:['panorama','dwpose','autoCutout','relight','depthMap','poseReplicate']},
         {title:'03 分镜定稿', description:'从草图到正式分镜并整理画面。', types:['film-line-art','film-storyboard','storyboardMerge']},
         {title:'04 镜头生成', description:'使用已确认的分镜生成动态镜头。', types:['film-video','linkfox-video']},
@@ -6490,7 +6495,7 @@ function createLinkedNode(type, targetInputRole=''){
         if(!workflow) positionCanvasNodeRelative(created, origin, state.originKind === 'out' ? 'downstream' : 'upstream');
         const fromId = state.originKind === 'out' ? origin.id : created.id;
         const toId = state.originKind === 'out' ? created.id : origin.id;
-        const defaultImageRoles = {'lookbook':'lookbook-person', 'film-storyboard':'actor-0', 'film-line-art':'source', 'film-video':'storyboard'};
+        const defaultImageRoles = {'lookbook':'lookbook-person', 'film-storyboard':'actor-0', 'film-line-art':'source', 'film-video':'storyboard', 'film-character-sheet':'character'};
         const inputRole = state.originKind === 'in' ? state.inputRole || '' : (targetInputRole || (CanvasBatchOutfit.isNode(created)?'batch-targets':'') || (created.type === 'resultCompare' ? 'compare-target' : '') || (origin.type === 'image' ? defaultImageRoles[created.type] || '' : ''));
         if(canConnect(fromId, toId, inputRole) && !connections.some(c => c.from === fromId && c.to === toId && (c.inputRole || '') === inputRole)){
             if(inputRole && !classicMultiViewRoleAllowsMultiple(toId, inputRole) && !classicFilmInputAllowsMultiple(toId, inputRole)) {
@@ -9905,6 +9910,7 @@ document.addEventListener('keyup', event => { runRefreshHeldKeys.delete(event.co
 ['focusout','compositionend','click'].forEach(type => document.addEventListener(type, schedulePendingRunRefresh, true));
 window.addEventListener('blur', () => { runRefreshPointerHeld = false; runRefreshHeldKeys.clear(); schedulePendingRunRefresh(); });
 function refreshRunNodes(node, out=null){
+    window.CanvasCharacterSheet?.sync(node);
     if(pendingRunRefreshCanvasId !== String(canvas?.id || '')) pendingRunRefreshIds.clear();
     pendingRunRefreshCanvasId = String(canvas?.id || '');
     [node?.id, out?.id].filter(Boolean).forEach(id => pendingRunRefreshIds.add(id));
@@ -11854,6 +11860,49 @@ function filmNodeImageModelOptions(node){
     const selected=node.model && models.includes(node.model) ? node.model : (models[0] || node.model || '');
     return [...new Set([selected,...models].filter(Boolean))].map(model => `<option value="${escapeHtml(model)}" ${model===selected?'selected':''}>${escapeHtml(model)}</option>`).join('');
 }
+async function uploadCharacterSheetReference(blob,name){
+    const form=new FormData();form.append('files',blob,name);
+    const response=await fetch('/api/ai/upload',{method:'POST',body:form});
+    if(!response.ok) throw new Error(await responseErrorMessage(response,'参考图片上传失败'));
+    const data=await response.json(),ref=data.files?.[0];
+    if(!ref?.url) throw new Error('参考图片上传失败');
+    return ref;
+}
+async function runCharacterSheetNode(node,opts={}){
+    if(node.running) return;
+    let out=null,pendingId='';
+    node.running=true;node.runStatus='running';node.runError='';refreshRunNodes(node);scheduleSave();
+    try{
+        const providerId=resolveImageProviderId(node.apiProvider||defaultImageGenerationSelection().providerId);
+        const model=node.model;
+        if(!providerImageModels(providerId).includes(model)) throw new Error('请在设计页选择已配置的图片 API 和模型');
+        const {compiled,refs}=await window.CanvasCharacterSheet.prepare(node,{assets:classicFilmAssets,upload:uploadCharacterSheetReference});
+        const payload={prompt:compiled.prompt,provider_id:providerId,model,size:compiled.size,quality:'high',n:1,
+            reference_images:refs,auto_optimize_prompt:false,
+            prompt_context:{node_type:'film-character-sheet',character_sheet:{adapter:compiled.adapterVersion,settings:compiled.settings,
+                layout:compiled.layout,reference_plan:compiled.referencePlan}}};
+        const run=runSnapshot(node,compiled.prompt,refs);run.node.characterSheet=compiled.settings;run.node.model=model;run.node.apiProvider=providerId;run.taskLabel='角色设定设计器';
+        out=outputForNode(node,560,true);pendingId=uid('p');
+        const pending=makePendingForRun(pendingId,run,node,{refs,requestSize:compiled.size},{canvasTaskType:'online-image',
+            providerId,model,appendGenerated:true});
+        out._pending=[...(out._pending||[]),pending];refreshRunNodes(node,out);scheduleSave();
+        const accepted=await createCanvasImageTask(payload,{cascadeTargetId:cascadeTargetIdFromOptions(opts)});
+        const live=pendingById(out,pendingId);
+        if(live){live.canvasTaskId=accepted.task_id;live.canvasTaskStatus=accepted.status||'queued';}
+        node.characterSheetTaskId=accepted.task_id;
+        scheduleSave();
+        await pollCanvasImageTask(accepted.task_id,{cascadeTargetId:cascadeTargetIdFromOptions(opts)});
+    }catch(error){
+        node.runError=error.message||String(error);node.runStatus='failed';
+        const pending=pendingById(out,pendingId);
+        if(pending){pending.failed=true;pending.error=node.runError;pending.canvasTaskStatus='failed';}
+        if(opts.cascade) throw error;
+        if(!opts.fromEditor) showErrorModal(node.runError,'角色设定生成失败');
+    }finally{
+        node.running=out?classicFilmHasActiveRun(node,out):false;
+        refreshRunNodes(node,out);scheduleSave();
+    }
+}
 function bindClassicFilmNode(el,node){
     const api=window.CanvasFilmNodes;
     if(!api) return;
@@ -11864,6 +11913,8 @@ function bindClassicFilmNode(el,node){
     }
     api.bind(el,node,{
         assets:classicFilmAssets,
+        uploadReference:uploadCharacterSheetReference,
+        resolveUrl:canvasDisplayMediaUrl,
         connected:(target, role) => connections.some(connection => connection.to === target.id && connection.inputRole === role),
         providerOptions:filmNodeProviderOptions,
         modelOptions:filmNodeModelOptions,
@@ -11887,7 +11938,7 @@ function bindClassicFilmNode(el,node){
             return ['prompt','promptGroup','loop','llm'].includes(source?.type) && String(source?.text || source?.outputText || '').trim();
         })()),
         polishPrompt:(changed,prompt,assets,onProgress) => polishCanvasVideoPrompt(changed,prompt,canvasFilmPromptReferences(assets),onProgress),
-        run:changed => runFilmNode(changed.id),
+        run:changed => runFilmNode(changed.id,{fromEditor:changed.type==='film-character-sheet'}),
         toast:message => setStatus(String(message || '').slice(0,180)),
         onChange:(_changed,meta={}) => {
             if(node.apiProvider !== preferenceProvider){
@@ -12157,6 +12208,7 @@ function classicFilmSourceRefs(source, visited=new Set()){
 async function runFilmNode(nodeId, opts={}){
     const node=nodes.find(item => item.id === nodeId && window.CanvasFilmNodes?.isType?.(item.type));
     if(!node) return;
+    if(node.type === 'film-character-sheet') return runCharacterSheetNode(node,opts);
     if(window.CanvasFilmWorkflow?.isList(node)) return window.CanvasFilmWorkflow.request(node,'generate');
     if(node.type === 'film-line-art') return runFilmLineArtNode(node,opts);
     if(node.type === 'film-storyboard') return runFilmStoryboardNode(node,opts);
@@ -17251,9 +17303,9 @@ function updateComfyField(node, input, event){
     scheduleSave();
 }
 
-const CANVAS_GENERATOR_TYPES = ['generator','batchGenerator','video','topazVideo','rh','ecom-compose','ecom-video','lookbook','film-storyboard','film-video','film-line-art'];
-const CANVAS_IMAGE_OUTPUT_TYPES = [...['generator','rh','blenderDirector','director3d'],'batchGenerator','ecom-compose','lookbook','film-storyboard','film-line-art','multiView'];
-const CANVAS_MEDIA_OUTPUT_TYPES = [...['generator','video','rh','blenderDirector','director3d'],'batchGenerator','topazVideo','ecom-compose','ecom-video','lookbook','film-storyboard','film-line-art','film-video','multiView'];
+const CANVAS_GENERATOR_TYPES = ['generator','batchGenerator','video','topazVideo','rh','ecom-compose','ecom-video','lookbook','film-storyboard','film-video','film-line-art','film-character-sheet'];
+const CANVAS_IMAGE_OUTPUT_TYPES = [...['generator','rh','blenderDirector','director3d'],'batchGenerator','ecom-compose','lookbook','film-storyboard','film-line-art','multiView','film-character-sheet'];
+const CANVAS_MEDIA_OUTPUT_TYPES = [...['generator','video','rh','blenderDirector','director3d'],'batchGenerator','topazVideo','ecom-compose','ecom-video','lookbook','film-storyboard','film-line-art','film-video','multiView','film-character-sheet'];
 CANVAS_GENERATOR_TYPES.push('linkfox-video');
 CANVAS_MEDIA_OUTPUT_TYPES.push('linkfox-video');
 function hasExplicitOutputConnection(nodeId){
@@ -19032,7 +19084,7 @@ function runCascadeNodeByType(node, opts={}){
     if(node.type === 'ecom-video') return runVideoNode(node.id, runOpts);
     if(node.type === 'ecom-compose') return runEcommerceComposeNode(node.id, runOpts);
     if(node.type === 'lookbook') return runLookbookNode(node.id, runOpts);
-    if(node.type === 'film-storyboard' || node.type === 'film-video' || node.type === 'film-line-art') return runFilmNode(node.id, runOpts);
+    if(node.type === 'film-storyboard' || node.type === 'film-video' || node.type === 'film-line-art' || node.type === 'film-character-sheet') return runFilmNode(node.id, runOpts);
     if(node.type === 'rh') return runRhNode(node.id, runOpts);
     return Promise.resolve();
 }
@@ -24362,6 +24414,8 @@ function canConnect(fromId, toId, inputRole=''){
     const from = nodes.find(n => n.id === fromId);
     const to = nodes.find(n => n.id === toId);
     if(!from || !to) return false;
+    if(to.type === 'film-character-sheet') return window.CanvasCharacterSheet.inputPorts().some(port=>port.role===inputRole)
+        && ['image','group','output',...CANVAS_IMAGE_OUTPUT_TYPES].includes(from.type) && !wouldCreateGeneratorCycle(fromId,toId);
     if(CanvasBatchOutfit.isNode(to)){
         const imageSource=['image','group','output','autoCutout','relight','depthMap','dwpose','angle','panorama',...CANVAS_IMAGE_OUTPUT_TYPES].includes(from.type)
             ||mediaRefsFromNode(from).some(ref=>ref?.url&&mediaKindForRef(ref)==='image');
@@ -24419,7 +24473,7 @@ function canConnect(fromId, toId, inputRole=''){
         }
         if(to.type === 'film-video' && inputRole === 'reference-video') return mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === 'video') && !wouldCreateGeneratorCycle(fromId,toId);
         if(to.type === 'film-video' && inputRole === 'reference-audio') return mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === 'audio') && !wouldCreateGeneratorCycle(fromId,toId);
-        return ['image','group','output','panorama','dwpose','autoCutout','relight','depthMap','director3d','poseReplicate','angle','generator','rh','multiView','film-storyboard','film-line-art','batchGenerator','ecom-model','ecom-product','ecom-scene','ecom-compose'].includes(from.type)
+        return ['image','group','output','panorama','dwpose','autoCutout','relight','depthMap','director3d','poseReplicate','angle','generator','rh','multiView','film-storyboard','film-line-art','film-character-sheet','batchGenerator','ecom-model','ecom-product','ecom-scene','ecom-compose'].includes(from.type)
             && !wouldCreateGeneratorCycle(fromId,toId);
     }
     if(to.type === 'storyboardMerge'){

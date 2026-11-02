@@ -14,7 +14,7 @@ MAIN = (ROOT / "main.py").read_text(encoding="utf-8")
 
 
 def test_film_domain_module_defines_both_nodes_and_dynamic_role_ports():
-    assert "['film-storyboard','film-video']" in FILM
+    assert "['film-storyboard','film-video','film-character-sheet']" in FILM
     assert "actorCount = clamp(node.actorCount || 1, 1, 8)" in FILM
     assert "role:`actor-${i}`" in FILM
     assert "role:`outfit-${i}`" in FILM
@@ -223,7 +223,7 @@ def test_both_canvas_runtimes_bind_film_nodes_and_parse_visuals():
     assert "if(window.CanvasFilmNodes?.isType?.(node.type)) bindClassicFilmNode(el,node);" in CLASSIC
     assert "node.specialType === 'film-storyboard' || node.specialType === 'film-video'" in SMART
     assert "runSmartFilmNode(changed)" in SMART
-    assert "runFilmNode(changed.id)" in CLASSIC
+    assert "runFilmNode(changed.id," in CLASSIC
 
 
 def test_film_input_slots_match_three_view_layout_and_keep_labels_inside_content():

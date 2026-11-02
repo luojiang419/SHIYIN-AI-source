@@ -126,6 +126,7 @@
                     </div>
                 </section>
             </div><input id="cdUpload" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><input id="cdImport" type="file" accept="application/json,.json" hidden>`;
+        global.CreativeWorkspace.adopt(state.root);
         document.getElementById('ecommercePage').appendChild(state.root);
         q('[data-cd-action=generate]').classList.add('primary');q('[data-cd-action=stop]').hidden=true;
         state.root.addEventListener('click',handleClick);

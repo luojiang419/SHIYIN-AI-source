@@ -16,3 +16,11 @@ python tools/character-sheet-lab/server.py
 上游 v1.3 编译模块直接从拉取的源代码加载，保留原始项目及 LICENSE、NOTICE；演示新增独立适配层，未复制或使用其许可范围外的角色贴图、SVG artwork、截图和模型。上游 commit `abdd8c5`。本轮静态设定表验证使用安装版 `gemini-3-pro-image-preview`，与上游原生 H3 Ref2VA 的视觉效果和运行性能应分别评价。
 
 详细分析、方案与验收见[任务 298](../../开发任务/298-角色设定设计器源码分析与集成演示.md)。
+
+## 正式画布交互验证
+
+正式节点的 UI 位于 `static/js/canvas-character-sheet.js`，确定性静态图片适配位于 `static/js/character-sheet-core.js`，样式直接使用软件主题变量。节点仅保留结果与“设计角色”入口，详细操作在全屏页中进行；生成复用标准图片异步任务，输出进入正常输出组。
+
+`canvas_server.py` 为隔离验证工具，加载正式 `static/canvas.html`，不访问用户画布。需要 `--artifacts` 指定验证产出目录，`--sample-file` 指定测试参考图。默认禁止生成，明确加 `--live` 后才调用安装版配置 API，默认限制 2 次真实生成；`--web-root` 可切换到安装版 `app/web` 验证实际资源。该工具不作为产品运行依赖。
+
+`sync_installed.py --report <本地报告路径>` 只准备同步计划；加 `--apply` 后备份并更新本机 Web 文件。脚本以改造前 `e921f725` 为三方合并基线（可用 `--base-ref` 明确调整），保留安装版其他修改和运行时 HTML 参数，不构建安装器或发布热更新。

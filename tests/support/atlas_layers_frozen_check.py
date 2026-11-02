@@ -48,6 +48,12 @@ def main():
                 picture=Image.open(io.BytesIO(base64.b64decode(images[0]))).convert('RGB');draw=ImageDraw.Draw(picture)
                 for policy in policies:
                     x,y,w,h=policy['bbox_in_input_canvas'];draw.rectangle((x,y,x+w-1,y+h-1),fill='#527c6d')
+                if 'Numbered boxes are localization anchors' in prompt:
+                    left=min(p['bbox_in_input_canvas'][0] for p in policies)
+                    top=min(p['bbox_in_input_canvas'][1] for p in policies)
+                    right=max(p['bbox_in_input_canvas'][0]+p['bbox_in_input_canvas'][2]-1 for p in policies)
+                    bottom=max(p['bbox_in_input_canvas'][1]+p['bbox_in_input_canvas'][3]-1 for p in policies)
+                    draw.rectangle((left,top,right,bottom),fill='#527c6d')
                 data=io.BytesIO();picture.save(data,format='PNG')
                 raw=json.dumps({'candidates':[{'content':{'parts':[{'inlineData':{'mimeType':'image/png','data':base64.b64encode(data.getvalue()).decode()}}]}}]}).encode();status=200
             with lock:record['finished']=time.monotonic()
@@ -184,6 +190,25 @@ def main():
             report.update(overlap_single_apply=True,annotation_delete_undo_redo=True,delete_preserves_other_layer=True,
                           mask_hole_reveals_lower_layer=True,opacity_composite_pixel=[127,0,128],delete_undo_restores_export=True)
             report.update(http_503_status_preserved=True,uncertain_retry_requires_acknowledgement=True,no_request_before_acknowledgement=True)
+            mode['phase']='coherent'
+            coherent_doc=client.post('/api/atlas/documents',files={'image':('coherent.png',image.getvalue(),'image/png')}).raise_for_status().json()
+            coherent_doc.update(reviewed=True,slots=[{'slot_id':sid,'name':sid,'bbox':box,'z_index':i}
+                for i,(sid,box) in enumerate([('SLOT_01',[20,5,14,25]),('SLOT_02',[20,45,14,20])])])
+            coherent_doc=client.put('/api/atlas/documents/'+coherent_doc['document_id'],json=coherent_doc).raise_for_status().json()
+            coherent_base='/api/atlas/documents/'+coherent_doc['document_id']+'/local'
+            for sid in ['SLOT_01','SLOT_02']:
+                client.put(coherent_base+'/drafts/'+sid,json={'prompt':'编辑连贯外套','target':'auto','expected_revision':0}).raise_for_status()
+            coherent_job=client.post('/api/atlas/jobs/prepare',json={'document_id':coherent_doc['document_id'],'version':coherent_doc['version'],
+                'mode':'precise','bindings':{'SLOT_01':[],'SLOT_02':[]},'provider_id':'shiying','model':'gemini-3-pro-image-preview','auto_apply':True}).raise_for_status().json()
+            assert coherent_job['groups'][0]['composite_policy']=='coherent-auto-v1'
+            assert len(coherent_job['groups'][0]['images'])==3
+            client.post('/api/atlas/jobs/'+coherent_job['job_id']+'/run').raise_for_status()
+            assert poll(coherent_job['job_id'])['status']=='succeeded'
+            coherent_state=client.get(coherent_base).raise_for_status().json()
+            assert len(coherent_state['active'])==2
+            coherent_output=Image.open(io.BytesIO(client.get(coherent_state['export_url']).raise_for_status().content))
+            assert coherent_output.getpixel((30,38))==(82,124,109),'自动连贯结果不能再次被定位框裁断'
+            report.update(coherent_auto_scope=True,coherent_anchor_gap_filled=True,coherent_frozen_http_images=3)
             (out/'result.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');print(json.dumps(report,ensure_ascii=False))
     except Exception as error:
         (out/'failure.json').write_text(json.dumps({'error':str(error),'model_calls':calls},ensure_ascii=False,indent=2),encoding='utf-8')

@@ -63,13 +63,21 @@ def mask_path(identifier, mid):
     return local.asset(identifier, "layer-masks", mid).with_suffix(".png")
 
 
-def effective_mask(identifier, sid, config, candidate=None):
+def effective_mask(identifier, sid, config, candidate=None, coherent=False):
     document = jobs.get_document(identifier)
     slot = local.slot_for(identifier, sid)
     allowed = region_mask(document, [slot])
     if config.get("bbox") != list(slot.bbox):
         config = {}
     kind = config.get("mask_kind", "candidate")
+    if coherent and candidate is not None and kind == "candidate" and not config.get("mask_id") and config.get("mask_enabled") is not False:
+        # 自动连贯图层的 alpha 已绑定原图与要求，不能再次裁回定位矩形。
+        mask = candidate.copy()
+        draw = ImageDraw.Draw(mask)
+        for other in document.slots:
+            for x, y, w, h in other.protected_boxes:
+                draw.rectangle((x, y, x+w-1, y+h-1), fill=0)
+        return mask
     if config.get("mask_enabled") is False:
         return allowed
     if config.get("mask_id"):
@@ -96,6 +104,7 @@ def preview_patch(identifier, sid, cid, config, layered=True):
     if config.get("bbox") != bbox:
         config = {}
     stamp = {"candidate": cid, "slot": sid, "layered": layered,
+             "composite_policy": candidate.get("composite_policy"),
              "bbox": bbox,
              "mask": {"kind": config.get("mask_kind", "candidate"), "id": config.get("mask_id"),
                       "enabled": config.get("mask_enabled", True)},
@@ -105,7 +114,7 @@ def preview_patch(identifier, sid, cid, config, layered=True):
     if not target.exists():
         alpha = Image.open(out / "alpha.png").convert("L")
         if layered:
-            alpha = effective_mask(identifier, sid, config, alpha)
+            alpha = effective_mask(identifier, sid, config, alpha, coherent=candidate.get("composite_policy") == "coherent-auto-v1")
         else:
             draw = ImageDraw.Draw(alpha)
             for slot in document.slots:
@@ -114,13 +123,13 @@ def preview_patch(identifier, sid, cid, config, layered=True):
         x,y,w,h = candidate["context"]
         patch = Image.open(out / "color.png").convert("RGBA")
         patch.putalpha(alpha.crop((x,y,x+w,y+h)))
-        if candidate.get("batch_group_id"):
+        if candidate.get("batch_group_id") and candidate.get("composite_policy") != "coherent-auto-v1":
             sx,sy,sw,sh = bbox
             patch = patch.crop((sx-x,sy-y,sx-x+sw,sy-y+sh))
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_suffix(".tmp")
         patch.save(temporary, format="PNG");temporary.replace(target)
-    return {"url": jobs.url(target), "context": bbox if candidate.get("batch_group_id") else candidate["context"], "candidate_id": cid}
+    return {"url": jobs.url(target), "context": bbox if candidate.get("batch_group_id") and candidate.get("composite_policy") != "coherent-auto-v1" else candidate["context"], "candidate_id": cid}
 
 
 @router.put("/documents/{identifier}/local/layers")
@@ -277,6 +286,7 @@ def ingest_job(out, job):
                 continue
             cid = create_candidate(identifier, sid, color, alpha, group["context"], state,
                 batch_group_id=group["group_id"],
+                composite_policy=group.get("composite_policy"),
                 alignment=group.get("alignment"), alignment_warning=group.get("alignment_warning", ""),
                 content_warning=group.get("content_warning", ""), alignment_policy="display-generated-v1",
                 auto_apply=job.get("auto_apply", False), activation_anchor=job.get("activation_anchors", {}).get(sid),

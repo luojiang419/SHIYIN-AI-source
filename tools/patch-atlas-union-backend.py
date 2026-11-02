@@ -1,4 +1,4 @@
-"""定向更新 Atlas 十框合并编辑模块；校验旧源码基线并保留其余冻结模块。"""
+"""定向更新 Atlas 编辑模块；校验旧源码基线并保留其余冻结模块。"""
 from __future__ import annotations
 
 import argparse
@@ -81,7 +81,11 @@ def main():
     updated = CArchiveReader(str(args.output))
     before, after = archive.open_embedded_archive('PYZ.pyz'), updated.open_embedded_archive('PYZ.pyz')
     changed = {name for name in before.toc if before.extract(name, raw=True) != after.extract(name, raw=True)}
-    assert changed == MODULES and before.toc.keys() == after.toc.keys(), changed
+    assert changed <= MODULES and before.toc.keys() == after.toc.keys(), changed
+    for name in MODULES:
+        relative = Path(*name.split('.')).with_suffix('.py')
+        current = after.extract(name)
+        assert signature(current) == signature(compile((source_root/relative).read_text(encoding='utf-8-sig'), current.co_filename, 'exec', optimize=1)), name
     assert all(archive.extract(n) == updated.extract(n) for n in archive.toc if n != 'PYZ.pyz')
     print(json.dumps({'changed_modules': sorted(changed), 'other_archive_members_unchanged': True,
                       'running_archive_prefix_preserved': args.preserve_running_prefix,

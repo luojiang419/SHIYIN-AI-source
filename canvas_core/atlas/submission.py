@@ -142,12 +142,80 @@ def restore_canvas(candidate: Image.Image, transform: dict):
     return resized.crop((x, y, x + w, y + h))
 
 
+def reconstruction_envelopes(document: EditDocument, slots: list[EditSlot]) -> dict:
+    """自动选区是要求定位锚点；同一列相邻锚点之间保留完整重构空间。"""
+    clusters = []
+    for slot in slots:
+        x, y, w, h = slot.bbox
+        linked = []
+        for cluster in clusters:
+            for other in cluster:
+                ox, oy, ow, oh = other.bbox
+                overlap = min(x+w, ox+ow)-max(x, ox)
+                gap = max(0, max(y, oy)-min(y+h, oy+oh))
+                if overlap > 0 and (gap == 0 or overlap >= min(w, ow)*.2 and gap <= max(h, oh)*.75):
+                    linked.append(cluster)
+                    break
+        combined = [slot]
+        for cluster in linked:
+            combined.extend(cluster)
+            clusters.remove(cluster)
+        clusters.append(combined)
+    result = {}
+    for cluster in clusters:
+        left = min(s.bbox[0] for s in cluster)
+        top = min(s.bbox[1] for s in cluster)
+        right = max(s.bbox[0]+s.bbox[2] for s in cluster)
+        bottom = max(s.bbox[1]+s.bbox[3] for s in cluster)
+        margin = max(12, round(min(right-left, bottom-top)*.25))
+        x, y = max(0, left-margin), max(0, top-margin)
+        box = [x, y, min(document.width, right+margin)-x, min(document.height, bottom+margin)-y]
+        for slot in cluster:
+            result[slot.slot_id] = box
+    return result
+
+
+def coherent_layer_alphas(original, candidate, document, group, masks):
+    """从同一完成图提取连贯变化；各层分配像素所有权，全部开启时无内部裁缝。"""
+    import cv2
+    import numpy as np
+    from PIL import ImageFilter
+
+    delta = np.max(np.abs(np.asarray(candidate, dtype=np.int16)-np.asarray(original, dtype=np.int16)), axis=2)
+    envelopes = group["reconstruction_envelopes"]
+    permitted = np.zeros(delta.shape, np.uint8)
+    for x, y, w, h in envelopes.values():
+        permitted[y:y+h, x:x+w] = 255
+    changed = (delta > 10).astype(np.uint8)*255
+    changed = cv2.morphologyEx(changed, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    changed = cv2.dilate(changed, np.ones((9, 9), np.uint8))
+    alpha = np.asarray(Image.fromarray(changed).filter(ImageFilter.GaussianBlur(2))).copy()
+    alpha[permitted == 0] = 0
+    for slot in document.slots:
+        for x, y, w, h in slot.protected_boxes:
+            alpha[y:y+h, x:x+w] = 0
+    owner = np.full(delta.shape, -1, np.int16)
+    best = np.full(delta.shape, np.inf, np.float32)
+    for index, sid in enumerate(group["slot_ids"]):
+        seed = np.asarray(masks[sid]) > 0
+        distance = cv2.distanceTransform((~seed).astype(np.uint8), cv2.DIST_L2, 3)
+        x, y, w, h = envelopes[sid]
+        region = np.zeros(delta.shape, bool)
+        region[y:y+h, x:x+w] = True
+        take = region & (distance < best)
+        owner[take] = index
+        best[take] = distance[take]
+    return {sid: Image.fromarray(np.where(owner == index, alpha, 0).astype(np.uint8))
+            for index, sid in enumerate(group["slot_ids"])}
+
+
 def prepare_package(
     document: EditDocument,
     original_path: Path,
     references: dict[str, Path | list[Path]],
     mode: str,
     folder: Path,
+    coherent: bool = False,
 ):
     folder.mkdir(parents=True, exist_ok=True)
     original = Image.open(original_path).convert("RGB")
@@ -162,13 +230,49 @@ def prepare_package(
         raise ValueError("保护区覆盖了全部编辑区")
     specs = []
     references = {sid: ([paths] if isinstance(paths, Path) else paths) for sid, paths in references.items()}
-    for index, group in enumerate(groups(selected, mode, {sid: len(paths) for sid, paths in references.items()})):
+    counts = {sid: len(paths) for sid, paths in references.items()}
+    contexts = {}
+    batches = groups(selected, mode, counts)
+    if coherent:
+        envelopes = reconstruction_envelopes(document, selected)
+        subjects = {}
+        for slot in selected:
+            subjects.setdefault(tuple(envelopes[slot.slot_id]), []).append(slot)
+        bounds = {box: [min(s.bbox[0] for s in items), min(s.bbox[1] for s in items),
+                        max(s.bbox[0]+s.bbox[2] for s in items), max(s.bbox[1]+s.bbox[3] for s in items)]
+                  for box, items in subjects.items()}
+        for box, items in subjects.items():
+            cx, cy = box[0]+box[2]/2, box[1]+box[3]/2
+            x1, y1, x2, y2 = bounds[box]
+            left, top, right, bottom = 0, 0, document.width, document.height
+            for other, (ox1, oy1, ox2, oy2) in bounds.items():
+                if other == box:
+                    continue
+                ocx, ocy = other[0]+other[2]/2, other[1]+other[3]/2
+                separate_x = x2 <= ox1 or ox2 <= x1
+                separate_y = y2 <= oy1 or oy2 <= y1
+                if separate_x and (not separate_y or abs(cx-ocx)/document.width >= abs(cy-ocy)/document.height):
+                    if cx < ocx:
+                        right = min(right, max(x2, min(ox1, round((cx+ocx)/2))))
+                    else:
+                        left = max(left, min(x1, max(ox2, round((cx+ocx)/2))))
+                elif separate_y:
+                    if cy < ocy:
+                        bottom = min(bottom, max(y2, min(oy1, round((cy+ocy)/2))))
+                    else:
+                        top = max(top, min(y1, max(oy2, round((cy+ocy)/2))))
+            for slot in items:
+                contexts[slot.slot_id] = [left, top, right-left, bottom-top]
+        batches = [batch for subject in subjects.values() for batch in groups(subject, mode, counts)]
+    for index, group in enumerate(batches):
         group_id = f"group-{index + 1:02d}"
         out = folder / group_id
         out.mkdir()
         # 精确模式只提供一种视野：局部原图及同视野标定图，不混入另一张整页图。
         # 完整原图与全局标定仍保留在可下载提交包中，供用户追溯。
-        if mode == "quick":
+        if coherent:
+            context = contexts[group[0].slot_id]
+        elif mode == "quick":
             context = [0, 0, document.width, document.height]
         else:
             left = min(s.bbox[0] for s in group)
@@ -200,6 +304,9 @@ def prepare_package(
         guide.paste(region_mask(document, group).crop((x, y, x+w, y+h)), tuple(transform["offset"]))
         guide.save(out / "guide.png")
         images = [out / "canvas.png", out / "guide.png"]
+        if coherent:
+            images.append(out / "annotated.png")
+            roles.append("Image 3: LOCATOR，图1的同坐标编号定位副本，仅用于绑定要求，不是参考成品。编号框只是定位锚点，不是物体裁切边界。")
         policies = []
         for slot in group:
             sx, sy, sw, sh = slot.bbox
@@ -263,6 +370,8 @@ background=template_design 时保留/重建原设计背景，不复制参考拍�
                 "roles": roles,
                 "status": "prepared",
                 "attempt": 0,
+                **({"reconstruction_envelopes": {s.slot_id: context for s in group},
+                    "composite_policy": "coherent-auto-v1"} if coherent else {}),
             }
         )
     package = {

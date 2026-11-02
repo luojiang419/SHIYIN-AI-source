@@ -248,7 +248,7 @@ def compose(identifier, state, target: Path) -> dict:
             config = settings.get(sid, {})
             if not config.get("visible", True) or config.get("opacity", 100) == 0:
                 continue
-            alpha = effective_mask(identifier, sid, config, alpha)
+            alpha = effective_mask(identifier, sid, config, alpha, coherent=candidate.get("composite_policy") == "coherent-auto-v1")
             alpha = alpha.point(lambda value: round(value * config.get("opacity", 100) / 100))
         else:
             from PIL import ImageDraw

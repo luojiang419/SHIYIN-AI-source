@@ -9,12 +9,115 @@ import numpy as np
 from PIL import Image
 
 from tests import test_atlas_local_edits as fixture
-from canvas_core.atlas import ai_provider, edit_jobs as jobs, layer_edits as layers
-from canvas_core.atlas.edit_contracts import EditSlot
+from canvas_core.atlas import ai_provider, edit_jobs as jobs, layer_edits as layers, local_edits as local
+from canvas_core.atlas.edit_contracts import EditDocument, EditSlot
 from canvas_core.atlas.submission import write_json
 
 
 class BatchLayerTests(fixture.LocalEditsTests):
+    def test_auto_reconstruction_bridges_anchor_gap_and_keeps_layers_consistent(self):
+        self.document.slots[0].bbox = (20, 5, 14, 25)
+        self.document.slots[1].bbox = (20, 45, 14, 20)
+        self.document.slots[0].protected_boxes = [(25, 36, 2, 2)]
+        write_json(jobs.folder('documents', self.identifier)/'document.json', self.document.model_dump(mode='json'))
+        for sid in ('SLOT_01', 'SLOT_02'):
+            self.draft(sid, prompt='将此处改为连贯的黑色大衣', target='auto')
+        job = self.client.post('/api/atlas/jobs/prepare', json={'document_id': self.identifier, 'version': 1,
+            'mode': 'precise', 'bindings': {'SLOT_01': [], 'SLOT_02': []}, 'auto_apply': True}).json()
+        group = job['groups'][0]
+        self.assertEqual(group['composite_policy'], 'coherent-auto-v1')
+        self.assertEqual(group['context'], [0, 0, 96, 72])
+        self.assertEqual(len(group['images']), 3)
+        calls = []
+        def generate(prompt, images, aspect, output, settings=None):
+            from PIL import ImageDraw
+            calls.append(prompt)
+            self.assertIn('LOCATOR', prompt)
+            self.assertIn('A side view MUST remain a side view', prompt)
+            self.assertIn('center_in_original_percent', prompt)
+            self.assertIn('不要生成齐腰短夹克', prompt)
+            self.assertTrue(images[2].name == 'annotated.png')
+            candidate = Image.open(images[0]).convert('RGB')
+            ox, oy = group['transform']['offset']
+            ImageDraw.Draw(candidate).rectangle((18+ox, 8+oy, 37+ox, 61+oy), fill='#112233')
+            output.mkdir(parents=True);candidate.save(output/'result.png')
+            return output/'result.png'
+        ai_provider.configure_runtime(generate=generate)
+        self.client.post('/api/atlas/jobs/'+job['job_id']+'/run').raise_for_status()
+        result = self.poll_batch(job['job_id'])
+        self.assertEqual(result['status'], 'succeeded', result)
+        self.assertEqual(len(calls), 1)
+        state = self.request('', method='GET')
+        exported = self.exported(state['revision'])
+        self.assertEqual(exported.getpixel((30, 38)), (17, 34, 51), '相邻定位框之间不能被裁回原图')
+        self.assertEqual(exported.getpixel((25, 36)), self.original.getpixel((25, 36)), '保护区不得扩张覆盖')
+        self.assertEqual(exported.getpixel((70, 38)), self.original.getpixel((70, 38)))
+        self.assertEqual(state['qa']['changed_outside'], 0)
+        final = Image.open(jobs.folder('jobs', job['job_id'])/'final.png')
+        np.testing.assert_array_equal(np.asarray(exported), np.asarray(final))
+        for sid, cid in state['active'].items():
+            patch_info = layers.preview_patch(self.identifier, sid, cid, state['layers'][sid])
+            self.assertEqual(patch_info['context'], [0, 0, 96, 72], '预览不能再次裁回锚点')
+            alpha = Image.open(local.asset(self.identifier, 'candidates', cid)/'alpha.png').convert('L')
+            disabled = layers.effective_mask(self.identifier, sid, {**state['layers'][sid], 'mask_enabled': False}, alpha, coherent=True)
+            self.assertEqual(disabled.getpixel((30, 38)), 0, '显式禁用自动蒙版仍遵守原图层范围约定')
+        state = self.request('/history/undo', {'expected_revision': state['revision']})
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])), np.asarray(self.original))
+        state = self.request('/history/redo', {'expected_revision': state['revision']})
+        np.testing.assert_array_equal(np.asarray(self.exported(state['revision'])), np.asarray(final))
+
+    def test_auto_reconstruction_does_not_merge_distant_columns(self):
+        from canvas_core.atlas.submission import reconstruction_envelopes
+        document = EditDocument(document_id=self.identifier, width=800, height=1000, slots=[
+            EditSlot(slot_id='SLOT_01', name='上衣', bbox=(100, 100, 100, 200)),
+            EditSlot(slot_id='SLOT_02', name='手袋', bbox=(110, 350, 80, 100)),
+            EditSlot(slot_id='SLOT_03', name='另一人物', bbox=(600, 300, 100, 300))])
+        envelopes = reconstruction_envelopes(document, document.slots)
+        self.assertEqual(envelopes['SLOT_01'], envelopes['SLOT_02'])
+        self.assertNotEqual(envelopes['SLOT_01'], envelopes['SLOT_03'])
+        x, y, w, h = envelopes['SLOT_01']
+        self.assertTrue(y < 100 and y+h > 450 and x+w < 600)
+
+    def test_explicit_layer_mask_keeps_strict_scope_even_with_auto_drafts(self):
+        for sid in ('SLOT_01', 'SLOT_02'):
+            self.draft(sid, target='auto')
+        state = local.read_state(self.identifier)
+        state['layers'] = {'SLOT_01': {'mask_kind': 'rectangle', 'bbox': list(self.document.slots[0].bbox)}}
+        local.store(self.identifier, state)
+        response = self.client.post('/api/atlas/jobs/prepare', json={'document_id': self.identifier, 'version': 1,
+            'mode': 'precise', 'bindings': {'SLOT_01': [], 'SLOT_02': []}})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn('composite_policy', response.json()['groups'][0])
+        self.assertEqual(len(response.json()['groups'][0]['images']), 2)
+
+    def test_coherent_vertical_subjects_have_valid_contexts_containing_their_anchors(self):
+        self.document.slots[0].bbox = (20, 2, 12, 8)
+        self.document.slots[1].bbox = (20, 60, 12, 8)
+        write_json(jobs.folder('documents', self.identifier)/'document.json', self.document.model_dump(mode='json'))
+        for sid in ('SLOT_01', 'SLOT_02'):
+            self.draft(sid, target='auto')
+        response = self.client.post('/api/atlas/jobs/prepare', json={'document_id': self.identifier, 'version': 1,
+            'mode': 'precise', 'bindings': {'SLOT_01': [], 'SLOT_02': []}})
+        self.assertEqual(response.status_code, 200, response.text)
+        groups = response.json()['groups']
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(groups[0]['context'][0], 0)
+        self.assertEqual(groups[1]['context'][0], 0)
+        self.assertEqual(groups[0]['context'][1]+groups[0]['context'][3], groups[1]['context'][1])
+        for group, slot in zip(groups, self.document.slots):
+            x, y, w, h = group['context'];sx, sy, sw, sh = slot.bbox
+            self.assertTrue(w > 0 and h > 0 and x <= sx and y <= sy and x+w >= sx+sw and y+h >= sy+sh)
+
+    def test_preserving_an_existing_coat_does_not_request_a_new_long_coat(self):
+        self.draft('SLOT_01', target='auto', prompt='裤子改白，保持大衣不变')
+        self.draft('SLOT_02', target='auto', prompt='鞋子改红，保留大衣原样')
+        response = self.client.post('/api/atlas/jobs/prepare', json={'document_id': self.identifier, 'version': 1,
+            'mode': 'precise', 'bindings': {'SLOT_01': [], 'SLOT_02': []}})
+        self.assertEqual(response.status_code, 200, response.text)
+        for group in response.json()['groups']:
+            prompt = (jobs.folder('jobs', response.json()['job_id'])/group['group_id']/'prompt.txt').read_text(encoding='utf-8')
+            self.assertNotIn('不要生成齐腰短夹克', prompt)
+
     def test_automatic_region_fallback_softens_only_outer_edge_and_unions_overlap(self):
         self.document.slots[1].bbox = (22,18,28,36)
         write_json(jobs.folder('documents',self.identifier)/'document.json',self.document.model_dump(mode='json'))

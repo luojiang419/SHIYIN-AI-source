@@ -8,8 +8,16 @@ window.installCanvasPlatformGroups = function () {
         const mediaMembers = group => (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n?.type === 'image');
         const outputColumns = group => Math.max(1, Math.ceil(Math.sqrt(mediaMembers(group).length + (group._pending || []).length)));
         const otherMembers = group => (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n && n.type !== 'image');
+        const sequenced = group => (group.images || []).some(item => item?.multiViewSequence) || (group._pending || []).some(item => item.multiViewSequence);
+        function outputSlots(group) {
+            return [...mediaMembers(group).map(node => ({node, sequence:node.platformMultiViewSequence || 0})),
+                ...(group._pending || []).map(pending => ({pending, sequence:pending.multiViewSequence || 0}))]
+                .sort((a,b) => a.sequence - b.sequence);
+        }
         function outputMinimumHeight(group) {
             const members = mediaMembers(group), others = otherMembers(group), columns = outputColumns(group);
+            if(sequenced(group)) return Math.max(180, 54 + Math.ceil((members.length + (group._pending || []).length) / columns) * 268
+                + others.reduce((sum, node) => sum + estimatedNodeRect(node).h + 28, 0));
             const bottom = members.length || others.length
                 ? 30 + Math.ceil(members.length / columns) * 268 + others.reduce((sum, node) => sum + estimatedNodeRect(node).h + 28, 0)
                 : 58;
@@ -60,7 +68,9 @@ window.installCanvasPlatformGroups = function () {
             const oldWidth = Number(group.w) || 300, oldHeight = Number(group.h) || 180;
             group.platformLayoutVersion = 1;
             const others = otherMembers(group);
+            const slots = sequenced(group) ? outputSlots(group) : null;
             members.forEach((n, index) => {
+                if(slots) index = slots.findIndex(slot => slot.node === n);
                 n.w = 240; n.h = 240; n.preserveOutputThumbnailSize = true;
                 if (n.id === skip) return;
                 moveCanvasNodeAtom(n, group.x + 24 + (index % columns) * 268,
@@ -69,7 +79,7 @@ window.installCanvasPlatformGroups = function () {
                 if (element) { element.style.left = `${n.x}px`; element.style.top = `${n.y}px`; }
             });
             // 提示词等普通节点保留在图片网格下面，避免压住图片。
-            let bottom = group.y + 58 + Math.ceil(members.length / columns) * 268 - 28;
+            let bottom = group.y + 58 + Math.ceil((slots?.length || members.length) / columns) * 268 - 28;
             others.forEach(n => {
                 moveCanvasNodeAtom(n, group.x + 24, bottom + 28);
                 const element=canvasNodeDomIndex.get(n.id);
@@ -173,6 +183,7 @@ window.installCanvasPlatformGroups = function () {
                     const url = outputUrlValue(item), kind = mediaKindForOutputItem(item);
                     const sameUrl=child.url===url;
                     Object.assign(child, {url, name:item.name || outputImageName(url), mediaKind:kind,
+                        platformMultiViewSequence:item.multiViewSequence || 0,
                         platformOwnerId:group.id, platformMediaKey:item.platformMediaId,
                         platformRunMs:outputGenerationRunMs(item), natural_w:item.natural_w || item.width || (sameUrl ? child.natural_w : 0) || 0,
                         natural_h:item.natural_h || item.height || (sameUrl ? child.natural_h : 0) || 0});
@@ -241,9 +252,25 @@ window.installCanvasPlatformGroups = function () {
                 const panel = document.createElement('div'); panel.className = 'platform-group-pending';
                 const columns = outputColumns(node);
                 panel.style.gridTemplateColumns = `repeat(${columns},minmax(0,1fr))`;
-                panel.style.top = `${node.h - Math.ceil(pending.length / columns) * 268}px`;
+                const slots = sequenced(node) ? outputSlots(node) : null;
+                panel.style.top = slots ? '58px' : `${node.h - Math.ceil(pending.length / columns) * 268}px`;
+                if(slots) panel.classList.add('platform-group-pending-sequenced');
                 panel.innerHTML = pending.map(item => renderPendingOutput(item)).join('');
-                panel.querySelectorAll('.output-img-wrap').forEach(wrap => bindOutputWrap(wrap, node));
+                panel.querySelectorAll('.output-img-wrap').forEach(wrap => {
+                    const item = pending.find(item => item.id === wrap.dataset.pendingId);
+                    if(slots){
+                        const index = slots.findIndex(slot => slot.pending === item);
+                        wrap.style.gridColumn = String(index % columns + 1);
+                        wrap.style.gridRow = String(Math.floor(index / columns) + 1);
+                    }
+                    if(item?.multiViewSequence){
+                        const badge = document.createElement('span'); badge.className = 'canvas-group-number';
+                        badge.textContent = item.multiViewSequence;
+                        badge.setAttribute('aria-label', `组内顺序 ${item.multiViewSequence}`);
+                        wrap.append(badge);
+                    }
+                    bindOutputWrap(wrap, node);
+                });
                 element.append(panel);
             }
             return element;
@@ -310,7 +337,7 @@ window.installCanvasPlatformGroups = function () {
                 CanvasGroupMotion.slot(null);
             }
             const numbered = new Map();
-            groups().forEach(group => mediaMembers(group).filter(n => contains(group, n)).forEach((n, i) => numbered.set(n.id, i + 1)));
+            groups().forEach(group => mediaMembers(group).filter(n => contains(group, n)).forEach((n, i) => numbered.set(n.id, sequenced(group) ? n.platformMultiViewSequence || i + 1 : i + 1)));
             nodesEl.querySelectorAll('.node.image-node').forEach(el => {
                 el.classList.toggle('canvas-group-dragging', dragNode?.node?.id === el.dataset.id);
                 const number = numbered.get(el.dataset.id);

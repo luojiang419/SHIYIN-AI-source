@@ -19,14 +19,15 @@ function harness(kind, extra={}){
     const requests = [], errors = [], snapshots = [];
     const ref = {url:'reference.png', kind:'image'};
     const refs = {modelAny:ref, modelFront:ref, modelSide:ref, modelBack:ref, modelFrontRole:'model-front', modelSideRole:'model-front', modelBackRole:'model-front', products:{}, frontDetails:[], backDetails:[], accessories:[]};
-    let clock = 0, buildings = 0;
+    let clock = 0, buildings = 0, uidCounter = 0;
     const ctx = {
         window:{}, console, nodes:[node], connections:[], selected:new Set(), nowMs:()=>++clock,
         render:()=>snapshots.push(plain({pending:out._pending || [], indices:node.multiViewRunIndices || []})),
         scheduleSave:()=>{}, refreshRunNodes:()=>{}, normalizedImageQuality:v=>v,
-        outputForNode:()=>out, normalizedMultiViewOutputWidth:()=>400, uid:p=>p,
-        appendOutputImages:(output, items)=>output.images.push(...items),
-        mergeGeneratedOutputs:(target, items)=>{target.generatedOutputs = items;},
+        outputForNode:()=>out, normalizedMultiViewOutputWidth:()=>400, uid:p=>p+(++uidCounter),
+        CANVAS_OUTPUT_MEDIA_LIMIT:500, outputGenerationRunMs:()=>0,
+        runSnapshot:(target,prompt,refs)=>({node:{id:target.id,type:target.type},prompt,refs}), requestMetaFromResult:()=>({}),
+        mergeGeneratedOutputs:(target, items, append)=>{target.generatedOutputs = [...(append ? target.generatedOutputs || [] : []),...items];},
         classicMultiViewInputRefs:()=>refs, multiViewInputRefs:()=>refs,
         classicMultiViewRoleLabel:role=>role, multiViewRoleLabel:role=>role,
         sanitizeClassicMultiViewSettings:n=>ctx.window.CanvasBuildingMultiView.normalizeNode(n),
@@ -45,7 +46,7 @@ function harness(kind, extra={}){
     vm.createContext(ctx);
     vm.runInContext(sharedSource, ctx);
     const names = isClassic
-        ? ['classicMultiViewReferencePlan','classicMultiViewPrompt','classicMultiViewGridForIndex','runClassicMultiViewNode']
+        ? ['classicMultiViewReferencePlan','classicMultiViewPrompt','classicMultiViewGridForIndex','reserveClassicMultiViewSequence','syncClassicMultiViewRunState','appendOutputImages','runClassicMultiViewNode']
         : ['multiViewReferencePlan','multiViewPromptFor','generateSmartMultiView'];
     for(const name of names) vm.runInContext(functionSource(isClassic ? classicSource : smartSource, name),ctx);
     return {ctx,node,out,requests,errors,snapshots,buildings:()=>buildings,run:()=>isClassic ? ctx.runClassicMultiViewNode(node.id) : ctx.generateSmartMultiView(node)};
@@ -99,11 +100,11 @@ for(const kind of ['classic','smart']){
         if(kind==='classic') assert.equal(h.out.images.length,2);
         else assert.equal(h.node.images.length,2);
     });
-    test(`${kind}：建筑模式走原流程，运行中不重复提交`,async()=>{
+    test(`${kind}：建筑流程不变，运行中的人物节点按画布能力决定是否可追加`,async()=>{
         const h=harness(kind,{multiViewMode:'building'}); await h.run();
         assert.equal(h.buildings(),1); assert.equal(h.requests.length,0);
         const busy=harness(kind,{multiViewStatus:'running'}); await busy.run();
-        assert.equal(busy.requests.length,0);
+        assert.equal(busy.requests.length,kind === 'classic' ? 1 : 0);
     });
 }
 
@@ -136,7 +137,57 @@ test('刷新后恢复选中视图任务沿用紧凑布局，兼容旧版五张�
         assert.equal(h.out._pending.length,0);
         assert.equal(h.out.images.length,indices.length);
         assert.equal(h.out.images[0].grid.w,Math.max(1,indices.length-1));
-        assert.deepEqual(h.out.images.slice(1).map(item=>item.grid.col),indices.slice(1).map((value,index)=>index));
+        assert.deepEqual(plain(h.out.images.slice(1).map(item=>item.grid.col)),indices.slice(1).map((value,index)=>index));
         assert.ok(h.out.images.every(item=>item.grid.groupId==='saved-grid'));
     }
+});
+
+test('追加批次立即保留旧结果及等待槽，乱序完成与失败不改变序号或相互清空',async()=>{
+    const h = harness('classic',{multiViewOptionalOutputs:['detail'],multiViewPrompt:'第一轮'});
+    h.out.images = [{url:'old.png'}];
+    h.node.generatedOutputs = ['old.png'];
+    const waiting = new Map();
+    h.ctx.waitCanvasImageTaskResult = id => new Promise((resolve,reject)=>waiting.set(id,{resolve,reject}));
+    const first = h.run();
+    await new Promise(setImmediate);
+    assert.equal(h.out.images[0].url,'old.png');
+    assert.deepEqual(plain(h.out._pending.map(p=>p.multiViewSequence)),[2,3]);
+    h.node.multiViewOptionalOutputs = ['back'];
+    h.node.multiViewPrompt = '第二轮';
+    const second = h.run();
+    await new Promise(setImmediate);
+    assert.deepEqual(plain(h.out._pending.map(p=>p.multiViewSequence)),[2,3,4,5]);
+    assert.match(h.requests[0].prompt,/第一轮/);
+    assert.doesNotMatch(h.requests[0].prompt,/第二轮/);
+    assert.match(h.requests[2].prompt,/第二轮/);
+    waiting.get('4').resolve({images:[{url:'back.png'}]});
+    waiting.get('3').resolve({images:[{url:'second-board.png'}]});
+    await second;
+    assert.equal(h.node.multiViewStatus,'running');
+    assert.deepEqual(plain(h.out.images.map(p=>p.multiViewSequence)),[1,4,5]);
+    assert.deepEqual(plain(h.out._pending.map(p=>p.multiViewSequence)),[2,3]);
+    waiting.get('2').reject(new Error('细节失败'));
+    waiting.get('1').resolve({images:[{url:'first-board.png'}]});
+    await first;
+    assert.deepEqual(plain(h.out.images.map(p=>p.multiViewSequence)),[1,2,4,5]);
+    assert.equal(h.out._pending.length,1);
+    assert.equal(h.out._pending[0].multiViewSequence,3);
+    assert.equal(h.out._pending[0].failed,true);
+    assert.equal(h.node.multiViewStatus,'error');
+    assert.equal(h.node.generatedOutputs.length,4);
+    assert.equal(h.node.multiViewOutputs[4].url,'back.png');
+    assert.equal(h.node.multiViewOutputs[0].url,'second-board.png');
+});
+
+test('删除等待卡片后迟到的结果不会重新插入输出组',async()=>{
+    const h=harness('classic');
+    let resolve;
+    h.ctx.waitCanvasImageTaskResult=()=>new Promise(done=>resolve=done);
+    const run=h.run();
+    await new Promise(setImmediate);
+    h.out._pending=[];
+    resolve({images:[{url:'removed.png'}]});
+    await run;
+    assert.equal(h.out.images.length,0);
+    assert.equal(h.node.generatedOutputs.length,0);
 });

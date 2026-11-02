@@ -56,9 +56,9 @@ def test_multi_view_shows_selected_loading_slots_and_updates_in_grid_order():
         assert "multiViewRunIndices" in source
         assert "multiViewOutputs" in source
     assert "正在生成…" in SMART_JS
-    assert "out._pending = indices.map(index => ({" in CANVAS_JS
+    assert "out._pending = [...(out._pending || []), ...pendingSlots]" in CANVAS_JS
     assert "index === 1 ? {w:3,h:4}" in CANVAS_JS
-    assert "outputLayout = {...node.multiViewOutputLayout}" in CANVAS_JS
+    assert "outputLayout = {...layout}" in CANVAS_JS
     assert "type:'grid-split'" in CANVAS_JS
     assert ".output-node .output-grid.grid-layout" in MULTI_VIEW_CSS
 

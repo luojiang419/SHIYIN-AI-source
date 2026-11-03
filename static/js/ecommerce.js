@@ -568,6 +568,7 @@
         } else updateModelPanelSelection();
         if(state.currentTask) renderTaskResult(state.currentTask); else hideResult();
         window.EcommerceBatchOutfit?.hydrate?.(state.batchOutfit);
+        resumePoseDepthPreparation();
     }
 
     function currentConfig(){ return OPERATION_CONFIG[state.operation]; }
@@ -3006,6 +3007,7 @@
         updateRouteSummary();
         persistSettings();
         clearFormError();
+        resumePoseDepthPreparation();
         window.EcommerceMotion.enter(el.inputSlots);
         window.EcommerceMotion.enter(el.operationControls);
         window.EcommerceMotion.enter(el.batchOutfitControl);
@@ -3134,33 +3136,42 @@
         const workspace = state.workspaces.pose_transfer;
         const sourceUrl = workspace?.inputs?.pose?.url;
         if(!sourceUrl) throw new Error('请先添加姿势图');
-        const model = await fetchJson('/api/person-depth/component/status', {cache:'no-store'});
-        const tier = String(model.model_tier || '');
-        if(workspace.poseDepth?.source_url === sourceUrl && workspace.poseDepth?.tier === tier
-            && workspace.poseDepth?.status === 'ready' && workspace.poseDepth?.url) return workspace.poseDepth;
-        const key = `${sourceUrl}|${tier}`;
+        // 状态查询本身也可能失败或挂起，必须进入同一个去重、超时和失败恢复流程。
+        const key = sourceUrl;
         if(poseDepthPromises.has(key)) return poseDepthPromises.get(key);
-        const promise = (async () => {
+        const cachedDepth = workspace.poseDepth;
+        let tier = '';
+        const promise = Promise.resolve().then(async () => {
             workspace.poseDepth = {source_url:sourceUrl, tier, status:'preparing'};
             if(state.operation === 'pose_transfer') renderInputs();
+            const model = await fetchJsonWithTimeout('/api/person-depth/component/status', {cache:'no-store'}, 15000);
+            tier = String(model.model_tier || '');
+            if(cachedDepth?.source_url === sourceUrl && cachedDepth?.tier === tier
+                && cachedDepth?.status === 'ready' && cachedDepth?.url) {
+                if(workspace.inputs.pose?.url === sourceUrl) {
+                    workspace.poseDepth = cachedDepth;
+                    if(state.operation === 'pose_transfer') renderInputs();
+                }
+                return cachedDepth;
+            }
             let status = model;
             if(!status.ready) {
                 if(['idle','missing'].includes(String(status.state || '')) && status.install_available) {
-                    await fetchJson('/api/person-depth/component/install', {method:'POST'});
+                    await fetchJsonWithTimeout('/api/person-depth/component/install', {method:'POST'}, 15000);
                 } else if(!POSE_DEPTH_ACTIVE_STATES.has(String(status.state || ''))) throw new Error(status.message || '深度组件尚未就绪');
                 const deadline = Date.now() + 60 * 60 * 1000;
                 while(Date.now() < deadline) {
-                    status = await fetchJson('/api/person-depth/component/status', {cache:'no-store'});
+                    status = await fetchJsonWithTimeout('/api/person-depth/component/status', {cache:'no-store'}, 15000);
                     if(status.ready) break;
-                    if(status.state === 'failed') throw new Error(status.message || '深度组件准备失败');
+                    if(!POSE_DEPTH_ACTIVE_STATES.has(String(status.state || ''))) throw new Error(status.message || '深度组件准备失败');
                     await new Promise(resolve => setTimeout(resolve, 1500));
                 }
                 if(!status.ready) throw new Error('深度组件准备超时');
             }
-            const prepared = await fetchJson('/api/ecommerce/pose-depth', {
+            const prepared = await fetchJsonWithTimeout('/api/ecommerce/pose-depth', {
                 method:'POST', headers:{'Content-Type':'application/json'},
                 body:JSON.stringify({source_url:sourceUrl}),
-            });
+            }, 15 * 60 * 1000);
             if(!prepared.url || prepared.source_url !== sourceUrl) throw new Error('深度图提取结果不完整');
             if(workspace.inputs.pose?.url === sourceUrl) {
                 workspace.poseDepth = {...prepared, status:'ready'};
@@ -3168,7 +3179,8 @@
                 if(state.operation === 'pose_transfer') renderInputs();
             }
             return prepared;
-        })().catch(error => {
+        }).catch(error => {
+            if(error.name === 'AbortError') error = new Error('深度图准备请求超时，请检查组件状态后点击重试');
             if(workspace.inputs.pose?.url === sourceUrl) {
                 workspace.poseDepth = {source_url:sourceUrl, tier, status:'failed', error:String(error.message || error)};
                 persistSettings();
@@ -3182,6 +3194,15 @@
 
     function preparePoseDepthInBackground(){
         void ensurePoseDepth().catch(error => showToast(`深度图提取失败：${error.message}`, true));
+    }
+
+    function resumePoseDepthPreparation(){
+        const workspace = state.workspaces.pose_transfer;
+        const sourceUrl = workspace?.inputs?.pose?.url;
+        const depth = workspace?.poseDepth;
+        if(!sourceUrl || (depth?.source_url === sourceUrl && (depth.status === 'failed'
+            || (depth.status === 'ready' && depth.url)))) return;
+        preparePoseDepthInBackground();
     }
 
     async function fetchJsonWithTimeout(url, options={}, timeoutMs=6000){
@@ -5401,7 +5422,7 @@
             syncGenerateButtonState();
         });
         if(restored && state.preferencePending) persistSettings();
-        if(state.workspaces.pose_transfer?.inputs?.pose?.url && !state.workspaces.pose_transfer.poseDepth?.url) preparePoseDepthInBackground();
+        resumePoseDepthPreparation();
         const startupValid=pageSession?.guard() || (()=>true);
         // 能力和历史任务在后台并行加载，先让页面退出 busy 状态，避免慢接口造成整页空白。
         const capabilitiesTask = loadCapabilities();

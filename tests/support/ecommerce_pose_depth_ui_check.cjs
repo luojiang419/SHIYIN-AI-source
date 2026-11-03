@@ -4,7 +4,8 @@ const {chromium} = require('playwright');
 (async () => {
     const browser = await chromium.launch({headless:true, channel:'chrome'});
     try {
-        const page = await browser.newPage();
+        const pageOptions = process.env.POSE_TEST_COOKIE ? {extraHTTPHeaders:{Cookie:process.env.POSE_TEST_COOKIE}} : {};
+        const page = await browser.newPage(pageOptions);
         let uploads = 0;
         let estimates = 0;
         let releaseFirstDepth;
@@ -65,7 +66,54 @@ const {chromium} = require('playwright');
         assert.match(submitted.options.pose_depth.url, /depth=2/);
         assert.equal(estimates, 2, '提交时应复用当前姿势图已提取的深度图');
         assert.equal(depthHeadRequests, 0, '提交时不应通过不支持的 HEAD 请求误判深度图失效');
-        console.log('pose depth immediate extraction and submission passed');
+        // 偏好在首屏初始化结束后到达时，恢复的姿势图也必须启动提取。
+        const settings = await page.evaluate(() => JSON.parse(localStorage.getItem('studio_ecommerce_settings_v2')));
+        settings.workspaces.pose_transfer.pose_depth = null;
+        const restoredPage = await browser.newPage(pageOptions);
+        let failure = '';
+        let restoredEstimates = 0;
+        await restoredPage.addInitScript(() => {
+            window.RuntimeSync = {ready:async () => {}, setPreference:async () => true};
+            const schedule = window.setTimeout.bind(window);
+            window.setTimeout = (callback, delay, ...args) => schedule(callback,
+                window.fastDepthTimeouts && delay >= 10000 ? 80 : delay, ...args);
+        });
+        await restoredPage.route('**/api/**', route => {
+            const path = new URL(route.request().url()).pathname;
+            if(path === '/api/person-depth/component/status') {
+                if(failure === 'status') return route.fulfill({status:503,json:{detail:'组件状态暂不可用'}});
+                if(failure === 'status-timeout') return;
+                return route.fulfill({json:{ready:true,model_tier:'quality'}});
+            }
+            if(path === '/api/ecommerce/pose-depth') {
+                restoredEstimates += 1;
+                if(failure === 'depth-timeout') return;
+                return route.fulfill({json:{url:`/static/images/logo.png?depth=restored${restoredEstimates}`,source_url:route.request().postDataJSON().source_url,tier:'quality'}});
+            }
+            return route.fulfill({json:{}});
+        });
+        await restoredPage.goto(`${process.env.POSE_TEST_BASE_URL || 'http://127.0.0.1:3042'}/static/ecommerce.html`);
+        await restoredPage.locator('#ecommercePage[aria-busy="false"]').waitFor();
+        await restoredPage.evaluate(value => window.postMessage({type:'canvas.preferences',values:{ecommerce_settings:JSON.stringify(value)}},location.origin), settings);
+        await restoredPage.locator('.ec-pose-depth-status img[src*="depth=restored"]').waitFor({timeout:5000});
+        assert.equal(await restoredPage.locator('#generateButton').isEnabled(), true, '延迟恢复工作区后应完成提取并恢复按钮');
+        for(const mode of ['status','status-timeout','depth-timeout']) {
+            await restoredPage.waitForTimeout(1600);
+            failure = mode;
+            await restoredPage.evaluate(() => { window.fastDepthTimeouts = true; });
+            // 模拟下一次服务端偏好恢复；状态查询失败与提取挂起都应有重试入口。
+            settings.workspaces.pose_transfer.inputs.pose.url = `/static/images/logo.png?pose=${mode}`;
+            await restoredPage.evaluate(value => window.postMessage({type:'canvas.preferences',values:{ecommerce_settings:JSON.stringify(value)}},location.origin), settings);
+            await restoredPage.getByRole('button', {name:'重试深度图'}).waitFor({timeout:5000});
+            assert.equal(await restoredPage.locator('#generateButton').isDisabled(), true, '失败时不能提交未经处理的姿势图');
+            assert.match(await restoredPage.locator('.ec-pose-depth-status').innerText(), /暂不可用|超时/);
+            failure = '';
+            await restoredPage.getByRole('button', {name:'重试深度图'}).click();
+            await restoredPage.locator('.ec-pose-depth-status img').waitFor();
+            assert.equal(await restoredPage.locator('#generateButton').isEnabled(), true, '重试成功后应恢复生成');
+        }
+        await restoredPage.close();
+        console.log('pose depth extraction, delayed restore, status failure, request timeout and retry passed');
     } finally {
         await browser.close();
     }

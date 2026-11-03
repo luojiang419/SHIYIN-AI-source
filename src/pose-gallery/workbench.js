@@ -174,7 +174,7 @@ function draw(){
     host.innerHTML=`<div class="pg-layout">
     <section class="pg-panel pg-library-panel"><header><h2>参考图库</h2><span class="pg-muted">选材</span></header><div class="pg-scroll" data-pg-library>${libraryHtml()}</div></section>
     <section class="pg-panel"><header><h2>合成配方</h2><span class="pg-muted">${entries().length} 张参考</span></header><div class="pg-scroll">
-    <div class="pg-slots">${['portrait','costume','pose'].map(r=>{const x=state.recipe[r];return `<div class="pg-slot ${role===r?'active':''}"><button class="pg-slot-title" type="button" data-pg="role" data-role="${r}">${LABELS[r]}</button>${x?`<button type="button" data-pg="role" data-role="${r}"><img src="${esc(url(x.thumb||x.url))}" alt="${esc(x.name)}"></button><button class="pg-remove" type="button" data-pg="remove" data-role="${r}">移除</button>`:`<button class="pg-add" type="button" data-pg="role" data-role="${r}" aria-label="选择${LABELS[r]}">＋</button>`}</div>`;}).join('')}</div>
+    <div class="pg-slots">${['portrait','costume','pose'].map(r=>{const x=state.recipe[r],label=`${x?'替换':'上传'}${LABELS[r]}图片`;return `<div class="pg-slot ${role===r?'active':''}" data-pg="upload" data-role="${r}"><button class="pg-slot-upload" type="button" data-pg="upload" data-role="${r}" aria-label="${label}" title="点击${label}" ${uploading?'disabled':''}><span class="pg-slot-title">${LABELS[r]}</span>${x?`<img src="${esc(url(x.thumb||x.url))}" alt="${esc(x.name)}">`:'<span class="pg-add">＋</span>'}</button>${x?`<button class="pg-remove" type="button" data-pg="remove" data-role="${r}">移除</button>`:''}</div>`;}).join('')}</div>
     <div class="pg-actions">${btn('role','添加补充参考','data-role="extra"')}${btn('collage','下载参考拼图')}${state.recipe.pose?.collection==='pose'?btn('depth',state.recipe.pose.useDepth?'切回白模姿势':'使用姿势深度图'):''}</div>
     <div class="pg-extras">${state.recipe.extraImages.map((x,i)=>`<div class="pg-extra"><img src="${esc(url(x.url))}" alt=""><span>图${entries().filter(x=>x.role!=='extra').length+i+1} ${esc(x.name)}</span><button type="button" data-pg="remove-extra" data-index="${i}" aria-label="移除补充参考">×</button></div>`).join('')}</div>
     <label class="pg-field">画面风格<select data-pg-field="style">${Object.entries(STYLE_PRESETS).map(([id,x])=>option(id,x.label,state.style)).join('')}</select></label>
@@ -201,9 +201,9 @@ function select(item){
     }else state.recipe[role]={...item};
     save();draw();
 }
-async function upload(files){
-    if(uploading)return;
-    uploading=true;const targetRole=role;notify('正在保存参考图片…');
+async function upload(files,targetRole=role){
+    if(uploading||!files?.length)return;
+    uploading=true;notify('正在保存参考图片…');
     try{
         const valid=[...files].filter(f=>/^image\/(png|jpeg|webp)$/.test(f.type));
         if(!valid.length)throw new Error('请上传 PNG、JPEG 或 WebP 图片');
@@ -310,7 +310,14 @@ async function click(event){
             save();draw();
         }
         if(action==='previous'||action==='next'){page+=action==='next'?1:-1;drawLibrary();}
-        if(action==='upload')host.querySelector('[data-pg-upload]').click();
+        if(action==='upload'){
+            if(uploading)return;
+            const targetRole=el.dataset.role||role;
+            if(role!==targetRole){role=targetRole;category='';angle='';query='';page=0;}
+            draw();
+            const input=host.querySelector('[data-pg-upload]');
+            input.dataset.role=targetRole;input.click();
+        }
         if(action==='sync-gallery'){
             source='gallery';category='';angle='';query='';page=0;
             if(!ready)await init();
@@ -339,7 +346,7 @@ async function click(event){
 }
 function change(event){
     const el=event.target;
-    if(el.matches('[data-pg-upload]')){void upload(el.files);return;}
+    if(el.matches('[data-pg-upload]')){void upload(el.files,el.dataset.role||role);return;}
     const f=el.dataset.pgField;if(!f)return;
     if(f==='instruction'){state.instruction=el.value;save();const pre=host.querySelector('[data-pg-prompt]');if(pre)pre.textContent=prompt();return;}
     if(f==='query'){query=el.value;page=0;if(composing||event.isComposing)return;const start=el.selectionStart;drawLibrary();const input=host.querySelector('[data-pg-field=query]');input.focus();if(start!==null)input.setSelectionRange(start,start);return;}

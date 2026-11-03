@@ -9,7 +9,7 @@ const web=process.argv[4]?path.resolve(process.argv[4]):path.join(root,'static')
     fs.mkdirSync(output,{recursive:true});
     const browser=await chromium.launch({headless:true});
     const page=await browser.newPage({viewport:{width:1540,height:1020},serviceWorkers:'block'}),errors=[];
-    let account='pose-fixture',submitted=[],tasks=[],mode='success',nextStatus='running';
+    let account='pose-fixture',submitted=[],tasks=[],mode='success',nextStatus='running',uploadCount=0;
     const resultUrl='/assets/output/pose-fixture.png';
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/static/**',route=>{
@@ -36,7 +36,7 @@ const web=process.argv[4]?path.resolve(process.argv[4]):path.join(root,'static')
             if(mode==='failure'){t.status='failed';t.error='测试上游返回失败';}
             return json(t||{});
         }
-        if(p==='/api/ai/upload')return json({files:[{name:'补充参考.png',url:resultUrl}]});
+        if(p==='/api/ai/upload')return json({files:[{name:`上传参考${++uploadCount}.png`,url:resultUrl+'?upload='+uploadCount}]});
         if(p==='/api/prompt-libraries')return json({library:{libraries:[]}});
         if(p==='/api/asset-library')return json({library:{libraries:[],categories:[]}});
         if(p==='/api/reference-slot-types')return json({types:[]});
@@ -56,6 +56,36 @@ const web=process.argv[4]?path.resolve(process.argv[4]):path.join(root,'static')
         const actions=await page.locator('#poseGalleryHeaderActions').boundingBox(),refresh=await page.locator('#refreshBtn').boundingBox();
         assert(Math.abs((actions.y+actions.height/2)-(refresh.y+refresh.height/2))<1);assert(actions.x>refresh.x);
         assert.equal(await page.locator('[data-pg-library] .pg-card').count(),48);
+        // 配方格直接上传到对应角色；空格、图片替换、取消和移除均经过实际浏览器事件。
+        const image={name:'slot.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII=','base64')};
+        const slot=r=>page.locator(`.pg-slot[data-role="${r}"]`);
+        for(const r of ['portrait','costume','pose']){
+            const [chooser]=await Promise.all([page.waitForEvent('filechooser'),slot(r).getByRole('button',{name:`上传${{portrait:'人物',costume:'服装',pose:'姿势'}[r]}图片`,exact:true}).click()]);
+            assert.equal(chooser.isMultiple(),false);
+            const nextUpload=uploadCount+1;
+            await chooser.setFiles(image);
+            await page.waitForFunction(({r,n})=>document.querySelector(`.pg-slot[data-role="${r}"] img`)?.getAttribute('src').endsWith('?upload='+n),{r,n:nextUpload});
+        }
+        const portraitSrc=await slot('portrait').locator('img').getAttribute('src'),poseUploadSrc=await slot('pose').locator('img').getAttribute('src');
+        const [replace]=await Promise.all([page.waitForEvent('filechooser'),slot('costume').locator('img').click()]);
+        const replacementCount=uploadCount+1;
+        await replace.setFiles(image);
+        await page.waitForFunction(n=>document.querySelector('.pg-slot[data-role="costume"] img')?.getAttribute('src').endsWith('?upload='+n),replacementCount);
+        assert.equal(await slot('portrait').locator('img').getAttribute('src'),portraitSrc);
+        assert.equal(await slot('pose').locator('img').getAttribute('src'),poseUploadSrc);
+        const costumeSrc=await slot('costume').locator('img').getAttribute('src');
+        // 点击卡片留白也打开选择器；空选择保留现有配方。
+        const [cancel]=await Promise.all([page.waitForEvent('filechooser'),slot('costume').click({position:{x:2,y:2}})]);
+        await cancel.setFiles([]);
+        assert.equal(await slot('costume').locator('img').getAttribute('src'),costumeSrc);
+        assert.equal(uploadCount,replacementCount);
+        let unexpectedPicker=false;
+        const onPicker=()=>{unexpectedPicker=true;};page.on('filechooser',onPicker);
+        await slot('costume').getByRole('button',{name:'移除',exact:true}).click();
+        assert.equal(await slot('costume').locator('img').count(),0);
+        assert.equal(unexpectedPicker,false);page.off('filechooser',onPicker);
+        await page.locator('[data-pg-library] [data-role="portrait"]').click();
+        await page.locator('[data-pg-field=source]').selectOption('gallery');
         await page.locator('[data-pg="select"]').first().click();
         await page.locator('[data-pg-library] [data-role="costume"]').click();
         await page.locator('[data-pg="select"]').first().click();
@@ -148,7 +178,7 @@ const web=process.argv[4]?path.resolve(process.argv[4]):path.join(root,'static')
         assert.equal(await page.locator('[data-pg-field=source]').inputValue(),'gallery');
         assert.equal(await page.locator('[data-pg-library] .pg-card').count(),48);
         assert.deepEqual(errors,[]);
-        fs.writeFileSync(path.join(output,'report.json'),JSON.stringify({passed:true,checks:['3类真实图库分页','角度分类筛选','人物服装姿势补充参考编号','深度图切换','上传','API模型选择','拼图下载','原标签兼容','刷新恢复','运行任务不重复提交','响应丢失任务找回','失败显示与手动重试','三主题','390px无横向溢出','中文输入法','账号隔离','首次加载失败重试','两种入口刷新图库','模型接口故障隔离','作品请求挂起不阻塞图库与操作','手动同步展示上游来源'],postCount:submitted.length,pageErrors:errors},null,2));
-        console.log('PASS: 21 项场景含作品请求挂起及同步来源切换，4 次模拟任务提交，真实生成 API 调用 0 次');
+        fs.writeFileSync(path.join(output,'report.json'),JSON.stringify({passed:true,checks:['3类真实图库分页','角度分类筛选','人物服装姿势补充参考编号','深度图切换','上传','API模型选择','拼图下载','原标签兼容','刷新恢复','运行任务不重复提交','响应丢失任务找回','失败显示与手动重试','三主题','390px无横向溢出','中文输入法','账号隔离','首次加载失败重试','两种入口刷新图库','模型接口故障隔离','作品请求挂起不阻塞图库与操作','手动同步展示上游来源','三类配方格直接上传、图片替换、取消保留与移除不弹窗'],postCount:submitted.length,pageErrors:errors},null,2));
+        console.log('PASS: 22 项场景含配方格直接上传与替换，4 次模拟任务提交，真实生成 API 调用 0 次');
     }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

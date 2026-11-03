@@ -40,8 +40,12 @@ body:has(#poseGalleryRoot:not([hidden])) { overflow:hidden; }
 .pg-slot.active { border:1px solid var(--strong); }
 .pg-slot img { height:110px; width:100%; object-fit:contain; }
 .pg-slot>button { width:100%; border:0; background:none; color:var(--muted); font-size:11px; }
-.pg-slot .pg-slot-title { font-weight:700; color:var(--text); margin-bottom:8px; }
-.pg-slot .pg-add { height:110px; font-size:24px; }
+.pg-slot { cursor:pointer; }
+.pg-slot:hover { border-color:var(--strong); }
+.pg-slot .pg-slot-upload { padding:0; cursor:pointer; }
+.pg-slot .pg-slot-upload:disabled { cursor:wait; opacity:.5; }
+.pg-slot .pg-slot-title { display:block; font-weight:700; color:var(--text); margin-bottom:8px; }
+.pg-slot .pg-add { display:flex; align-items:center; justify-content:center; height:110px; font-size:24px; }
 .pg-slot .pg-remove { padding:5px 0; }
 .pg-extras { display:flex; flex-wrap:wrap; gap:7px; margin:10px 0; }
 .pg-extra { display:flex; gap:5px; align-items:center; background:var(--soft); border-radius:8px; padding:5px; font-size:11px; }

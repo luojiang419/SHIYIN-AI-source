@@ -387,21 +387,6 @@ fn validate_hot_manifest(manifest: &HotUpdateManifest) -> Result<(), String> {
     Ok(())
 }
 
-fn collect_hot_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
-    if !root.is_dir() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(root).map_err(|error| error.to_string())? {
-        let path = entry.map_err(|error| error.to_string())?.path();
-        if path.is_dir() {
-            collect_hot_files(&path, files)?;
-        } else if path.is_file() {
-            files.push(path);
-        }
-    }
-    Ok(())
-}
-
 fn normalize_version(value: &str) -> Option<String> {
     let parts: Vec<&str> = value.trim().trim_start_matches('v').split('.').collect();
     (parts.len() == 3

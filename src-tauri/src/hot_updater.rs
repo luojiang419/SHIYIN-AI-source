@@ -352,9 +352,46 @@ fn write_journal(dir: &Path, changes: &[Change]) -> Result<(), String> {
     fs::rename(part, dir.join("journal.json")).map_err(|e| e.to_string())
 }
 
+fn transaction_lock(dir: &Path) -> Result<File, String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    OpenOptions::new().create(true).truncate(false).write(true).share_mode(0)
+        .open(dir.parent().ok_or("更新目录无效")?.join("transaction.lock"))
+        .map_err(|e| format!("此更新正在其他窗口安装，请等待完成：{e}"))
+}
+
+// 精简包省略的本地资源属于持久资产，不能被普通应用文件清理移走。
+fn preserved_asset(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    path == "app/web/assets/pose-gallery/library"
+        || path.starts_with("app/web/assets/pose-gallery/library/")
+        || path == "app/backend/canvas-backend/worker-overlays/person-depth-worker-512.exe"
+        || path.starts_with("app/backend/canvas-backend/_internal/canvas_core/video_depth_workers/") && path.ends_with(".exe")
+}
+
+fn collect_prunable_files(root: &Path, path: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    let rel = path.strip_prefix(root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+    if preserved_asset(&rel) || !path.exists() { return Ok(()); }
+    // 不跟随目录链接；防止清理枚举越界或形成递归循环。
+    let metadata = fs::symlink_metadata(path).map_err(|e| format!("读取 {rel} 失败：{e}"))?;
+    if metadata.file_type().is_symlink() { return Err(format!("清理目录包含链接：{rel}")); }
+    if metadata.is_dir() {
+        for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
+            collect_prunable_files(root, &entry.map_err(|e| e.to_string())?.path(), files)?;
+        }
+    } else if metadata.is_file() { files.push(path.to_path_buf()); }
+    Ok(())
+}
+
+#[cfg(test)]
 fn apply(root: &Path, dir: &Path, m: &Manifest) -> Result<Vec<Change>, String> {
+    apply_with_progress(root, dir, m, |_, _, _, _| {})
+}
+
+fn apply_with_progress(root: &Path, dir: &Path, m: &Manifest, mut progress: impl FnMut(bool, usize, usize, &str)) -> Result<Vec<Change>, String> {
+    if dir.join("journal.json").exists() { return Err("上次更新尚未恢复，请重新打开软件完成回滚后重试".into()); }
     let mut todo: Vec<(String, bool)> = Vec::new();
-    for f in &m.files {
+    for (index, f) in m.files.iter().enumerate() {
+        progress(false, index + 1, m.files.len(), &f.path);
         let rel = relative(&f.path)?;
         if matches(&safe_target(root, &rel)?, f) { continue; }
         if !matches(&dir.join("files").join(&rel), f) { return Err(format!("下载文件丢失或损坏：{}", f.path)); }
@@ -363,30 +400,36 @@ fn apply(root: &Path, dir: &Path, m: &Manifest) -> Result<Vec<Change>, String> {
     let expected: HashSet<_> = m.files.iter().map(|f| f.path.to_lowercase()).collect();
     for r in &m.prune_roots {
         let mut files = Vec::new();
-        collect_hot_files(&safe_target(root, Path::new(r))?, &mut files)?;
+        collect_prunable_files(root, &safe_target(root, Path::new(r))?, &mut files)?;
         for file in files {
             let rel = file.strip_prefix(root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
             relative(&rel)?;
             if !expected.contains(&rel.to_lowercase()) { todo.push((rel, true)); }
         }
     }
-    let mut changes = Vec::new();
+    // 修改任何文件前只落盘一次完整写前日志，避免每个文件同步重写造成平方级I/O。
+    // 未执行项：原文件有备份才恢复；原本不存在的文件则按旧恢复协议移除。
+    let changes: Vec<Change> = todo.iter().map(|(name, _)| {
+        Ok(Change { path: name.clone(), existed: safe_target(root, &relative(name)?)?.exists() })
+    }).collect::<Result<_, String>>()?;
+    write_journal(dir, &changes).map_err(|e| format!("保存更新回滚日志失败：{e}"))?;
+    let total = todo.len();
     let result = (|| {
-        for (name, remove) in todo {
+        for (index, (name, remove)) in todo.into_iter().enumerate() {
+            progress(true, index, total, &name);
             let rel = relative(&name)?;
             let target = safe_target(root, &rel)?;
             fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
-            changes.push(Change { path: name, existed: target.exists() });
-            write_journal(dir, &changes)?;
             if target.exists() {
                 let backup = dir.join("backup").join(&rel);
                 fs::create_dir_all(backup.parent().unwrap()).map_err(|e| e.to_string())?;
-                fs::rename(&target, &backup).map_err(|e| e.to_string())?;
+                fs::rename(&target, &backup).map_err(|e| format!("备份 {name} 失败：{e}"))?;
             }
             if !remove {
                 let staged = dir.join("files").join(rel);
-                fs::copy(staged, &target).map_err(|e| e.to_string())?;
+                fs::copy(staged, &target).map_err(|e| format!("安装 {name} 失败：{e}"))?;
             }
+            progress(true, index + 1, total, &name);
         }
         Ok::<(), String>(())
     })();
@@ -405,12 +448,20 @@ pub(super) fn session(app: &AppHandle, s: &UpdateInstallSession) -> Result<(), S
     let m = verify(&fs::read_to_string(envelope).map_err(|e| e.to_string())?)?;
     let dir = update_dir(data).join("hot").join(&m.version);
     if m.version != s.version || envelope != dir.join("envelope.json") || sha256(envelope)? != s.sha256 { return Err("更新会话不匹配".into()); }
+    let _transaction = transaction_lock(&dir)?;
     if version_is_newer(&m.min_desktop_version, env!("CARGO_PKG_VERSION")) { return Err("更新器基线不足".into()); }
     if m.version <= installed_release(data) { return Err("此热更新不晚于已安装基线".into()); }
     emit_progress(app, 1, 12, "关闭旧版本", "正在等待主程序和后端退出…", "热更新已签名并逐文件校验", false, false);
     wait_for_exit_with_timeout(s.old_pid, Duration::from_secs(120))?;
-    emit_progress(app, 2, 35, "应用热更新", "正在备份并替换应用文件…", "用户数据保持在独立目录", false, false);
-    let changes = match apply(root, &dir, &m) {
+    emit_progress(app, 2, 15, "应用热更新", "正在核验应用文件…", "保留本地图库与用户数据", false, false);
+    let mut last_progress = Instant::now() - Duration::from_secs(1);
+    let changes = match apply_with_progress(root, &dir, &m, |installing, completed, total, name| {
+        if last_progress.elapsed() < Duration::from_millis(100) && completed != total { return; }
+        last_progress = Instant::now();
+        let (base, range, label) = if installing { (35, 53, "正在备份并替换应用文件") } else { (15, 20, "正在核验应用文件") };
+        let percent = base + (completed * range / total.max(1)) as u8;
+        emit_progress(app, 2, percent, "应用热更新", &format!("{label}（{completed}/{total}）"), name, false, false);
+    }) {
         Ok(c) => c,
         Err(e) => {
             clear_pending(data);
@@ -471,6 +522,7 @@ pub(super) fn recover(root: &Path, data: &Path) -> Result<(), String> {
         if std::env::var("SHIYIN_HOT_READY_VERSION").as_deref()==Ok(version) {continue;}
         let journal=dir.join("journal.json");
         if journal.exists() {
+            let Ok(_transaction) = transaction_lock(&dir) else { continue; };
             if applied != version {
                 let changes:Vec<Change>=serde_json::from_slice(&fs::read(&journal).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
                 rollback(root,&dir,&changes)?;
@@ -566,6 +618,89 @@ mod tests {
         recover(&root,&data).unwrap();
         assert_eq!(fs::read(root.join("app/web/a.js")).unwrap(),b"old");
         assert!(!dir.join("journal.json").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test] fn slim_update_preserves_gallery_and_optional_workers_with_real_progress() {
+        let root = std::env::temp_dir().join(format!("shiyin-preserve-test-{}", Uuid::new_v4()));
+        let dir = root.join("data/update/hot/test");
+        let preserved = [
+            "app/web/assets/pose-gallery/library/img/costume/local.webp",
+            "app/web/assets/pose-gallery/library/data/中文目录.json",
+            "app/backend/canvas-backend/worker-overlays/person-depth-worker-512.exe",
+            "app/backend/canvas-backend/_internal/canvas_core/video_depth_workers/cpu.exe",
+        ];
+        for path in preserved {
+            let file = root.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"local-asset").unwrap();
+        }
+        fs::write(root.join("app/web/obsolete.js"), b"obsolete").unwrap();
+        let staged = dir.join("files/app/web/new.js");
+        fs::create_dir_all(staged.parent().unwrap()).unwrap();
+        fs::write(&staged, b"new").unwrap();
+        let m = Manifest { protocol_version: 2, version: "20260914180000".into(), min_desktop_version: "2.0.7".into(), notes: "".into(),
+            prune_roots: vec!["app/web".into(), "app/backend/canvas-backend".into()],
+            files: vec![HotUpdateFile { path: "app/web/new.js".into(), size: 3, sha256: sha256(&staged).unwrap() }], package: None, plan_target: String::new() };
+        let mut events = Vec::new();
+        let changes = apply_with_progress(&root, &dir, &m, |installing, done, total, _| events.push((installing, done, total))).unwrap();
+        assert_eq!(changes.len(), 2);
+        assert!(events.contains(&(false, 1, 1)));
+        assert!(events.contains(&(true, 2, 2)));
+        assert!(!root.join("app/web/obsolete.js").exists());
+        for path in preserved { assert_eq!(fs::read(root.join(path)).unwrap(), b"local-asset"); }
+        rollback(&root, &dir, &changes).unwrap();
+        assert!(!root.join("app/web/new.js").exists());
+        assert_eq!(fs::read(root.join("app/web/obsolete.js")).unwrap(), b"obsolete");
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test] fn full_write_ahead_journal_recovers_partial_plan_and_excludes_active_transaction() {
+        let root = std::env::temp_dir().join(format!("shiyin-plan-test-{}", Uuid::new_v4()));
+        let data = root.join("data");
+        let dir = data.join("update/hot/20260914180001");
+        fs::create_dir_all(dir.join("backup/app/web")).unwrap();
+        fs::create_dir_all(root.join("app/web")).unwrap();
+        fs::write(root.join("app/web/a.js"), b"new").unwrap();
+        fs::write(root.join("app/web/untouched.js"), b"old").unwrap();
+        fs::write(dir.join("backup/app/web/a.js"), b"old").unwrap();
+        write_journal(&dir, &[
+            Change { path: "app/web/a.js".into(), existed: true },
+            Change { path: "app/web/untouched.js".into(), existed: true },
+            Change { path: "app/web/not-installed.js".into(), existed: false },
+        ]).unwrap();
+        let lock = transaction_lock(&dir).unwrap();
+        assert!(transaction_lock(&dir).is_err());
+        recover(&root, &data).unwrap();
+        assert_eq!(fs::read(root.join("app/web/a.js")).unwrap(), b"new");
+        drop(lock);
+        recover(&root, &data).unwrap();
+        assert_eq!(fs::read(root.join("app/web/a.js")).unwrap(), b"old");
+        assert_eq!(fs::read(root.join("app/web/untouched.js")).unwrap(), b"old");
+        assert!(!dir.join("journal.json").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test] fn locked_application_file_rolls_back_earlier_changes_and_names_the_failure() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = std::env::temp_dir().join(format!("shiyin-locked-test-{}", Uuid::new_v4()));
+        let dir = root.join("data/update/hot/test");
+        fs::create_dir_all(dir.join("files/app/web")).unwrap();
+        fs::create_dir_all(root.join("app/web")).unwrap();
+        let mut files = Vec::new();
+        for name in ["first.js", "locked.js", "future.js"] {
+            let path = format!("app/web/{name}");
+            let staged = dir.join("files").join(&path);
+            fs::write(&staged, b"new").unwrap();
+            if name != "future.js" { fs::write(root.join(&path), b"old").unwrap(); }
+            files.push(HotUpdateFile { path, size: 3, sha256: sha256(&staged).unwrap() });
+        }
+        let m = Manifest { protocol_version: 2, version: "20260914180000".into(), min_desktop_version: "2.0.7".into(), notes: "".into(), prune_roots: vec![], files, package: None, plan_target: String::new() };
+        let locked = OpenOptions::new().read(true).share_mode(1).open(root.join("app/web/locked.js")).unwrap();
+        let error = apply(&root, &dir, &m).err().unwrap();
+        assert!(error.contains("备份 app/web/locked.js 失败"), "{error}");
+        assert_eq!(fs::read(root.join("app/web/first.js")).unwrap(), b"old");
+        assert_eq!(fs::read(root.join("app/web/locked.js")).unwrap(), b"old");
+        assert!(!root.join("app/web/future.js").exists());
+        assert!(!dir.join("journal.json").exists());
+        drop(locked);
         fs::remove_dir_all(root).unwrap();
     }
     #[test] fn interrupted_download_resumes_automatically() {

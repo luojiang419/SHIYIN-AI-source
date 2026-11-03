@@ -1,5 +1,6 @@
 /* 图库同步只更新本地区域，不重建生成结果或 SVG 生成动画。 */
 let context=null,current=null,timer=0,completed='',supported=false;
+let snapshotFiles=0;
 const active=()=>['checking','downloading','publishing'].includes(current?.status);
 const bytes=value=>value>=1024*1024?`${(value/1024/1024).toFixed(1)} MB`:value>=1024?`${(value/1024).toFixed(1)} KB`:`${Math.round(value||0)} B`;
 export const gallerySyncAvailable=()=>supported;
@@ -42,6 +43,9 @@ async function catalogs(){
 }
 async function accept(next){
     current=next;updateGallerySync();
+    if(next.snapshot&&active()&&(next.completed_files||0)>snapshotFiles){
+        await catalogs();snapshotFiles=next.completed_files;context.refreshed();updateGallerySync();
+    }
     if(next.id&&!active()&&completed!==next.id){
         await catalogs();completed=next.id;context.refreshed();updateGallerySync();
     }

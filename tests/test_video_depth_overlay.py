@@ -50,3 +50,18 @@ def test_accepts_already_updated_runtime(tmp_path):
     worker, overlays = fixture(tmp_path)
     worker.write_bytes(b'updated worker')
     assert prepare_worker(worker, overlays) == worker
+
+
+def test_missing_bundled_binary_downloads_only_selected_worker_and_reuses_it(tmp_path, monkeypatch):
+    worker, overlays = fixture(tmp_path)
+    (overlays / 'cpu.exe').unlink()
+    calls = []
+    def download(name, target):
+        calls.append(name)
+        target.write_bytes(b'updated worker')
+        return target
+    monkeypatch.setattr('canvas_core.optional_assets.worker_asset', download)
+    target = prepare_worker(worker, overlays)
+    assert target.read_bytes() == b'updated worker'
+    assert prepare_worker(worker, overlays) == target
+    assert calls == ['video-cpu']

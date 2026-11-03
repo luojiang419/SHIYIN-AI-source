@@ -79,9 +79,17 @@ class PersonDepthWorkerClient:
         source = self._worker_override_source()
         if source is None:
             return command
+        target = root / "runtime/person-depth-worker-512-vram.exe"
+        if target.is_file() and sha256_file(target) == PERSON_DEPTH_WORKER_512_SHA256:
+            return [str(target), *command[1:]]
+        if not source.is_file() and not os.getenv('CANVAS_PERSON_DEPTH_WORKER_OVERRIDE'):
+            from .optional_assets import worker_asset
+            try:
+                source = worker_asset('person-depth', target)
+            except Exception as exc:
+                raise PersonDepthComponentUnavailable('人物深度程序自动补齐失败，可再次生成以重试：' + str(exc)[:180]) from exc
         if not source.is_file() or sha256_file(source) != PERSON_DEPTH_WORKER_512_SHA256:
             raise PersonDepthComponentUnavailable("512 人物深度 worker 缺失或校验失败")
-        target = root / "runtime/person-depth-worker-512-vram.exe"
         if not target.is_file() or sha256_file(target) != PERSON_DEPTH_WORKER_512_SHA256:
             target.parent.mkdir(parents=True, exist_ok=True)
             temporary = target.with_name(target.name + "." + uuid.uuid4().hex + ".tmp")

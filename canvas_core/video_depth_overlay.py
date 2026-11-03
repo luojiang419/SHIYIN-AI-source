@@ -28,11 +28,15 @@ def prepare_worker(worker: Path, overlays: Path) -> Path:
         return worker
     source = (overlays / entry['file']).resolve()
     source.relative_to(overlays.resolve())
-    if worker_digest(source) != expected:
-        raise RuntimeError('深度视频 worker 更新文件校验失败，请重新应用热更新')
     target = worker.with_name(f'shiyin-video-depth-{expected[:16]}.exe')
     if target.is_file() and worker_digest(target) == expected:
         return target
+    if not source.is_file():
+        from .optional_assets import worker_asset
+        flavor = next(key for key, item in manifest.items() if item is entry)
+        return worker_asset('video-' + flavor, target)
+    if worker_digest(source) != expected:
+        raise RuntimeError('深度视频 worker 更新文件校验失败，请重新应用热更新')
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(dir=worker.parent, suffix='.tmp', delete=False) as stream:

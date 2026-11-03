@@ -29,6 +29,7 @@ def audit_web_source(source, candidate):
     def inventory(root):
         return {p.relative_to(root).as_posix(): p for p in root.rglob('*')
                 if p.is_file() and 'prototypes' not in p.relative_to(root).parts
+                and not p.relative_to(root).as_posix().startswith('assets/pose-gallery/library/')
                 and p.relative_to(root).as_posix() != 'update-history.json'}
 
     def content(path):
@@ -288,16 +289,16 @@ def main():
             target.write_text(html,encoding='utf-8')
     else:
         if args.web_dir:
-            shutil.copytree(args.web_dir.resolve(),files/'app/web')
+            run([sys.executable, 'tools/stage-optional-assets.py', '--web-source', str(args.web_dir.resolve()), '--web-target', str(files/'app/web')])
         elif args.web_base_version:
-            shutil.copytree(base_web,files/'app/web')
+            run([sys.executable, 'tools/stage-optional-assets.py', '--web-source', str(base_web), '--web-target', str(files/'app/web')])
             for value in args.web_overlay:
                 relative=Path(value)
                 target=files/'app/web'/relative
                 target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copy2(ROOT/'static'/relative,target)
         else:
-            shutil.copytree(ROOT/'static',files/'app/web',ignore=shutil.ignore_patterns('prototypes'))
+            run([sys.executable, 'tools/stage-optional-assets.py', '--web-source', str(ROOT/'static'), '--web-target', str(files/'app/web')])
         # 用发布序号统一静态资源缓存参数，避免重启后 WebView 仍读取旧脚本。
         for path in (files/'app/web').rglob('*.html'):
             html=path.read_text('utf-8')
@@ -307,8 +308,8 @@ def main():
         if not args.web_only:
             shutil.copytree(backend,files/'app/backend/canvas-backend')
             # 缓存及显式后端也须补齐；仅修改候选，保护已发布底包。
-            run([sys.executable, 'tools/prepare-person-depth-worker.py', '--backend-dir',
-                 str(files/'app/backend/canvas-backend')])
+            run([sys.executable, 'tools/stage-optional-assets.py', '--backend',
+                 str(files/'app/backend/canvas-backend'), '--require-published'])
             shutil.copy2(desktop,files/'SHIYIN AI.exe')
             roots.append('app/backend/canvas-backend')
     if not args.bootstrap and not args.updater_only:

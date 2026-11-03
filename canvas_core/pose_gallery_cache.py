@@ -54,11 +54,13 @@ def write_json(path, value):
 
 
 class GalleryCache:
-    def __init__(self, root: Path, baseline: Path, *, client_factory=None, workers=6):
+    def __init__(self, root: Path, baseline: Path, *, client_factory=None, workers=6, snapshot_manifest=None, snapshot_client_factory=None):
         self.root, self.baseline = Path(root).resolve(), Path(baseline).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock, self.save_lock = RLock(), Lock()
         self.workers = max(1, min(8, workers))
+        self.snapshot_manifest = snapshot_manifest
+        self.snapshot_client_factory = snapshot_client_factory
         self.client_factory = client_factory or (lambda: httpx.Client(timeout=httpx.Timeout(45, connect=15), follow_redirects=True,
             headers={'User-Agent': 'SHIYIN-AI-Pose-Gallery/1', 'Accept': 'application/vnd.github+json'}))
         self.index, self.entry_meta, self.last_success = {}, {}, 0
@@ -322,6 +324,11 @@ class GalleryCache:
     def _run(self, kind):
         try:
             self._seed()
+            if self.snapshot_manifest:
+                from .pose_gallery_snapshot import install_snapshot
+                if install_snapshot(self, kind):
+                    write_json(self.root / 'last-sync.json', self.status())
+                    return
             with self.lock:
                 self.state.update(message='检查上游更新', progress=0)
             with self.client_factory() as client:
@@ -400,7 +407,9 @@ class GallerySyncRequest(BaseModel):
 
 def register_pose_gallery_cache(app, ctx):
     paths = ctx['APP_PATHS']
-    manager = GalleryCache(paths.data_root / 'reference-gallery/ai-pose-gallery', paths.web_root / 'assets/pose-gallery/library')
+    manifest_path = Path(__file__).with_name('pose_gallery_manifest.json')
+    snapshot = json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.is_file() else None
+    manager = GalleryCache(paths.data_root / 'reference-gallery/ai-pose-gallery', paths.web_root / 'assets/pose-gallery/library', snapshot_manifest=snapshot)
     app.state.pose_gallery_cache = manager
 
     @app.get('/api/pose-gallery/catalog/{kind}')

@@ -153,9 +153,12 @@ Copy-Item -LiteralPath $desktopExe -Destination (Join-Path $stageRoot 'SHIYIN AI
 Copy-Item -LiteralPath $backendSource -Destination (Join-Path $stageRoot 'app\backend\canvas-backend') -Recurse
 $workerPython = Join-Path $projectRoot 'python\python.exe'
 if (-not (Test-Path -LiteralPath $workerPython -PathType Leaf)) { $workerPython = 'python' }
-& $workerPython (Join-Path $PSScriptRoot 'prepare-person-depth-worker.py') --backend-dir (Join-Path $stageRoot 'app\backend\canvas-backend')
-if ($LASTEXITCODE -ne 0) { throw 'Staged person-depth worker is missing or invalid.' }
-Copy-Item -LiteralPath (Join-Path $projectRoot 'static') -Destination (Join-Path $stageRoot 'app\web') -Recurse
+& $workerPython (Join-Path $PSScriptRoot 'stage-optional-assets.py') --backend (Join-Path $stageRoot 'app\backend\canvas-backend') --require-published
+if ($LASTEXITCODE -ne 0) { throw 'Staged optional asset manifests are missing, stale or unpublished.' }
+& $workerPython (Join-Path $PSScriptRoot 'stage-optional-assets.py') --web-source (Join-Path $projectRoot 'static') --web-target (Join-Path $stageRoot 'app\web')
+if ($LASTEXITCODE -ne 0) { throw 'Core web staging failed.' }
+if (Test-Path -LiteralPath (Join-Path $stageRoot 'app\web\assets\pose-gallery\library')) { throw 'Installer must not contain the on-demand reference gallery.' }
+if (Get-ChildItem -LiteralPath (Join-Path $stageRoot 'app\backend\canvas-backend') -Recurse -File | Where-Object { $_.Name -match '^(person-depth-worker-512|cpu|cuda126|cuda128)\.exe$' }) { throw 'Installer must not contain optional worker binaries.' }
 
 # 深度视频运行时由 tools/build-video-depth-runtime.ps1 独立构建并按设备下载。
 # 独立 Node + 官方自包含 CLI，安装用户无需预装 npm；构建门禁验证空 PATH 执行。

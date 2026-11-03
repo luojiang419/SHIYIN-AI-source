@@ -53,7 +53,9 @@ a = Analysis(
     binaries=[],
     datas=[
         *compat_files,
-        (str(project_root / "tools/video-depth-lab/worker-overlays"), "canvas_core/video_depth_workers"),
+        (str(project_root / "tools/video-depth-lab/worker-overlays/manifest.json"), "canvas_core/video_depth_workers"),
+        (str(project_root / "canvas_core/optional_workers_manifest.json"), "canvas_core"),
+        (str(project_root / "canvas_core/pose_gallery_manifest.json"), "canvas_core"),
         (str(project_root / "canvas_core/distribution-public-key.hex"), "canvas_core"),
         (str(project_root / "canvas_core/person_depth_manifest.json"), "canvas_core"),
         (str(project_root / "canvas_core/cutout_runtime_manifest.json"), "canvas_core"),
@@ -141,7 +143,4 @@ coll = COLLECT(
     name="canvas-backend",
 )
 
-# 人物深度客户端从 EXE 同级查找覆盖程序，不能仅放入 _internal。
-# 常规构建必须携带与客户端摘要一致的显存释放版 worker。
-person_depth_builder = runpy.run_path(str(project_root / 'tools/prepare-person-depth-worker.py'))
-person_depth_builder['prepare_worker'](Path(coll.name))
+# worker按实际使用设备从魔搭补齐，安装器只带固定摘要清单。

@@ -48,3 +48,23 @@ def test_source_mode_uses_worker_source_and_fixed_component_models(tmp_path):
     assert command[0]
     assert Path(command[1]).name == "worker.py"
     assert command[2:] == ["--component-root", str(tmp_path), "--stdio"]
+
+
+def test_slim_install_downloads_person_worker_once_without_bundled_executable(tmp_path, monkeypatch):
+    from canvas_core import person_depth_client
+    expected = hashlib.sha256(b'downloaded trusted worker').hexdigest()
+    monkeypatch.setattr(person_depth_client, 'PERSON_DEPTH_WORKER_512_SHA256', expected)
+    root = tmp_path / 'component'
+    client = PersonDepthWorkerClient(component_manager=None)
+    monkeypatch.setattr(client, '_worker_override_source', lambda: tmp_path / 'not-bundled.exe')
+    calls = []
+    def download(name, target):
+        calls.append(name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b'downloaded trusted worker')
+        return target
+    monkeypatch.setattr('canvas_core.optional_assets.worker_asset', download)
+    first = client._worker_command_with_override(['original.exe', '--component-root', str(root)], root)
+    assert client._worker_command_with_override(['original.exe', '--component-root', str(root)], root) == first
+    assert calls == ['person-depth']
+    assert Path(first[0]).read_bytes() == b'downloaded trusted worker'

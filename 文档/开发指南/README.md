@@ -8,7 +8,7 @@
 | [Lookbook与风格研究](Lookbook与风格研究/README.md) | 5 |
 | [功能插件](功能插件/README.md) | 2 |
 | [影视桥接](影视桥接/README.md) | 4 |
-| [构建与发布](构建与发布/README.md) | 1 |
+| [构建与发布](构建与发布/README.md) | 2 |
 | [电商与一键复刻](电商与一键复刻/README.md) | 8 |
 | [画布与交互](画布与交互/README.md) | 5 |
 | [视频生成](视频生成/README.md) | 6 |

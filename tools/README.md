@@ -16,6 +16,8 @@
 
 ## 独立工具与实验项目
 
+- [精简安装与按需资源](../开发任务/305-精简安装包与魔搭按需资源.md)：`build-optional-assets.py --publish` 构建/上传并匿名回读图库及worker；`stage-optional-assets.py` 排除图库并校验已发布组件清单；`verify-optional-assets.py` 用空安装验证真下载及离线重开。
+
 - [character-sheet-lab](<character-sheet-lab/README.md>)：角色设计器正式画布接入、13视图编译、安装同步及独立回归演示工具。
 - [3D 导演台增强](../src/director/README.md)：`npm run director:build` 构建，`sync-director-local.py` 合并并备份安装版增量，`smoke-director-real.py` 验证真实助手工具循环。
 

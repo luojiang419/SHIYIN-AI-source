@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261103165206",
+      "version": "20261103165206",
+      "kind": "hot",
+      "updated_at": "2026-11-03T16:52:06+08:00",
+      "record_status": "published",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "修复热更新一直停在安装新版本；保留本地图库和已下载深度worker，显示真实文件进度，防止多个更新窗口冲突。完整应用过渡包不清理清单外文件，兼容旧更新器安全升级。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261103161426",
       "version": "20261103161426",
       "kind": "hot",

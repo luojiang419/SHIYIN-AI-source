@@ -1,5 +1,6 @@
 import importlib.util
 import marshal
+import sys
 from pathlib import Path
 import zlib
 
@@ -14,6 +15,12 @@ SPEC.loader.exec_module(BUILD_HOT_UPDATE)
 
 def test_default_hot_update_floor_matches_current_baseline():
     assert BUILD_HOT_UPDATE.DEFAULT_HOT_UPDATE_MIN_DESKTOP_VERSION == "2.0.7"
+
+
+def test_preserve_existing_files_cannot_weaken_legacy_bridge_contract(monkeypatch):
+    monkeypatch.setattr(sys, 'argv', ['build-hot-update.py', '--legacy-bridge', '--preserve-existing-files'])
+    with pytest.raises(ValueError, match='旧版完整兼容检查点必须保留原清理合同'):
+        BUILD_HOT_UPDATE.main()
 
 
 def test_web_audit_detects_old_frontend_and_missing_assets(tmp_path):

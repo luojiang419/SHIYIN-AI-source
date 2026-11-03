@@ -44,13 +44,18 @@ class UpdateHistoryTests(unittest.TestCase):
             self.assertEqual(path.read_text(),'{broken')
 
     def test_web_package_manifest_covers_history_and_preserves_old_records(self):
+        import subprocess
+        import sys
         spec=importlib.util.spec_from_file_location('hot_history_build',ROOT/'tools/build-hot-update.py')
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);(root/'static').mkdir();(root/'.build').mkdir()
             (root/'static/index.html').write_text('<html></html>')
             write_history(root/'static/update-history.json',{'history':[{'version':'1.0.0','items':[]}]})
-            with patch.object(module,'ROOT',root),patch.object(module,'run'),patch('sys.argv',['build','--web-only','--version','20260923120000','--notes','时间轴验证']):module.main()
+            def run_staging(command):
+                if command[1].endswith('stage-optional-assets.py'):
+                    subprocess.run([sys.executable, str(ROOT/'tools/stage-optional-assets.py'), *command[2:]], check=True)
+            with patch.object(module,'ROOT',root),patch.object(module,'run',side_effect=run_staging),patch('sys.argv',['build','--web-only','--version','20260923120000','--notes','时间轴验证']):module.main()
             snapshot=root/'dist/hot-update/20260923120000'
             manifest=json.loads((snapshot/'manifest.json').read_text(encoding='utf-8'))
             history=next(x for x in manifest['files'] if x['path']=='app/web/update-history.json')

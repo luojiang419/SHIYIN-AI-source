@@ -185,6 +185,7 @@ def main():
     parser.add_argument('--notes', default='局域网热更新：功能优化与问题修复')
     parser.add_argument('--publish', action='store_true')
     parser.add_argument('--web-only', action='store_true')
+    parser.add_argument('--preserve-existing-files', action='store_true', help='修复旧更新器的过渡发布：完整替换清单内文件，保留清单外本地应用资源')
     parser.add_argument('--legacy-bridge', action='store_true', help='发布2.0.x可直接应用的完整兼容检查点，不构建安装器')
     parser.add_argument('--backend-dir', type=Path, help='使用已验证的后端目录打包，不重新构建后端')
     parser.add_argument('--desktop-exe', type=Path, help='使用已发布的桌面宿主，不重新编译')
@@ -203,6 +204,8 @@ def main():
         help='可应用此热更新的最低桌面宿主版本',
     )
     args=parser.parse_args()
+    if args.preserve_existing_files and args.legacy_bridge:
+        raise ValueError('旧版完整兼容检查点必须保留原清理合同，不能使用 --preserve-existing-files')
     if args.legacy_bridge:
         if args.web_only or args.bootstrap or args.updater_only:
             raise ValueError('旧版兼容检查点不能使用纯前端或旧引导发布模式')
@@ -326,6 +329,8 @@ def main():
         target = files/'app/skills'/relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT/'skills'/relative, target)
+    if args.preserve_existing_files:
+        roots = []
     history_record = make_record(history_kind, args.version, args.notes, min_version=args.min_desktop_version)
     stage_record(ROOT, files/'app/web/update-history.json', history_record)
     manifest={'protocol_version':2 if args.bootstrap else 3,'version':args.version,'min_desktop_version':args.min_desktop_version,'notes':args.notes,'prune_roots':roots,'files':[]}

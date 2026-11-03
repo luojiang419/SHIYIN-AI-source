@@ -46,9 +46,23 @@ def verify(stage: Path, version: str) -> dict:
         raise ValueError("安装包仍包含按需 SAM 模型")
     if "LOCAL_VISION_BUILTIN_API_KEY" in python_archive.extract("main").co_names:
         raise ValueError("冻结后端仍包含预置服务密钥")
+    gallery = stage / 'app/web/assets/pose-gallery/library'
+    if gallery.exists():
+        raise ValueError('安装包仍包含按需参考图库')
+    for name in ('pose_gallery_manifest.json', 'optional_workers_manifest.json'):
+        manifest_path = internal / 'canvas_core' / name
+        if not manifest_path.is_file():
+            raise ValueError('缺少按需资源清单：' + name)
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        for entry in manifest.get('packages', manifest.get('workers', {})).values():
+            if not entry.get('sha256') or not str(entry.get('url', '')).startswith('https://modelscope.cn/'):
+                raise ValueError('按需资源清单无效：' + name)
+    for binary in (stage / 'app/backend').rglob('*.exe'):
+        if binary.name in {'person-depth-worker-512.exe', 'cpu.exe', 'cuda126.exe', 'cuda128.exe'}:
+            raise ValueError('安装包仍包含按需深度worker：' + str(binary))
     return {"version": version, "file_count": len(files), "bytes": sum(file.stat().st_size for file in files),
             "no_user_data": True, "account_onboarding": True, "backend_modules": True,
-            "cutout_runtime_on_demand": True, "result": "pass"}
+            "cutout_runtime_on_demand": True, 'gallery_on_demand': True, 'depth_workers_on_demand': True, "result": "pass"}
 
 
 if __name__ == "__main__":

@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261103161426",
+      "version": "20261103161426",
+      "kind": "hot",
+      "updated_at": "2026-11-03T16:14:26+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "修复动作迁移恢复姿势图后一直停在深度图提取中；补充状态查询与提取超时、失败提示和重试；复用2.0.16完整应用组件以支持旧版连续升级。"
+        }
+      ]
+    },
+    {
       "id": "baseline:2.0.16:20261103153704",
       "version": "2.0.16",
       "kind": "baseline",

@@ -29,7 +29,7 @@ app.include_router(create_router(data_root=lambda:DATA,provider=lambda pid:next(
 
 
 def generate(prompt,images,aspect,output,settings):
-    time.sleep(.4)
+    time.sleep(float(os.environ.get('ATLAS_TEST_GENERATION_DELAY', '.4')))
     output.mkdir(parents=True,exist_ok=True)
     source=Image.open(images[0]).convert('RGB')
     allowed=output.parent/'allowed.png'

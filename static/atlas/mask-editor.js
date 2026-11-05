@@ -27,15 +27,16 @@
     let context=null,raw=null,signature='',epoch=0,tool='select',foreground=0,view='overlay',visible=false,editing=false,stroke=null,selection=null,selectionPoints=null,pending=0,dirty=false,failed=false;
     const maskTools=new Set(['brush','eraser','rect','ellipse','lasso']),failedMasks=new Map(),saves=new Set();
     let markPoints=null,markPointer=null,markDocument=null;
-    const marking=()=>!editing&&tool==='lasso'&&state.cutMode;
+    const marking=()=>!editing&&['lasso','ellipse'].includes(tool)&&state.cutMode;
+    function updateMark(p){if(tool==='ellipse')markPoints[1]=p;else markPoints.push(p);}
     function clearMark(){const pointer=markPointer;markPointer=null;markPoints=null;state.dragStart=null;outline.hidden=true;if(pointer!==null&&area.hasPointerCapture?.(pointer))area.releasePointerCapture(pointer);}
     function markPoint(e){const r=art.getBoundingClientRect(),d=window.atlasLocalHost.getDocument();return{x:Math.max(0,Math.min(d.width,(e.clientX-r.left)/r.width*d.width)),y:Math.max(0,Math.min(d.height,(e.clientY-r.top)/r.height*d.height))};}
-    function drawMark(){const d=window.atlasLocalHost.getDocument();if(!d||!markPoints?.length)return;outline.width=d.width;outline.height=d.height;outline.hidden=false;const c=outline.getContext('2d');c.lineWidth=2*d.width/Math.max(1,art.getBoundingClientRect().width);c.setLineDash([c.lineWidth*3,c.lineWidth*2]);c.strokeStyle='white';c.beginPath();c.moveTo(markPoints[0].x,markPoints[0].y);for(const p of markPoints.slice(1))c.lineTo(p.x,p.y);c.closePath();c.stroke();}
+    function drawMark(){const d=window.atlasLocalHost.getDocument();if(!d||!markPoints?.length)return;outline.width=d.width;outline.height=d.height;outline.hidden=false;const c=outline.getContext('2d');c.lineWidth=2*d.width/Math.max(1,art.getBoundingClientRect().width);c.setLineDash([c.lineWidth*3,c.lineWidth*2]);c.strokeStyle='white';c.beginPath();if(tool==='ellipse'){const a=markPoints[0],b=markPoints.at(-1);c.ellipse((a.x+b.x)/2,(a.y+b.y)/2,Math.abs(b.x-a.x)/2,Math.abs(b.y-a.y)/2,0,0,Math.PI*2);}else{c.moveTo(markPoints[0].x,markPoints[0].y);for(const p of markPoints.slice(1))c.lineTo(p.x,p.y);c.closePath();}c.stroke();}
     function finishMark(cancel=false){if(markPointer===null)return;const pointer=markPointer;markPointer=null;state.dragStart=null;if(area.hasPointerCapture?.(pointer))area.releasePointerCapture(pointer);
       if(cancel){clearMark();state.draftCut=null;renderDraft();return;}
       const xs=markPoints.map(p=>p.x),ys=markPoints.map(p=>p.y),x=Math.floor(Math.min(...xs)),y=Math.floor(Math.min(...ys)),w=Math.ceil(Math.max(...xs))-x,h=Math.ceil(Math.max(...ys))-y;
-      const polygonArea=Math.abs(markPoints.reduce((sum,p,i)=>{const b=markPoints[(i+1)%markPoints.length];return sum+p.x*b.y-b.x*p.y;},0))/2;
-      if(markPoints.length<3||w<12||h<12||polygonArea<72){clearMark();state.draftCut=null;renderDraft();toast('圈选范围过小，请重新圈选');return;}
+      const polygonArea=tool==='ellipse'?Math.PI*w*h/4:Math.abs(markPoints.reduce((sum,p,i)=>{const b=markPoints[(i+1)%markPoints.length];return sum+p.x*b.y-b.x*p.y;},0))/2;
+      if(markPoints.length<(tool==='ellipse'?2:3)||w<12||h<12||polygonArea<72){clearMark();state.draftCut=null;renderDraft();toast('圈选范围过小，请重新圈选');return;}
       state.draftCut={x,y,w,h};renderDraft();drawMark();const p=markPoints.at(-1),r=art.getBoundingClientRect(),d=window.atlasLocalHost.getDocument();positionCutbar(r.left+p.x/d.width*r.width,r.top+p.y/d.height*r.height);
     }
     let actions=Promise.resolve();
@@ -109,12 +110,12 @@
       if(stroke)endStroke();if(next==='fit'){q('#fitViewBtn').click();return;}
       // 同一个矩形工具：蒙版编辑中建立像素选区，普通画布中新建标定框。
       if(next==='rect'&&!editing){originalCut.click();return;}
-      if(next==='lasso'&&!editing){
-        if(marking()){setCutMode(false);return;}
+      if(['lasso','ellipse'].includes(next)&&!editing){
+        if(marking()&&tool===next){setCutMode(false);return;}
         const doc=window.atlasLocalHost?.getDocument();if(!doc)throw Error('请先添加设计图');
         if(dirty)await save();window.atlasLocalEditor?.close();window.AtlasWorkspace?.stopMotion();
-        setCutMode(true);state.draftCut=null;renderDraft();tool='lasso';markDocument=doc.document_id;visible=false;deselect();draw();ui();
-        q('#canvasNote').textContent='套索标定 · 拖动圈选，Enter 或确定创建外接标定框';toast('拖动圈选区域，按 Enter 或确定创建标定框');return;
+        setCutMode(true);state.draftCut=null;renderDraft();tool=next;markDocument=doc.document_id;visible=false;deselect();draw();ui();
+        q('#canvasNote').textContent=(next==='ellipse'?'椭圆':'套索')+'标定 · 拖动圈选，Enter 或确定创建外接标定框';toast('拖动圈选区域，按 Enter 或确定创建标定框');return;
       }
       if(maskTools.has(next)){await ready();tool=next;visible=true;}
       else{if(dirty)await save();editing=false;visible=false;cursor.hidden=true;deselect();if(state.cutMode)setCutMode(false);if(state.panMode)q('#panModeBtn').click();if(next==='hand')q('#panModeBtn').click();tool=next;}
@@ -144,11 +145,11 @@
       if(isSelection){deselect();selectionPoints=[p];drawSelection();}else move(e);
     },true);
     area.addEventListener('pointermove',e=>{
-      if(marking()&&markPointer===e.pointerId){e.preventDefault();e.stopImmediatePropagation();markPoints.push(markPoint(e));drawMark();return;}
+      if(marking()&&markPointer===e.pointerId){e.preventDefault();e.stopImmediatePropagation();updateMark(markPoint(e));drawMark();return;}
       if(raw&&editing&&['brush','eraser'].includes(tool)){const r=area.getBoundingClientRect(),scale=art.getBoundingClientRect().width/raw.width,size=Number(q('#atlasMaskSize').value)*scale;cursor.style.cssText=`left:${e.clientX-r.left}px;top:${e.clientY-r.top}px;width:${size}px;height:${size}px`;cursor.hidden=false;}
       if(!stroke||stroke.pointer!==e.pointerId)return;e.preventDefault();e.stopImmediatePropagation();if(stroke.selection){const p=point(e);if(tool==='lasso')selectionPoints.push(p);else selectionPoints[1]=p;drawSelection();}else move(e);
     },true);
-    for(const type of ['pointerup','pointercancel','lostpointercapture'])area.addEventListener(type,e=>{if(markPointer===e.pointerId){e.stopImmediatePropagation();if(type==='pointerup')markPoints.push(markPoint(e));finishMark(type!=='pointerup');return;}if(!stroke||e.pointerId!==stroke.pointer)return;e.stopImmediatePropagation();endStroke(type!=='pointerup');},true);
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])area.addEventListener(type,e=>{if(markPointer===e.pointerId){e.stopImmediatePropagation();if(type==='pointerup')updateMark(markPoint(e));finishMark(type!=='pointerup');return;}if(!stroke||e.pointerId!==stroke.pointer)return;e.stopImmediatePropagation();endStroke(type!=='pointerup');},true);
     area.addEventListener('pointerleave',()=>{cursor.hidden=true;});window.addEventListener('blur',()=>{if(markPointer!==null)finishMark(true);if(stroke)endStroke(true);cursor.hidden=true;});
     async function fill(color,selectedOnly=false){await ready();if(selectedOnly&&!selection)return;const ctx=raw.getContext('2d');ctx.save();slotPath(ctx);ctx.clip();if(selectedOnly)ctx.clip(selection);ctx.fillStyle=color?'white':'black';ctx.fillRect(0,0,raw.width,raw.height);ctx.restore();clampMask();dirty=true;draw();await save();}
     async function invert(){await ready();const ctx=raw.getContext('2d'),d=ctx.getImageData(0,0,raw.width,raw.height);for(let i=0;i<d.data.length;i+=4)d.data[i]=d.data[i+1]=d.data[i+2]=255-d.data[i];ctx.putImageData(d,0,0);clampMask();dirty=true;draw();await save();}

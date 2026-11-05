@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Callable
 
-import httpx
+from .. import api_network as httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
@@ -125,7 +125,8 @@ def create_router(
             parts.append({"inlineData": {"mimeType": "image/png", "data": base64.b64encode(image.read_bytes()).decode("ascii")}})
         body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseModalities": ["TEXT", "IMAGE"], "imageConfig": {"aspectRatio": aspect, "imageSize": resolution}}}
         try:
-            response = httpx.post(endpoint(value, model), headers={"Authorization": f"Bearer {key}"} if key else {}, json=body, timeout=330)
+            response = httpx.post(endpoint(value, model), headers={"Authorization": f"Bearer {key}"} if key else {}, json=body, timeout=330,
+                                  extensions={"api_provider_id": selection["provider_id"]})
             response.raise_for_status()
             payload = response.json()
             if not isinstance(payload, dict) or not isinstance(payload.get("candidates", []), list):
@@ -186,7 +187,8 @@ def create_router(
         if response_schema is not None:
             config["responseSchema"] = response_schema
         try:
-            response = httpx.post(endpoint(current_provider("shiying"), model, analysis=True), headers={"Authorization": f"Bearer {key}"}, json={"contents": [{"role": "user", "parts": parts}], "generationConfig": config}, timeout=120)
+            response = httpx.post(endpoint(current_provider("shiying"), model, analysis=True), headers={"Authorization": f"Bearer {key}"}, json={"contents": [{"role": "user", "parts": parts}], "generationConfig": config}, timeout=120,
+                                  extensions={"api_provider_id": "shiying"})
         except httpx.HTTPError as error:
             raise ai_provider.ProviderError("视觉定位连接中断或超时，请重新识别或使用标定范围精修；尚未提交生图", code="analysis_transport") from error
         return parse_analysis_response(response)

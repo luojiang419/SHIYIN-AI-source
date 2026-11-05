@@ -2266,6 +2266,11 @@ def normalize_openai_compatible_base_url(value: str) -> str:
 
 
 def normalize_provider(item):
+    from canvas_core.api_network import normalize_mode
+    try:
+        connection_mode = normalize_mode(item.get('connection_mode'))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     provider_id = str(item.get("id") or "").strip().lower()
     if not PROVIDER_ID_RE.fullmatch(provider_id):
         raise HTTPException(status_code=400, detail=f"API 平台 ID 不合法：{provider_id or '(empty)'}")
@@ -2320,6 +2325,7 @@ def normalize_provider(item):
         "name": name,
         "base_url": base_url,
         "protocol": protocol,
+        "connection_mode": connection_mode,
         "request_protocol": request_protocol,
         "responses_endpoint": responses_endpoint,
         "image_request_mode": image_request_mode,
@@ -5318,6 +5324,7 @@ class RunningHubWorkflowConfig(BaseModel):
     raw: Dict[str, Any] = Field(default_factory=dict)
 
 class ApiProviderPayload(BaseModel):
+    connection_mode: str = 'auto'
     id: str = ""
     name: str = ""
     base_url: str = ""
@@ -17288,6 +17295,7 @@ async def get_global_token():
 # --- 在线生图 (COMFLY) ---
 
 class TestConnectionPayload(BaseModel):
+    connection_mode: str = 'auto'
     base_url: str = ""
     api_key: str = ""
     provider_id: str = ""
@@ -31708,6 +31716,8 @@ from canvas_core.commerce_creative import register_commerce_creative
 register_commerce_creative(app, globals())
 from canvas_core.pose_gallery_cache import register_pose_gallery_cache
 register_pose_gallery_cache(app, globals())
+from canvas_core.api_network import register_api_network
+register_api_network(app, globals())
 
 if __name__ == "__main__":
     # 关闭服务端协议级 WebSocket ping：部分客户端（如 PS UXP 面板）不会自动回 pong，

@@ -10,14 +10,15 @@
         '/static/js/i18n/ecommerce.js',
         '/static/js/i18n/works.js',
     ];
-    const tags = scripts.map(src => '<script src="' + src + '?v=' + VERSION + '"></script>').join('');
+    const resourceUrl = src => src + '?v=' + (src.endsWith('/api-settings.js') ? '20261105-connection-mode' : VERSION);
+    const tags = scripts.map(src => '<script src="' + resourceUrl(src) + '"></script>').join('');
     if(document.readyState === 'loading' && document.currentScript){
         document.write(tags);
         return;
     }
     scripts.reduce((promise, src) => promise.then(() => new Promise((resolve, reject) => {
         const script = document.createElement('script');
-        script.src = src + '?v=' + VERSION;
+        script.src = resourceUrl(src);
         script.onload = resolve;
         script.onerror = reject;
         document.head.appendChild(script);

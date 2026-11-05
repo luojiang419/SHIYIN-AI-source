@@ -12,6 +12,7 @@
 | 回归检查 | `smoke-*`、`verify-*`、项目 `tests/` |
 | 创意设计增量 | `patch-commerce-creative-backend.py`：只增补当前安装后端的创意模块；验证后按任务记录同步，不构建全量安装器 |
 | Atlas 蒙版编辑增量 | `patch-atlas-union-backend.py`：核对旧源码基线后定向更新 Atlas 冻结模块，逐项核验当前源码，保留其他安装版模块；见[任务 295](../开发任务/295-重构视界十框合并蒙版编辑.md)、[任务 303](../开发任务/303-重构视界多区域连贯重构与真实验证.md) |
+| API连接方式增量 | `patch-api-network-backend.py`：核对平台配置符号后增补自动/直连/代理路由，保留运行归档前缀；见[任务312](../开发任务/312-API代理直连与自动检测.md) |
 | 研究与效果分析 | `analyze-*`、`generate-levis-*`、`pose-replicate-*`、`lookbook-*` |
 
 ## 独立工具与实验项目

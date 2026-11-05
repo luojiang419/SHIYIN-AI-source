@@ -47,8 +47,9 @@ function apiDiscoveryRequest(){
     const base=isVisionProviderId(item.id)?normalizeOpenAiCompatibleBaseUrl(baseInput.value || LOCAL_VISION_DEFAULT_BASE_URL)
         :normalizeApiBaseUrl(baseInput.value,item.id==='minimax-h3'||protocol==='minimax-h3'?'http':'');
     const scope=apiDiscoveryScope();
-    return {id:item.id,scope,signature:JSON.stringify([item.id,base,protocol,scope,apiModelKeyRevision]),
-        payload:{base_url:base,api_key:key,provider_id:item.id,protocol,
+    const connectionMode=connectionModeInput?.value || item.connection_mode || 'auto';
+    return {id:item.id,scope,signature:JSON.stringify([item.id,base,protocol,scope,apiModelKeyRevision,connectionMode]),
+        payload:{base_url:base,api_key:key,provider_id:item.id,protocol,connection_mode:connectionMode,
             image_request_mode:imageRequestModeInput?.value || item.image_request_mode || 'openai',model_type:scope==='all'?'':scope}};
 }
 function resetApiModelDiscovery(){

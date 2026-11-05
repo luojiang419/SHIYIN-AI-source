@@ -16,6 +16,7 @@ const statusEl = document.getElementById('status');
 const nameInput = document.getElementById('nameInput');
 const idInput = document.getElementById('idInput');
 const baseInput = document.getElementById('baseInput');
+const connectionModeInput = document.getElementById('connectionModeInput');
 const protocolInput = document.getElementById('protocolInput');
 const responsesEndpointInput = document.getElementById('responsesEndpointInput');
 const responsesEndpointWrap = document.getElementById('responsesEndpointWrap');
@@ -808,6 +809,7 @@ function syncEditor(){
     item.name = nameInput.value.trim() || item.id;
     const selectedProtocol = item.id === 'modelscope' || item.id === 'grsai' || isVisionProviderId(item.id) ? 'openai' : item.id === 'runninghub' ? 'runninghub' : item.id === 'volcengine' ? 'volcengine' : item.id === 'jimeng' ? 'jimeng' : item.id === 'codex' ? 'codex' : ['minimax-h3','youyun-h3'].includes(item.id) ? item.id : item.id === 'kling-cli' ? 'kling-cli' : (protocolInput?.value || 'openai');
     item.base_url = normalizeProviderBaseInput(false, document.activeElement !== baseInput);
+    item.connection_mode = connectionModeInput?.value || item.connection_mode || 'auto';
     // 固定平台不从协议下拉读取
     item.protocol = selectedProtocol;
     item.request_protocol = selectedProtocol === 'responses' ? 'responses' : 'chat_completions';
@@ -2507,6 +2509,8 @@ function renderEditor(){
     clearVerifyResult();
     baseInput.placeholder = EXAMPLE_BASE_URL;
     baseInput.value = item.base_url || '';
+    if(connectionModeInput) connectionModeInput.value = item.connection_mode || 'auto';
+    document.getElementById('connectionModeField')?.toggleAttribute('hidden', ['jimeng','codex','kling-cli'].includes(item.protocol));
     if(protocolInput){
         const storedProtocol = String(item.protocol || 'openai').toLowerCase();
         const editableProtocol = storedProtocol === 'responses' || (storedProtocol === 'openai' && item.request_protocol === 'responses') ? 'responses' : storedProtocol;
@@ -2980,6 +2984,7 @@ async function probeAsync(){
                 headers:{'Content-Type':'application/json'},
                 body:JSON.stringify({
                     base_url:baseUrl,
+                    connection_mode: connectionModeInput?.value || item.connection_mode || 'auto',
                     api_key:apiKey,
                     provider_id:'runninghub',
                     protocol:'runninghub',
@@ -3006,6 +3011,7 @@ async function probeAsync(){
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
                 base_url: baseUrl,
+                connection_mode: connectionModeInput?.value || item.connection_mode || 'auto',
                 api_key: apiKey,
                 provider_id: item.id,
                 protocol: currentProtocol,
@@ -3080,6 +3086,7 @@ async function testConnection(){
             method: 'POST', headers: {'Content-Type':'application/json'},
             body: JSON.stringify({
                 base_url: baseUrl,
+                connection_mode: connectionModeInput?.value || item.connection_mode || 'auto',
                 api_key: apiKey,
                 provider_id: runninghubContext ? 'runninghub' : item.id,
                 protocol: runninghubContext ? 'runninghub' : (protocolInput?.value || 'openai'),
@@ -3163,6 +3170,7 @@ async function fetchModels(){
             headers:{'Content-Type':'application/json'},
             body:JSON.stringify({
                 base_url:baseUrl,
+                connection_mode: connectionModeInput?.value || item.connection_mode || 'auto',
                 api_key:apiKey,
                 provider_id:runninghubContext ? 'runninghub' : item.id,
                 protocol:runninghubContext ? 'runninghub' : (protocolInput?.value || 'openai'),
@@ -3949,6 +3957,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if(nameInput) nameInput.addEventListener('input', updateIdPreview);
     if(protocolInput) protocolInput.addEventListener('change', updateProtocolFromInput);
     if(baseInput) baseInput.addEventListener('input', () => updateApimartDomesticHint());
+    connectionModeInput?.addEventListener('change', () => { syncEditor(); scheduleProviderAutoSave(0); if(typeof resetApiModelDiscovery==='function')resetApiModelDiscovery(); });
     if(baseInput) baseInput.addEventListener('blur', () => {
         try { normalizeProviderBaseInput(true); }
         catch(error) { setStatus(error.message || '请求地址不合法'); return; }

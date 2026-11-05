@@ -4,12 +4,103 @@ import sys
 import urllib.error
 import urllib.request
 import threading
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from distribution import launcher, service, startup
 from distribution.service import Center, ExclusiveHTTPServer
+
+
+@pytest.mark.parametrize('address', ['127.0.0.1', '0.0.0.0'])
+def test_http_binding_does_not_wait_for_reverse_dns(monkeypatch, address):
+    monkeypatch.setattr(service.socket, 'getfqdn',
+        Mock(side_effect=AssertionError('HTTP binding must not resolve a hostname')))
+    server = ExclusiveHTTPServer((address, 0), service.BaseHTTPRequestHandler)
+    try:
+        assert server.server_name == address
+        assert server.server_port > 0
+    finally:
+        server.server_close()
+
+
+def test_offline_address_detection_does_not_wait_for_dns(monkeypatch):
+    probe = Mock()
+    probe.__enter__ = Mock(return_value=probe)
+    probe.__exit__ = Mock(return_value=False)
+    probe.connect.side_effect = OSError('network not ready')
+    monkeypatch.setattr(service.socket, 'socket', Mock(return_value=probe))
+    monkeypatch.setattr(service.socket, 'gethostbyname',
+        Mock(side_effect=AssertionError('startup must not wait for DNS')))
+    assert service.local_ip() == '127.0.0.1'
+
+
+def test_saved_address_does_not_require_network_detection(tmp_path, monkeypatch):
+    service.atomic_json(tmp_path / 'settings.json', {'address': '192.168.0.24'})
+    monkeypatch.setattr(service, 'local_ip',
+        Mock(side_effect=AssertionError('saved address should be reused')))
+    assert Center(tmp_path).config['address'] == '192.168.0.24'
+
+
+@pytest.mark.parametrize('blocked_stage', ['constructor', 'register'])
+@pytest.mark.parametrize('stop_while_pending', [False, True])
+def test_slow_mdns_does_not_block_http_and_late_registration_is_closed(
+        tmp_path, monkeypatch, blocked_stage, stop_while_pending):
+    entered, release, registered, closed = (threading.Event() for _ in range(4))
+
+    def block():
+        entered.set()
+        assert release.wait(10), 'test did not release simulated network initialization'
+
+    class SlowZeroconf:
+        def __init__(self):
+            if blocked_stage == 'constructor':
+                block()
+
+        def register_service(self, info):
+            if blocked_stage == 'register':
+                block()
+            registered.set()
+
+        def close(self):
+            closed.set()
+
+    monkeypatch.setitem(sys.modules, 'zeroconf', SimpleNamespace(
+        Zeroconf=SlowZeroconf, ServiceInfo=lambda *a, **kw: None))
+    center = Center(tmp_path, port=0)
+    admin = ExclusiveHTTPServer(('127.0.0.1', 0), center.handler(True))
+
+    def run():
+        # 与 main 相同的启动顺序：先启动分发，再响应管理请求。
+        center.start()
+        admin.serve_forever(poll_interval=.05)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        assert entered.wait(2)
+        request = urllib.request.Request(f'http://127.0.0.1:{admin.server_port}/api/health',
+            headers={'Authorization': 'Bearer ' + center.token})
+        with opener.open(request, timeout=2) as response:
+            assert json.load(response) == {'ok': True}
+        if stop_while_pending:
+            center.stop()
+            release.set()
+            assert closed.wait(2)
+            assert center.zeroconf is None
+        else:
+            release.set()
+            assert registered.wait(2)
+    finally:
+        release.set()
+        admin.shutdown()
+        admin.server_close()
+        thread.join(timeout=3)
+        center.stop()
+    assert closed.wait(2)
+    assert not thread.is_alive()
 
 
 def test_startup_detects_exited_child_without_waiting():

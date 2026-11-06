@@ -45,8 +45,10 @@ const out=process.env.OUTFIT_CATEGORIES_VERIFY_DIR||path.resolve(__dirname,'../.
  check('附件有序包含人物动作背景上下装',JSON.stringify((await plan()).tasks[0].reference_roles)==='["目标人物","参考动作","背景参考","上装","下装"]');
  check('参考动作与背景接入后原姿态和原背景保留开关禁用',await node().locator('[data-preserve="pose"]').isDisabled()&&await node().locator('[data-preserve="scene"]').isDisabled());
  check('参考背景主导全组合重打光并清除旧背景',(await plan()).tasks.every(t=>t.prompt.includes('图3是本项唯一的背景与环境光依据')&&t.prompt.includes('彻底移除原背景')&&t.prompt.includes('不沿用图1或衣物参考图的原始打光')&&t.prompt.includes('禁止抠图粘贴')));
+ check('有参考背景时禁用原构图并使用自动景别',await node().locator('[data-preserve="frame"]').isDisabled()&&(await node().locator('[data-preserve="frame"]').locator('..').innerText()).includes('自动景别')&&(await plan()).tasks.every(t=>t.framing==='scene-auto'&&t.prompt.includes('以同一景深位置的门窗')));
  await node().locator('[data-outfit-enabled="background"]').uncheck();
  check('背景开关不增加任务且恢复保留约束',(await plan()).taskCount===12&&(await plan()).tasks[0].prompt.includes('保留图1原背景'));
+ check('停用背景后恢复原构图开关与原景别',!(await node().locator('[data-preserve="frame"]').isDisabled())&&(await plan()).tasks.every(t=>t.framing==='original'&&!t.prompt.includes('自动景别：')));
  await node().locator('[data-outfit-enabled="background"]').check();
  await node().locator('[data-outfit-mode="ports"]').click();
  await node().locator('.bo-category-inputs[data-input-mode="ports"]').waitFor();
@@ -83,6 +85,7 @@ const out=process.env.OUTFIT_CATEGORIES_VERIFY_DIR||path.resolve(__dirname,'../.
  await page.reload();await node().locator('.bo-category-inputs').waitFor();
  check('刷新保留分类模式、手动素材和所有连线',(await plan()).valid&&(await plan()).taskCount===12&&(await plan()).groups.background[0].name==='background-drop.png'&&await node().getAttribute('data-outfit-input-mode')==='compact');
  await node().locator('[data-detail="0"]').click();
+ check('有背景的单项构图默认显示自动景别',(await page.locator('.bo-dialog [data-framing] option:checked').innerText())==='自动景别 · 匹配参考背景');
  await page.locator('.bo-dialog [data-task-note]').fill('仅第一套保留袖口细节');await page.locator('.bo-dialog [data-framing]').focus();
  await page.locator('.bo-dialog [data-framing]').selectOption('close');
  check('组合级例外不影响同一人物的其他搭配',(await plan()).tasks[0].prompt.includes('仅第一套保留袖口细节')&&!(await plan()).tasks[1].prompt.includes('仅第一套保留袖口细节'));

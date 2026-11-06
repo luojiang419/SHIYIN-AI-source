@@ -108,8 +108,10 @@
                 if(new Set(attachments.map(ref=>ref.url)).size!==attachments.length)errors.push(`${target.name}的一项任务包含重复角色图片，请检查人物、动作、背景和衣物。`);
                 if(attachments.length>(input.maxReferences||14))errors.push(`${target.name}的参考数量超过当前模型上限。`);
                 const pose=refs.some(ref=>ref.role==='pose'),background=refs.some(ref=>ref.role==='background');
+                const framing=override.framing==='close'?'close':background?'scene-auto':'original';
                 const keep=config.preserve||{};
-                const lines=['图1是本项唯一待编辑的目标人物。'];
+                const backgroundNumber=refs.findIndex(ref=>ref.role==='background')+2;
+                const lines=[background?`以图${backgroundNumber}背景的原有空间、机位和环境构图为基底，重新拍摄一张包含图1人物的环境人像。图1只提供人物外观、姿态和已有可见身体，不是要沿用的构图底图。`:'图1是本项唯一待编辑的目标人物。'];
                 if(keep.identity!==false)lines.push(background?'保留图1人物的身份、面部特征、发型、固有肤色和身形比例；肤色的受光明暗与色温应随新环境自然变化，不锁定原图打光。':'保留图1人物的身份、面部特征、发型、肤色和身形比例。');
                 refs.forEach((ref,index)=>{
                     const number=index+2;
@@ -125,16 +127,25 @@
                 });
                 if(!pose&&keep.pose!==false)lines.push('保留图1原有身体姿态和手的位置。');
                 if(!background&&keep.scene!==false)lines.push('保留图1原背景、光线、场景道具与镜头透视。');
-                if(override.framing==='close')lines.push('本项为局部近景，保持原有可见范围，不扩图、不拉远，不补全画外身体或衣物。');
+                if(background)lines.push(
+                    '先识别图1人物实际可见范围（全身、半身或局部），再识别背景中的地平线、消失点、地面与门窗、桌椅等尺度参照；先确定人物能真实站立或活动的位置和距离，再决定景别与画面占比，不直接套用原图人物大小。',
+                    '以同一景深位置的门窗、家具和地面透视校准正常人体尺度；人物与环境共用同一机位和透视，近大远小必须由真实站位解释，不把人物默认放在镜头前的极近处，不出现人物高过同深度门框、桌椅像玩具或人物巨人化。允许根据景别对参考背景等比例缩放、裁切，选择其中适合人物站位的局部场景，不要求展示完整建筑；背景内部物体保持相互比例，不拉伸背景或单独缩小门窗桌椅。'
+                );
+                if(framing==='close')lines.push(background?'本项为局部近景，保持原有可见范围，不扩图、不拉远，不补全画外身体或衣物；自动选择与该局部视角相符的背景区域和拍摄距离，以同景深尺度匹配人物，不把整栋建筑压缩成近景人物身后的小模型。':'本项为局部近景，保持原有可见范围，不扩图、不拉远，不补全画外身体或衣物。');
+                else if(background)lines.push(
+                    '自动景别：根据参考场景的空间尺度、相机视野和人物可见范围，自动选用环境全景、中远景或中景；建筑、庭院等宽阔场景优先展示人物所处环境及合理地面，让人物自然位于场景中，保留足够空间参照。允许缩小人物画面占比、改变人物在画面中的位置、调整取景与拍摄距离，不锁定原人物大小、原景别或原裁切边界，不用人物顶满画面。',
+                    '保留人体本身的身形比例和原图已知的身体范围；全身素材可呈现合理站位的全身，半身或局部素材仅使用已有可见身体，不能为拉远取景凭空补全未知身体。按输出画幅重新组织环境构图，不照搬棚拍特写的主体占比。'
+                );
                 else if(pose)lines.push('在原人物景别基础上适配新动作，不为局部目标补出画外身体。');
                 else if(keep.frame!==false)lines.push('保留原人物大小、景别和裁切边界，不扩图、不补全画外身体。');
                 lines.push('未指定替换的衣物保持原样，衣物贴合身体，褶皱、解剖、透视与遮挡自然。只输出一张完整照片，无拼贴、分屏或说明文字。');
                 if(String(config.instruction||'').trim())lines.push('共同补充要求：'+config.instruction.trim());
                 if(String(override.note||'').trim())lines.push('本项补充要求：'+override.note.trim());
-                if(background)lines.push('最终背景约束：已提供的背景参考必须生效；原背景保留开关、原构图保留及补充要求中的保留原图表述，均不得恢复图1背景或原始打光。人物身份与衣物特征的保留不等于保留原图光照。');
+                if(background&&framing!=='close')lines.push('最终取景决策：先自动判断背景中哪些区域适合人物，结合服装展示、可见身体和空间尺度选择景别，再对背景等比例缩放裁切，采用最适合的局部场景。选择环境全景时，全身人物可占成片高度约35%至55%；选择服装展示的全身中远景时，可占约55%至75%，背景也应相应取更近、更局部的场景。狭窄室内或背景本就是近距离场景时，选择与实际空间相符的中景；半身和局部人物则按已有身体范围选择中近景，不能照搬全身景别的占比。以上范围服从真实尺度而非硬性缩放指标；以同一站位深度的门洞为参照时，正常成人应明显低于门洞，不能通过压缩景深、扭曲背景或拉长人体凑比例。');
+                if(background)lines.push('最终背景约束：已提供的背景参考必须生效；原背景保留开关、原构图保留及补充要求中的保留原图表述，均不得恢复图1背景或原始打光，也不得锁定原人物画面占比。先满足人物与环境的真实尺度，再选择景别；明确指定的局部近景保持可见身体范围。人物身份与衣物特征的保留不等于保留原图光照。');
                 tasks.push({id,index:tasks.length,target:clone(target),shared:clone(refs),candidates:clone([...(groups.pose||[]),...(groups.background||[]),...combination,...groups.shared]),
                     reference_images:attachments.map(ref=>({url:ref.url,name:ref.name,kind:'image'})),reference_roles:attachments.map(ref=>CATEGORY_LABELS[ref.role]),
-                    prompt:lines.join('\n'),excluded:[...excluded],framing:override.framing||'original',status:'planned',attempt:0,
+                    prompt:lines.join('\n'),excluded:[...excluded],framing,status:'planned',attempt:0,
                     label:target.name+' · '+combination.map(ref=>ref.name).join(' + ')});
             }
         }

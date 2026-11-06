@@ -57,6 +57,39 @@ test('未使用背景时不添加背景替换或重打光约束，保留原场�
   assert.equal(t.prompt.includes('保留图1原背景、光线'),scene);
  }
 });
+test('参考背景自动决定景别与人物尺度，覆盖原构图保留且不受动作参考影响',()=>{
+ for(const pose of [true,false])for(const frame of [true,false]){
+  const i=sample();i.config.preserve.frame=frame;i.config.inputs.pose={enabled:pose};
+  i.config.overrides.person0={framing:'original'};
+  const p=build(i);assert.equal(p.valid,true);assert.equal(p.taskCount,12);
+  for(const t of p.tasks){
+   assert.equal(t.framing,'scene-auto');
+   assert.match(t.prompt,/先确定人物能真实站立或活动的位置和距离，再决定景别/);
+   assert.match(t.prompt,/以同一景深位置的门窗、家具和地面透视校准/);
+   assert.match(t.prompt,/自动选用环境全景、中远景或中景/);
+   assert.match(t.prompt,/允许缩小人物画面占比/);
+   assert.match(t.prompt,/允许根据景别对参考背景等比例缩放、裁切/);
+   assert.match(t.prompt,/不要求展示完整建筑/);
+   assert.doesNotMatch(t.prompt,/保留原人物大小、景别和裁切边界|在原人物景别基础上适配新动作/);
+  }
+ }
+});
+test('背景单项排除和端口停用后恢复原构图策略，不把自动景别带入无背景任务',()=>{
+ const i=sample();i.config.inputs.pose={enabled:false};
+ const first=build(i).tasks[0];i.config.taskOverrides[first.id]={excluded:['bg0']};
+ let p=build(i);assert.equal(p.tasks[0].framing,'original');assert.equal(p.tasks[1].framing,'scene-auto');
+ assert.match(p.tasks[0].prompt,/保留原人物大小、景别和裁切边界/);
+ assert.doesNotMatch(p.tasks[0].prompt,/自动景别：|同一景深位置/);
+ i.config.inputs.background={enabled:false};p=build(i);
+ assert.ok(p.tasks.every(t=>t.framing==='original'&&!t.prompt.includes('自动景别：')));
+});
+test('显式局部近景匹配背景区域尺度，自动景别不补全未知身体',()=>{
+ const i=sample(),first=build(i).tasks[0];i.config.taskOverrides[first.id]={framing:'close'};
+ const p=build(i);assert.equal(p.tasks[0].framing,'close');
+ assert.match(p.tasks[0].prompt,/自动选择与该局部视角相符的背景区域和拍摄距离/);
+ assert.doesNotMatch(p.tasks[0].prompt,/自动景别：|允许缩小人物画面占比/);
+ assert.match(p.tasks[1].prompt,/半身或局部素材仅使用已有可见身体/);
+});
 test('停用动作后背景重编为图2；停用背景恢复保留',()=>{
  const i=sample();i.config.inputs.pose={enabled:false};let p=build(i);assert.match(p.tasks[0].prompt,/替换为图2的环境/);
  assert.match(p.tasks[0].prompt,/保留图1原有身体姿态/);assert.equal(p.taskCount,12);

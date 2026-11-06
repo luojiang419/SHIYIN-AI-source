@@ -1,7 +1,7 @@
 {
   "name": "shiyin-ai-windows-desktop",
   "private": true,
-  "version": "2.0.18",
+  "version": "2.0.19",
   "scripts": {
     "director:build": "node tools/build-director.mjs",
     "director:test": "node --test tests/director-workbench.test.mjs",

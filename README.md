@@ -27,9 +27,9 @@
 
 ## Windows x64 安装版
 
-当前全量安装基准：`2.0.18`，局域网与魔搭使用同版安装器。[公网下载安装包](https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=installers%2F2.0.18%2FSHIYIN-AI-Setup-2.0.18.exe)；旧版手动覆盖安装时请选择原目录。
+当前全量安装基准：`2.0.19`，局域网与魔搭使用同版安装器。[公网下载安装包](https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=installers%2F2.0.19%2FSHIYIN-AI-Setup-2.0.19.exe)；旧版手动覆盖安装时请选择原目录。
 
-运行 `SHIYIN-AI-Setup-2.0.18.exe` 安装新的全量安装基准包，默认目录为 `D:\Program Files\SHIYIN AI`。程序资源位于安装根目录的 `app`，设置、数据库、媒体、缓存和日志写入同级 `data`。覆盖升级保留 `data`，后续更新通过独立局域网分发中心获取并校验热更新。
+运行 `SHIYIN-AI-Setup-2.0.19.exe` 安装新的全量安装基准包，默认目录为 `D:\Program Files\SHIYIN AI`。程序资源位于安装根目录的 `app`，设置、数据库、媒体、缓存和日志写入同级 `data`。覆盖升级保留 `data`，后续更新通过独立局域网分发中心获取并校验热更新。
 
 精简基线不再内置参考图库与可独立分发的深度处理程序。图库在首次打开角色合成时自动从魔搭下载，深度程序在对应功能首次使用时补齐；下载支持校验、续传和重试，完成后离线复用，覆盖升级保留已有资源。
 

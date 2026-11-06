@@ -110,11 +110,16 @@
                 const pose=refs.some(ref=>ref.role==='pose'),background=refs.some(ref=>ref.role==='background');
                 const keep=config.preserve||{};
                 const lines=['图1是本项唯一待编辑的目标人物。'];
-                if(keep.identity!==false)lines.push('保留图1人物的身份、面部特征、发型、肤色和身形比例。');
+                if(keep.identity!==false)lines.push(background?'保留图1人物的身份、面部特征、发型、固有肤色和身形比例；肤色的受光明暗与色温应随新环境自然变化，不锁定原图打光。':'保留图1人物的身份、面部特征、发型、肤色和身形比例。');
                 refs.forEach((ref,index)=>{
                     const number=index+2;
                     if(ref.role==='pose')lines.push(`图${number}只作为动作参考：让图1人物执行该图的身体、头部、手臂、手部和腿部姿态，不复制其人物身份、衣物或背景。`);
-                    else if(ref.role==='background')lines.push(`将目标背景替换为图${number}的环境；只参考场景，不复制其中人物、服装或动作。使人物与新场景的透视、光线、比例和接触阴影自然匹配。`);
+                    else if(ref.role==='background')lines.push(
+                        `将目标背景替换为图${number}的环境；图${number}是本项唯一的背景与环境光依据，只参考场景，不复制其中人物、服装或动作。无论图1原本是室内、室外、棚拍、纯色或复杂背景，都必须彻底移除原背景、原场景道具及其残留，重新构建为参考环境。`,
+                        `把换装后的人物作为真实位于图${number}场景中的主体重新成像，依据该场景光源方向、色温、强度、光比与软硬程度，重新计算面部、头发、皮肤和每件衣物上的明暗、阴影、高光、环境反射与反弹光；保留身份和服装固有颜色、材质细节，不沿用图1或衣物参考图的原始打光，也不只对整图套统一滤镜。`,
+                        '匹配新场景的机位、地平线、透视、空间比例、遮挡和景深；在画面可见的身体与环境接触处生成可信的接触阴影及投影，方向、软硬和浓度与场景一致，有反射表面时匹配反射，不为落地补出画外身体。',
+                        '重建发丝、衣物轮廓和半透明边缘的自然透光与环境染色，清除旧背景溢色、白边、黑边、光晕和抠图接缝；让人物与场景的清晰度、颗粒和曝光一致，呈现同一次实景拍摄的完整照片，禁止抠图粘贴、贴纸感、硬边拼接或人物悬浮。'
+                    );
                     else if(ref.role==='shared')lines.push(`图${number}仅补充风格、材质和细节，不覆盖已指定的人物身份、动作、服装或背景。`);
                     else lines.push(`将图${number}中的${CATEGORY_LABELS[ref.role]}应用到图1对应画内部位，保留指定衣物的颜色、版型、材质和细节，不复制参考人物、其他衣物、身体动作或背景。`);
                 });
@@ -126,6 +131,7 @@
                 lines.push('未指定替换的衣物保持原样，衣物贴合身体，褶皱、解剖、透视与遮挡自然。只输出一张完整照片，无拼贴、分屏或说明文字。');
                 if(String(config.instruction||'').trim())lines.push('共同补充要求：'+config.instruction.trim());
                 if(String(override.note||'').trim())lines.push('本项补充要求：'+override.note.trim());
+                if(background)lines.push('最终背景约束：已提供的背景参考必须生效；原背景保留开关、原构图保留及补充要求中的保留原图表述，均不得恢复图1背景或原始打光。人物身份与衣物特征的保留不等于保留原图光照。');
                 tasks.push({id,index:tasks.length,target:clone(target),shared:clone(refs),candidates:clone([...(groups.pose||[]),...(groups.background||[]),...combination,...groups.shared]),
                     reference_images:attachments.map(ref=>({url:ref.url,name:ref.name,kind:'image'})),reference_roles:attachments.map(ref=>CATEGORY_LABELS[ref.role]),
                     prompt:lines.join('\n'),excluded:[...excluded],framing:override.framing||'original',status:'planned',attempt:0,

@@ -14,6 +14,49 @@ test('参考图号与无冲突动作背景约束一致',()=>{
  assert.match(t.prompt,/图4中的上装/);assert.match(t.prompt,/图5中的下装/);
  assert.doesNotMatch(t.prompt,/保留图1原背景|保留图1原有身体姿态/);
 });
+test('参考背景强制替换原场景，所有人物搭配按场景重新打光',()=>{
+ for(const scene of [true,false]){
+  const i=sample();i.config.preserve.scene=scene;
+  const p=build(i);assert.equal(p.valid,true);assert.equal(p.taskCount,12);
+  for(const t of p.tasks){
+   assert.match(t.prompt,/图3是本项唯一的背景与环境光依据/);
+   assert.match(t.prompt,/彻底移除原背景、原场景道具及其残留/);
+   assert.match(t.prompt,/光源方向、色温、强度、光比与软硬程度/);
+   assert.match(t.prompt,/面部、头发、皮肤和每件衣物/);
+   assert.match(t.prompt,/不沿用图1或衣物参考图的原始打光/);
+   assert.match(t.prompt,/接触阴影及投影/);assert.match(t.prompt,/清除旧背景溢色/);
+   assert.match(t.prompt,/禁止抠图粘贴/);assert.match(t.prompt,/不锁定原图打光/);
+   assert.doesNotMatch(t.prompt,/保留图1原背景、光线/);
+  }
+ }
+});
+test('补充保留要求不覆盖背景替换，关闭身份锁定仍按背景打光',()=>{
+ const i=sample();i.config.preserve.identity=false;i.config.instruction='保留原图';
+ const id=build(i).tasks[0].id;i.config.taskOverrides[id]={note:'保留原背景和光线'};
+ const p=build(i),t=p.tasks[0];assert.equal(p.valid,true);
+ assert.match(t.prompt,/本项补充要求：保留原背景和光线/);
+ assert.ok(t.prompt.endsWith('人物身份与衣物特征的保留不等于保留原图光照。'));
+ assert.match(t.prompt,/均不得恢复图1背景或原始打光/);
+ assert.doesNotMatch(t.prompt,/保留图1人物的身份/);
+ assert.match(t.prompt,/重新计算面部、头发、皮肤和每件衣物/);
+});
+test('动作停用后重编背景光源图号，局部近景不强行补全落地',()=>{
+ const i=sample();i.config.inputs.pose={enabled:false};
+ const id=build(i).tasks[0].id;i.config.taskOverrides[id]={framing:'close'};
+ const t=build(i).tasks[0];assert.match(t.prompt,/图2是本项唯一的背景与环境光依据/);
+ assert.match(t.prompt,/真实位于图2场景/);assert.doesNotMatch(t.prompt,/图3场景|图3是本项唯一/);
+ assert.match(t.prompt,/不为落地补出画外身体/);assert.match(t.prompt,/本项为局部近景/);
+});
+test('未使用背景时不添加背景替换或重打光约束，保留原场景开关仍有效',()=>{
+ for(const mode of ['absent','disabled','excluded'])for(const scene of [true,false]){
+  const i=sample();i.config.preserve.scene=scene;
+  if(mode==='absent')i.groups.background=[];
+  if(mode==='disabled')i.config.inputs.background={enabled:false};
+  if(mode==='excluded')i.config.taskOverrides[build(i).tasks[0].id]={excluded:['bg0']};
+  const t=build(i).tasks[0];assert.doesNotMatch(t.prompt,/唯一的背景与环境光依据|最终背景约束|不锁定原图打光|禁止抠图粘贴/);
+  assert.equal(t.prompt.includes('保留图1原背景、光线'),scene);
+ }
+});
 test('停用动作后背景重编为图2；停用背景恢复保留',()=>{
  const i=sample();i.config.inputs.pose={enabled:false};let p=build(i);assert.match(p.tasks[0].prompt,/替换为图2的环境/);
  assert.match(p.tasks[0].prompt,/保留图1原有身体姿态/);assert.equal(p.taskCount,12);

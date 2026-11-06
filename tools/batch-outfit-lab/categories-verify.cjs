@@ -44,6 +44,7 @@ const out=process.env.OUTFIT_CATEGORIES_VERIFY_DIR||path.resolve(__dirname,'../.
  check('2目标2上装3下装展开12项',(await plan()).valid&&(await plan()).taskCount===12);
  check('附件有序包含人物动作背景上下装',JSON.stringify((await plan()).tasks[0].reference_roles)==='["目标人物","参考动作","背景参考","上装","下装"]');
  check('参考动作与背景接入后原姿态和原背景保留开关禁用',await node().locator('[data-preserve="pose"]').isDisabled()&&await node().locator('[data-preserve="scene"]').isDisabled());
+ check('参考背景主导全组合重打光并清除旧背景',(await plan()).tasks.every(t=>t.prompt.includes('图3是本项唯一的背景与环境光依据')&&t.prompt.includes('彻底移除原背景')&&t.prompt.includes('不沿用图1或衣物参考图的原始打光')&&t.prompt.includes('禁止抠图粘贴')));
  await node().locator('[data-outfit-enabled="background"]').uncheck();
  check('背景开关不增加任务且恢复保留约束',(await plan()).taskCount===12&&(await plan()).tasks[0].prompt.includes('保留图1原背景'));
  await node().locator('[data-outfit-enabled="background"]').check();
@@ -91,6 +92,7 @@ const out=process.env.OUTFIT_CATEGORIES_VERIFY_DIR||path.resolve(__dirname,'../.
  const waitComplete=()=>page.waitForFunction(key=>{const n=nodes.find(n=>n.id===key);return n.batchOutfitRun&&n.batchOutfitRun.status!=='running';},ownerId,{timeout:30000});
  await waitComplete();
  check('仅生成本项只提交一项正式协议',requests.length===1&&(await run()).tasks.length===1&&(await run()).plan.selectedOnly===true&&requests[0].n===1&&requests[0].auto_optimize_prompt===false);
+ check('实际提交提示词保留背景重打光及局部边界',requests[0].prompt===task.prompt&&requests[0].prompt.includes('不为落地补出画外身体')&&requests[0].prompt.includes('最终背景约束'));
  const firstId=(await run()).id;
  await node().locator('[data-run]').click();
  await page.waitForFunction(([key,old])=>nodes.find(n=>n.id===key).batchOutfitRun?.id!==old,[ownerId,firstId]);

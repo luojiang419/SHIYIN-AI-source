@@ -652,3 +652,22 @@ def test_color_fidelity_keeps_garment_palette_above_scene_grading(mode, has_mode
         assert rule in result.final_prompt
     assert "人物和场景服从同一套白平衡" not in result.final_prompt
     assert "不能为保留源图RGB数值而拒绝重打光" not in result.final_prompt
+
+
+@pytest.mark.parametrize("mode", ["depth", "skeleton"])
+@pytest.mark.parametrize("has_model", [False, True])
+@pytest.mark.parametrize("has_scene", [False, True])
+@pytest.mark.parametrize("has_detail", [False, True])
+def test_garment_color_authority_is_bound_to_actual_roles_before_template(mode, has_model, has_scene, has_detail):
+    result = compile_pose_replicate_prompt(
+        mode, has_model_subject=has_model, has_scene=has_scene, has_fabric_detail=has_detail,
+    )
+    roles = {item["role"]: item["index"] for item in result.reference_order}
+    rule = result.final_prompt.split("\n\n", 1)[0]
+    assert rule.startswith("【先确定新衣颜色，再重建穿着；服装参考拥有颜色控制权】")
+    assert f"图{roles['target_image']}中本次要替换的服装，是成片商品颜色的唯一标准" in rule
+    assert f"图{roles['pose_reference']}的待换旧衣只用于定位换装区域" in rule
+    assert f"图{roles['control_map']}只提供几何深度或骨架" in rule
+    assert "灰度绝不作为服装明度" in rule
+    assert "中间调明度" in rule and "旧裤旧衣的大面积明暗和水洗纹理不是照明" in rule
+    assert "除用户明确指定改色的部位外" in rule

@@ -243,6 +243,7 @@ def compile_pose_replicate_prompt(
     if output_ratio not in POSE_REPLICATE_OUTPUT_RATIOS:
         raise PoseReplicatePromptError("一键复刻输出画幅不受支持")
     order = reference_order(mode, has_model_subject, has_scene, has_fabric_detail)
+    garment_color_rule = _garment_color_contract(order)
     normalized_composition = normalize_composition_contract(composition_contract)
     framing_rule = _target_framing_contract(
         order,
@@ -289,7 +290,7 @@ def compile_pose_replicate_prompt(
         # 只有批量页实际传来目标深度测量值时才附加该测量约束。
         is_builtin_template = custom_template == POSE_REPLICATE_V3_TEMPLATES.get(f"{mode}:{scenario}")
         return PoseReplicatePrompt(
-            final_prompt=prompt + ("\n\n" + framing_rule if normalized_composition or is_builtin_template else "") + fabric_rule, template_id=POSE_REPLICATE_TEMPLATE_ID,
+            final_prompt=(garment_color_rule + "\n\n" if is_builtin_template else "") + prompt + ("\n\n" + framing_rule if normalized_composition or is_builtin_template else "") + fabric_rule, template_id=POSE_REPLICATE_TEMPLATE_ID,
             template_variant=f"{POSE_REPLICATE_TEMPLATE_ID}.{scenario}.{mode}.{POSE_REPLICATE_LOCALE}",
             scenario_id=scenario, control_mode=mode, output_aspect_ratio=output_ratio,
             prompt_source="custom-template", reference_order=order, composition_contract=normalized_composition,
@@ -316,7 +317,7 @@ def compile_pose_replicate_prompt(
         "{{user_instruction}}", instruction
     )
     return PoseReplicatePrompt(
-        final_prompt=prompt + "\n\n" + framing_rule + fabric_rule,
+        final_prompt=garment_color_rule + "\n\n" + prompt + "\n\n" + framing_rule + fabric_rule,
         template_id=POSE_REPLICATE_TEMPLATE_ID,
         template_variant=f"{POSE_REPLICATE_TEMPLATE_ID}.{scenario}.{mode}.{POSE_REPLICATE_LOCALE}",
         scenario_id=scenario,
@@ -327,6 +328,25 @@ def compile_pose_replicate_prompt(
         composition_contract=normalized_composition,
         user_instruction_original=original,
         normalized_instruction=instruction if normalized else "",
+    )
+
+
+def _garment_color_contract(order: tuple[dict[str, Any], ...]) -> str:
+    garment = next(item["index"] for item in order if item["role"] == "target_image")
+    target = next(item["index"] for item in order if item["role"] == "pose_reference")
+    control = next(item["index"] for item in order if item["role"] == "control_map")
+    return (
+        f"【先确定新衣颜色，再重建穿着；服装参考拥有颜色控制权】\n"
+        f"除用户明确指定改色的部位外，图{garment}中本次要替换的服装，是成片商品颜色的唯一标准。"
+        f"图{target}的待换旧衣只用于定位换装区域、姿态和接触，不能提供新衣底色、饱和度、亮度、水洗或褪色分布；"
+        f"图{control}只提供几何深度或骨架，其灰度绝不作为服装明度。"
+        "即使两件衣服都是牛仔、同款或同一色系，也须完全重建各衣片的配色，而非保留旧衣颜色只换版型或纹理。"
+        f"逐衣片读取图{garment}正常受光区域的底色、洗旧亮区、磨白、纹样、缝线和扣件配色，"
+        "同时迁移其色相、饱和度、中间调明度、冷暖及明暗反差，不能把参考中偏暗、低饱和的面料"
+        "改成旧衣更亮、更鲜艳的配色，反之亦然；不凭空添加参考没有的水洗或褪色。"
+        "按目标姿态重新形成必要的局部遮挡阴影与高光，但旧裤旧衣的大面积明暗和水洗纹理不是照明，不得照搬。"
+        "输出前独立核对服装主要布面的中间调与参考是否同色，而不是只检查是否同色系；"
+        "颜色仍接近待换旧衣、只换了款式或纹理的结果不合格。人物皮肤、未换衣物和背景不随新衣改色。"
     )
 
 

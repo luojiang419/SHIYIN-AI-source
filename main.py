@@ -18589,9 +18589,38 @@ async def apply_fabric_enhancement(operation: str, references: List[Any], batch:
 
 async def apply_pose_fabric_enhancement(payload, batch):
     context = payload.prompt_context or {}
-    if payload.operation != 'pose_replicate' or not context.get('fabric_enhancement'):
+    if payload.operation != 'pose_replicate':
         return batch
-    return await apply_fabric_enhancement(payload.operation, payload.reference_images, batch, context)
+    if context.get('fabric_enhancement'):
+        batch = await apply_fabric_enhancement(payload.operation, payload.reference_images, batch, context)
+    from canvas_core.pose_replicate_color import match_reference_denim_color, requests_recolor
+    # 自定义模板与用户明确改色保持原意，不静默覆盖其颜色决定。
+    if context.get('prompt_source') == 'custom-template' or requests_recolor(context.get('user_instruction_original', '')):
+        return batch
+    garment = next((ref for ref in payload.reference_images if getattr(ref, 'role', '') == 'target_image'), None)
+    control = next((ref for ref in payload.reference_images if getattr(ref, 'role', '') == 'control_map'), None)
+    reference_path = output_file_from_url(garment.url) if garment else None
+    control_path = output_file_from_url(control.url) if control else None
+    if not reference_path or not os.path.isfile(reference_path):
+        return batch
+    originals = list(batch.get('original_images') or batch.get('images') or [])
+    audits = []
+    for index, url in enumerate(list(batch.get('images') or [])):
+        source = output_file_from_url(url)
+        destination = os.path.join(OUTPUT_OUTPUT_DIR, f'garment_color_{uuid.uuid4().hex}.png')
+        try:
+            outcome = await asyncio.to_thread(match_reference_denim_color, source, reference_path, destination, control_path)
+        except Exception as exc:
+            outcome = {'status': 'skipped', 'reason': type(exc).__name__}
+        audits.append({**outcome, 'original_url': url, 'reference_url': garment.url})
+        if outcome.get('status') == 'applied':
+            corrected = media_url_from_path(destination)
+            batch['images'][index] = corrected
+            batch['image_items'][index] = image_output_meta(corrected)
+    if audits:
+        batch['garment_color_fidelity'] = audits
+        batch['original_images'] = originals
+    return batch
 
 
 async def build_online_image_result(payload: OnlineImageRequest):
@@ -18643,6 +18672,9 @@ async def build_online_image_result(payload: OnlineImageRequest):
     }
     if 'fabric_enhancement' in batch:
         result['fabric_enhancement'] = batch['fabric_enhancement']
+        result['original_images'] = batch['original_images']
+    if 'garment_color_fidelity' in batch:
+        result['garment_color_fidelity'] = batch['garment_color_fidelity']
         result['original_images'] = batch['original_images']
     batch_outfit_context = payload.prompt_context.get("batch_outfit") if isinstance(payload.prompt_context, dict) else None
     if isinstance(batch_outfit_context, dict):

@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  const SRC = '/static/director/index.html';
+  const SRC = '/static/director/index.html?v=20261107.storyboarder.1';
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   function capturesHtml(node){
     const items = [...(node?.directorCaptures || []), ...(node?.directorVideos || [])].filter(item => item?.url);
@@ -28,7 +28,7 @@
       if(closed) return;
       if(importing){ options.toast?.('正在保存导演台输出，请稍候关闭'); return; }
       post('storyai:director-session-end', {});
-      closed = true; window.removeEventListener('message', onMessage); overlay.remove();
+      closed = true; window.removeEventListener('message', onMessage);window.removeEventListener('studio-theme-change',onTheme); overlay.remove();
     };
     const references = () => {
       try { return options.getDirectorInputs?.(node) || []; } catch { return []; }
@@ -116,6 +116,8 @@
       }
     }
     window.addEventListener('message', onMessage);
+    function onTheme(event){post('storyai:director-theme',{theme:event.detail?.theme||window.StudioTheme?.get?.()||'dark'});}
+    window.addEventListener('studio-theme-change',onTheme);
     overlay.addEventListener('click', event => { if(event.target === overlay) close(); });
     return {close, get ready(){return ready;}};
   }

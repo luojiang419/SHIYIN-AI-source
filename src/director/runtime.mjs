@@ -3,6 +3,10 @@ import {lightingDefaults, validateLighting} from './core.mjs';
 export function createRuntime(native) {
   const {THREE,store,sampleProject}=native;
   let context=null,fly=null,sky=null;
+  const dark=()=>document.documentElement.dataset.theme==='dark';
+  function backgroundColor(scene){return scene.directorBackground==='custom'?scene.backgroundColor:dark()?'#171b22':document.documentElement.dataset.theme==='pure-white'?'#ffffff':'#edf0f4';}
+  const themeObserver=new MutationObserver(()=>{if(context)applyEnvironment(context,store.getState().project);});
+  themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
   function capture() {
     if(!context)throw new Error('三维视口尚未就绪');
     const camera=context.camera,target=camera.getWorldDirection(new THREE.Vector3()).add(camera.position);
@@ -69,8 +73,11 @@ export function createRuntime(native) {
   function applyEnvironment(ctx,project) {
     const settings={...lightingDefaults,...project.scene.directorLighting};
     const radians=Math.PI/180,a=settings.azimuth*radians,e=settings.elevation*radians;
+    if(!project.panoramaAssetId){const color=backgroundColor(project.scene);ctx.scene.background=new THREE.Color(color);ctx.gl.setClearColor(color,1);}
     ctx.gl.shadowMap.enabled=Boolean(settings.shadows);ctx.gl.shadowMap.type=THREE.PCFSoftShadowMap;
     ctx.scene.traverse(item=>{
+      if(item.name==='director-theme-ground'&&item.material?.color)item.material.color.set(dark()?'#303640':'#cdd4df');
+      if(item.material?.uniforms?.sectionColor)item.material.uniforms.sectionColor.value.set(dark()?'#394b65':'#aeb9c9');
       if(item.isAmbientLight){item.visible=settings.globalEnabled;item.intensity=settings.globalIntensity;}
       if(item.isDirectionalLight){
         item.visible=settings.sunEnabled;item.intensity=settings.intensity;item.color.set(settings.color);
@@ -116,10 +123,10 @@ export function createRuntime(native) {
       store.setState(restore);globalThis.__shiyinDirectorPreview=false;document.body.classList.remove('director-previewing');window.removeEventListener('error',onError);
     }
   }
-  return {capture,thumbnail,startFly,stopFly,preview,applyEnvironment,
+  return {capture,thumbnail,startFly,stopFly,preview,applyEnvironment,backgroundColor,
     get ready(){return Boolean(context);},
     connectRuntime(ctx){context=ctx;return()=>{if(context===ctx){stopFly();context=null;}};},
     setLighting(value){store.getState().updateScene({directorLighting:validateLighting(value)});},
-    dispose(){stopFly();if(sky){sky.removeFromParent();sky.geometry.dispose();sky.material.dispose();sky=null;}},
+    dispose(){themeObserver.disconnect();stopFly();if(sky){sky.removeFromParent();sky.geometry.dispose();sky.material.dispose();sky=null;}},
   };
 }

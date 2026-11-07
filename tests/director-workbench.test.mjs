@@ -38,6 +38,15 @@ test('只改选中对象：原生姿态轨道可编辑，稳定 ID 不依赖列�
   assert.deepEqual(draft.result().timeline.tracks[0],project.timeline.tracks[0]);assert.equal(draft.result().timeline.tracks[1].keyframes[1].value['rightElbow.bend'],80);
   assert.throws(()=>createDraft(project,{scope:'selected'}),/先选择/);
 });
+
+test('原生 Storyboarder 骨架按弧度保存，非法姿态不能污染草稿',()=>{
+  const draft=createDraft(fixture(),{scope:'selected',selectedIds:['person1']});
+  draft.edit([{section:'object',id:'person1',path:['characterRig','storyboarder'],op:'add',value:{skeleton:{Head:{name:'Head',rotation:{x:0,y:0.5,z:0}}},poleTargets:{}}}]);
+  const before=clone(draft.result());assert.equal(before.objects.find(item=>item.id==='person1').characterRig.storyboarder.skeleton.Head.rotation.y,0.5);
+  assert.throws(()=>draft.edit([{section:'object',id:'person1',path:['characterRig','storyboarder','skeleton','Head','rotation','y'],op:'replace',value:1000}]),/骨骼旋转/);
+  assert.deepEqual(draft.result(),before);assert.deepEqual(before.objects.find(item=>item.id==='person1').characterRig.controls,{});
+});
+
 test('禁止原型访问、外部资产和非有限数值',()=>{
   const draft=createDraft(fixture(),{scope:'scene'});
   assert.throws(()=>draft.edit([JSON.parse('{"section":"scene","op":"add","path":["__proto__"],"value":{"polluted":1}}')]),/范围|字段/);

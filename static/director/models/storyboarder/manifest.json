@@ -1,0 +1,50 @@
+{
+  "repository": "https://github.com/luojiang419/storyboarder",
+  "commit": "776c93efaecb7ce8387d19ae714d478dedd1bd80",
+  "source": "storyboarder-src/src/data/shot-generator/dummies/gltf",
+  "models": [
+    {
+      "id": "adult-female",
+      "file": "adult-female.glb",
+      "size": 2044412,
+      "sha256": "95782948eebc95c9c7784db98cc0c58cd7c38715f879a9956b0281310e59bb81"
+    },
+    {
+      "id": "adult-male",
+      "file": "adult-male.glb",
+      "size": 2481908,
+      "sha256": "c77cba28bb0b71ee252f797bbbd7fe2a289a0ec4682bd9458e74a710b1488367"
+    },
+    {
+      "id": "baby",
+      "file": "baby.glb",
+      "size": 1043264,
+      "sha256": "65e5c9eb6fda95668fb5991730d2b8ac3284f97f497497b030877c248fbcc0d6"
+    },
+    {
+      "id": "child",
+      "file": "child.glb",
+      "size": 1677512,
+      "sha256": "412ce0641cc43f6ba511bf113108f74118d60db3c2d9af4ec2cb462ca577b574"
+    },
+    {
+      "id": "teen-female",
+      "file": "teen-female.glb",
+      "size": 1969388,
+      "sha256": "2432ff485efce06906ef287b84281b5baffac543dd6bf9b5471f6ea124302fa5"
+    },
+    {
+      "id": "teen-male",
+      "file": "teen-male.glb",
+      "size": 1981332,
+      "sha256": "bb8c0fc2389bfbbbc1a6b92d73f024245baa6cb0096260161ba63f327af1d355"
+    }
+  ],
+  "resources": [
+    {
+      "file": "bone.glb",
+      "size": 2876,
+      "sha256": "76bc0e39784748b22ab079e1a28d2bbeabb8d05017ea136e6eba6cb00a754cd6"
+    }
+  ]
+}

@@ -107,7 +107,15 @@ def main():
             changed = (ROOT / 'static' / relative).read_bytes()
             value = merge_html(relative, current, changed) if relative.endswith('.html') else merge(current, base, changed, Path(merge_dir))
             results[relative] = value
-    for relative in [*generated, 'director/NOTICE']:
+    models = json.loads((ROOT / 'static/director/models/storyboarder/manifest.json').read_text(encoding='utf-8'))
+    model_files = ['director/models/storyboarder/manifest.json']
+    for model in [*models['models'], *models.get('resources', [])]:
+        relative = 'director/models/storyboarder/' + model['file']
+        value = (ROOT / 'static' / relative).read_bytes()
+        if len(value) != model['size'] or digest(value) != model['sha256']:
+            raise RuntimeError(f'Storyboarder 模型校验失败：{model["file"]}')
+        model_files.append(relative)
+    for relative in [*generated, 'director/NOTICE', *model_files]:
         results[relative] = (ROOT / 'static' / relative).read_bytes()
     manifest = {'installRoot':str(installed), 'stage':str(stage), 'baseRef':args.base_ref, 'files':[]}
     for relative, value in results.items():

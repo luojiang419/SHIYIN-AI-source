@@ -1,10 +1,11 @@
 // 原生导演台的数据与事务层，不依赖浏览器或模型供应商。
+import {isModelId,models,boneLabels} from './storyboarder/rig.mjs';
 export const clone = value => structuredClone(value);
 export const maxPlans = 12;
 const blockedKeys = new Set(['__proto__', 'prototype', 'constructor']);
 const objectFields = new Set(['name', 'visible', 'locked', 'color', 'transform', 'characterRig', 'bodyType', 'geometryType']);
 const cameraFields = new Set(['name', 'fov', 'transform', 'target', 'targetMode', 'targetObjectId']);
-const sceneFields = new Set(['backgroundColor', 'showGrid', 'showGround', 'groundOpacity', 'groundHeight', 'directorLighting']);
+const sceneFields = new Set(['backgroundColor', 'directorBackground', 'showGrid', 'showGround', 'groundOpacity', 'groundHeight', 'directorLighting']);
 export const lightingDefaults = Object.freeze({globalEnabled:true, globalIntensity:1.15, sunEnabled:true,
   azimuth:53.13, elevation:45, intensity:1.2, color:'#ffffff', shadows:false, sky:false});
 const bodyTypes = ['mannequin','female','broad','muscular','slim','teen','child','chibi'];
@@ -46,6 +47,16 @@ function transform(value) {
   vector(value.position, '位置'); vector(value.rotation, '旋转', -Math.PI*20, Math.PI*20);
   vector(value.scale, '缩放', 0.001, 1000);
 }
+function storyboarder(value){
+  ensure(value&&typeof value==='object'&&!Array.isArray(value),'Storyboarder 姿态无效');
+  ensure(value.skeleton&&typeof value.skeleton==='object'&&Object.keys(value.skeleton).length<=300,'Storyboarder 骨骼数据无效');
+  for(const [name,bone] of Object.entries(value.skeleton)){
+    ensure(/^[A-Za-z][\w.-]{0,100}$/.test(name),'Storyboarder 骨骼名称无效');
+    for(const axis of ['x','y','z'])number(bone.rotation?.[axis],'骨骼旋转',-Math.PI*20,Math.PI*20);
+    if(bone.position)for(const axis of ['x','y','z'])number(bone.position[axis],'骨骼位置');
+  }
+  if(value.position)vector(value.position,'人物位置');if(value.rotation)vector(value.rotation,'人物旋转',-Math.PI*20,Math.PI*20);
+}
 export function validateLighting(input) {
   const value = {...lightingDefaults, ...input};
   for (const key of ['globalEnabled','sunEnabled','shadows','sky']) ensure(typeof value[key] === 'boolean', `${key} 必须是开关`);
@@ -76,7 +87,7 @@ export function validateProject(project) {
     transform(item.transform);
     for(const key of ['visible','locked'])if(item[key]!==undefined)ensure(typeof item[key]==='boolean',`${key} 必须是开关`);
     if (item.color) color(item.color);
-    if (item.kind === 'character') { ensure(bodyTypes.includes(item.bodyType || 'mannequin'),'未知体型'); ensure(!item.characterRig||item.characterRig.rigType==='ue4-mannequin','角色骨架类型无效');pose(item.characterRig?.controls || {}); }
+    if (item.kind === 'character') { ensure(bodyTypes.includes(item.bodyType || 'mannequin'),'未知体型'); ensure(!item.characterRig||item.characterRig.rigType==='ue4-mannequin','角色骨架类型无效');if(item.characterRig?.storyboarderModel)ensure(isModelId(item.characterRig.storyboarderModel),'未知 Storyboarder 模型');if(item.characterRig?.storyboarder)storyboarder(item.characterRig.storyboarder);pose(item.characterRig?.controls || {}); }
     if (item.geometryType) ensure(geometryTypes.includes(item.geometryType),'未知几何体');
   }
   const cameras = new Map();
@@ -119,6 +130,7 @@ export function validateProject(project) {
   }
   ensure(frameCount <= 20000,'场景最多 20000 个关键帧');
   if (project.scene.directorLighting) validateLighting(project.scene.directorLighting);
+  if(project.scene.directorBackground!==undefined)ensure(['theme','custom'].includes(project.scene.directorBackground),'背景模式无效');
   return project;
 }
 
@@ -293,12 +305,13 @@ export const draftSchema = {
   cameraTrackExample:{section:'track',targetType:'camera',targetId:'机位 ID',property:'position',op:'upsert',value:[{time:0,value:[0,2,8]},{time:3,value:[2,2,8]}]},
   notes:['通过 object/camera 的 id 定位；track 使用 targetType/targetId/property，value 是 keyframes 数组。upsert 整体替换该属性轨道，其他轨道保留。',
     'transform={position:[x,y,z],rotation:[x,y,z],scale:[1,1,1]}，根旋转是 XYZ 弧度，Y 轴朝上。',
-    '角色使用 characterRig={rigType:"ue4-mannequin",posePresetId:"stand",controls:{具名参数:角度}}；角度使用度，body.offsetY 使用米。',
+    '角色使用 characterRig={rigType:"ue4-mannequin",posePresetId:"stand",storyboarderModel:"adult-male",controls:{具名参数:角度}}；角度使用度，body.offsetY 使用米。rigType 保留旧工程标识，渲染使用 Storyboarder。',
+    '新人物关节直接使用 characterRig.storyboarder.skeleton[骨骼名]={name,rotation:{x,y,z},position:{x,y,z}}，旋转为 XYZ 弧度；与 Storyboarder 原生结构一致。不要改旧 controls 来调整新模型，不转换旧姿态参数。只修改目标骨骼并保留其他字段。',
     '添加对象：section:object,op:add,path:[],id:新ID,value:{id,name,kind:character,visible:true,locked:false,bodyType:mannequin,color:#4F8EF7,transform,characterRig}。',
     '基础几何体使用 kind:prop,geometryType；机位新增用 section:camera，应用自动创建其相机物体。',
     '机位有 fov、transform、target、targetMode:manual|object、targetObjectId。手工镜头用 manual、targetObjectId:null；目标点不是人物位置。',
     'scene 只开放背景、地面、网格和 directorLighting。数组整体替换，禁止未知字段、脚本、资产路径或外部 URL。',
     '关键帧时间为秒，严格递增，不能超出时长，建议使用 30fps 的整数帧时间；姿态轨道 value 填完整姿态控制值。',
     '贝塞尔 easing 可选 {outgoing:[1/3,0],incoming:[-1/3,0]}；没有离散切镜属性，不要伪造 cut。'],
-  objectFields:[...objectFields],cameraFields:[...cameraFields],sceneFields:[...sceneFields],bodyTypes,geometryTypes,poseKeys:[...poseKeys],lighting:lightingDefaults,
+  objectFields:[...objectFields],cameraFields:[...cameraFields],sceneFields:[...sceneFields],bodyTypes,geometryTypes,poseKeys:[...poseKeys],storyboarder:{models:models.map(item=>item.id),bones:boneLabels,rotationUnit:'radians',skeletonPath:'characterRig.storyboarder.skeleton'},lighting:lightingDefaults,
 };

@@ -45,3 +45,19 @@
 .director-tour h2{font-size:18px;margin:0 0 12px}.director-tour p{margin:10px 0;color:rgb(var(--text-muted-rgb))}
 .director-tour button{font:inherit;cursor:pointer;border:0;border-radius:6px;background:rgb(var(--accent-rgb));color:white;padding:8px 14px;margin-top:10px}
 @media(max-width:680px){.director-workbench{width:min(300px,85vw)}.director-workbench-toggle{font-size:11px!important;padding:4px 6px!important}}
+html,body,#root,.director-canvas{background:rgb(var(--bg-rgb))}
+.storyboarder-pose-panel{position:fixed;right:0;top:40px;bottom:40px;z-index:61;width:300px;display:flex;flex-direction:column;box-sizing:border-box;background:rgb(var(--panel-rgb));color:rgb(var(--text-rgb));border-left:1px solid rgb(var(--border-rgb));box-shadow:-8px 0 28px #0002;font:12px/1.6 system-ui,sans-serif}
+.storyboarder-pose-panel[hidden],.storyboarder-pose-panel [hidden]{display:none!important}
+.storyboarder-pose-panel header{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid rgb(var(--border-rgb))}
+.storyboarder-pose-scroll{padding:14px;overflow:auto;min-height:0;display:flex;flex-direction:column;gap:14px}
+.storyboarder-pose-panel label{display:flex;flex-direction:column;gap:5px;color:rgb(var(--text-muted-rgb))}
+.storyboarder-pose-panel button,.storyboarder-pose-panel select,.storyboarder-pose-panel input{font:inherit;color:rgb(var(--text-rgb));border:1px solid rgb(var(--border-rgb));border-radius:6px;padding:7px;background:rgb(var(--field-rgb));min-width:0;max-width:100%}
+.storyboarder-pose-panel button{cursor:pointer;background:rgb(var(--surface-rgb))}.storyboarder-pose-panel button:hover{background:rgb(var(--surface-hover-rgb))}
+.storyboarder-pose-panel :disabled{opacity:.45;cursor:default}
+.storyboarder-pose-panel button:focus-visible,.storyboarder-pose-panel select:focus-visible,.storyboarder-pose-panel input:focus-visible{outline:2px solid rgb(var(--accent-rgb));outline-offset:2px}
+.storyboarder-pose-panel [data-pose-fields]{display:flex;flex-direction:column;gap:14px}
+.storyboarder-pose-panel .muted,.storyboarder-pose-panel [data-pose-status]{font-size:11px;color:rgb(var(--text-muted-rgb));margin:0;overflow-wrap:anywhere}
+.storyboarder-pose-panel .card{padding:12px;border:1px solid rgb(var(--border-rgb));border-radius:8px}.storyboarder-pose-panel .card p{font-size:11px;color:rgb(var(--text-muted-rgb));margin:10px 0 0}
+.storyboarder-pose-panel label.storyboarder-theme-check{flex-direction:row;align-items:center;gap:8px}.storyboarder-theme-check input{accent-color:rgb(var(--accent-rgb));width:16px;height:16px}
+.director-previewing .storyboarder-pose-panel{pointer-events:none}
+@media(max-width:680px){.storyboarder-pose-panel{width:min(300px,85vw)}}

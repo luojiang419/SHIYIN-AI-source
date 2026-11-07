@@ -21,7 +21,7 @@
 - [精简安装与按需资源](../开发任务/305-精简安装包与魔搭按需资源.md)：`build-optional-assets.py --publish` 构建/上传并匿名回读图库及worker；`stage-optional-assets.py` 排除图库并校验已发布组件清单；`verify-optional-assets.py` 用空安装验证真下载及离线重开。
 
 - [character-sheet-lab](<character-sheet-lab/README.md>)：角色设计器正式画布接入、13视图编译、安装同步及独立回归演示工具。
-- [3D 导演台增强](../src/director/README.md)：`npm run director:build` 构建，`sync-director-local.py` 合并并备份安装版增量，`smoke-director-real.py` 验证真实助手工具循环。
+- [3D 导演台增强](../src/director/README.md)：`npm run director:build` 构建并校验原生 Storyboarder 源码/模型，`sync-director-local.py` 合并并备份安装版及模型增量，`smoke-director-real.py` 验证真实助手工具循环。原生骨骼/旋转环/IK 浏览器验证见 `tests/director-storyboarder.test.mjs`。
 
 - [角色合成工作台](../src/pose-gallery/README.md)：`prepare-pose-gallery-library.py` 准备个人自用图库，`sync-pose-gallery-local.py` 备份并增量同步本机安装版。
 - 图库离线同步：`adopt-pose-gallery-offline.py` 保留现有图库；`patch-pose-gallery-cache-backend.py` 准备后端增量；`verify-pose-gallery-cache-frozen.py` 隔离启动校验冻结产物；`install-pose-gallery-cache-backend.py` 备份并更新安装磁盘；`pose-gallery-cache-lab.py` 用隔离API验证目录与同步。

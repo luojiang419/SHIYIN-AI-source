@@ -5,6 +5,9 @@ export function createHostClient() {
   function receive(event) {
     if (event.origin!==location.origin || event.source!==window.parent) return;
     const {type,payload,requestId}=event.data||{};
+    if(['storyai:director-theme','storyai:director-session'].includes(type)&&['light','dark','pure-white'].includes(payload?.theme)){
+      document.documentElement.dataset.theme=payload.theme;document.documentElement.classList.toggle('dark',payload.theme==='dark');
+    }
     if (type==='storyai:director-host-result' && pending.has(requestId)) {
       const job=pending.get(requestId); pending.delete(requestId); clearTimeout(job.timer);
       payload?.ok ? job.resolve(payload.result) : job.reject(new Error(payload?.error||'画布操作失败'));

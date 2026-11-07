@@ -4,9 +4,11 @@ import {runDirectorAgent} from './agent.mjs';
 import {createHostClient} from './host.mjs';
 import {recordVideo} from './media.mjs';
 import {createRuntime} from './runtime.mjs';
+import {mountPosePanel} from './storyboarder/panel.mjs';
 import './workbench.css';
 
 const {store,THREE}=native,host=createHostClient(),runtime=createRuntime(native);
+const posePanel=mountPosePanel(native,{isBusy:()=>busy(),onError:message=>status(message,true)});
 let panel,button,providers=[],activeTab='create',open=false,job=null,exportJob=null,exporting=false,exportSaving=false,previewing=false,disposed=false,refreshFrame=0;
 let statusText='选择编辑范围，或先记录关键机位。',statusError=false;
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -26,7 +28,7 @@ function updateBusy(){
   panel.querySelector('[data-action="cancel-export"]').hidden=!exportJob||!exporting||exportSaving;
 }
 function chooseTab(tab){activeTab=tab;panel.querySelectorAll('[data-tab]').forEach(item=>item.setAttribute('aria-selected',String(item.dataset.tab===tab)));panel.querySelectorAll('[data-page]').forEach(item=>item.hidden=item.dataset.page!==tab);refresh();}
-function setOpen(value){open=Boolean(value);if(panel)panel.hidden=!open;if(button)button.setAttribute('aria-expanded',String(open));if(!open)runtime.stopFly();}
+function setOpen(value){open=Boolean(value);if(open)store.setState({storyboarderPoseEditing:false});if(panel)panel.hidden=!open;if(button)button.setAttribute('aria-expanded',String(open));if(!open)runtime.stopFly();}
 function optionsForModels(providerId){return (providers.find(item=>item.id===providerId)?.chat_models||[]).map(model=>`<option value="${esc(model)}">${esc(model)}</option>`).join('');}
 function saveAi(){
   persist({ai:{...data().ai,provider:panel.querySelector('[data-provider]').value,model:panel.querySelector('[data-model]').value,
@@ -187,7 +189,7 @@ globalThis.ShiyinDirectorEnhancements={...runtime,
 };
 function finishExport(){exporting=false;exportSaving=false;exportJob=null;const progress=panel?.querySelector('[data-export-progress]');if(progress)progress.hidden=true;updateBusy();}
 store.subscribe(scheduleRefresh);host.subscribe(()=>queueMicrotask(()=>{if(!panel||disposed)return;const ai=data().ai;panel.querySelector('[data-instruction]').value=ai.instruction||'';panel.querySelector('[data-scope]').value=ai.scope||'camera';panel.querySelector('[data-use-anchors]').checked=Boolean(ai.useAnchors);refresh();loadProviders();}));
-window.addEventListener('message',event=>{if(event.origin===location.origin&&event.source===window.parent&&event.data?.type==='storyai:director-session-end'){disposed=true;job?.abort();exportJob?.abort();runtime.dispose();host.dispose();}});
+window.addEventListener('message',event=>{if(event.origin===location.origin&&event.source===window.parent&&event.data?.type==='storyai:director-session-end'){disposed=true;job?.abort();exportJob?.abort();posePanel.dispose();runtime.dispose();host.dispose();}});
 const observer=new MutationObserver(mount);observer.observe(document.documentElement,{childList:true,subtree:true});mount();
 // 只暴露本地编辑状态，方便现有测试和故障定位；不包含模型密钥。
-globalThis.ShiyinDirector={store,runtime,host,generate,recordAnchor,get busy(){return busy();}};
+globalThis.ShiyinDirector={store,runtime,host,engine:native.storyboarderEngine,generate,recordAnchor,get busy(){return busy();}};

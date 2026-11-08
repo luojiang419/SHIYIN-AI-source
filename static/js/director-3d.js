@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  const SRC = '/static/director/index.html?v=20261107.storyboarder.1';
+  const SRC = '/static/director/index.html?v=20261108.native-animation.1';
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   function capturesHtml(node){
     const items = [...(node?.directorCaptures || []), ...(node?.directorVideos || [])].filter(item => item?.url);
@@ -27,6 +27,13 @@
     const close = () => {
       if(closed) return;
       if(importing){ options.toast?.('正在保存导演台输出，请稍候关闭'); return; }
+      // 关窗前读取同源工作台的最终状态，避免最后一次录帧仍在宿主通知防抖队列中。
+      try {
+        const target=iframe.contentWindow,director=target?.ShiyinDirector;
+        if(ready&&!target.__shiyinDirectorPreview&&director?.host.session.instanceId===node.id){
+          node.directorProject=structuredClone(director.store.getState().project);options.onChange?.(node,{render:false});
+        }
+      } catch {}
       post('storyai:director-session-end', {});
       closed = true; window.removeEventListener('message', onMessage);window.removeEventListener('studio-theme-change',onTheme); overlay.remove();
     };

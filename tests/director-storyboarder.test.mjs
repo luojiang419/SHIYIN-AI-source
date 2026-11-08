@@ -4,18 +4,22 @@ import {createServer} from 'node:http';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import {chromium} from 'playwright';
+import {execFileSync} from 'node:child_process';
 
 const root=resolve(import.meta.dirname,'..'),output=resolve(root,'本地资料/产出/验证输出/director-storyboarder');
 test('Storyboarder 原生骨骼、旋转环、IK、模型切换、保存恢复及主题背景',{timeout:120000},async t=>{
+  const uploaded=new Map();
   const server=createServer(async(req,res)=>{
     const path=new URL(req.url,'http://localhost').pathname;
     try{
       if(path==='/host'){
         res.setHeader('Content-Type','text/html;charset=utf-8');res.end(`<!doctype html><html><head><link rel="stylesheet" href="/static/css/director-3d.css"></head><body style="margin:0"><script src="/static/js/director-3d.js"></script><script>
-          window.StudioTheme={get:()=> 'dark'};window.node={id:'storyboarder-test',directorProject:null};window.director=Director3DNode.open(node,{onChange:()=>{},uploadBlob:async()=>({})});
+          window.StudioTheme={get:()=> 'dark'};window.node={id:'storyboarder-test',directorProject:null};window.director=Director3DNode.open(node,{onChange:()=>{},uploadBlob:async(blob,name)=>(await fetch('/test-upload?name='+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':blob.type},body:blob})).json()});
           </script></body></html>`);return;
       }
       if(path==='/api/providers'){res.setHeader('Content-Type','application/json');res.end('{"providers":[]}');return;}
+      if(path==='/test-upload'){const chunks=[];for await(const chunk of req)chunks.push(chunk);const data=Buffer.concat(chunks),url='/test-output/'+(uploaded.size+1)+'.mp4';uploaded.set(url,data);res.setHeader('Content-Type','application/json');res.end(JSON.stringify({url,name:'原生动作.mp4'}));return;}
+      if(uploaded.has(path)){res.setHeader('Content-Type','video/mp4');res.end(uploaded.get(path));return;}
       if(!path.startsWith('/static/')){res.writeHead(404);res.end();return;}
       const file=resolve(root,decodeURIComponent(path.slice(1)));if(!file.startsWith(resolve(root,'static')+'\\')&&!file.startsWith(resolve(root,'static')+'/'))throw new Error('非法路径');
       res.setHeader('Content-Type',({'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css;charset=utf-8','.glb':'model/gltf-binary'}[extname(file)]||'application/octet-stream'));res.end(await readFile(file));
@@ -67,6 +71,29 @@ test('Storyboarder 原生骨骼、旋转环、IK、模型切换、保存恢复�
     const invalid=await frame.evaluate(id=>{const i=ShiyinDirector.engine.instances.get(id);i.root.updateWorldMatrix(true,true);const bad=[];for(const [name,bone] of i.bones)if(bone.matrixWorld.elements.some(value=>!Number.isFinite(value)))bad.push(name);const v=i.root.position.clone();for(let n=0;n<i.mesh.geometry.attributes.position.count;n++){i.mesh.getVertexPosition(n,v);if(!Number.isFinite(v.x+v.y+v.z))bad.push(`vertex-${n}`);}return bad;},id);
     assert.deepEqual(invalid,[],`${model} 的全部骨骼和蒙皮顶点必须完整有效`);await page.screenshot({path:resolve(output,`原生人物-${model}.png`)});
   }
+  // 同一个时钟驱动原生关节、UI回放和逐帧导出；旧的 controls 不参与。
+  await frame.getByLabel('人物动画总时长',{exact:true}).fill('2');await frame.getByLabel('人物动画总时长',{exact:true}).press('Tab');
+  await frame.getByLabel('人物动画当前时间',{exact:true}).fill('0');await frame.getByLabel('人物动画当前时间',{exact:true}).press('Tab');
+  await frame.getByRole('button',{name:'记录当前姿势',exact:true}).click();
+  const baseRotation=await frame.evaluate(id=>{const b=ShiyinDirector.engine.instances.get(id).bones.get('LeftForeArm');return [b.rotation.x,b.rotation.y,b.rotation.z];},id);
+  for(const [time,angle] of [[1,1],[2,-0.7]]){
+    await frame.getByLabel('人物动画当前时间',{exact:true}).fill(String(time));await frame.getByLabel('人物动画当前时间',{exact:true}).press('Tab');
+    await frame.evaluate(({id,rotation,angle})=>ShiyinDirector.engine.setBoneRotation(id,'LeftForeArm',[rotation[0],rotation[1],rotation[2]+angle]),{id,rotation:baseRotation,angle});
+  }
+  const animation=await frame.evaluate(()=>structuredClone(ShiyinDirector.store.getState().project.storyboarderAnimation));assert.deepEqual(animation.tracks[0].keyframes.map(f=>f.time),[0,1,2]);
+  await frame.evaluate(()=>ShiyinDirector.store.getState().undo());assert.equal(await frame.evaluate(()=>ShiyinDirector.store.getState().project.storyboarderAnimation.tracks[0].keyframes.length),2);await frame.evaluate(()=>ShiyinDirector.store.getState().redo());assert.deepEqual(await frame.evaluate(()=>ShiyinDirector.store.getState().project.storyboarderAnimation),animation);
+  await frame.getByLabel('人物动画当前时间',{exact:true}).fill('0');await frame.getByLabel('人物动画当前时间',{exact:true}).press('Tab');const points=[];
+  for(const time of [0,0.5,1,1.5,2]){await frame.evaluate(time=>ShiyinDirector.store.getState().setTimelineTime(time),time);await frame.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));points.push(await frame.evaluate(id=>ShiyinDirector.engine.getBonePosition(id,'LeftHand'),id));}
+  assert.ok(points[1].some((v,i)=>Math.abs(v-points[0][i])>0.03),'中间帧必须真正驱动骨骼，不能只显示关键姿势');
+  await frame.getByRole('button',{name:'播放动作',exact:true}).click();await frame.waitForFunction(()=>ShiyinDirector.store.getState().timelineTime>0.1&&ShiyinDirector.store.getState().timelinePlaying);await frame.getByRole('button',{name:'暂停动作',exact:true}).click();
+  assert.deepEqual(await frame.evaluate(()=>ShiyinDirector.store.getState().project.storyboarderAnimation),animation,'播放不能写回或改变关键帧');
+  await frame.getByRole('button',{name:'导出视频到画布',exact:true}).click();await page.waitForFunction(()=>node.directorVideos?.length,undefined,{timeout:45000});
+  const video=await page.evaluate(()=>node.directorVideos[0]);assert.equal(video.duration,2);const data=uploaded.get(video.url);await writeFile(resolve(output,'原生骨骼动画.mp4'),data);
+  const decoded=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=width,height,nb_frames:format=duration','-of','json',resolve(output,'原生骨骼动画.mp4')],{encoding:'utf8'}));
+  const pixels=execFileSync('ffmpeg',['-v','error','-i',resolve(output,'原生骨骼动画.mp4'),'-vf',"select='eq(n,3)+eq(n,27)',scale=320:180,format=gray",'-vsync','0','-f','rawvideo','pipe:1']);
+  let changedPixels=0;for(let i=0;i<320*180;i++)if(Math.abs(pixels[i]-pixels[i+320*180])>15)changedPixels++;
+  assert.equal(Number(decoded.format.duration),2);assert.ok(changedPixels>5,`解码后两个时刻应有真实骨骼运动，变化像素 ${changedPixels}`);await writeFile(resolve(output,'原生动画采样.json'),JSON.stringify({points,decoded,changedPixels,frames:animation.tracks[0].keyframes.length},null,2));
+  await frame.getByRole('button',{name:'关节控制',exact:true}).click();
   for(const theme of ['light','pure-white','dark']){
     await page.evaluate(theme=>window.dispatchEvent(new CustomEvent('studio-theme-change',{detail:{theme}})),theme);
     await frame.waitForFunction(theme=>document.documentElement.dataset.theme===theme,theme);
@@ -78,7 +105,7 @@ test('Storyboarder 原生骨骼、旋转环、IK、模型切换、保存恢复�
   await frame.waitForFunction(()=>ShiyinDirector.engine.context.scene.background.getHexString()==='314159');await frame.getByLabel('背景跟随主题',{exact:true}).check();
   await frame.evaluate(id=>ShiyinDirector.store.getState().toggleObjectLocked(id),id);await assert.rejects(frame.evaluate(id=>ShiyinDirector.engine.setBoneRotation(id,'Head',[0,1,0]),id),/不可编辑/);await frame.evaluate(id=>ShiyinDirector.store.getState().toggleObjectLocked(id),id);
   await page.waitForFunction(()=>node.directorProject?.objects.some(item=>item.characterRig?.storyboarder));
-  const saved=await page.evaluate(()=>structuredClone(node.directorProject));await page.evaluate(()=>{director.close();director=Director3DNode.open(node,{onChange:()=>{},uploadBlob:async()=>({})});});
+  const saved=await frame.evaluate(()=>structuredClone(ShiyinDirector.store.getState().project));await page.evaluate(()=>{director.close();director=Director3DNode.open(node,{onChange:()=>{},uploadBlob:async()=>({})});});
   frame=await (await page.waitForSelector('iframe')).contentFrame();await frame.waitForFunction(()=>window.ShiyinDirector?.engine.instances.size===1);
   assert.deepEqual(await frame.evaluate(()=>ShiyinDirector.store.getState().project),saved);
   await frame.getByRole('button',{name:'关节控制',exact:true}).click();await frame.waitForTimeout(100);

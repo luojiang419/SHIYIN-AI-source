@@ -1,5 +1,6 @@
 // 原生导演台的数据与事务层，不依赖浏览器或模型供应商。
 import {isModelId,models,boneLabels} from './storyboarder/rig.mjs';
+import {validateNativeAnimation,upsertNativeTrack,nativeTracks,describeNativePose} from './storyboarder/animation.mjs';
 export const clone = value => structuredClone(value);
 export const maxPlans = 12;
 const blockedKeys = new Set(['__proto__', 'prototype', 'constructor']);
@@ -131,6 +132,7 @@ export function validateProject(project) {
   ensure(frameCount <= 20000,'场景最多 20000 个关键帧');
   if (project.scene.directorLighting) validateLighting(project.scene.directorLighting);
   if(project.scene.directorBackground!==undefined)ensure(['theme','custom'].includes(project.scene.directorBackground),'背景模式无效');
+  validateNativeAnimation(project);
   return project;
 }
 
@@ -206,7 +208,7 @@ function patchPath(target,path,op,value) {
   else { ensure(op==='add'||op==='replace','未知编辑操作'); parent[key]=clone(value); }
 }
 
-export function createDraft(project,{scope='camera',selectedIds=[],cameraId=project.activeCameraId}={}) {
+export function createDraft(project,{scope='camera',selectedIds=[],cameraId=project.activeCameraId,nativeCharacters=[]}={}) {
   let draft=baseProject(project), edited=false;
   const original=baseProject(project), selected=new Set(selectedIds);
   const allowedCamera = camera => scope==='scene' || (scope==='camera' && camera===cameraId)
@@ -219,6 +221,14 @@ export function createDraft(project,{scope='camera',selectedIds=[],cameraId=proj
   function apply(operation,next) {
     const {section,op,path=[],value}=operation;
     safeValue(operation);
+    if(section==='nativeAnimation'){
+      const item=next.objects.find(item=>item.id===operation.id&&item.kind==='character');
+      ensure(item&&allowedObject(item)&&!item.locked,'原生动作目标不在本次编辑范围内或角色已锁定');
+      ensure(['upsert','remove'].includes(op),'原生动作只支持 upsert/remove');
+      if(op==='remove')next.storyboarderAnimation={version:1,tracks:nativeTracks(next).filter(track=>track.targetId!==item.id)};
+      else Object.assign(next,upsertNativeTrack(next,item.id,value,nativeCharacters.find(value=>value.id===item.id)?.storyboarder));
+      return;
+    }
     if (section==='track') {
       ensure(['object','camera','crowd'].includes(operation.targetType)&&typeof operation.targetId==='string'&&['position','rotation','scale','pose','fov'].includes(operation.property),'轨道缺少 targetType/targetId/property。相机位置轨道使用 {section:"track",targetType:"camera",targetId:"实际机位ID",property:"position",op:"upsert",value:[{time:0,value:[x,y,z]},{time:2,value:[x,y,z]}]}；不使用 id/path。');
       const {targetType,targetId,property}=operation;
@@ -258,6 +268,7 @@ export function createDraft(project,{scope='camera',selectedIds=[],cameraId=proj
         const removedCamera=section==='camera'?item.id:item.linkedCameraId;
         if (removedCamera) {next.cameras=next.cameras.filter(value=>value.id!==removedCamera); next.objects=next.objects.filter(value=>value.linkedCameraId!==removedCamera);}
         next.timeline.tracks=next.timeline.tracks.filter(track=>track.targetId!==operation.id && track.targetId!==removedCamera);
+        if(next.storyboarderAnimation)next.storyboarderAnimation={version:1,tracks:nativeTracks(next).filter(track=>track.targetId!==operation.id)};
         if (!next.cameras.some(value=>value.id===next.activeCameraId)) next.activeCameraId=next.cameras[0]?.id||null;
       }
       return;
@@ -275,16 +286,18 @@ export function createDraft(project,{scope='camera',selectedIds=[],cameraId=proj
   }
   return {
     get edited(){return edited;},
-    summary(){return {scope,cameraId,selectedIds:[...selected],duration:draft.timeline.durationSeconds,objects:draft.objects.map(({id,name,kind,geometryType,crowdId})=>({id,name,kind,geometryType,crowdId})),cameras:draft.cameras.map(({id,name})=>({id,name})),tracks:draft.timeline.tracks.map(({targetType,targetId,property,keyframes})=>({targetType,targetId,property,frames:keyframes.length}))};},
+    summary(){return {scope,cameraId,selectedIds:[...selected],duration:draft.timeline.durationSeconds,objects:draft.objects.map(({id,name,kind,geometryType,crowdId})=>({id,name,kind,geometryType,crowdId})),cameras:draft.cameras.map(({id,name})=>({id,name})),tracks:draft.timeline.tracks.map(({targetType,targetId,property,keyframes})=>({targetType,targetId,property,frames:keyframes.length})),nativeAnimations:nativeTracks(draft).map(track=>({id:track.targetId,frames:track.keyframes.length}))};},
     read(args={}) {
       ensure(args&&typeof args==='object'&&!Array.isArray(args),'读取参数必须是对象');
       ensure(Object.keys(args).every(key=>['section','id','targetType','property'].includes(key)), 'readDocument 不接受 query/include；请使用 arguments:{section:"schema"} 或 {section:"camera",id:"机位ID"}');
       const {section,id:targetId,targetType,property}=args;
-      ensure(['summary','schema','scene','timeline','object','camera','track'].includes(section),'请提供 section:summary|schema|scene|timeline|object|camera|track');
+      ensure(['summary','schema','scene','timeline','object','camera','track','nativeAnimation','nativePose'].includes(section),'请提供 section:summary|schema|scene|timeline|object|camera|track|nativeAnimation|nativePose');
       if (section==='summary') return this.summary();
       if (section==='schema') return draftSchema;
       if (section==='scene') return clone(draft.scene);
       if (section==='timeline') return {durationSeconds:draft.timeline.durationSeconds};
+      if (section==='nativeAnimation') return clone(nativeTracks(draft).find(track=>track.targetId===targetId)||{targetId,keyframes:[]});
+      if(section==='nativePose'){const item=draft.objects.find(item=>item.id===targetId&&item.kind==='character');ensure(item,'原生人物不存在');const native=nativeCharacters.find(item=>item.id===targetId);return {id:targetId,storyboarder:describeNativePose(native?.storyboarder||item.characterRig?.storyboarder),boneAxes:native?.boneAxes,poseProbes:native?.poseProbes};}
       const item=section==='object'?draft.objects.find(item=>item.id===targetId):section==='camera'?draft.cameras.find(item=>item.id===targetId)
         :section==='track'?draft.timeline.tracks.find(item=>item.targetId===targetId&&item.targetType===targetType&&item.property===property):undefined;
       ensure(item,'读取的对象或轨道不存在'); return clone(item);
@@ -300,10 +313,11 @@ export function createDraft(project,{scope='camera',selectedIds=[],cameraId=proj
 }
 
 export const draftSchema = {
-  readDocument:{arguments:{section:'summary|schema|scene|timeline|object|camera|track',id:'稳定 ID（对象/机位/群演）',targetType:'object|camera|crowd（读取轨道时）',property:'position|rotation|scale|pose|fov'}},
-  editDocument:{arguments:{operations:[{section:'object|camera|scene|timeline|track',id:'稳定 ID',path:['transform','position'],op:'add|replace|remove',value:'新值'}]}},
+  readDocument:{arguments:{section:'summary|schema|scene|timeline|object|camera|track|nativeAnimation|nativePose',id:'稳定 ID（对象/机位/群演）',targetType:'object|camera|crowd（读取轨道时）',property:'position|rotation|scale|pose|fov'}},
+  editDocument:{arguments:{operations:[{section:'object|camera|scene|timeline|track|nativeAnimation',id:'稳定 ID',path:['transform','position'],op:'add|replace|remove|upsert',value:'新值；track/nativeAnimation用下方精确示例'}]}},
   trackExample:{section:'track',targetType:'object',targetId:'人物 ID',property:'position',op:'upsert',value:[{time:0,value:[0,0,0]},{time:2,value:[1,0,0]}]},
   cameraTrackExample:{section:'track',targetType:'camera',targetId:'机位 ID',property:'position',op:'upsert',value:[{time:0,value:[0,2,8]},{time:3,value:[2,2,8]}]},
+  nativeAnimationExample:{section:'nativeAnimation',id:'角色ID',op:'upsert',value:[{time:0,pose:{skeleton:{LeftForeArm:{rotation:{x:0,y:0,z:0}}}},interpolation:'smooth'},{time:1,pose:{skeleton:{LeftForeArm:{rotation:{x:0,y:0,z:0.6}}}},interpolation:'smooth'}]},
   notes:['通过 object/camera 的 id 定位；track 使用 targetType/targetId/property，value 是 keyframes 数组。upsert 整体替换该属性轨道，其他轨道保留。',
     'transform={position:[x,y,z],rotation:[x,y,z],scale:[1,1,1]}，根旋转是 XYZ 弧度，Y 轴朝上。',
     '角色使用 characterRig={rigType:"ue4-mannequin",posePresetId:"stand",storyboarderModel:"adult-male",controls:{}}；rigType/controls 仅保留旧工程兼容标识，新渲染使用 Storyboarder，不得编辑旧 controls。',
@@ -312,7 +326,9 @@ export const draftSchema = {
     '基础几何体使用 kind:prop,geometryType；机位新增用 section:camera，应用自动创建其相机物体。',
     '机位有 fov、transform、target、targetMode:manual|object、targetObjectId。手工镜头用 manual、targetObjectId:null；目标点不是人物位置。',
     'scene 只开放背景、地面、网格和 directorLighting。数组整体替换，禁止未知字段、脚本、资产路径或外部 URL。',
-    '关键帧时间为秒，严格递增，不能超出时长，建议使用 30fps 的整数帧时间。position/rotation/scale/FOV 轨道可动画；旧 pose 轨道仅保留历史数据，新原生骨架尚不支持关节关键帧，不能伪造 pose 轨道代替。',
+    '原生人物动画使用 section:nativeAnimation,id:角色ID,op:upsert,value:关键帧数组。每帧 {time,pose:{skeleton:{骨名:{rotation:{x,y,z}}}},interpolation:"smooth|linear|step"}；弧度为原生局部XYZ，基础骨架从 nativeCharacters 自动补齐，未写骨骼保持基础姿势。各帧需写全本次参与动画的骨骼，不要输出67根完整骨架。例子角度只说明格式，应根据实际骨轴与初始姿态编排。',
+    '原生动画每个角色最多240帧、全场最多2000帧；time递增且在timeline.durationSeconds内。scope:selected不能改全片时长，scope:scene可在同一批修改时长和动画。只能编辑允许范围内且未锁定的角色；删除角色时一并清理动作。',
+    '关键帧时间为秒，严格递增，不能超出时长，建议使用30fps整数帧时间。旧pose轨道仅保留历史数据，不能用它驱动新的原生骨架。',
     '贝塞尔 easing 可选 {outgoing:[1/3,0],incoming:[-1/3,0]}；没有离散切镜属性，不要伪造 cut。'],
   objectFields:[...objectFields],cameraFields:[...cameraFields],sceneFields:[...sceneFields],bodyTypes,geometryTypes,poseKeys:[...poseKeys],storyboarder:{models:models.map(item=>item.id),bones:boneLabels,rotationUnit:'radians',skeletonPath:'characterRig.storyboarder.skeleton'},lighting:lightingDefaults,
 };

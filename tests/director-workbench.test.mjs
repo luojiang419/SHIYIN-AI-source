@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {clone,baseProject,metadata,projectStamp,createDraft,validateProject,addPlan,loadPlan,anchorsToProject,validateAnchorCoverage} from '../src/director/core.mjs';
 import {recordVideo} from '../src/director/media.mjs';
-import {runDirectorAgent,parseToolReplies} from '../src/director/agent.mjs';
+import {runDirectorAgent,parseToolReplies,nativeContext} from '../src/director/agent.mjs';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
@@ -121,6 +121,11 @@ test('真实模型串接工具 JSON 可顺序执行，严格拒绝附带文本�
   const result=await runDirectorAgent({project:fixture(),scope:'camera',cameraId:'cam1',instruction:'FOV改62',request:async()=>({text})});
   assert.equal(result.project.cameras[0].fov,62);assert.equal(result.rounds,1);
   assert.throws(()=>parseToolReplies(text+'已完成'),/JSON/);assert.throws(()=>parseToolReplies(JSON.stringify(calls[2])+JSON.stringify(calls[0])),/最后/);
+});
+test('原生骨架AI上下文有体积上限，优先选中人物且不改本地基础骨架',()=>{
+ const pose={skeleton:Object.fromEntries(Array.from({length:67},(_,i)=>['Bone'+i,{rotation:{x:0.123456789,y:0.234567891,z:0.345678912},position:{x:0.123456789,y:0.2,z:0.3}}])),position:[0,-0.006173791,0],rotation:[0,0,0]};
+ const characters=Array.from({length:100},(_,i)=>({id:'actor-'+i,model:'adult-male',storyboarder:structuredClone(pose)})),before=structuredClone(characters),context=nativeContext(characters,['actor-99']);
+ assert.ok(JSON.stringify(context).length<10000);assert.equal(context[0].id,'actor-99');assert.equal(context[0].storyboarder.skeleton.Bone0.position,undefined);assert.deepEqual(characters,before);
 });
 test('JSON 仅修复缺失或尾随逗号，原字段与数值保持不变',async()=>{
   const call={tool:'editDocument',arguments:{operations:[{section:'track',targetType:'camera',targetId:'cam1',property:'position',op:'upsert',value:[{time:0,value:[0,2,8]},{time:2,value:[1,2,8]}]}]}};

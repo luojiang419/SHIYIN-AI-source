@@ -117,6 +117,9 @@ def main():
         model_files.append(relative)
     for relative in [*generated, 'director/NOTICE', *model_files]:
         results[relative] = (ROOT / 'static' / relative).read_bytes()
+    # 模型和既有脚本已校验但未变化时，不重写时间戳或重复保存相同的回退副本。
+    results = {relative:value for relative,value in results.items()
+               if not (web / relative).is_file() or digest((web / relative).read_bytes()) != digest(value)}
     manifest = {'installRoot':str(installed), 'stage':str(stage), 'baseRef':args.base_ref, 'files':[]}
     for relative, value in results.items():
         destination = stage / 'files' / relative

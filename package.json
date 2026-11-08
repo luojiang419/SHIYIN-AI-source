@@ -4,7 +4,7 @@
   "version": "2.0.19",
   "scripts": {
     "director:build": "node tools/build-director.mjs",
-    "director:test": "node --test tests/director-workbench.test.mjs",
+    "director:test": "node --test tests/director-workbench.test.mjs tests/director-native-animation.test.mjs",
     "pose-gallery:build": "esbuild src/pose-gallery/workbench.js --bundle --minify --format=iife --target=chrome110 --outfile=static/vendor/js/pose-gallery-workbench.js",
     "relight:build": "npm run build --prefix tools/relight-lab/frontend",
     "canvas:engine-build": "esbuild src/canvas-engine-upstream/bridge.tsx --bundle --minify --format=iife --target=chrome110 --outfile=static/vendor/js/infinite-canvas-engine.js",

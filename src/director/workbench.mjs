@@ -5,6 +5,7 @@ import {createHostClient} from './host.mjs';
 import {recordVideo} from './media.mjs';
 import {createRuntime} from './runtime.mjs';
 import {mountPosePanel} from './storyboarder/panel.mjs';
+import {hasNativeAnimation,nativeTracks} from './storyboarder/animation.mjs';
 import './workbench.css';
 
 const {store,THREE}=native,host=createHostClient(),runtime=createRuntime(native);
@@ -26,7 +27,7 @@ function updateBusy(){
   panel.querySelectorAll('[data-edit]').forEach(control=>control.disabled=busy());
   panel.querySelector('[data-action="cancel"]').hidden=!job;
   panel.querySelector('[data-action="cancel-export"]').hidden=!exportJob||!exporting||exportSaving;
-  const play=panel.querySelector('[data-action="play-plan"]');if(play)play.disabled=busy()||!state().project.timeline.tracks.length;
+  const play=panel.querySelector('[data-action="play-plan"]');if(play)play.disabled=busy()||(!state().project.timeline.tracks.length&&!hasNativeAnimation(state().project));
 }
 function chooseTab(tab){activeTab=tab;panel.querySelectorAll('[data-tab]').forEach(item=>item.setAttribute('aria-selected',String(item.dataset.tab===tab)));panel.querySelectorAll('[data-page]').forEach(item=>item.hidden=item.dataset.page!==tab);refresh();}
 function setOpen(value){open=Boolean(value);if(open)store.setState({storyboarderPoseEditing:false});if(panel)panel.hidden=!open;if(button)button.setAttribute('aria-expanded',String(open));if(!open)runtime.stopFly();}
@@ -75,9 +76,9 @@ async function commitPlan(snapshot,{name,instruction='',signal}={}){
 function showPlanResult(previous,next){
   const cameraChanged=JSON.stringify(previous.cameras)!==JSON.stringify(next.cameras)||next.timeline.tracks.some(track=>track.targetType==='camera');
   state().setViewMode(cameraChanged?'camera':'director');
-  if(next.timeline.tracks.length&&!state().timelineOpen)state().toggleTimeline();
+  if((next.timeline.tracks.length||hasNativeAnimation(next))&&!state().timelineOpen)state().toggleTimeline();
 }
-function playPlan(){checkEditable();if(!state().project.timeline.tracks.length)throw new Error('当前方案没有运动轨道');
+function playPlan(){checkEditable();if(!state().project.timeline.tracks.length&&!hasNativeAnimation(state().project))throw new Error('当前方案没有运动轨道');
   if(state().project.timeline.tracks.some(track=>track.targetType==='camera'))state().setViewMode('camera');
   if(!state().timelineOpen)state().toggleTimeline();state().setTimelineTime(0);state().setTimelinePlaying(true);status('正在播放当前方案，可在底部时间轴暂停或拖动查看。');}
 async function previewSnapshot(snapshot,signal){
@@ -98,20 +99,33 @@ async function generate(){
     const anchors=settings.useAnchors?data().anchors:[];
     const nativeCharacters=[...native.storyboarderEngine.instances.values()].filter(instance=>settings.scope==='scene'||(settings.scope==='selected'&&ids.includes(instance.id))).map(instance=>{
       instance.root.updateWorldMatrix(true,true);
-      return {id:instance.id,model:instance.model.id,storyboarder:native.storyboarderEngine.snapshot(instance),
+      return {id:instance.id,model:instance.model.id,storyboarder:native.storyboarderEngine.snapshot(instance),poseProbes:native.storyboarderEngine.poseProbes(instance.id),
         boneAxes:[...instance.bones].filter(([name])=>['LeftArm','RightArm','LeftForeArm','RightForeArm','LeftUpLeg','RightUpLeg','Head'].includes(name)).map(([name,bone])=>({name,worldQuaternion:bone.getWorldQuaternion(new THREE.Quaternion()).toArray(),worldPosition:bone.getWorldPosition(new THREE.Vector3()).toArray()}))};
     });
     if(settings.useAnchors&&(anchors.length<2||settings.scope==='selected'))throw new Error('按锚点运镜需要至少两个机位锚点，并选择“只改当前机位”或“整场景”');
     const result=await runDirectorAgent({project:base,instruction:settings.instruction,scope:settings.scope||'camera',selectedIds:ids,
       cameraId:base.activeCameraId,anchors,references,nativeCharacters,signal:controller.signal,isCurrent:stamp=>!disposed&&projectStamp(state().project)===stamp,
-      validateResult:result=>validateAnchorCoverage(result,anchors,base.activeCameraId),
+      validateResult:result=>{
+        validateAnchorCoverage(result,anchors,base.activeCameraId);
+        if(nativeCharacters.length&&/连续|动画|招手|挥手|挥动|跳跃|走路|跑步/.test(settings.instruction)&&!/静态|定格|不要.*(?:动画|连续)/.test(settings.instruction)){
+          const waving=/招手|挥手|挥动/.test(settings.instruction),changed=nativeTracks(result).filter(track=>nativeCharacters.some(item=>item.id===track.targetId)&&JSON.stringify(track)!==JSON.stringify(nativeTracks(base).find(item=>item.targetId===track.targetId)));
+          const moving=changed.some(track=>track.keyframes.length>=2&&Object.keys(track.keyframes.reduce((names,frame)=>({...names,...frame.pose.skeleton}),{})).some(name=>(!waving||/Arm|Hand/.test(name))&&new Set(track.keyframes.map(frame=>JSON.stringify(frame.pose.skeleton[name]?.rotation||result.objects.find(item=>item.id===track.targetId).characterRig.storyboarder.skeleton[name]?.rotation))).size>1));
+          if(!moving)throw new Error('要求的是连续人物动作，结果必须包含实际变化的原生骨骼关键帧；招手应有手臂或手腕的交替旋转。请使用 nativeAnimation，不能只改静态姿势或整体位置。');
+          if(waving&&/肩膀|肩部|举手|抬手|抬.*手/.test(settings.instruction)){
+            const sides=/右手|右臂/.test(settings.instruction)?['Right']:/左手|左臂/.test(settings.instruction)?['Left']:['Left','Right'];
+            for(const track of changed){const measured=native.storyboarderEngine.measureAnimation(result,track.targetId),samples=measured.flatMap(frame=>sides.filter(side=>frame[side+'Hand']&&frame[side+'Arm']).map(side=>({hand:frame[side+'Hand'][1],shoulder:frame[side+'Arm'][1]}))).sort((a,b)=>(b.hand-b.shoulder)-(a.hand-a.shoulder)),best=samples[0];
+              if(best&&best.hand<best.shoulder-0.06)throw new Error(`原生骨骼实际采样中手最高相对肩膀仍不足：手 ${best.hand.toFixed(2)} 米，肩 ${best.shoulder.toFixed(2)} 米。请参考 nativeCharacters.poseProbes 中的抬手旋转实测值，修正上臂后重新提交原生动作，不能只凭本地Z角猜测抬手。`);
+            }
+          }
+        }
+      },
       onProgress:text=>status(text),request:async (body,signal)=>{
         const response=await fetch('/api/canvas-llm',{method:'POST',headers:{'Content-Type':'application/json'},signal,
           body:JSON.stringify({...body,provider:settings.provider,model:settings.model,ms_model:settings.provider==='modelscope'?settings.model:'',retry_524:0})});
         const value=await response.json().catch(()=>({}));if(!response.ok)throw new Error(typeof value.detail==='string'?value.detail:value.detail?.message||`AI 请求失败（${response.status}）`);return value;
       }});
     controller.signal.throwIfAborted();await commitPlan(result.project,{name:result.name,instruction:settings.instruction,signal:controller.signal});
-    if(result.summary)status(result.summary+(result.project.timeline.tracks.length?' 点击“播放当前方案”查看运动。':''));chooseTab('plans');
+    if(result.summary)status(result.summary+((result.project.timeline.tracks.length||hasNativeAnimation(result.project))?' 点击“播放当前方案”查看运动。':''));chooseTab('plans');
   }catch(error){status(controller.signal.aborted?'已取消生成，原场景保留。':error.message,true);}
   finally{if(job===controller)job=null;clearInterval(jobTimer);jobTimer=null;updateBusy();refresh();}
 }
@@ -138,7 +152,7 @@ function mount(){
   panel=document.createElement('aside');panel.className='director-workbench';panel.hidden=true;panel.setAttribute('aria-label','AI 导演工作台');
   panel.innerHTML=`<header class="director-workbench-header"><strong>AI 导演</strong><button class="subtle" data-action="help" aria-label="使用帮助">?</button><button class="subtle" data-action="close" aria-label="关闭 AI 导演面板">×</button></header>
   <nav class="director-workbench-tabs" role="tablist" aria-label="导演功能"><button role="tab" data-tab="create">创作</button><button role="tab" data-tab="anchors">机位</button><button role="tab" data-tab="plans">方案</button><button role="tab" data-tab="lights">灯光</button></nav>
-  <div class="director-workbench-scroll"><section data-page="create"><p class="muted" data-selection></p><label>修改范围<select data-scope data-edit><option value="camera">只改当前机位</option><option value="selected">只改已选对象</option><option value="scene">整场景</option></select></label><label>AI 助手<select data-provider data-edit><option value="">正在加载…</option></select></label><label>模型<select data-model data-edit></select></label><label>导演要求<textarea data-instruction maxlength="6000" placeholder="保留人物动作，让镜头从右后方缓慢绕到正面。" data-edit></textarea></label><div class="row"><button class="primary" data-action="generate" data-edit>生成新方案</button><button data-action="cancel" hidden>取消生成</button></div><p class="muted">支持静态摆姿、布景和镜头／物体整体运动。修改人物请选择“只改已选对象”或“整场景”；人物关节 K 帧尚未支持。</p><p class="muted">原场景保留，成功后新增方案。可参考画布输入或本地图片／视频。</p><div class="list" data-references></div><button data-action="upload" data-edit>添加图片 / 视频参考</button><input type="file" data-file accept="image/*,video/*" multiple hidden></section>
+  <div class="director-workbench-scroll"><section data-page="create"><p class="muted" data-selection></p><label>修改范围<select data-scope data-edit><option value="camera">只改当前机位</option><option value="selected">只改已选对象</option><option value="scene">整场景</option></select></label><label>AI 助手<select data-provider data-edit><option value="">正在加载…</option></select></label><label>模型<select data-model data-edit></select></label><label>导演要求<textarea data-instruction maxlength="6000" placeholder="保留人物动作，让镜头从右后方缓慢绕到正面。" data-edit></textarea></label><div class="row"><button class="primary" data-action="generate" data-edit>生成新方案</button><button data-action="cancel" hidden>取消生成</button></div><p class="muted">支持静态摆姿、布景和镜头／物体整体运动。修改人物请选择“只改已选对象”或“整场景”；人物关节支持原生动作关键帧与连续播放。</p><p class="muted">原场景保留，成功后新增方案。可参考画布输入或本地图片／视频。</p><div class="list" data-references></div><button data-action="upload" data-edit>添加图片 / 视频参考</button><input type="file" data-file accept="image/*,video/*" multiple hidden></section>
   <section data-page="anchors" hidden><strong data-anchor-count>机位锚点</strong><div class="row"><button class="primary" data-action="anchor" data-edit>记录当前视角</button><button data-action="fly" data-edit>自由取景</button></div><p class="muted">自由取景：WASD 移动，空格上升，Shift 下降，滚轮调焦，右键记录，左键或 Esc 退出。</p><div class="list" data-anchors></div><label>运镜时长（秒）<input type="number" min="0.2" max="300" step="0.1" value="5" data-duration data-edit></label><button data-action="motion" data-edit>按机位顺序生成运镜</button><p class="muted">使用当前机位，保留人物及其他机位动画。锚点可拖动排序，也可作为 AI 运镜参考。</p></section>
   <section data-page="plans" hidden><button class="primary" data-action="play-plan" data-edit>播放当前方案</button><label>方案名称<input type="text" maxlength="80" data-plan-name placeholder="当前场景方案" data-edit></label><button data-action="save-plan" data-edit>保存当前场景为方案</button><div class="list" data-plans></div><p class="muted">最多保留 12 个方案；载入前自动保存尚未归档的编辑。删除后可使用原导演台撤销恢复。</p></section>
   <section data-page="lights" hidden><label class="check">环境光<input type="checkbox" data-light="globalEnabled" data-edit></label><label>环境光强度 <span data-light-value="globalIntensity"></span><input type="range" min="0" max="5" step="0.05" data-light="globalIntensity" data-edit></label><label class="check">太阳光<input type="checkbox" data-light="sunEnabled" data-edit></label><label>太阳方位（度） <span data-light-value="azimuth"></span><input type="range" min="-180" max="180" step="1" data-light="azimuth" data-edit></label><label>太阳高度（度） <span data-light-value="elevation"></span><input type="range" min="-10" max="90" step="1" data-light="elevation" data-edit></label><label>太阳光强度 <span data-light-value="intensity"></span><input type="range" min="0" max="10" step="0.1" data-light="intensity" data-edit></label><label>太阳光颜色<input type="color" data-light="color" data-edit></label><label class="check">投射阴影<input type="checkbox" data-light="shadows" data-edit></label><label class="check">天空<input type="checkbox" data-light="sky" data-edit></label><p class="muted">灯光跟随工程和方案保存，并用于截图与视频。使用全景背景时保留原背景。</p><button data-action="reset-lights" data-edit>恢复默认灯光</button></section></div>
@@ -170,7 +184,7 @@ function mount(){
     }
     if(planButton){const plan=data().plans.find(item=>item.id===planButton.dataset.id);if(!plan)return;
       if(planButton.dataset.planAction==='edit'){panel.querySelector('[data-instruction]').value=plan.instruction||'';saveAi();chooseTab('create');}
-      if(planButton.dataset.planAction==='load'){checkEditable();const previous=state().project,next=loadPlan(previous,plan.id);await previewSnapshot(baseProject(next));state().applyDirectorProject(next);showPlanResult(previous,next);status(next.timeline.tracks.length?'方案已载入，点击“播放当前方案”查看运动。':'方案已载入。');}
+      if(planButton.dataset.planAction==='load'){checkEditable();const previous=state().project,next=loadPlan(previous,plan.id);await previewSnapshot(baseProject(next));state().applyDirectorProject(next);showPlanResult(previous,next);status((next.timeline.tracks.length||hasNativeAnimation(next))?'方案已载入，点击“播放当前方案”查看运动。':'方案已载入。');}
       if(planButton.dataset.planAction==='delete'){checkEditable();const meta=data();meta.plans=meta.plans.filter(item=>item.id!==plan.id);if(meta.selectedPlanId===plan.id)meta.selectedPlanId='';persist(meta);}
     }
     if(remove){checkEditable();const refs=data().references;refs.splice(Number(remove.dataset.removeReference),1);persist({references:refs});}
@@ -207,4 +221,6 @@ store.subscribe(scheduleRefresh);host.subscribe(()=>queueMicrotask(()=>{if(!pane
 window.addEventListener('message',event=>{if(event.origin===location.origin&&event.source===window.parent&&event.data?.type==='storyai:director-session-end'){disposed=true;clearInterval(jobTimer);job?.abort();exportJob?.abort();posePanel.dispose();runtime.dispose();host.dispose();}});
 const observer=new MutationObserver(mount);observer.observe(document.documentElement,{childList:true,subtree:true});mount();
 // 只暴露本地编辑状态，方便现有测试和故障定位；不包含模型密钥。
-globalThis.ShiyinDirector={store,runtime,host,engine:native.storyboarderEngine,generate,recordAnchor,get busy(){return busy();}};
+globalThis.ShiyinDirector={store,runtime,host,engine:native.storyboarderEngine,generate,recordAnchor,
+  openAnimationAi(id){checkEditable();state().selectObject(id);persist({ai:{...data().ai,scope:'selected',instruction:'让选中人物开心地连续招手：先抬手，左右挥动两次，再放下。使用原生骨骼关键帧，保留其他对象与机位。'}});setOpen(true);chooseTab('create');},
+  get busy(){return busy();}};

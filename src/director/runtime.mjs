@@ -1,4 +1,5 @@
 import {lightingDefaults, validateLighting} from './core.mjs';
+import {nativeTracks} from './storyboarder/animation.mjs';
 
 export function createRuntime(native) {
   const {THREE,store,sampleProject}=native;
@@ -114,6 +115,7 @@ export function createRuntime(native) {
     // 原生采样器检查所有关键时间，避免非法轨道在播放后段才触发错误。
     const times=new Set([0,project.timeline.durationSeconds]);
     project.timeline.tracks.forEach(track=>track.keyframes.forEach(frame=>times.add(frame.time)));
+    nativeTracks(project).forEach(track=>track.keyframes.forEach(frame=>times.add(frame.time)));
     for(const time of times){const frame=sampleProject(project,time);for(const item of [...frame.objects,...frame.cameras])for(const values of Object.values(item.transform))if(Array.isArray(values)&&values.some(value=>!Number.isFinite(value)))throw new Error('动画预览包含无效变换');}
     const before=store.getState(),restore={project:before.project,timelineTime:before.timelineTime,timelinePlaying:before.timelinePlaying,timelineKeyframePreview:before.timelineKeyframePreview};
     let error=null;

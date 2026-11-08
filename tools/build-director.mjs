@@ -28,13 +28,25 @@ function patch(before,after) {
 }
 patch('function Vu(r) {','function Vu(r) {\n  if (globalThis.__shiyinDirectorPreview) return;');
 patch('function n(c, d = {}) {\n    const { trackUndo:', 'function n(c, d = {}) {\n    if (globalThis.__shiyinDirectorPreview) return;\n    const { trackUndo:');
+patch('const v = g, x = c(v);','const v = g, raw = c(v), x = raw.project?.storyboarderAnimation ? {...raw,project:trimNativeAnimation(raw.project,raw.project.timeline.durationSeconds)} : raw;');
 patch('if (e.undoBatchDepth > 0 || e.project === r) return;','if (globalThis.__shiyinDirectorPreview || e.undoBatchDepth > 0 || e.project === r) return;');
 patch('}, replaceProject: (c) => {',`}, setDirectorMetadata: (director) => n(d => ({...d, project:{...d.project,director}})),
   setStoryboarderModel: (id, modelId) => n(d => ({...d, project:{...d.project,objects:d.project.objects.map(item=>item.id===id?{...item,characterRig:{...item.characterRig,storyboarderModel:modelId}}:item)}})),
-  updateStoryboarderState: (id, storyboarder) => n(d => ({...d, project:{...d.project,objects:d.project.objects.map(item=>item.id===id&&!item.locked?{...item,characterRig:{...item.characterRig,storyboarder}}:item)}})),
+  updateStoryboarderState: (id, storyboarder, baseline) => n(d => ({...d,project:editNativePose(d.project,id,storyboarder,d.timelineTime,{autoKey:!!d.storyboarderAutoKey,baseline})})),
+  recordStoryboarderFrame: (id, pose, baseline) => n(d => ({...d,project:recordNativeFrame(d.project,id,d.timelineTime,pose,baseline)})),
+  removeStoryboarderFrame: (id, time) => n(d => ({...d,project:removeNativeFrame(d.project,id,time)})),
+  updateStoryboarderFrames: (id, frames) => n(d => {const project=upsertNativeTrack(d.project,id,frames);validateNativeAnimation(project);return {...d,project};}),
+  clearStoryboarderFrames: (id) => n(d => ({...d,project:{...d.project,storyboarderAnimation:{version:1,tracks:nativeTracks(d.project).filter(track=>track.targetId!==id)}}})),
   applyDirectorProject: (project) => n(d => ({...d, project:Tm(jc(project)), timelineTime:0, timelinePlaying:false, timelineKeyframePreview:null})),
   replaceProject: (c) => {`);
 patch('D.jsx(pH, {}), D.jsx(Y.Suspense,', 'D.jsx(pH, {}), D.jsx(ShiyinDirectorRuntimeLayer, {}), D.jsx(Y.Suspense,');
+patch('const n = FU(r, e, t), i = { frame: n, ...UU(r, n) };','const n = FU(r, e, t), i = sampleNativeProject(r,e,{ frame: n, ...UU(r, n) });');
+patch('project: { ...d.project, timeline: { ...d.project.timeline, durationSeconds: g } }',
+  'project: trimNativeAnimation({ ...d.project, timeline: { ...d.project.timeline, durationSeconds: g } },g)');
+patch('function Tm(r) {','function Tm(r) {\n r=trimNativeAnimation(r,r.timeline?.durationSeconds??10);');
+patch('project: { ...r.project, objects: n, cameras: h, activeCameraId:', 'project: { ...r.project, ...copyNativeTracks(r.project,s), objects: n, cameras: h, activeCameraId:');
+patch('[ze, ht] = Y.useState(true)', '[ze, ht] = ShiyinNativeLoop()');
+patch('lt = je + (Ce - ie) / 1e3', 'lt = je + (Ce - ie) / 1e3 * (Le.getState().storyboarderPlaybackRate ?? 1)');
 patch('const X = VV + HV + S + (B ? F : 0);',`Y.useLayoutEffect(() => {
     const api = {capture:() => r === "camera" && I ? I : ne(), restore: view => {z("director"); ae(view);}};
     globalThis.ShiyinDirectorViewport = api;
@@ -62,8 +74,10 @@ patch('n.showGround ? D.jsxs("mesh", { position:',
   'n.showGround ? D.jsxs("mesh", { name:"director-theme-ground", position:');
 patch('H2.createRoot(document.getElementById("root"))', `const storyboarderEngine=createStoryboarderEngine({THREE:aU,React:Y,jsx:D,useLoader:Im,useThree:Nn,useFrame:yd,GLTFLoader:W5,TransformControls:Hz,store:Le});
 H2.createRoot(document.getElementById("root"))`);
-source=`import {createStoryboarderEngine} from './src/director/storyboarder/engine.mjs';\n`+source;
+source=`import {createStoryboarderEngine} from './src/director/storyboarder/engine.mjs';
+import {sampleNativeProject,editNativePose,recordNativeFrame,removeNativeFrame,upsertNativeTrack,validateNativeAnimation,nativeTracks,trimNativeAnimation,copyNativeTracks} from './src/director/storyboarder/animation.mjs';\n`+source;
 source+=`
+function ShiyinNativeLoop(){const value=Le(s=>s.storyboarderLoop??true);return [value,update=>Le.setState(s=>({storyboarderLoop:typeof update==="function"?update(s.storyboarderLoop??true):update}))];}
 function ShiyinDirectorRuntimeLayer() {
   const context=Nn(), project=Le(state=>state.project);
   Y.useLayoutEffect(()=>globalThis.ShiyinDirectorEnhancements?.connectRuntime(context),[context.scene,context.camera,context.gl,context.controls]);

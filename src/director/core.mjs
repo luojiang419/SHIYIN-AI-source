@@ -220,6 +220,7 @@ export function createDraft(project,{scope='camera',selectedIds=[],cameraId=proj
     const {section,op,path=[],value}=operation;
     safeValue(operation);
     if (section==='track') {
+      ensure(['object','camera','crowd'].includes(operation.targetType)&&typeof operation.targetId==='string'&&['position','rotation','scale','pose','fov'].includes(operation.property),'轨道缺少 targetType/targetId/property。相机位置轨道使用 {section:"track",targetType:"camera",targetId:"实际机位ID",property:"position",op:"upsert",value:[{time:0,value:[x,y,z]},{time:2,value:[x,y,z]}]}；不使用 id/path。');
       const {targetType,targetId,property}=operation;
       const crowd=targetType==='crowd'?next.objects.filter(item=>item.crowdId===targetId):[];
       ensure(targetType==='camera' ? allowedCamera(targetId) : targetType==='crowd' ? crowd.length>0&&crowd.every(allowedObject)
@@ -301,17 +302,17 @@ export function createDraft(project,{scope='camera',selectedIds=[],cameraId=proj
 export const draftSchema = {
   readDocument:{arguments:{section:'summary|schema|scene|timeline|object|camera|track',id:'稳定 ID（对象/机位/群演）',targetType:'object|camera|crowd（读取轨道时）',property:'position|rotation|scale|pose|fov'}},
   editDocument:{arguments:{operations:[{section:'object|camera|scene|timeline|track',id:'稳定 ID',path:['transform','position'],op:'add|replace|remove',value:'新值'}]}},
-  trackExample:{section:'track',targetType:'object',targetId:'人物 ID',property:'pose',op:'upsert',value:[{time:0,value:{'rightElbow.bend':0}},{time:2,value:{'rightElbow.bend':80}}]},
+  trackExample:{section:'track',targetType:'object',targetId:'人物 ID',property:'position',op:'upsert',value:[{time:0,value:[0,0,0]},{time:2,value:[1,0,0]}]},
   cameraTrackExample:{section:'track',targetType:'camera',targetId:'机位 ID',property:'position',op:'upsert',value:[{time:0,value:[0,2,8]},{time:3,value:[2,2,8]}]},
   notes:['通过 object/camera 的 id 定位；track 使用 targetType/targetId/property，value 是 keyframes 数组。upsert 整体替换该属性轨道，其他轨道保留。',
     'transform={position:[x,y,z],rotation:[x,y,z],scale:[1,1,1]}，根旋转是 XYZ 弧度，Y 轴朝上。',
-    '角色使用 characterRig={rigType:"ue4-mannequin",posePresetId:"stand",storyboarderModel:"adult-male",controls:{具名参数:角度}}；角度使用度，body.offsetY 使用米。rigType 保留旧工程标识，渲染使用 Storyboarder。',
+    '角色使用 characterRig={rigType:"ue4-mannequin",posePresetId:"stand",storyboarderModel:"adult-male",controls:{}}；rigType/controls 仅保留旧工程兼容标识，新渲染使用 Storyboarder，不得编辑旧 controls。',
     '新人物关节直接使用 characterRig.storyboarder.skeleton[骨骼名]={name,rotation:{x,y,z},position:{x,y,z}}，旋转为 XYZ 弧度；与 Storyboarder 原生结构一致。不要改旧 controls 来调整新模型，不转换旧姿态参数。只修改目标骨骼并保留其他字段。',
     '添加对象：section:object,op:add,path:[],id:新ID,value:{id,name,kind:character,visible:true,locked:false,bodyType:mannequin,color:#4F8EF7,transform,characterRig}。',
     '基础几何体使用 kind:prop,geometryType；机位新增用 section:camera，应用自动创建其相机物体。',
     '机位有 fov、transform、target、targetMode:manual|object、targetObjectId。手工镜头用 manual、targetObjectId:null；目标点不是人物位置。',
     'scene 只开放背景、地面、网格和 directorLighting。数组整体替换，禁止未知字段、脚本、资产路径或外部 URL。',
-    '关键帧时间为秒，严格递增，不能超出时长，建议使用 30fps 的整数帧时间；姿态轨道 value 填完整姿态控制值。',
+    '关键帧时间为秒，严格递增，不能超出时长，建议使用 30fps 的整数帧时间。position/rotation/scale/FOV 轨道可动画；旧 pose 轨道仅保留历史数据，新原生骨架尚不支持关节关键帧，不能伪造 pose 轨道代替。',
     '贝塞尔 easing 可选 {outgoing:[1/3,0],incoming:[-1/3,0]}；没有离散切镜属性，不要伪造 cut。'],
   objectFields:[...objectFields],cameraFields:[...cameraFields],sceneFields:[...sceneFields],bodyTypes,geometryTypes,poseKeys:[...poseKeys],storyboarder:{models:models.map(item=>item.id),bones:boneLabels,rotationUnit:'radians',skeletonPath:'characterRig.storyboarder.skeleton'},lighting:lightingDefaults,
 };

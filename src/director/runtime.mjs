@@ -14,11 +14,18 @@ export function createRuntime(native) {
   }
   function thumbnail() {
     if(!context)return '';
-    context.gl.render(context.scene,context.camera);
     const canvas=document.createElement('canvas');canvas.width=192;canvas.height=108;
-    canvas.getContext('2d').drawImage(context.gl.domElement,0,0,192,108);
+    cleanCapture(source=>canvas.getContext('2d').drawImage(source,0,0,192,108));
     return canvas.toDataURL('image/jpeg',0.7);
   }
+  function cleanCapture(callback){
+    if(!context)throw new Error('三维视口尚未就绪');
+    const {scene,camera,gl}=context,hidden=[];
+    scene.traverse(item=>{if(item.userData.hideFromViewportCapture){hidden.push([item,item.visible]);item.visible=false;}});
+    try{gl.render(scene,camera);return callback(gl.domElement);}
+    finally{hidden.forEach(([item,visible])=>{item.visible=visible;});gl.render(scene,camera);}
+  }
+  const captureImage=()=>cleanCapture(canvas=>canvas.toDataURL('image/png'));
   function stopFly() {
     if(!fly)return;
     const current=fly;fly=null;cancelAnimationFrame(current.frame);current.cleanup();
@@ -123,7 +130,7 @@ export function createRuntime(native) {
       store.setState(restore);globalThis.__shiyinDirectorPreview=false;document.body.classList.remove('director-previewing');window.removeEventListener('error',onError);
     }
   }
-  return {capture,thumbnail,startFly,stopFly,preview,applyEnvironment,backgroundColor,
+  return {capture,thumbnail,captureImage,startFly,stopFly,preview,applyEnvironment,backgroundColor,
     get ready(){return Boolean(context);},
     connectRuntime(ctx){context=ctx;return()=>{if(context===ctx){stopFly();context=null;}};},
     setLighting(value){store.getState().updateScene({directorLighting:validateLighting(value)});},

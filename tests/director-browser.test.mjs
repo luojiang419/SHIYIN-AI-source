@@ -69,6 +69,14 @@ test('真实 WebGL 编辑器：机位、快照、灯光、AI 草稿、取消及 
   await frame.evaluate(()=>{const view=ShiyinDirector.runtime.capture();view.position[0]+=3;ShiyinDirectorViewport.restore(view);});
   await frame.waitForTimeout(120);await frame.getByRole('button',{name:'记录当前视角'}).click();
   assert.equal(await frame.locator('[data-anchor]').count(),2);
+  const cleanImages=await frame.evaluate(()=>{
+    const s=ShiyinDirector.store.getState(),person=s.project.objects.find(item=>item.kind==='character');s.selectObject(person.id);
+    return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const selected=ShiyinDirector.runtime.captureImage();ShiyinDirector.store.getState().selectObject(null);
+      requestAnimationFrame(()=>requestAnimationFrame(()=>resolve({selected,unselected:ShiyinDirector.runtime.captureImage()})));
+    })));
+  });
+  assert.equal(cleanImages.selected,cleanImages.unselected,'导出的画面不能包含选中人物的坐标轴，取消选中后应保持相同');
   await frame.locator('[data-anchor]').first().getByRole('button',{name:'导出图片',exact:true}).click();
   await page.waitForFunction(()=>testOutputs.some(item=>item.kind==='image'));
   const anchorIds=await frame.evaluate(()=>ShiyinDirector.store.getState().project.director.anchors.map(item=>item.id));
@@ -78,6 +86,9 @@ test('真实 WebGL 编辑器：机位、快照、灯光、AI 草稿、取消及 
   await frame.waitForFunction(()=>ShiyinDirector.store.getState().project.director?.plans.length===2,undefined,{timeout:15000});
   const motion=await frame.evaluate(()=>structuredClone(ShiyinDirector.store.getState().project));
   assert.equal(motion.timeline.tracks.filter(item=>item.targetType==='camera').length,3);assert.deepEqual(motion.objects.find(item=>item.kind==='character'),initial.objects.find(item=>item.kind==='character'));
+  await frame.getByRole('button',{name:'播放当前方案',exact:true}).click();
+  await frame.waitForFunction(()=>ShiyinDirector.store.getState().timelineTime>0.05&&ShiyinDirector.store.getState().viewMode==='camera');
+  await frame.evaluate(()=>ShiyinDirector.store.getState().setTimelinePlaying(false));
   await frame.locator('[data-plans] [data-plan-action="load"]').first().click();
   await frame.waitForFunction(()=>ShiyinDirector.store.getState().project.timeline.tracks.length===0&&!ShiyinDirector.busy);
   await frame.getByRole('tab',{name:'灯光',exact:true}).click();
@@ -94,6 +105,7 @@ test('真实 WebGL 编辑器：机位、快照、灯光、AI 草稿、取消及 
   const messageStart=await page.evaluate(()=>testMessages.length);
   await frame.getByRole('button',{name:'生成新方案',exact:true}).click();
   await frame.waitForFunction(()=>ShiyinDirector.store.getState().project.cameras[0].fov===58&&!ShiyinDirector.busy,undefined,{timeout:20000});
+  assert.equal(await frame.evaluate(()=>ShiyinDirector.store.getState().viewMode),'camera','AI 镜头结果必须切换机位视角，不能只改数据而让画面看似没反应');
   assert.equal(aiRound,4);
   const messages=await page.evaluate(start=>testMessages.slice(start).filter(project=>project.cameras[0].fov===58),messageStart);
   assert.equal(messages.length,1,'预览草稿不应提前写回画布');assert.ok(messages[0].director.plans.some(item=>item.name==='AI 镜头测试'));

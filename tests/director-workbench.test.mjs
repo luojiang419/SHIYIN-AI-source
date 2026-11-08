@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {clone,baseProject,metadata,projectStamp,createDraft,validateProject,addPlan,loadPlan,anchorsToProject,validateAnchorCoverage} from '../src/director/core.mjs';
 import {recordVideo} from '../src/director/media.mjs';
-import {runDirectorAgent} from '../src/director/agent.mjs';
+import {runDirectorAgent,parseToolReplies} from '../src/director/agent.mjs';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
@@ -112,6 +112,21 @@ test('AI 工具循环修复非法批次，完成后才产生独立结果',async(
   const result=await runDirectorAgent({project,instruction:'调整焦距',scope:'camera',cameraId:'cam1',signal:new AbortController().signal,
     request:async body=>{if(count===2)assert.match(body.message,/toolError/);return {text:JSON.stringify(replies[count++])};}});
   assert.equal(result.project.cameras[0].fov,65);assert.equal(result.rounds,5);assert.equal(projectStamp(project),before);
+});
+test('真实模型串接工具 JSON 可顺序执行，严格拒绝附带文本及提前 finish',async()=>{
+  const calls=[{tool:'readDocument',arguments:{section:'camera',id:'cam1'}},
+    {tool:'editDocument',arguments:{operations:[{section:'camera',id:'cam1',path:['fov'],op:'replace',value:62}]}},
+    {tool:'finish',arguments:{name:'含 {括号} 与 \\"转义的方案',summary:'已修改'}}];
+  const text=calls.map(value=>JSON.stringify(value)).join('');assert.equal(parseToolReplies(text).length,3);
+  const result=await runDirectorAgent({project:fixture(),scope:'camera',cameraId:'cam1',instruction:'FOV改62',request:async()=>({text})});
+  assert.equal(result.project.cameras[0].fov,62);assert.equal(result.rounds,1);
+  assert.throws(()=>parseToolReplies(text+'已完成'),/JSON/);assert.throws(()=>parseToolReplies(JSON.stringify(calls[2])+JSON.stringify(calls[0])),/最后/);
+});
+test('AI 不能把未生效的旧姿态参数或空结果当作成功方案',async()=>{
+  await assert.rejects(runDirectorAgent({project:fixture(),scope:'scene',instruction:'抬手',nativeCharacters:[{id:'person1'}],maxRounds:1,
+    request:async()=>({text:JSON.stringify({tool:'editDocument',arguments:{operations:[{section:'object',id:'person1',path:['characterRig','controls'],op:'replace',value:{'leftShoulder.pitch':60}}]}})})}),/上限/);
+  await assert.rejects(runDirectorAgent({project:fixture(),scope:'scene',instruction:'抬手',maxRounds:3,
+    request:async()=>({text:JSON.stringify({tool:'finish',arguments:{summary:'不支持此动画'}})})}),/未产生可应用.*不支持/);
 });
 test('取消或场景变更时，AI 返回结果不能覆盖用户编辑',async()=>{
   const project=fixture(),controller=new AbortController();

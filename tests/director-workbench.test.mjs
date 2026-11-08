@@ -122,6 +122,27 @@ test('真实模型串接工具 JSON 可顺序执行，严格拒绝附带文本�
   assert.equal(result.project.cameras[0].fov,62);assert.equal(result.rounds,1);
   assert.throws(()=>parseToolReplies(text+'已完成'),/JSON/);assert.throws(()=>parseToolReplies(JSON.stringify(calls[2])+JSON.stringify(calls[0])),/最后/);
 });
+test('JSON 仅修复缺失或尾随逗号，原字段与数值保持不变',async()=>{
+  const call={tool:'editDocument',arguments:{operations:[{section:'track',targetType:'camera',targetId:'cam1',property:'position',op:'upsert',value:[{time:0,value:[0,2,8]},{time:2,value:[1,2,8]}]}]}};
+  const malformed=JSON.stringify(call).replace('},{"time":2','}{"time":2').replace('"cam1","property"','"cam1" "property"').replace('[1,2,8]','[1,2,8,]');
+  assert.deepEqual(parseToolReplies(malformed),[call]);
+  const result=await runDirectorAgent({project:fixture(),scope:'camera',cameraId:'cam1',instruction:'向右平移',request:async()=>({text:malformed+JSON.stringify({tool:'finish',arguments:{summary:'运镜完成'}})})});
+  assert.deepEqual(result.project.timeline.tracks.find(item=>item.targetId==='cam1').keyframes,call.arguments.operations[0].value);
+  for(const invalid of ['{"tool":"editDocument","arguments":{"operations":[1-2]}}','{"tool":"editDocument","arguments":{"operations":[0.1+0.2]}}','{"tool":"editDocument","arguments":{"operations":[...frames]}}','{"tool":"editDocument","arguments":{"operations":[{"value":"未闭合}]}'])assert.throws(()=>parseToolReplies(invalid),/JSON|格式/);
+});
+test('无法安全修复的 JSON 给出具体格式反馈，不混入轨道示例',async()=>{
+  let requests=0;
+  const result=await runDirectorAgent({project:fixture(),scope:'camera',cameraId:'cam1',instruction:'FOV改62',request:async body=>{
+    requests++;if(requests===1)return {text:'{"tool":"editDocument","arguments":{"operations":[{"value":[0.1+0.2]}]}}'};
+    const feedback=JSON.parse(body.message);assert.ok(feedback.formatError);assert.equal(feedback.trackFormat,undefined);assert.match(feedback.next,/一个编辑操作/);
+    return {text:JSON.stringify({tool:'editDocument',arguments:{operations:[{section:'camera',id:'cam1',path:['fov'],op:'replace',value:62}]}})+JSON.stringify({tool:'finish',arguments:{summary:'已改62'}})};
+  }});assert.equal(result.project.cameras[0].fov,62);assert.equal(requests,2);
+});
+test('范围或能力不匹配的 finish 立即说明原因，不触发重复生成',async()=>{
+  let requests=0;const project=fixture(),before=clone(project);
+  await assert.rejects(runDirectorAgent({project,scope:'camera',cameraId:'cam1',instruction:'人物开心的招手',request:async()=>{requests++;return {text:JSON.stringify({tool:'finish',arguments:{summary:'请将修改范围切到只改已选对象或整场景；可设置静态招手姿势，关节动画尚未支持。'}})};}}),/修改范围.*静态招手/);
+  assert.equal(requests,1);assert.deepEqual(project,before);
+});
 test('AI 不能把未生效的旧姿态参数或空结果当作成功方案',async()=>{
   await assert.rejects(runDirectorAgent({project:fixture(),scope:'scene',instruction:'抬手',nativeCharacters:[{id:'person1'}],maxRounds:1,
     request:async()=>({text:JSON.stringify({tool:'editDocument',arguments:{operations:[{section:'object',id:'person1',path:['characterRig','controls'],op:'replace',value:{'leftShoulder.pitch':60}}]}})})}),/上限/);

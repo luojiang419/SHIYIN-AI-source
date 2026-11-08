@@ -28,6 +28,7 @@ node --test tests/director-browser.test.mjs
 | --- | --- |
 | `core.mjs` | 原生工程校验、稳定 ID 局部操作、范围控制、原子草稿、快照和锚点轨道 |
 | `agent.mjs` | 应用层 readDocument/editDocument/finish 工具循环、超时、取消与过期结果检查 |
+| `tool-json.mjs` | 有限恢复缺失/尾随逗号，保留字段和值；拒绝表达式、缺值、未闭合结构及歧义格式 |
 | `runtime.mjs` | Three 场景灯光、天空、阴影、视口预览和自由取景 |
 | `media.mjs` | WebCodecs H.264 与 MP4 封装、时间轴逐帧采样、同尺寸帧交接、取消与资源清理 |
 | `host.mjs` | 同源、绑定父窗口的请求/确认协议 |
@@ -40,6 +41,8 @@ node --test tests/director-browser.test.mjs
 新增数据在 `project.director`，每个方案的 `snapshot` 是移除 director 字段的完整原生场景，避免递归和共享场景污染。保留 12 个方案、24 个锚点；未归档的编辑在切换前保留。预览临时状态不写 localStorage、撤销历史或宿主画布，预览期间禁止编辑，成功后单次提交。模型 Blob 仍使用原编辑器存储，快照保留资产 ID，未改动原资产迁移协议。
 
 AI 请求复用 `/api/providers` 和 `/api/canvas-llm`，不在前端保存密钥。以 JSON 消息执行私有工具，不要求供应商原生 function calling。最多 16 轮、10 分钟，单次最多 20 张图/3 个视频；只读历史保留在方案列表，AI 无权改写历史或文件。勾选“按已记录机位规划运镜”后，结果必须按顺序覆盖锚点位置、朝向和 FOV。
+
+工具回复若只是明确缺失/多余的逗号，最多修正 8 处，再经过同一操作白名单与原子校验。不会补值、补引号/括号、执行表达式或改变数值。无法安全恢复的格式只让模型重发失败操作，并显示具体格式进度；范围或能力不符的 `finish` 直接说明原因，不进行无意义的重试。
 
 视频保持 1280×720、30fps、约 6 Mbps，上限 100 MB。使用 WebCodecs 按时间轴逐帧采样并通过 `mp4-muxer@5.2.2` 封装；同尺寸 2D 画布交接 WebGL 帧，不依赖编码器启动时间或设备帧率，支持亚秒级片段。片长量化到 1/30 秒；收到父画布上传确认才结束导出。需要支持 WebCodecs H.264 的浏览器 / WebView2。
 

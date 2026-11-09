@@ -75,7 +75,7 @@
     let currentBatchOutfitOutputDirectory = '';
     let currentQuickSaveMode = 'manual';
     let currentQuickSaveDirectory = '';
-    let currentDepthMapMode = 'person';
+    let currentDepthMapMode = 'professional';
     let currentDepthModelPreference = 'auto';
     let currentDepthMapControls = {};
     let quickSaveStatusTimer = null;
@@ -532,7 +532,7 @@
     }
 
     function applyDepthMapSettings(data){
-        currentDepthMapMode = data?.depth_map_mode === 'professional' ? 'professional' : 'person';
+        currentDepthMapMode = data?.depth_map_mode === 'person' ? 'person' : 'professional';
         currentDepthModelPreference = ['quality','lite'].includes(data?.depth_model_preference) ? data.depth_model_preference : 'auto';
         currentDepthMapControls = data?.depth_map_controls && typeof data.depth_map_controls === 'object' ? {...data.depth_map_controls} : {};
         if(depthMapMode) depthMapMode.value = currentDepthMapMode;

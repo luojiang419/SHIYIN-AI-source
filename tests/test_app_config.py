@@ -18,10 +18,35 @@ class AppConfigTests(unittest.TestCase):
             self.assertEqual(settings["quick_save_mode"], "manual")
             self.assertEqual(settings["quick_save_dir"], "")
             self.assertEqual(settings["topaz_video_install_dir"], "")
-            self.assertEqual(settings["depth_map_mode"], "person")
+            self.assertEqual(settings["depth_map_mode"], "professional")
             self.assertEqual(settings["depth_model_preference"], "auto")
             self.assertEqual(settings["depth_map_controls"]["contrast"], 100)
             self.assertEqual(settings["shortcut_bindings"], {})
+
+    def test_existing_depth_settings_migrate_once_preserving_other_values(self):
+        for mode in (None, "person", "professional"):
+            for preference in ("auto", "lite", "quality"):
+                with self.subTest(mode=mode, preference=preference), tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "config" / "app.json"
+                    path.parent.mkdir()
+                    original = {"depth_model_preference": preference, "host": "127.0.0.1",
+                                "depth_map_controls": {"contrast": 135}, "custom_setting": [1, 2]}
+                    if mode is not None:
+                        original["depth_map_mode"] = mode
+                    path.write_text(json.dumps(original), encoding="utf-8")
+                    migrated = read_app_config(tmp)
+                    self.assertEqual(migrated["depth_map_mode"], "professional")
+                    self.assertEqual(migrated["depth_model_preference"], preference)
+                    stored = json.loads(path.read_text(encoding="utf-8"))
+                    for key in ("host", "depth_map_controls", "custom_setting", "depth_model_preference"):
+                        self.assertEqual(stored[key], original[key])
+                    before = path.read_bytes()
+                    read_app_config(tmp)
+                    self.assertEqual(path.read_bytes(), before)
+                    update_app_settings(tmp, depth_map_mode="person", depth_model_preference="lite")
+                    reread = read_app_config(tmp)
+                    self.assertEqual(reread["depth_map_mode"], "person")
+                    self.assertEqual(reread["depth_model_preference"], "lite")
 
     def test_close_behavior_update_preserves_runtime_fields(self):
         with tempfile.TemporaryDirectory() as tmp:

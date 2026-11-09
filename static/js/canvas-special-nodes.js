@@ -54,7 +54,7 @@
     let activeDepthMapDialog = null;
     let activeDepthVideoDialog = null;
     let activeDepthVideoCompare = null;
-    let depthMapSettings = {mode:'person', controls:{...DEFAULT_DEPTH_MAP_CONTROLS}};
+    let depthMapSettings = {mode:'professional', controls:{...DEFAULT_DEPTH_MAP_CONTROLS}};
     let depthMapSettingsPromise = null;
     let depthMapSettingsLoaded = false;
     let personDepthStatus = {state:'loading', ready:false, install_available:false, progress:0, message:'正在检查高精度人物深度组件'};
@@ -1524,7 +1524,7 @@
         while(current >= 1024 && index < units.length - 1){ current /= 1024; index += 1; }
         return `${current >= 100 ? Math.round(current) : current.toFixed(1)}${units[index]}`;
     }
-    function activeDepthMapMode(){ return depthMapSettings.mode === 'professional' ? 'professional' : 'person'; }
+    function activeDepthMapMode(){ return depthMapSettings.mode === 'person' ? 'person' : 'professional'; }
     function activeDepthMapStatus(){ return activeDepthMapMode() === 'professional' ? professionalDepthStatus : personDepthStatus; }
     function activeDepthMapModeLabel(){ return activeDepthMapMode() === 'professional' ? '专业模式' : '人物模式'; }
     function isDepthMapNode(node){ return node?.type === 'depthMap' || node?.specialType === 'depth-map'; }
@@ -1579,7 +1579,7 @@
                 const data = await response.json();
                 const previousMode = activeDepthMapMode();
                 depthMapSettings = {
-                    mode:data.depth_map_mode === 'professional' ? 'professional' : 'person',
+                    mode:data.depth_map_mode === 'person' ? 'person' : 'professional',
                     modelPreference:['quality','lite'].includes(data.depth_model_preference) ? data.depth_model_preference : 'auto',
                     controls:normalizeDepthMapControls(data.depth_map_controls || DEFAULT_DEPTH_MAP_CONTROLS)
                 };
@@ -1596,7 +1596,7 @@
     function applyDepthMapSettingsMessage(data){
         const previousMode = activeDepthMapMode();
         depthMapSettings = {
-            mode:data?.mode === 'professional' ? 'professional' : 'person',
+            mode:data?.mode === 'person' ? 'person' : 'professional',
             modelPreference:['quality','lite'].includes(data?.modelPreference) ? data.modelPreference : 'auto',
             controls:normalizeDepthMapControls(data?.controls || DEFAULT_DEPTH_MAP_CONTROLS)
         };

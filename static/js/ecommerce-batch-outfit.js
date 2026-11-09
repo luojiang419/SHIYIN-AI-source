@@ -875,7 +875,7 @@
 
     async function currentDepthSettings(){
         const settings = await fetchJson('/api/app-settings', {cache:'no-store'});
-        const mode = settings.depth_map_mode === 'professional' ? 'professional' : 'person';
+        const mode = settings.depth_map_mode === 'person' ? 'person' : 'professional';
         const controls = normalizeDepthControls(settings.depth_map_controls || DEFAULT_DEPTH_CONTROLS);
         const preference = ['quality','lite'].includes(settings.depth_model_preference) ? settings.depth_model_preference : 'auto';
         return {mode, controls, signature:`${mode}|${preference}|${Object.values(controls).join('|')}`};

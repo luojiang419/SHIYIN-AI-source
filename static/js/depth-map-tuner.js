@@ -20,7 +20,7 @@
         'depthOutputMeta','depthOutputCanvas','depthOutputEmpty','depthProcessing','depthPresetStrip','depthTunerStatus',
         'depthResetControls','depthExportImage','depthSaveConfig','depthTunerToast'
     ].map(id => [id,document.getElementById(id)]));
-    const state = {mode:'person',controls:{...DEFAULTS},file:null,inputUrl:'',depthUrl:'',depthImage:null,busy:false,renderFrame:0,request:0};
+    const state = {mode:'professional',controls:{...DEFAULTS},file:null,inputUrl:'',depthUrl:'',depthImage:null,busy:false,renderFrame:0,request:0};
 
     function clamp(value,min,max){ return Math.max(min,Math.min(max,Number(value) || 0)); }
     function normalizeControls(source={},changed=''){
@@ -129,8 +129,10 @@
         const valid=pageSession?.guard() || (()=>true);
         try {
             const data=await requestJson('/api/app-settings',{cache:'no-store'});
-            if(!valid() || pageSession?.restored) return;
-            state.mode=data.depth_map_mode==='professional'?'professional':'person';state.controls=normalizeControls(data.depth_map_controls||DEFAULTS);syncMode();syncControls();
+            if(!valid()) return;
+            state.mode=data.depth_map_mode==='person'?'person':'professional';
+            if(!pageSession?.restored) state.controls=normalizeControls(data.depth_map_controls||DEFAULTS);
+            syncMode();syncControls();
             el.depthTunerStatus.textContent=state.mode==='professional'?'专业模式已就绪：输入图片后提取完整画面深度。':'人物模式已就绪：输入图片后仅提取人物深度。';
         } catch(error){ el.depthTunerStatus.textContent=`设置读取失败：${error.message}`;toast(el.depthTunerStatus.textContent,true); }
     }
@@ -167,7 +169,7 @@
                 const depthUrl=saved.depthBlob?URL.createObjectURL(saved.depthBlob):'';
                 const depthImage=depthUrl?await loadImage(depthUrl):null;
                 if(!valid()){if(inputUrl)URL.revokeObjectURL(inputUrl);if(depthUrl)URL.revokeObjectURL(depthUrl);return;}
-                Object.assign(state,{mode:saved.mode || 'person',controls:normalizeControls(saved.controls),file:saved.file || null,inputUrl,depthUrl,depthImage});
+                Object.assign(state,{mode:saved.mode || 'professional',controls:normalizeControls(saved.controls),file:saved.file || null,inputUrl,depthUrl,depthImage});
                 depthBlob=saved.depthBlob || null;
                 if(inputUrl){el.depthInputImage.src=inputUrl;el.depthInputImage.hidden=false;el.depthInputEmpty.hidden=true;el.depthInputMeta.textContent=saved.file.name;}
                 el.depthOutputMeta.textContent=saved.outputMeta || '';

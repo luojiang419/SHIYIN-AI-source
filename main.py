@@ -3644,7 +3644,7 @@ def app_settings_response(config: Dict[str, Any]) -> Dict[str, Any]:
         "quick_save_dir": str(config.get("quick_save_dir") or "").strip(),
         "image_node_prompt_optimization": config.get("image_node_prompt_optimization") is True,
         "topaz_video_install_dir": str(config.get("topaz_video_install_dir") or "").strip(),
-        "depth_map_mode": str(config.get("depth_map_mode") or "person"),
+        "depth_map_mode": str(config.get("depth_map_mode") or "professional"),
         "depth_model_preference": str(config.get("depth_model_preference") or "auto"),
         "depth_map_controls": dict(config.get("depth_map_controls") or {}),
         "shortcut_bindings": dict(config.get("shortcut_bindings") or {}),
@@ -22285,7 +22285,7 @@ async def prepare_universal_pose_depth(snapshot: Dict[str, Any]) -> Tuple[List[D
         depth_index = refs.index(depth_ref) + 1
         return refs, prompt, {"status": "succeeded", "url": url, "source_url": owner["url"],
                               "reference_index": depth_index, "tier": tier,
-                              "mode": settings.get("depth_map_mode") or "person",
+                              "mode": settings.get("depth_map_mode") or "professional",
                               "pose_canvas": bool(owner.get("reference_type") == "pose" and pose_facts.get("status") != "not_required"),
                               "visual_facts": pose_facts}
     if snapshot.get("operation") != "universal" or options.get("generation_style") != "standard_product" or options.get("prompt_policy") in {"free", "lookbook"}:

@@ -16,8 +16,9 @@ QUICK_SAVE_MODES = frozenset({DEFAULT_QUICK_SAVE_MODE, "silent"})
 DEFAULT_QUICK_SAVE_DIR = ""
 DEFAULT_IMAGE_NODE_PROMPT_OPTIMIZATION = False
 DEFAULT_TOPAZ_VIDEO_INSTALL_DIR = ""
-DEFAULT_DEPTH_MAP_MODE = "person"
-DEPTH_MAP_MODES = frozenset({DEFAULT_DEPTH_MAP_MODE, "professional"})
+DEFAULT_DEPTH_MAP_MODE = "professional"
+DEPTH_MAP_MODES = frozenset({DEFAULT_DEPTH_MAP_MODE, "person"})
+DEPTH_DEFAULTS_REVISION = 1
 DEFAULT_DEPTH_MODEL_PREFERENCE = "auto"
 DEPTH_MODEL_PREFERENCES = frozenset({DEFAULT_DEPTH_MODEL_PREFERENCE, "quality", "lite"})
 DEFAULT_DEPTH_MAP_CONTROLS: dict[str, Any] = {
@@ -96,6 +97,13 @@ def _config_path(data_root: str | Path) -> Path:
     return Path(data_root) / "config" / "app.json"
 
 
+def _write_app_config(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
 def _desktop_lan_source(data_root: str | Path) -> str:
     try:
         settings = json.loads((Path(data_root) / "config" / "update.json").read_text(encoding="utf-8"))
@@ -116,7 +124,7 @@ def _component_lan_source(data_root: str | Path, value: object) -> str:
     return _desktop_lan_source(data_root)
 
 
-def read_app_config(data_root: str | Path) -> dict[str, Any]:
+def read_app_config(data_root: str | Path, *, _persist_migration: bool = True) -> dict[str, Any]:
     path = _config_path(data_root)
     with _CONFIG_LOCK:
         if not path.exists():
@@ -130,6 +138,7 @@ def read_app_config(data_root: str | Path) -> dict[str, Any]:
                 "topaz_video_install_dir": DEFAULT_TOPAZ_VIDEO_INSTALL_DIR,
                 "depth_map_mode": DEFAULT_DEPTH_MAP_MODE,
                 "depth_model_preference": DEFAULT_DEPTH_MODEL_PREFERENCE,
+                "depth_defaults_revision": DEPTH_DEFAULTS_REVISION,
                 "depth_map_controls": DEFAULT_DEPTH_MAP_CONTROLS.copy(),
                 "shortcut_bindings": DEFAULT_SHORTCUT_BINDINGS.copy(),
                 "person_depth_lan_server_enabled": DEFAULT_PERSON_DEPTH_LAN_SERVER_ENABLED,
@@ -145,6 +154,13 @@ def read_app_config(data_root: str | Path) -> dict[str, Any]:
             raise ValueError(f"无法读取软件设置：{exc}") from exc
         if not isinstance(value, dict):
             raise ValueError("软件设置必须是 JSON 对象")
+        # 已为专业模式时跳过切换；持久标记保证后续手动选择不会被再次重置。
+        if value.get("depth_defaults_revision") != DEPTH_DEFAULTS_REVISION:
+            if value.get("depth_map_mode") != "professional":
+                value["depth_map_mode"] = DEFAULT_DEPTH_MAP_MODE
+            value["depth_defaults_revision"] = DEPTH_DEFAULTS_REVISION
+            if _persist_migration:
+                _write_app_config(path, value)
         behavior = str(value.get("close_behavior") or DEFAULT_CLOSE_BEHAVIOR)
         value["close_behavior"] = behavior if behavior in CLOSE_BEHAVIORS else DEFAULT_CLOSE_BEHAVIOR
         value["generated_output_dir"] = str(value.get("generated_output_dir") or "").strip()
@@ -205,7 +221,7 @@ def update_app_settings(
         raise ValueError("没有可保存的软件设置")
     path = _config_path(data_root)
     with _CONFIG_LOCK:
-        value = read_app_config(data_root)
+        value = read_app_config(data_root, _persist_migration=False)
         stored_source = (
             json.loads(path.read_text(encoding="utf-8")).get("person_depth_lan_source", DEFAULT_PERSON_DEPTH_LAN_SOURCE)
             if path.exists() else DEFAULT_PERSON_DEPTH_LAN_SOURCE
@@ -282,10 +298,7 @@ def update_app_settings(
             if source and not source.startswith("http://"):
                 raise ValueError("局域网下载地址必须使用 http://")
             value["person_depth_lan_source"] = source
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(f".{path.name}.tmp")
-        temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(temporary, path)
+        _write_app_config(path, value)
         return read_app_config(data_root)
 
 

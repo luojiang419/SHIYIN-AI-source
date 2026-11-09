@@ -1,6 +1,36 @@
 {
   "history": [
     {
+      "id": "hot:20261109122939",
+      "version": "20261109122939",
+      "kind": "hot",
+      "updated_at": "2026-11-09T12:29:39+08:00",
+      "record_status": "published",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "深度识别默认使用专业模式：已是专业模式保持不变，人像模式仅自动调整一次，之后尊重用户手动选择；模型默认继续自动识别，调参页自动沿用当前全局模式。"
+        }
+      ]
+    },
+    {
+      "id": "hot:20261109122559",
+      "version": "20261109122559",
+      "kind": "hot",
+      "updated_at": "2026-11-09T12:25:59+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "深度识别默认使用专业模式：已是专业模式保持不变，人像模式仅自动调整一次，之后尊重用户手动选择；模型默认继续自动识别。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261106132250",
       "version": "20261106132250",
       "kind": "hot",

@@ -41,5 +41,9 @@ __pycache__/
 # 仅本机资料：案例、研究、生成结果、历史日志和私密配置
 /本地资料/
 
+# 教程真实录像与离线包由作者原件生成，不存入源码 Git 历史。
+/static/tutorial/assets/videos/
+/static/tutorial/shiyin-tutorial.zip
+
 # 上游参考图库仅本机个人使用；保留获取/部署脚本与许可，不公开分发图片。
 /static/assets/pose-gallery/library/

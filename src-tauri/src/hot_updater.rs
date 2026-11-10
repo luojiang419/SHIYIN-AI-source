@@ -364,6 +364,8 @@ fn preserved_asset(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     path == "app/web/assets/pose-gallery/library"
         || path.starts_with("app/web/assets/pose-gallery/library/")
+        || path.starts_with("app/web/tutorial/assets/videos/")
+        || path == "app/web/tutorial/shiyin-tutorial.zip"
         || path == "app/backend/canvas-backend/worker-overlays/person-depth-worker-512.exe"
         || path.starts_with("app/backend/canvas-backend/_internal/canvas_core/video_depth_workers/") && path.ends_with(".exe")
 }

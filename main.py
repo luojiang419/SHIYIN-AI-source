@@ -680,7 +680,7 @@ ACTIVE_CANVAS_BY_ACCOUNT: dict[str, str] = {}
 ACTIVE_CANVAS_ID = ""
 ACTIVE_CANVAS_LAST_SEEN = 0.0
 STARTUP_CANVAS_GRACE_SECONDS = 12.0
-APP_VERSION = "2.0.19"
+APP_VERSION = "2.0.20"
 GITHUB_REPO_URL = "https://github.com/luojiang419/SHIYIN-AI-source"
 GITHUB_VERSION_URL = "https://raw.githubusercontent.com/luojiang419/SHIYIN-AI-source/main/VERSION"
 GITHUB_TREE_URL = "https://api.github.com/repos/luojiang419/SHIYIN-AI-source/git/trees/main?recursive=1"
@@ -2818,10 +2818,17 @@ VERSIONED_STATIC_CACHE_CONTROL = "public, max-age=31536000, immutable"
 UNVERSIONED_STATIC_CACHE_CONTROL = "no-cache, max-age=0, must-revalidate"
 
 
+from canvas_core.tutorial_assets import TutorialAssets, register_tutorial_assets
+TUTORIAL_ASSETS = TutorialAssets(APP_PATHS.data_root, STATIC_DIR)
+register_tutorial_assets(app, TUTORIAL_ASSETS)
+
+
 class VersionedStaticFiles(StaticFiles):
     """只让带 v 参数的静态资源长缓存，并给 HTML 内嵌资源统一换版本键。"""
 
     async def get_response(self, path: str, scope):
+        if name := TUTORIAL_ASSETS.match(path):
+            return await asyncio.to_thread(TUTORIAL_ASSETS.response, name)
         response = await super().get_response(path, scope)
         if response.status_code < 200 or response.status_code >= 300:
             return response

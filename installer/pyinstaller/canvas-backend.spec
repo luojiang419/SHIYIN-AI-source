@@ -53,6 +53,7 @@ a = Analysis(
     binaries=[],
     datas=[
         *compat_files,
+        (str(project_root / "canvas_core/tutorial_manifest.json"), "canvas_core"),
         (str(project_root / "tools/video-depth-lab/worker-overlays/manifest.json"), "canvas_core/video_depth_workers"),
         (str(project_root / "canvas_core/optional_workers_manifest.json"), "canvas_core"),
         (str(project_root / "canvas_core/pose_gallery_manifest.json"), "canvas_core"),

@@ -30,7 +30,8 @@ def audit_web_source(source, candidate):
         return {p.relative_to(root).as_posix(): p for p in root.rglob('*')
                 if p.is_file() and 'prototypes' not in p.relative_to(root).parts
                 and not p.relative_to(root).as_posix().startswith('assets/pose-gallery/library/')
-                and p.relative_to(root).as_posix() != 'update-history.json'}
+                and not p.relative_to(root).as_posix().startswith('tutorial/assets/videos/')
+                and p.relative_to(root).as_posix() not in {'update-history.json', 'tutorial/shiyin-tutorial.zip'}}
 
     def content(path):
         data = path.read_bytes()

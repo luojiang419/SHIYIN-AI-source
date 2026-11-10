@@ -15,6 +15,7 @@
 | [build-video-generation-training.py](build-video-generation-training.py) | 构建培训报告、页面或案例展示 |
 | [collect-batch-training-case.py](collect-batch-training-case.py) | 采集真实培训案例 |
 | [import-recorded-videos.py](import-recorded-videos.py) | 导入作者录像，转换网页 MP4、提取封面并生成课程清单 |
+| [publish-tutorial-assets.py](publish-tutorial-assets.py) | 版本化发布教程媒体到魔搭并匿名回读 |
 | [package-tutorial.py](package-tutorial.py) | 按白名单构建当前教程离线 ZIP |
 | [render-batch-training-video.py](render-batch-training-video.py) | 渲染培训演示视频 |
 | [serve-training-tutorial.py](serve-training-tutorial.py) | 支持视频 Range 请求的培训 HTTP 服务 |

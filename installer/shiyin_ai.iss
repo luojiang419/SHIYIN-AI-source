@@ -412,6 +412,52 @@ begin
   end;
 end;
 
+procedure CopyTutorialMediaTree(const SourceDir, TargetDir: String);
+var
+  FindRec: TFindRec;
+  SourceItem: String;
+  TargetItem: String;
+begin
+  if not DirExists(SourceDir) then
+    exit;
+  ForceDirectories(TargetDir);
+  if FindFirst(AddBackslash(SourceDir) + '*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          SourceItem := AddBackslash(SourceDir) + FindRec.Name;
+          TargetItem := AddBackslash(TargetDir) + FindRec.Name;
+          if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+            CopyTutorialMediaTree(SourceItem, TargetItem)
+          else if not FileCopy(SourceItem, TargetItem, False) then
+            RaiseException('Unable to preserve tutorial media: ' + SourceItem);
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+procedure PreserveTutorialMedia;
+var
+  SourceRoot, TargetRoot, SourceZip: String;
+begin
+  SourceRoot := ExpandConstant('{app}\app\web\tutorial');
+  TargetRoot := ExpandConstant('{app}\data\tutorial-assets\20261110-v2');
+  if DirExists(SourceRoot + '\assets\videos') then
+    CopyTutorialMediaTree(SourceRoot + '\assets\videos', TargetRoot + '\assets\videos');
+  SourceZip := SourceRoot + '\shiyin-tutorial.zip';
+  if FileExists(SourceZip) then
+  begin
+    ForceDirectories(TargetRoot);
+    if not FileCopy(SourceZip, TargetRoot + '\shiyin-tutorial.zip', False) then
+      RaiseException('Unable to preserve existing tutorial archive. Installation stopped.');
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   NeedsRestart := False;
@@ -419,7 +465,10 @@ begin
   if not StopRunningShiyinProcesses() then
     Result := 'Unable to close the old SHIYIN AI process. End SHIYIN AI.exe or app\\backend\\canvas-backend\\canvas-backend.exe in Task Manager and retry.';
   if Result = '' then
+  begin
     MigrateLegacyCutoutRuntime();
+    PreserveTutorialMedia();
+  end;
 end;
 
 function BlenderPluginRequested(): Boolean;

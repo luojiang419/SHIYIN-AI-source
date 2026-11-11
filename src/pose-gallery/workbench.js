@@ -1,5 +1,6 @@
 import {buildRecipePrompt, STYLE_PRESETS, stitchRecipeCanvas} from './upstream-recipe';
 import {builtinPoses} from './poses';
+import {parameterMarkup, setParameter, capabilityError} from './model-parameters';
 import {openImageViewer} from './viewer';
 import {initializeGallerySync, gallerySyncMarkup, updateGallerySync, gallerySyncActive, startGallerySync, localGalleryReference} from './offline-library';
 import '../../static/js/canvas-generation-wait.js';
@@ -10,7 +11,7 @@ const ROLES={portrait:'subject',costume:'full_garment',pose:'pose',extra:'style'
 const activeTask=()=>['submitting','queued','running','jimeng_pending','recovery_pending'].includes(state.task?.status);
 const empty=()=>({portrait:null,costume:null,pose:null,extraImages:[]});
 let host,ready=false,key='',providers=[],gallery={portrait:[],costume:[],pose:[]},media=[],poses=[];
-let state={recipe:empty(),uploads:[],style:'none',provider:'',model:'',ratio:'3:4',resolution:'1k',instruction:'',task:null,history:[],result:null};
+let state={recipe:empty(),uploads:[],style:'none',provider:'',model:'',parameters:{},ratio:'3:4',resolution:'1k',instruction:'',task:null,history:[],result:null};
 let role='portrait',source='gallery',category='',angle='',query='',page=0,busy=false,polling=false,uploading=false,message='',error=false,composing=false;
 let historyPage=0,outputSignature='',elapsedTimer=null;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -22,6 +23,19 @@ async function api(path,options){
     return data;
 }
 const post=(path,data)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+function selectedDetail(){
+    const provider=providers.find(p=>p.id===state.provider);
+    return provider?.image_model_details?.find(m=>m.id===(state.model||provider.image_models[0]));
+}
+async function discoverModels(providerId){
+    if(!providerId)return;
+    const provider=providers.find(p=>p.id===providerId);
+    if(provider?.protocol&&provider.protocol!=='openai')return;
+    try{
+        const data=await api('/api/runtime/image-models/'+encodeURIComponent(providerId),{signal:AbortSignal.timeout(7000)});
+        if(data.provider){providers=providers.map(p=>p.id===providerId?data.provider:p);draw();}
+    }catch(e){if(state.provider===providerId)notify(e.message,true);}
+}
 function save(){
     if(!key)return;
     try{localStorage.setItem(key,JSON.stringify(state));}
@@ -54,7 +68,8 @@ async function reload(){
     providers=(results[0].value.providers||[]).filter(p=>p.enabled!==false&&p.image_models?.length);
     media=results.slice(1).flatMap((r,i)=>r.status==='fulfilled'?scanMedia(r.value,['服装素材','本地素材','作品'][i]):[]);
     const failed=results.slice(1).filter(r=>r.status==='rejected').length;
-    if(state.provider&&!providers.some(p=>p.id===state.provider)){state.provider='';state.model='';save();}
+    if(state.provider&&!providers.some(p=>p.id===state.provider)){state.provider='';state.model='';state.parameters={};save();}
+    if(state.provider&&state.provider!=='local-qwen-image')await discoverModels(state.provider);
     notify(failed?`模型目录已更新，${failed}个素材来源暂不可用，可稍后刷新。`:'已更新当前 API 目录与本机素材。',!!failed);
 }
 async function loadGallery(){
@@ -168,9 +183,10 @@ function draw(){
     const scrolls=[...host.querySelectorAll('.pg-scroll')].map(e=>e.scrollTop);
     const focused=host.contains(document.activeElement)?document.activeElement:null;
     const focusField=focused?.dataset.pgField,focusStart=focused?.selectionStart,focusEnd=focused?.selectionEnd;
-    const openPrompt=host.querySelector('details')?.open;
+    const openPrompt=host.querySelector('details:has([data-pg-prompt])')?.open;
     const previousOutput=host.querySelector('.pg-output-panel');
     const p=providers.find(p=>p.id===state.provider),models=p?.image_models||[];
+    const detail=selectedDetail(),capability=capabilityError(detail,entries().length);
     host.innerHTML=`<div class="pg-layout">
     <section class="pg-panel pg-library-panel"><header><h2>参考图库</h2><span class="pg-muted">选材</span></header><div class="pg-scroll" data-pg-library>${libraryHtml()}</div></section>
     <section class="pg-panel"><header><h2>合成配方</h2><span class="pg-muted">${entries().length} 张参考</span></header><div class="pg-scroll">
@@ -179,11 +195,14 @@ function draw(){
     <div class="pg-extras">${state.recipe.extraImages.map((x,i)=>`<div class="pg-extra"><img src="${esc(url(x.url))}" alt=""><span>图${entries().filter(x=>x.role!=='extra').length+i+1} ${esc(x.name)}</span><button type="button" data-pg="remove-extra" data-index="${i}" aria-label="移除补充参考">×</button></div>`).join('')}</div>
     <label class="pg-field">画面风格<select data-pg-field="style">${Object.entries(STYLE_PRESETS).map(([id,x])=>option(id,x.label,state.style)).join('')}</select></label>
     <label class="pg-field">图片 API<select data-pg-field="provider">${option('','跟随当前软件默认配置',state.provider)}${providers.map(p=>option(p.id,p.name+(p.image_generation_ready===false?'（未就绪）':''),state.provider)).join('')}</select></label>
-    <label class="pg-field">图片模型<select data-pg-field="model">${option('','使用平台默认模型',state.model)}${models.map(m=>option(m,m,state.model)).join('')}</select></label>
-    <div class="pg-controls"><label class="pg-field">画幅<select data-pg-field="ratio">${['1:1','3:4','4:3','9:16','16:9','2:3','3:2'].map(x=>option(x,x,state.ratio)).join('')}</select></label><label class="pg-field">分辨率<select data-pg-field="resolution">${['1k','2k','4k'].map(x=>option(x,x.toUpperCase(),state.resolution)).join('')}</select></label></div>
+    <label class="pg-field">图片模型 / 工作流<select data-pg-field="model">${option('','使用平台默认模型',state.model)}${models.map(m=>{const d=p.image_model_details?.find(x=>x.id===m);return option(m,(d?.metadata.family?d.metadata.family+' · ':'')+(d?.display_name||m)+(d?.metadata.ready===false?'（资源未就绪）':''),state.model);}).join('')}</select></label>
+    ${capability?`<p class="pg-message error" role="alert">${esc(capability)}</p>`:''}
+    ${detail?.metadata.reference_mode==='style'?'<p class="pg-muted">此模型使用风格参考；人物、服装与姿势还原程度取决于模型能力。</p>':''}
+    <div class="pg-controls"><label class="pg-field">画幅<select data-pg-field="ratio">${['1:1','3:4','4:3','9:16','16:9','2:3','3:2','custom'].map(x=>option(x,x==='custom'?'自定义尺寸':x,state.ratio)).join('')}</select></label>${state.ratio==='custom'?`<label class="pg-field">宽（像素）<input type="number" min="64" max="4096" step="1" data-pg-field="width" value="${esc(state.width||512)}"></label><label class="pg-field">高（像素）<input type="number" min="64" max="4096" step="1" data-pg-field="height" value="${esc(state.height||512)}"></label>`:`<label class="pg-field">分辨率<select data-pg-field="resolution">${['1k','2k','4k'].map(x=>option(x,x.toUpperCase(),state.resolution)).join('')}</select></label>`}</div>
+    ${detail?.metadata.parameters?`<div class="pg-controls pg-model-parameters">${parameterMarkup(detail.metadata.parameters,state.parameters||{})}</div>`:''}
     <label class="pg-field" style="margin-top:12px">补充要求<textarea data-pg-field="instruction" maxlength="4000" placeholder="例如：米色摄影棚背景，保留人物面容及服装细节">${esc(state.instruction)}</textarea></label>
     <details ${openPrompt?'open':''}><summary class="pg-muted">查看实际合成提示词（按图1、图2…发送）</summary><pre class="pg-prompt" data-pg-prompt>${esc(prompt())}</pre>${btn('copy','复制提示词')}</details>
-    <button class="pg-btn primary" style="width:100%;margin-top:14px" type="button" data-pg="generate" ${!ready||busy||uploading||!entries().length||activeTask()?'disabled':''}>${busy?'正在生成…':activeTask()?'等待当前任务完成':'生成图片 · 自动保存到作品管理'}</button>
+    <button class="pg-btn primary" style="width:100%;margin-top:14px" type="button" data-pg="generate" ${!ready||busy||uploading||!entries().length||activeTask()||capability?'disabled':''}>${busy?'正在生成…':activeTask()?'等待当前任务完成':'生成图片 · 自动保存到作品管理'}</button>
     </div></section>
     <section class="pg-panel pg-output-panel" aria-label="合成作品"></section></div>
     <div class="pg-footer">改编自 <a href="https://github.com/anhao/ai-pose-gallery-zh" target="_blank" rel="noopener noreferrer">AI Pose Gallery 中文版</a> · 图库仅供个人非商业使用，图片权利归原作者。代码与素材许可见 <a href="/static/assets/pose-gallery/LICENSE" target="_blank" rel="noopener">许可说明</a>。</div>
@@ -220,6 +239,11 @@ async function upload(files,targetRole=role){
     }catch(e){notify(e.message,true);}finally{uploading=false;draw();}
 }
 function dimensions(){
+    if(state.ratio==='custom'){
+        const w=Number(state.width||512),h=Number(state.height||512);
+        if(!Number.isInteger(w)||!Number.isInteger(h)||w<64||h<64||w>4096||h>4096||Math.max(w,h)/Math.min(w,h)>4)throw new Error('自定义宽高须为64～4096的整数，画幅比例不超过4:1');
+        return w+'x'+h;
+    }
     const sizes={'1:1':[1024,1024],'3:4':[768,1024],'4:3':[1024,768],'9:16':[576,1024],'16:9':[1024,576],'2:3':[682,1024],'3:2':[1024,682]};
     const factor={'1k':1,'2k':2,'4k':4}[state.resolution]||1;
     return (sizes[state.ratio]||sizes['3:4']).map(x=>x*factor).join('x');
@@ -236,8 +260,12 @@ async function generate(){
     if(busy||uploading||!entries().length||activeTask())return;
     busy=true;notify('正在准备参考与生图任务…');
     try{
+        const capability=capabilityError(selectedDetail(),entries().length);
+        if(capability)throw new Error(capability);
+        if([...host.querySelectorAll('[data-pg-param]')].some(el=>!el.reportValidity()))throw new Error('请检查生成参数范围');
         await persistBuiltins();
-        const generation={prompt:prompt(),provider_id:state.provider,model:state.model,size:dimensions(),quality:'auto',n:1,auto_optimize_prompt:false};
+        const parameters=structuredClone(state.parameters||{}),count=parameters.n||1;delete parameters.n;
+        const generation={prompt:prompt(),provider_id:state.provider,model:state.model,size:dimensions(),quality:'auto',n:count,auto_optimize_prompt:false,generation_parameters:parameters};
         const generationContext={source:'pose-gallery-workbench',style:state.style,aspect_ratio:state.ratio,resolution:state.resolution};
         const references=await Promise.all(entries().map((x,i)=>localGalleryReference({url:x.url,name:x.name,role:ROLES[x.role],asset_index:i+1,role_label:LABELS[x.role]})));
         const requestId=crypto.randomUUID();
@@ -345,6 +373,10 @@ async function click(event){
     }catch(e){notify(e.message,true);}
 }
 function change(event){
+    const parameter=event.target.closest('[data-pg-param]');
+    if(parameter){
+        setParameter(state.parameters??={},parameter.dataset.pgParam,parameter.value,selectedDetail()?.metadata.parameters||{});save();return;
+    }
     const el=event.target;
     if(el.matches('[data-pg-upload]')){void upload(el.files,el.dataset.role||role);return;}
     const f=el.dataset.pgField;if(!f)return;
@@ -354,7 +386,7 @@ function change(event){
     if(f==='source'){source=el.value;category='';angle='';query='';page=0;}
     else if(f==='category'){category=el.value;page=0;}
     else if(f==='angle'){angle=el.value;page=0;}
-    else{state[f]=el.value;if(f==='provider')state.model='';save();}
+    else{state[f]=el.value;if(f==='provider'||f==='model')state.parameters={};if(f==='provider'){state.model='';void discoverModels(state.provider);}save();}
     draw();
 }
 window.PoseGalleryWorkbench={

@@ -2573,7 +2573,8 @@ def resolve_image_generation_selection(
     providers: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """明确指定、个人偏好、分类默认依次选择；旧配置继续兼容顺延。"""
-    ordered = list(providers if providers is not None else load_api_providers())
+    from canvas_core.image_workflow_provider import enriched
+    ordered = [enriched(p, provider_env_key_value(p['id'])) for p in (providers if providers is not None else load_api_providers())]
     requested_id = str(provider_id or "").strip().lower()
     defaults = api_default_provider_ids()
     preferences = get_personal_preferences()
@@ -2602,6 +2603,8 @@ def resolve_image_generation_selection(
             continue
         image_models = list(provider.get("image_models") or [])
         requested_model = str(model or "").strip()
+        if requested_model.startswith('workflow:') and requested_model not in image_models:
+            raise HTTPException(422, '所选图片工作流不存在，请刷新 API 目录后重新选择')
         resolved_model = requested_model if requested_model in image_models else image_models[0]
         selected_id = str(provider.get("id") or "")
         return {
@@ -2687,6 +2690,8 @@ RUNTIME_PROVIDER_FIELDS = (
 
 
 def runtime_api_provider(provider: Dict[str, Any]) -> Dict[str, Any]:
+    from canvas_core.image_workflow_provider import enriched
+    provider = enriched(provider, provider_env_key_value(provider['id']))
     item = {
         field: provider.get(field)
         for field in RUNTIME_PROVIDER_FIELDS
@@ -2700,6 +2705,8 @@ def runtime_api_provider(provider: Dict[str, Any]) -> Dict[str, Any]:
         "chat_ready": chat_readiness["ready"],
         "chat_unavailable_reason": chat_readiness["reason"],
     })
+    if provider.get('image_model_details'):
+        item['image_model_details'] = provider['image_model_details']
     return item
 
 
@@ -2749,6 +2756,9 @@ def get_api_provider(provider_id="comfly", kind=""):
         raise HTTPException(status_code=400, detail=f"未找到 API 平台：{target}")
     if not provider.get("enabled", True):
         raise HTTPException(status_code=400, detail=f"API 平台已禁用：{provider.get('name') or target}")
+    if kind == 'image':
+        from canvas_core.image_workflow_provider import enriched
+        provider = enriched(provider, provider_env_key_value(provider['id']))
     if kind and not provider.get(f"{kind}_models"):
         raise HTTPException(status_code=400, detail=f"API 平台 {provider.get('name') or target} 未配置{ {'image': '图片', 'video': '视频', 'chat': 'AI 助手'}[kind]}模型，请修改默认配置或偏好设置")
     return provider
@@ -4878,6 +4888,7 @@ class OnlineImageRequest(BaseModel):
     optimizer_model: str = ""
     optimizer_web_search: Optional[bool] = None
     prompt_context: Dict[str, Any] = Field(default_factory=dict)
+    generation_parameters: Dict[str, Any] = Field(default_factory=dict)
 
 
 class ColorFidelityFitRequest(BaseModel):
@@ -13737,8 +13748,11 @@ async def generate_ai_image(
     provider_id="comfly",
     allow_edit_endpoint_fallback=True,
     semantic_mask=False,
+    generation_parameters=None,
 ):
     provider = get_api_provider(provider_id, kind="image")
+    from canvas_core.image_workflow_provider import prepare, multipart_parameters
+    generation_parameters = prepare(provider, model, generation_parameters or {}, len(reference_images or []))
     if provider["id"] == "modelscope":
         return await generate_modelscope_provider_image(prompt, size, model, reference_images, provider)
     if is_codex_provider(provider):
@@ -13769,7 +13783,10 @@ async def generate_ai_image(
     mask_refs = [] if semantic_mask else [ref for ref in refs if str(ref.get("role") or "").strip().lower() == "mask" or str(ref.get("name") or "").lower().endswith("_mask.png")]
     image_refs = refs if semantic_mask else [ref for ref in refs if ref not in mask_refs]
     image_request_mode = effective_image_request_mode(provider, model)
-    request_timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0) if (is_gpt2 or is_apimart or image_request_mode == "openai-json") else AI_REQUEST_TIMEOUT
+    workflow_request = any(item['id'] == model for item in provider.get('image_model_details', []))
+    if workflow_request:
+        allow_edit_endpoint_fallback = False
+    request_timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0) if (workflow_request or is_gpt2 or is_apimart or image_request_mode == "openai-json") else AI_REQUEST_TIMEOUT
     local_qwen = is_local_qwen_image_provider(provider)
     workbench_qwen = is_qwen21(model) and strip_auth_scheme(provider_env_key_value(provider["id"]), "Bearer").startswith("sk-shiying-")
     inline_image_result = local_qwen or workbench_qwen
@@ -13782,6 +13799,7 @@ async def generate_ai_image(
         response = None
         async def post_openai_edits(edit_files=None):
             data = {"model": model, "prompt": prompt, "size": qwen_request_size}
+            data.update(multipart_parameters(generation_parameters))
             if inline_image_result:
                 data["response_format"] = "b64_json"
             if quality:
@@ -13883,6 +13901,7 @@ async def generate_ai_image(
                 }
                 if quality:
                     body["quality"] = quality
+                body.update(generation_parameters)
                 response = await client.post(gen_url, headers=api_headers(provider=provider, model=model), json=body)
                 if response.status_code >= 400 and images_api_unsupported(response):
                     raise HTTPException(
@@ -13891,6 +13910,7 @@ async def generate_ai_image(
                     )
         else:
             body = {"model": model, "prompt": prompt, "size": size, "response_format": "b64_json" if inline_image_result else "url", "n": 1}
+            body.update(generation_parameters)
             if quality:
                 body["quality"] = quality
             response = await client.post(
@@ -17235,7 +17255,23 @@ async def import_onboarding_ai_assistant(request: Request):
 @app.get("/api/runtime/providers")
 async def runtime_providers():
     """返回创作所需的模型目录，不包含 API 地址、密钥或配置状态。"""
+    from canvas_core.image_workflow_provider import discover
+    local = [p for p in load_api_providers() if p['id'] == 'local-qwen-image' and p.get('enabled', True)]
+    await asyncio.gather(*(discover(p, provider_env_key_value(p['id'])) for p in local), return_exceptions=True)
     return {"providers": runtime_api_providers()}
+
+
+@app.get('/api/runtime/image-models/{provider_id}')
+async def runtime_image_models(provider_id: str):
+    from canvas_core.image_workflow_provider import discover
+    provider = get_api_provider_exact(provider_id)
+    if provider_protocol(provider) != 'openai':
+        return {'provider': runtime_api_provider(provider)}
+    try:
+        await discover(provider, provider_env_key_value(provider['id']), force=True)
+    except (httpx.HTTPError, ValueError, TypeError):
+        raise HTTPException(503, '暂时无法读取图片模型目录，请检查该平台连接后刷新')
+    return {'provider': runtime_api_provider(provider)}
 
 @app.put("/api/providers")
 async def save_providers(payload: List[ApiProviderPayload]):
@@ -18173,6 +18209,7 @@ async def execute_ai_image_batch(
     semantic_mask: bool = False,
     progress_callback: Optional[Callable[[Dict[str, Any]], Any]] = None,
     prompts: Optional[List[str]] = None,
+    generation_parameters: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     provider = get_api_provider(provider_id)
     default_model = (provider.get("image_models") or [IMAGE_MODEL])[0]
@@ -18191,6 +18228,9 @@ async def execute_ai_image_batch(
 
     async def generate_one(index: int):
         current_prompt = prompt
+        current_parameters = dict(generation_parameters or {})
+        if 'seed' in current_parameters:
+            current_parameters['seed'] += index
         if isinstance(prompts, list) and index < len(prompts) and str(prompts[index] or "").strip():
             current_prompt = str(prompts[index]).strip()
         image_data, raw_item = await generate_ai_image(
@@ -18202,6 +18242,7 @@ async def execute_ai_image_batch(
             provider["id"],
             allow_edit_endpoint_fallback=allow_edit_endpoint_fallback,
             semantic_mask=semantic_mask,
+            **({'generation_parameters': current_parameters} if current_parameters else {}),
         )
         try:
             image_items = extract_images(raw_item) if isinstance(raw_item, dict) else [image_data]
@@ -18630,8 +18671,26 @@ async def apply_pose_fabric_enhancement(payload, batch):
     return batch
 
 
-async def build_online_image_result(payload: OnlineImageRequest):
+async def prepare_online_image_workflow(payload: OnlineImageRequest):
+    from canvas_core.image_workflow_provider import discover, prepare
+    # 先找到平台再发现目录，不能先把显式子工作流降级成平台首个模型。
+    selection = resolve_image_generation_selection(payload.provider_id, '')
+    provider = selection['provider']
+    if provider['id'] == 'local-qwen-image' or payload.model.startswith('workflow:') or payload.generation_parameters:
+        try:
+            await discover(provider, provider_env_key_value(provider['id']))
+        except (httpx.HTTPError, ValueError, TypeError):
+            if payload.model.startswith('workflow:') or payload.generation_parameters:
+                raise HTTPException(503, '无法核验所选图片工作流，请检查平台连接并刷新目录')
     selection = resolve_image_generation_selection(payload.provider_id, payload.model)
+    parameters = prepare(selection['provider'], selection['model'], payload.generation_parameters, len(payload.reference_images))
+    if 'seed' in parameters and parameters['seed'] + max(1, min(8, payload.n)) > 2**63:
+        raise HTTPException(422, '随机种子与生成张数组合超出64位范围')
+    return selection, parameters
+
+
+async def build_online_image_result(payload: OnlineImageRequest):
+    selection, parameters = await prepare_online_image_workflow(payload)
     prompt_result = await prepare_image_generation_prompt(payload, selection)
     generation_prompt = prompt_result["prompt"] or str(payload.prompt or "").strip()
     batch = await execute_ai_image_batch(
@@ -18643,6 +18702,7 @@ async def build_online_image_result(payload: OnlineImageRequest):
         references=[ref.model_dump() for ref in payload.reference_images if ref.url],
         count=payload.n,
         prefix="online_",
+        **({'generation_parameters': parameters} if parameters else {}),
     )
     batch = await apply_pose_fabric_enhancement(payload, batch)
     provider = batch["provider"]
@@ -18680,6 +18740,8 @@ async def build_online_image_result(payload: OnlineImageRequest):
     if 'fabric_enhancement' in batch:
         result['fabric_enhancement'] = batch['fabric_enhancement']
         result['original_images'] = batch['original_images']
+    if parameters:
+        result['params']['generation_parameters'] = parameters
     if 'garment_color_fidelity' in batch:
         result['garment_color_fidelity'] = batch['garment_color_fidelity']
         result['original_images'] = batch['original_images']
@@ -18726,6 +18788,7 @@ def online_image_request_snapshot(payload: OnlineImageRequest) -> Dict[str, Any]
         "optimizer_model": str(payload.optimizer_model or ""),
         "optimizer_web_search": payload.optimizer_web_search,
         "prompt_context": dict(payload.prompt_context or {}),
+        "generation_parameters": dict(payload.generation_parameters or {}),
     }
 
 def write_online_image_tasks_locked(task: Optional[Dict[str, Any]] = None):
@@ -18857,6 +18920,8 @@ async def run_online_image_task(task_id: str, payload: OnlineImageRequest):
 
 @app.post("/api/online-image-tasks")
 async def create_online_image_task(payload: OnlineImageRequest):
+    selection, _parameters = await prepare_online_image_workflow(payload)
+    payload = payload.model_copy(update={'provider_id': selection['provider_id'], 'model': selection['model']})
     ensure_online_image_tasks_loaded()
     task_id = f"online_img_{uuid.uuid4().hex}"
     snapshot = online_image_request_snapshot(payload)

@@ -7892,8 +7892,89 @@ let imageCutoutSession = null;
 let imageCutoutState = {canSave:false,busy:false};
 let imageEditorFrames = [];
 let imageEditorEscapeWindows = [];
+// 参数历史使用图片相对坐标，缩放预览后撤销仍定位到同一片原图。
+let imageEditParameterHistory = {};
+let imageEditHistoryPaused = false;
+function imageEditParameterSnapshot(){
+    if(!cropState) return null;
+    if(imageEditMode === 'crop' || imageEditMode === 'outpaint'){
+        const {w,h} = cropBounds();
+        return {x:cropState.x/w,y:cropState.y/h,w:cropState.w/w,h:cropState.h/h,preset:cropAspectPreset};
+    }
+    if(imageEditMode === 'resize') return {scale:imageResizeScale};
+    if(imageEditMode === 'grid') return {
+        custom:gridCustomMode,lines:gridLineSnapshot(),
+        horizontal:document.getElementById('gridHorizontalLines').value,
+        vertical:document.getElementById('gridVerticalLines').value,
+        gap:document.getElementById('gridGapSize').value
+    };
+    return null;
+}
+function recordImageEditParameters(){
+    if(imageEditHistoryPaused || cropDrag || gridCustomDrag) return;
+    const history = imageEditParameterHistory[imageEditMode];
+    const next = imageEditParameterSnapshot();
+    if(!history || !next || JSON.stringify(next) === JSON.stringify(history.current)) return;
+    history.undo.push(history.current);
+    if(history.undo.length > EDIT_DRAW_HISTORY_MAX) history.undo.shift();
+    history.current = next;
+    history.redo = [];
+    syncEditDrawingHistoryButtons();
+}
+function restoreImageEditParameters(snapshot){
+    if(!snapshot) return;
+    if(imageEditMode === 'crop' || imageEditMode === 'outpaint'){
+        const {w,h} = cropBounds();
+        Object.assign(cropState,{x:snapshot.x*w,y:snapshot.y*h,w:snapshot.w*w,h:snapshot.h*h});
+        cropAspectPreset = snapshot.preset;
+        cropAspectRatio = cropRatioFromPreset(cropAspectPreset);
+        syncCropRatioButtons();
+        renderCropBox();
+    }else if(imageEditMode === 'resize'){
+        imageResizeScale = snapshot.scale;
+        syncImageResizeControls();
+    }else if(imageEditMode === 'grid'){
+        gridCustomLines = snapshot.lines.map(line => ({...line}));
+        for(const [id,value] of [['gridHorizontalLines',snapshot.horizontal],['gridVerticalLines',snapshot.vertical],['gridGapSize',snapshot.gap]]){
+            document.getElementById(id).value = value;
+        }
+        setGridCustomMode(snapshot.custom);
+        syncGridGapValue();
+    }
+}
+function changeImageEditHistory(redo=false){
+    if(cropDrag || editDrawState || editTextDrag || gridCustomDrag) return;
+    const history = imageEditParameterHistory[imageEditMode];
+    if(!history){
+        if(imageEditMode === 'brush' || imageEditMode === 'mask'){
+            if(redo) redoEditDrawing(); else undoEditDrawing();
+        }
+        return;
+    }
+    const from = redo ? history.redo : history.undo;
+    if(!from.length) return;
+    (redo ? history.undo : history.redo).push(history.current);
+    history.current = from.pop();
+    imageEditHistoryPaused = true;
+    try { restoreImageEditParameters(history.current); }
+    finally { imageEditHistoryPaused = false; }
+    syncEditDrawingHistoryButtons();
+}
+function undoImageEdit(){ changeImageEditHistory(false); }
+function redoImageEdit(){ changeImageEditHistory(true); }
 function imageEditorEscape(event){
-    if(event.key !== 'Escape' || !document.getElementById('imageEditModal')?.classList.contains('open')) return;
+    if(!document.getElementById('imageEditModal')?.classList.contains('open')) return;
+    if(event.key !== 'Escape'){
+        // 抠像 iframe 和文字输入保留自身的历史，不穿透到画布。
+        if(imageEditMode === 'cutout' || isEditableTarget(event.target)) return;
+        const action = window.ShortcutActions?.findAction(event,'editor',classicShortcutOverrides);
+        const redoAlias = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'y';
+        if(action?.id !== 'editor.undoDrawing' && action?.id !== 'editor.redoDrawing' && !redoAlias) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if(action?.id === 'editor.redoDrawing' || redoAlias) redoImageEdit(); else undoImageEdit();
+        return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     closeImageEditor();
@@ -7975,6 +8056,8 @@ function setImageEditMode(mode, userTouched=false){
     if(userTouched) delete editorImage.dataset.editorPendingMode;
     if(userTouched) imageEditModeTouched = true;
     const prevImageEditMode = imageEditMode;
+    imageEditHistoryPaused = true;
+    try {
     if(mode !== 'brush') removeEditTextInlineEditor(true);
     imageEditMode = ['preview','crop','outpaint','mask','brush','resize','grid','cutout'].includes(mode) ? mode : 'crop';
     const modal = document.getElementById('imageEditModal');
@@ -8049,6 +8132,20 @@ function setImageEditMode(mode, userTouched=false){
     syncBrushToolButtons();
     syncTextToolState(true);
     refreshIcons(document.getElementById('imageEditModal'));
+    } finally {
+        // 裁切与扩展共用显示框，但各自保留参数，切换工具不产生伪历史。
+        const snapshot = imageEditParameterSnapshot();
+        if(snapshot){
+            const history = imageEditParameterHistory[imageEditMode];
+            if(history) restoreImageEditParameters(history.current);
+            else {
+                if(imageEditMode === 'crop') resetCropBox();
+                imageEditParameterHistory[imageEditMode] = {current:imageEditParameterSnapshot(),undo:[],redo:[]};
+            }
+        }
+        imageEditHistoryPaused = false;
+        syncEditDrawingHistoryButtons();
+    }
 }
 function editDrawSnapshot(){
     const canvasEl = editDrawCanvas();
@@ -8078,6 +8175,17 @@ function pushEditDrawHistory(){
     syncEditDrawingHistoryButtons();
 }
 function syncEditDrawingHistoryButtons(){
+    const history = imageEditParameterHistory[imageEditMode];
+    const drawing = imageEditMode === 'mask' || imageEditMode === 'brush';
+    const undo = document.getElementById('imageEditUndoBtn');
+    const redo = document.getElementById('imageEditRedoBtn');
+    if(undo) undo.disabled = !!(cropDrag || gridCustomDrag || editDrawState || editTextDrag) || !(history ? history.undo.length : drawing && editDrawUndoStack.length);
+    if(redo) redo.disabled = !!(cropDrag || gridCustomDrag || editDrawState || editTextDrag) || !(history ? history.redo.length : drawing && editDrawRedoStack.length);
+    if(undo) undo.hidden = imageEditMode === 'cutout';
+    if(redo) redo.hidden = imageEditMode === 'cutout';
+    if(undo) undo.style.opacity = undo.disabled ? '.42' : '1';
+    if(redo) redo.style.opacity = redo.disabled ? '.42' : '1';
+    _syncGridCustomUndoBtn();
     ['maskUndoBtn','brushUndoBtn'].forEach(id => {
         const btn = document.getElementById(id);
         if(btn){ btn.disabled = !editDrawUndoStack.length; btn.style.opacity = editDrawUndoStack.length ? '1' : '.42'; }
@@ -8297,7 +8405,11 @@ function beginEditDraw(event){
         const fracX = Math.max(0.001, Math.min(0.999, (event.clientX - rect.left) / rect.width));
         const fracY = Math.max(0.001, Math.min(0.999, (event.clientY - rect.top) / rect.height));
         const linePos = gridCustomOrientation === 'h' ? fracY : fracX;
-        if(addGridCustomLine(gridCustomOrientation, linePos)){
+        imageEditHistoryPaused = true;
+        let added;
+        try { added = addGridCustomLine(gridCustomOrientation, linePos); }
+        finally { imageEditHistoryPaused = false; }
+        if(added){
             const nextIndex = gridCustomLines.findIndex(line => line.type === gridCustomOrientation && Math.abs(line.pos - linePos) < 0.001);
             gridCustomDrag = {index:Math.max(0, nextIndex), pointerId:event.pointerId};
         }
@@ -8358,6 +8470,7 @@ function endEditDraw(event){
     if(gridCustomDrag && event?.pointerId != null) editDrawCanvas().releasePointerCapture?.(event.pointerId);
     editDrawState = null;
     gridCustomDrag = null;
+    recordImageEditParameters();
     syncEditDrawingHistoryButtons();
 }
 function editCanvasHasPixels(){
@@ -8493,6 +8606,7 @@ function clearGridCustomLines(){
     refreshGridSplitPreview();
 }
 function undoGridCustomLine(){
+    if(imageEditParameterHistory.grid){ undoImageEdit(); return; }
     if(!gridCustomHistory.length) return;
     gridCustomLines = gridCustomHistory.pop();
     gridCustomDrag = null;
@@ -8502,8 +8616,9 @@ function undoGridCustomLine(){
 function _syncGridCustomUndoBtn(){
     const btn = document.getElementById('gridUndoBtn');
     if(!btn) return;
-    btn.disabled = gridCustomHistory.length === 0;
-    btn.style.opacity = gridCustomHistory.length === 0 ? '0.4' : '1';
+    const count = imageEditParameterHistory.grid?.undo.length ?? gridCustomHistory.length;
+    btn.disabled = count === 0;
+    btn.style.opacity = count === 0 ? '0.4' : '1';
 }
 function gridLineSnapshot(){
     return gridCustomLines.map(line => ({...line}));
@@ -8673,6 +8788,7 @@ function syncImageResizeControls(){
 function setImageResizeScale(value){
     imageResizeScale = clampImageResizeScale(value);
     syncImageResizeControls();
+    recordImageEditParameters();
 }
 async function resizedImageBlobFromEditor(){
     const img = document.getElementById('cropImage');
@@ -8691,8 +8807,12 @@ async function resizedImageBlobFromEditor(){
 // ——— 图片缩放 ———
 function applyImageEditZoom(){
     if(!imageEditBaseW) return;
+    const wasPaused = imageEditHistoryPaused;
+    imageEditHistoryPaused = true;
+    try {
     const img = document.getElementById('cropImage');
     const oldW = img.clientWidth;
+    const oldH = img.clientHeight;
     img.style.maxWidth = 'none';
     img.style.maxHeight = 'none';
     img.style.width = Math.round(imageEditBaseW * imageEditZoom) + 'px';
@@ -8701,10 +8821,11 @@ function applyImageEditZoom(){
     // 按比例同步裁剪框位置
     if(cropState && oldW > 0){
         const scale = img.clientWidth / oldW;
-        cropState.x = Math.round(cropState.x * scale);
-        cropState.y = Math.round(cropState.y * scale);
-        cropState.w = Math.round(cropState.w * scale);
-        cropState.h = Math.round(cropState.h * scale);
+        const scaleY = img.clientHeight / Math.max(1,oldH);
+        cropState.x *= scale;
+        cropState.y *= scaleY;
+        cropState.w *= scale;
+        cropState.h *= scaleY;
         clampCrop();
         renderCropBox();
     }
@@ -8712,6 +8833,7 @@ function applyImageEditZoom(){
     syncImageResizeControls();
     syncImageEditOverflow();
     _updateZoomLabel();
+    } finally { imageEditHistoryPaused = wasPaused; }
 }
 function syncImageEditOverflow(){
     const stage = document.getElementById('imageEditStage');
@@ -8741,6 +8863,7 @@ function _syncGridCustomCursor(){
     cropCanvasEl.classList.toggle('grid-custom-v', imageEditMode === 'grid' && gridCustomMode && gridCustomOrientation === 'v');
 }
 function refreshGridSplitPreview(){
+    if(imageEditMode === 'grid') recordImageEditParameters();
     const canvasEl = editDrawCanvas();
     const ctx = canvasEl.getContext('2d');
     ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
@@ -8892,6 +9015,7 @@ function renderCropBox(){
         outpaintFrame.style.width = `${cropState.w}px`;
         outpaintFrame.style.height = `${cropState.h}px`;
     }
+    if(imageEditMode === 'crop' || imageEditMode === 'outpaint') recordImageEditParameters();
 }
 function outpaintNaturalSize(){
     const img = document.getElementById('cropImage');
@@ -8973,12 +9097,16 @@ function setCropAspectPreset(preset='free'){
         fitCropRectToAspect(cropAspectRatio);
         renderCropBox();
     }
+    recordImageEditParameters();
 }
 function resetCropBox(){
     if(!cropState) return;
     if(imageEditMode === 'outpaint') return resetOutpaintBox();
     const {w, h} = cropBounds();
-    const rect = {x:Math.round(w * 0.08), y:Math.round(h * 0.08), w:Math.round(w * 0.84), h:Math.round(h * 0.84)};
+    const rect = {x:0, y:0, w, h};
+    cropAspectPreset = 'free';
+    cropAspectRatio = null;
+    syncCropRatioButtons();
     cropState.x = rect.x;
     cropState.y = rect.y;
     cropState.w = rect.w;
@@ -8996,6 +9124,7 @@ function openImageEditor(nodeId, initialMode='crop'){
     if(document.getElementById('imageEditModal').classList.contains('open'))closeImageEditor();
     expandImageEditorViewport();
     cropState = {nodeId, sourceUrl, x:0, y:0, w:0, h:0};
+    imageEditParameterHistory = {};
     // 重置自定义宫格状态
     gridCustomMode = false;
     gridCustomLines = [];
@@ -9090,6 +9219,7 @@ function closeImageEditor(){
         if(canvas){ canvas.width = 1; canvas.height = 1; }
     }
     cropState = null;
+    imageEditParameterHistory = {};
     cropDrag = null;
     editDrawState = null;
     resetEditDrawingHistory();
@@ -9253,7 +9383,13 @@ window.addEventListener('mousemove', event => {
     clampCrop();
     renderCropBox();
 });
-window.addEventListener('mouseup', () => { cropDrag = null; document.getElementById('cropCanvas')?.classList.remove('dragging-image'); });
+window.addEventListener('mouseup', () => {
+    const wasDragging = !!cropDrag;
+    cropDrag = null;
+    if(wasDragging) recordImageEditParameters();
+    syncEditDrawingHistoryButtons();
+    document.getElementById('cropCanvas')?.classList.remove('dragging-image');
+});
 async function uploadCroppedBlob(blob, name){
     const form = new FormData();
     form.append('files', blob, name);
@@ -25854,8 +25990,8 @@ function runClassicEditorShortcutAction(actionId){
         return true;
     }
     if(actionId === 'editor.compare' && lightboxOpen && currentOutputCompareUrl){ setOutputCompareMode(!outputPreview.classList.contains('compare-mode')); return true; }
-    if(actionId === 'editor.undoDrawing' && imageEditorOpen){ undoEditDrawing(); return true; }
-    if(actionId === 'editor.redoDrawing' && imageEditorOpen){ redoEditDrawing(); return true; }
+    if(actionId === 'editor.undoDrawing' && imageEditorOpen){ undoImageEdit(); return true; }
+    if(actionId === 'editor.redoDrawing' && imageEditorOpen){ redoImageEdit(); return true; }
     if(actionId === 'editor.clearDrawing' && imageEditorOpen){ clearEditDrawing(); return true; }
     if(['editor.videoFirstFrame','editor.videoCurrentFrame','editor.videoLastFrame'].includes(actionId) && screenshotOpen){
         if(actionId === 'editor.videoFirstFrame') videoClipPreview.currentTime = 0;

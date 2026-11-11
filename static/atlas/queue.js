@@ -78,15 +78,21 @@
   let lastSignature = '';
   let library = {hidden:[],can_undo:false,undo_count:0}, libraryReady = false, mutating = false, libraryEpoch = 0;
   let hiddenIds = new Set();
+  const currentDocumentId=()=>window.atlasLocalHost?.getDocument()?.document_id||'';
+  const belongsToCurrent=(job,id=currentDocumentId())=>!!id&&(job.document_id||job.local_document_id)===id;
 
   function acceptLibrary(value) { library=value; hiddenIds=new Set(value.hidden); libraryReady=true; }
   async function editLibrary(action, versionIds=[]) {
     if (mutating || !libraryReady) return;
+    const documentId=currentDocumentId();
+    if(!documentId)return;
     mutating=true; libraryEpoch++; render();
+    const epoch=libraryEpoch;
     try {
-      const response=await fetch('/api/atlas/versions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,version_ids:versionIds}),signal:AbortSignal.timeout(12000)});
+      const response=await fetch('/api/atlas/versions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,version_ids:versionIds,document_id:documentId}),signal:AbortSignal.timeout(12000)});
       const value=await response.json();
       if(!response.ok)throw Error(value.detail||'版本操作失败');
+      if(epoch!==libraryEpoch||documentId!==currentDocumentId())return;
       acceptLibrary(value); errorNote.hidden=true;
       operationNote.textContent=action==='undo'?'已撤回删除':action==='clear'?'已清空版本，可撤回':'已删除版本，可撤回';
     } catch(error) { errorNote.textContent=error.message+'，请刷新后核对并重试'; errorNote.hidden=false; }
@@ -118,7 +124,8 @@
     return ({succeeded:'已生成', partial:'部分完成', failed:'生成失败', unknown:'状态待确认'})[job.status] || '待处理';
   }
   function visibleJobs() {
-    return [...jobs.values(), ...localJobs.values()].filter(job => !job.trashed_at && job.status !== 'prepared' && !hiddenIds.has(job.job_id))
+    const documentId=currentDocumentId();
+    return [...jobs.values(), ...localJobs.values()].filter(job => belongsToCurrent(job,documentId) && !job.trashed_at && job.status !== 'prepared' && !hiddenIds.has(job.job_id))
       .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
   }
   function signature() {
@@ -127,7 +134,7 @@
   function lookup(id) { return localJobs.get(id) || jobs.get(id); }
   function renderPreview() {
     const job = lookup(selectedId);
-    if (!job || job.trashed_at || job.status === 'prepared' || hiddenIds.has(job.job_id)) { preview.classList.remove('show'); selectedId = null; return; }
+    if (!job || !belongsToCurrent(job) || job.trashed_at || job.status === 'prepared' || hiddenIds.has(job.job_id)) { preview.classList.remove('show'); selectedId = null; return; }
     previewTitle.textContent = title(job);
     previewStatus.textContent = status(job);
     if (job.error || job.warning) previewStatus.textContent += ' · ' + (job.error || job.warning);
@@ -211,16 +218,17 @@
     if (fetching) return;
     fetching = true;
     const epoch=libraryEpoch;
+    const documentId=currentDocumentId();
     try {
       const [response, local, libraryResponse] = await Promise.all([
         fetch('/api/atlas/jobs', {signal: AbortSignal.timeout(12000)}),
         window.atlasLocalEditor?.queueJobs() || Promise.resolve(null),
-        fetch('/api/atlas/versions', {signal: AbortSignal.timeout(12000)}),
+        documentId ? fetch('/api/atlas/versions?document_id='+encodeURIComponent(documentId), {signal: AbortSignal.timeout(12000)}) : null,
       ]);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      if (!libraryResponse.ok) throw new Error(`版本列表 HTTP ${libraryResponse.status}`);
-      const savedLibrary=await libraryResponse.json();
-      if(epoch===libraryEpoch&&!mutating)acceptLibrary(savedLibrary);
+      if (libraryResponse && !libraryResponse.ok) throw new Error(`版本列表 HTTP ${libraryResponse.status}`);
+      const savedLibrary=libraryResponse?await libraryResponse.json():{hidden:[],can_undo:false,undo_count:0};
+      if(documentId&&documentId===currentDocumentId()&&epoch===libraryEpoch&&!mutating)acceptLibrary(savedLibrary);
       const records = await response.json();
       if (!Array.isArray(records)) throw new Error('任务列表格式无效');
       jobs.clear();
@@ -231,7 +239,7 @@
     } catch (error) {
       errorNote.textContent = '列表暂时无法更新';
       errorNote.hidden = false;
-    } finally { fetching = false; }
+    } finally { fetching = false; if(documentId!==currentDocumentId())void refresh(); }
   }
   function open() { clearTimeout(closeTimer); dock.classList.add('open'); handle.setAttribute('aria-expanded', 'true'); }
   function close() {
@@ -276,7 +284,7 @@
     show(id) { if (!lookup(id)) return; selectedId = id; open(); render(); renderPreview(); },
   };
   render();
-  document.addEventListener('atlas-document-changed',()=>{selectedId=null;preview.classList.remove('show');render();});
+  document.addEventListener('atlas-document-changed',()=>{libraryEpoch++;libraryReady=false;library={hidden:[],can_undo:false,undo_count:0};hiddenIds.clear();selectedId=null;preview.classList.remove('show');render();void refresh();});
   refresh();
   setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 5000);
   setInterval(updateTimes, 1000);

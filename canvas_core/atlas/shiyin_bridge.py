@@ -20,6 +20,7 @@ from .edit_jobs import configure_runtime as configure_jobs
 from .edit_jobs import router as jobs_router
 from .local_edits import router as local_router
 from .layer_edits import router as layers_router
+from .task_history import router as history_router
 
 
 def create_router(
@@ -203,6 +204,7 @@ def create_router(
     router.include_router(jobs_router, prefix="/api/atlas")
     router.include_router(local_router, prefix="/api/atlas")
     router.include_router(layers_router, prefix="/api/atlas")
+    router.include_router(history_router, prefix="/api/atlas")
 
     @router.get("/api/atlas/artifacts/{path:path}")
     def artifact(path: str):

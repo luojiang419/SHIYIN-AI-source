@@ -328,3 +328,5 @@ from .layer_edits import router as layers_router
 app.include_router(ai_router, prefix="/api/atlas")
 app.include_router(local_router, prefix="/api/atlas")
 app.include_router(layers_router, prefix="/api/atlas")
+from .task_history import router as history_router
+app.include_router(history_router, prefix="/api/atlas")

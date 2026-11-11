@@ -236,7 +236,7 @@
   document.addEventListener('atlas-queue-updated',refreshControls);
   document.addEventListener('atlas-document-changed',()=>{generationNotice.hidden=true;refreshControls();});
 
-  function persistTabs(){try{localStorage.setItem(tabsKey,JSON.stringify(documentTabs))}catch{}}
+  function persistTabs(){try{localStorage.setItem(tabsKey,JSON.stringify(documentTabs))}catch{}document.dispatchEvent(new Event('atlas-tabs-changed'));}
   function rememberTab(data,name){
     const existing=documentTabs.find(item=>item.id===data.document_id);
     if(existing){if(name)existing.name=name;}
@@ -523,10 +523,11 @@
       if(group.candidate_url&&group.status!=='succeeded'){const a=document.createElement('a');a.href=group.candidate_url;a.target='_blank';a.textContent='查看未采用候选';line.append(a);}
     });
     $('#jobLinks').replaceChildren();
-    if(job.status!=='running'){const edit=document.createElement('button');edit.className='btn';edit.textContent='复制任务继续编辑';edit.onclick=async()=>{try{const copied=await api('/jobs/'+job.job_id+'/copy-document',{method:'POST'});localStorage.setItem('atlas-ai-document',copied.document_id);localStorage.setItem('atlas-ai-mode',job.mode);localStorage.removeItem('atlas-ai-job');location.reload();}catch(e){message(e.message);}};$('#jobLinks').append(edit);}
-    link('查看标定图',job.annotated_url);link('下载完整提交包',job.submission_url,true);
+    if(job.status!=='running'&&!job.history_archived){const edit=document.createElement('button');edit.className='btn';edit.textContent='复制任务继续编辑';edit.onclick=async()=>{try{const copied=await api('/jobs/'+job.job_id+'/copy-document',{method:'POST'});localStorage.setItem('atlas-ai-document',copied.document_id);localStorage.setItem('atlas-ai-mode',job.mode);localStorage.removeItem('atlas-ai-job');location.reload();}catch(e){message(e.message);}};$('#jobLinks').append(edit);}
+    if(job.history_archived)link('查看原图',job.original_url);
+    else{link('查看标定图',job.annotated_url);link('下载完整提交包',job.submission_url,true);}
     if(job.output_url){link(job.status==='partial'?'下载部分结果':'下载候选结果',job.result_download_url||job.output_url,true);link('下载任务与 QA',job.qa_download_url||job.manifest_url,true);}
-    if(job.output_url&&!['running','passed','issues'].includes(job.visual_review)){const review=document.createElement('button');review.className='btn';review.textContent='AI 检查内容与样式';review.onclick=()=>reviewJob(job.job_id);$('#jobLinks').append(review);}
+    if(job.output_url&&!job.history_archived&&!['running','passed','issues'].includes(job.visual_review)){const review=document.createElement('button');review.className='btn';review.textContent='AI 检查内容与样式';review.onclick=()=>reviewJob(job.job_id);$('#jobLinks').append(review);}
     if(job.status==='prepared'){
       const run=document.createElement('button');run.className='btn primary';run.textContent=`开始 ${job.expected_calls} 组 ${job.resolution||'2K'} 生成`;run.onclick=()=>runPrepared(job.job_id).catch(e=>message(e.message));$('#jobLinks').append(run);
     }
@@ -634,7 +635,7 @@
   function ensureGalleryControls(){if($('#galleryTabs'))return;const tabs=document.createElement('div');tabs.id='galleryTabs';tabs.className='gallery-tabs';tabs.innerHTML='<button class="gallery-tab active" data-tab="all">全部</button><button class="gallery-tab" data-tab="favorite">收藏</button><button class="gallery-tab" data-tab="trash">回收站</button><button class="gallery-download" id="galleryDownload" disabled>下载所选</button>';galleryModal.querySelector('.gallery-body').prepend(tabs);const empty=document.createElement('button');empty.id='emptyTrash';empty.className='empty-trash';empty.textContent='清空回收站';galleryModal.querySelector('.gallery-body').append(empty);tabs.addEventListener('click',e=>{const tab=e.target.dataset.tab;if(!tab)return;galleryTab=tab;gallerySelection.clear();renderGallery();});$('#galleryDownload').onclick=downloadSelected;empty.onclick=emptyTrash;}
   function renderGallery(){ensureGalleryControls();const visible=galleryJobs.filter(job=>galleryTab==='trash'?job.trashed_at:!job.trashed_at&&(galleryTab!=='favorite'||job.favorite));$('#galleryNotice').textContent=visible.length?`共 ${visible.length} 个作品，双击缩略图进入全屏审阅。`:'暂无作品。';$('#galleryGrid').replaceChildren();$$('.gallery-tab').forEach(button=>button.classList.toggle('active',button.dataset.tab===galleryTab));$('#emptyTrash').hidden=galleryTab!=='trash'||!visible.length;for(const job of visible){const card=document.createElement('article');card.className=`work-card ${job.status}`;card.innerHTML=`<label class="work-select"><input type="checkbox" ${gallerySelection.has(job.job_id)?'checked':''} aria-label="选择 ${escapeHtml(job.job_id)}"></label><img class="work-thumb" src="${job.output_url||job.annotated_url}" alt="${escapeHtml(job.job_id)} 缩略图"><div class="work-meta"><b>${escapeHtml(job.job_id)}</b><span>${job.mode==='precise'?'精确模式':'快速模式'} · <em class="work-status">${statusNames[job.status]||job.status}</em></span></div><div class="work-menu"><button data-action="favorite" aria-label="${job.favorite?'取消收藏':'收藏'}">${job.favorite?'取消收藏':'收藏'}</button><button data-action="download" aria-label="下载">下载</button><button data-action="trash" aria-label="${galleryTab==='trash'?'还原':'删除'}">${galleryTab==='trash'?'还原':'删除'}</button></div>`;card.querySelector('input').onchange=e=>{e.target.checked?gallerySelection.add(job.job_id):gallerySelection.delete(job.job_id);updateDownload();};card.ondblclick=e=>{if(e.target.closest('button,input'))return;document.body.classList.remove('gallery-mode');galleryModal.classList.remove('show','gallery-page');showJob(job,'review');if(job.status==='running')monitor(job.job_id,'review');};card.querySelector('.work-menu').onclick=async e=>{const button=e.target.closest('button[data-action]'),action=button?.dataset.action;if(!action)return;e.stopPropagation();if(action==='download')return downloadJob(job);const payload=action==='favorite'?{favorite:!job.favorite}:{trashed:galleryTab!=='trash'};try{await api('/jobs/'+job.job_id+'/library',json('PATCH',payload));await loadGallery();}catch(error){message(error.message);}};$('#galleryGrid').append(card);}updateDownload();}
   function updateDownload(){$('#galleryDownload').disabled=!gallerySelection.size;}
-  async function loadGallery(){galleryJobs=await api('/jobs?include_trashed=true');renderGallery();}
+  async function loadGallery(){galleryJobs=await api('/jobs?include_trashed=true&include_archived=true');renderGallery();}
   async function downloadJob(job){const href=job.result_download_url||job.output_url;if(!href)return message('该作品尚无可下载结果');const a=document.createElement('a');a.href=href;a.download=`atlas-${job.job_id}-final.png`;document.body.append(a);a.click();a.remove();}
   async function downloadSelected(){for(const job of galleryJobs.filter(job=>gallerySelection.has(job.job_id)))await downloadJob(job);}
   async function emptyTrash(){try{const result=await api('/jobs/trash',{method:'DELETE'});gallerySelection.clear();await loadGallery();message(`已永久删除 ${result.removed} 个作品`);}catch(error){message(error.message);}}
@@ -657,6 +658,8 @@
   async function init(){
     lock(true);
     try{
+      const history=await api('/history/tasks');
+      if(history.retention==='none'){documentTabs=[];localStorage.removeItem('atlas-ai-document');persistTabs();}
       const saved=localStorage.getItem('atlas-ai-document');
       const identifiers=[...new Set([saved,...documentTabs.map(item=>item.id)].filter(Boolean))];
       const restored=await Promise.all(identifiers.map(async identifier=>{

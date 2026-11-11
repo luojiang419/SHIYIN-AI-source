@@ -115,6 +115,8 @@ def store(identifier: str, value: dict):
     path = root(identifier)
     path.mkdir(parents=True, exist_ok=True)
     write_json(path / "state.json", value)
+    from .task_history import touch_document
+    touch_document(identifier)
 
 
 def job_key(out: Path) -> str:

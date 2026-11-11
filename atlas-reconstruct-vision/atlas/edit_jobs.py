@@ -81,6 +81,8 @@ def source_image_id(path: Path) -> str:
 
 
 def document_result(document: EditDocument):
+    from .task_history import touch_document
+    touch_document(document.document_id)
     result = document.model_dump(mode="json")
     result["base_url"] = url(folder("documents", document.document_id) / "original.png")
     result["source_image_id"] = source_image_id(folder("documents", document.document_id) / "original.png")
@@ -429,6 +431,12 @@ def prepare_job(request: PrepareRequest):
 def public_job(job):
     result = json.loads(json.dumps(job))
     out = folder("jobs", job["job_id"])
+    if job.get("history_archived"):
+        prefix = _runtime.get("prefix", "/api/ai")
+        result.update(original_url=url(out / "original.png"), output_url=url(out / "final.png"), groups=[],
+                      result_download_url=f"{prefix}/jobs/{job['job_id']}/download/result",
+                      qa_download_url=f"{prefix}/jobs/{job['job_id']}/download/qa")
+        return result
     frozen_document = read(out / "submission.json")["document"]
     result["source_image_id"] = source_image_id(out / "original.png")
     result["canvas"] = {
@@ -721,22 +729,50 @@ def run_worker(identifier, selected):
 
 
 @router.get("/jobs")
-def jobs_list(include_trashed: bool = False, source_image_id: str | None = None):
+def jobs_list(include_trashed: bool = False, source_image_id: str | None = None, document_id: str | None = None, include_archived: bool = False):
     with LOCK:
         records = sorted(
             (data_root() / "jobs").glob("*/job.json"),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
-        jobs = [job_status(p.parent.name) for p in records]
+        jobs = [job_status(p.parent.name) for p in records
+                if (include_archived or not read(p).get("history_archived")) and (document_id is None or read(p).get("document_id") == document_id)]
         return [job for job in jobs
                 if (include_trashed or not job.get("trashed_at"))
                 and (source_image_id is None or job["source_image_id"] == source_image_id)]
 
 
-def version_library_state():
-    path = data_root() / "version-library.json"
-    return read(path) if path.exists() else {"hidden": [], "undo": []}
+def version_library_state(document_id=None):
+    path = folder("documents", document_id) / "version-library.json" if document_id else data_root() / "version-library.json"
+    if path.exists():
+        return read(path)
+    legacy = data_root() / "version-library.json"
+    if document_id and legacy.is_file():
+        value = read(legacy)
+        available = available_versions(document_id)
+        return {"hidden": [item for item in value["hidden"] if item in available],
+                "undo": [filtered for group in value["undo"] if (filtered := [item for item in group if item in available])]}
+    return {"hidden": [], "undo": []}
+
+
+def available_versions(document_id=None):
+    available = set()
+    for path in (data_root() / "jobs").glob("*/job.json"):
+        job = read(path)
+        if job.get("history_archived") or job.get("trashed_at") or job.get("status") == "prepared" or (document_id and job.get("document_id") != document_id):
+            continue
+        if job.get("document_id") and job.get("slot_snapshots") and job.get("groups"):
+            available.update(job["job_id"] + "--" + group["group_id"] for group in job["groups"]
+                             if group.get("status") != "prepared" or job.get("status") == "running")
+        else:
+            available.add(job["job_id"])
+    documents = folder("documents", document_id) if document_id else data_root() / "documents"
+    pattern = "local/candidates/*/status.json" if document_id else "*/local/candidates/*/status.json"
+    for path in documents.glob(pattern):
+        if not read(path).get("batch_job_id"):
+            available.add("local-" + path.parents[3].name + "-" + path.parent.name)
+    return available
 
 
 def version_library_public(value):
@@ -745,9 +781,9 @@ def version_library_public(value):
 
 
 @router.get("/versions")
-def version_library_get():
+def version_library_get(document_id: str | None = None):
     with LOCK:
-        return version_library_public(version_library_state())
+        return version_library_public(version_library_state(document_id))
 
 
 @router.post("/versions")
@@ -757,26 +793,16 @@ def version_library_update(payload: dict):
         action = payload.get("action")
         if action not in {"delete", "clear", "undo"}:
             raise HTTPException(400, "无效版本操作")
-        value = version_library_state()
+        document_id = payload.get("document_id")
+        if document_id:
+            get_document(document_id)
+        value = version_library_state(document_id)
         hidden = set(value["hidden"])
         if action == "undo":
             if value["undo"]:
                 hidden.difference_update(value["undo"].pop())
         else:
-            available = set()
-            for path in (data_root() / "jobs").glob("*/job.json"):
-                job = read(path)
-                if job.get("trashed_at") or job.get("status") == "prepared":
-                    continue
-                if job.get("document_id") and job.get("slot_snapshots") and job.get("groups"):
-                    available.update(job["job_id"] + "--" + group["group_id"] for group in job["groups"]
-                                     if group.get("status") != "prepared" or job.get("status") == "running")
-                else:
-                    available.add(job["job_id"])
-            for path in (data_root() / "documents").glob("*/local/candidates/*/status.json"):
-                candidate = read(path)
-                if not candidate.get("batch_job_id"):
-                    available.add("local-" + path.parents[3].name + "-" + candidate["id"])
+            available = available_versions(document_id)
             ids = payload.get("version_ids", [])
             if not isinstance(ids, list) or any(not isinstance(item, str) for item in ids):
                 raise HTTPException(400, "版本列表格式无效")
@@ -787,7 +813,8 @@ def version_library_update(payload: dict):
                 value["undo"] = value["undo"][-50:]
         value["hidden"] = sorted(hidden)
         data_root().mkdir(parents=True, exist_ok=True)
-        write_json(data_root() / "version-library.json", value)
+        path = folder("documents", document_id) / "version-library.json" if document_id else data_root() / "version-library.json"
+        write_json(path, value)
         return version_library_public(value)
 
 

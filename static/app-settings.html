@@ -169,6 +169,20 @@
             </div>
         </section>
 
+        <section class="app-settings-card" data-category="save" data-keywords="重构视界 最近任务 历史 保存 七天 一个月 永久 不保存 缓存 清理" aria-labelledby="atlasHistoryTitle">
+            <div class="app-settings-card-heading"><div><span>RECONSTRUCT VISION</span><h2 id="atlasHistoryTitle">重构视界任务历史</h2></div><strong id="atlasHistoryStatus" role="status"></strong></div>
+            <div class="app-settings-output-control">
+                <label for="atlasHistoryRetention">历史任务保留时间</label>
+                <div class="app-settings-output-row">
+                    <select id="atlasHistoryRetention" disabled><option value="none">不保存</option><option value="7d" selected>七天</option><option value="30d">一个月</option><option value="forever">永久</option></select>
+                    <button id="atlasHistoryRefresh" type="button">刷新占用</button>
+                    <button id="atlasHistoryCleanup" type="button" class="secondary" disabled>清理历史缓存</button>
+                </div>
+                <p id="atlasHistoryCache" role="status">正在计算历史缓存占用…</p>
+            </div>
+            <p class="app-settings-note">按最后编辑时间保留，默认七天，一个月按 30 天计算；更改后自动清理过期任务。不保存时，关闭编辑后不再保留可恢复历史。清理会移除未打开任务的编辑记录与中间文件，正在编辑、生成中的任务以及生成作品原件和已导出文件保留。</p>
+        </section>
+
         <section class="app-settings-card" data-category="save" data-keywords="路径 文件夹 输出 保存 图片 output directory" aria-labelledby="generatedOutputTitle">
             <div class="app-settings-card-heading">
                 <div>
@@ -414,6 +428,7 @@
     </main>
     <script src="/static/js/shortcut-actions.js?v=2026.08.23.shortcuts-runtime.2&atlas-toolbar=20261017&rectangle-tool=20261101"></script>
     <script src="/static/js/app-settings.js?v=2026.10.17.navigation.1&state=2026.09.10.1"></script>
+    <script src="/static/js/atlas-history-settings.js?v=20261111.1"></script>
     <script src="/static/vendor/js/lucide.js"></script>
     <script src="/static/js/app-settings-navigation.js?v=2026.10.17.2"></script>
 </body>

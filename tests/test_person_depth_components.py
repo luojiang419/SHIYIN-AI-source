@@ -487,11 +487,12 @@ for line in sys.stdin:
         assert (result.width, result.height, result.bit_depth) == (2, 3, 16)
 
 
-def test_worker_failure_does_not_poison_later_portrait_requests(tmp_path, monkeypatch):
+@pytest.mark.parametrize("failure", ["error", "timeout"])
+def test_worker_failure_does_not_poison_later_portrait_requests(tmp_path, monkeypatch, failure):
     monkeypatch.setattr(PersonDepthWorkerClient, "_source_worker_command", staticmethod(lambda root: None))
     script = tmp_path / "worker.py"
     script.write_text('''
-import json, pathlib, shutil, sys
+import json, pathlib, shutil, sys, time
 failed = False
 marker = pathlib.Path("first-load-failed")
 for line in sys.stdin:
@@ -503,6 +504,7 @@ for line in sys.stdin:
             marker.touch()
             failed = True
         if failed:
+            if sys.argv[1] == "timeout": time.sleep(10)
             response.update(ok=False, error="model initialization failed")
         else:
             shutil.copyfile(request["input"], request["output"])
@@ -512,12 +514,13 @@ for line in sys.stdin:
 
     class Manager:
         def installation_path(self): return tmp_path
-        def worker_command(self): return [sys.executable, str(script)]
+        def worker_command(self): return [sys.executable, str(script), failure]
 
-    client = PersonDepthWorkerClient(Manager(), timeout=3)
+    client = PersonDepthWorkerClient(Manager(), timeout=0.3)
     try:
-        with pytest.raises(PersonDepthWorkerError, match="initialization failed"):
+        with pytest.raises(PersonDepthWorkerError, match="initialization failed|响应超时"):
             client.estimate(b"image")
+        assert client._process is None
         assert client.estimate(b"image").content == b"image"
     finally:
         client.close()

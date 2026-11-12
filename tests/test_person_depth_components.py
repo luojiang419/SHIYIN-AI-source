@@ -526,6 +526,76 @@ for line in sys.stdin:
         client.close()
 
 
+def test_worker_client_prereads_weights_only_when_worker_must_load_models(tmp_path, monkeypatch):
+    from canvas_core import person_depth_client
+
+    monkeypatch.setattr(PersonDepthWorkerClient, "_source_worker_command", staticmethod(lambda root: None))
+    script = tmp_path / "worker.py"
+    script.write_text('''
+import json, shutil, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    if request["op"] == "shutdown": break
+    response = {"id": request["id"], "ok": True, "protocol_version": 1}
+    if request["op"] == "estimate":
+        shutil.copyfile(request["input"], request["output"])
+        response.update(width=2, height=3, bit_depth=8)
+    print(json.dumps(response), flush=True)
+''', encoding="utf-8")
+    weights = tmp_path / "models" / "depth" / "model.safetensors"
+    weights.parent.mkdir(parents=True)
+    weights.write_bytes(b"weights")
+    warmed = []
+    monkeypatch.setattr(PersonDepthWorkerClient, "_warm_files",
+                        staticmethod(lambda paths: warmed.append([path.name for path in paths])))
+
+    class Manager:
+        def installation_path(self): return tmp_path
+        def worker_command(self): return [sys.executable, str(script)]
+
+    client = PersonDepthWorkerClient(Manager(), timeout=5)
+    try:
+        assert client.estimate(b"first").content == b"first"
+        # 新进程首个请求必定加载权重；源码解释器不在组件内，不预读组件外文件。
+        assert warmed == [["model.safetensors"]]
+        assert client.estimate(b"resident").content == b"resident"
+        assert len(warmed) == 1
+        client._last_model_use -= person_depth_client.PERSON_DEPTH_MODEL_RELOAD_IDLE_SECONDS + 1
+        assert client.estimate(b"reload").content == b"reload"
+        assert warmed == [["model.safetensors"], ["model.safetensors"]]
+    finally:
+        client.close()
+
+
+def test_new_worker_preread_covers_launched_runtime_and_models_only(tmp_path, monkeypatch):
+    runtime = tmp_path / "runtime"
+    library = runtime / "_internal" / "torch" / "lib"
+    library.mkdir(parents=True)
+    launched = runtime / "person-depth-worker-512-vram.exe"
+    launched.write_bytes(b"launched")
+    (runtime / "person-depth-worker.exe").write_bytes(b"unused original")
+    (library / "torch_cuda.dll").write_bytes(b"dll")
+    (tmp_path / "models").mkdir()
+    (tmp_path / "models" / "model.safetensors").write_bytes(b"weights")
+    seen = []
+    monkeypatch.setattr(PersonDepthWorkerClient, "_warm_files", staticmethod(seen.extend))
+
+    PersonDepthWorkerClient(component_manager=None)._warm_for_new_process(tmp_path, [str(launched), "--stdio"])
+
+    root = tmp_path.resolve()
+    assert {path.resolve().relative_to(root).as_posix() for path in seen} == {
+        "runtime/person-depth-worker-512-vram.exe",
+        "runtime/_internal/torch/lib/torch_cuda.dll",
+        "models/model.safetensors",
+    }
+
+
+def test_preread_skips_unreadable_files_without_changing_worker_errors(tmp_path):
+    present = tmp_path / "weights.bin"
+    present.write_bytes(b"x" * 1024)
+    PersonDepthWorkerClient._warm_files([tmp_path / "missing.bin", present, tmp_path])
+
+
 def test_worker_exit_reports_failure_without_waiting_for_inference_timeout(tmp_path, monkeypatch):
     import time
 

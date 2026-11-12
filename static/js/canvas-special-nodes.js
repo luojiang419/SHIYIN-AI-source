@@ -444,8 +444,10 @@
         const inputName = manualInput?.name || node.depthMapInputName || '输入图片';
         const inputSource = manualInput ? '手动优先' : inputUrl ? '连线' : '';
         const status = node.depthMapStatus || (output?.url ? 'done' : 'idle');
+        // 高质量人物档首次或空闲卸载后需重新加载约 1.8GB 权重，组件在机械硬盘时明显较慢。
+        const loadingHint = modeLabel !== '专业模式' && depthStatus?.model_tier === 'quality' ? '首次或较久未用需先加载大模型，机械硬盘可能需要1～3分钟' : '';
         const statusText = status === 'running'
-            ? `正在生成${modeLabel === '专业模式' ? '完整画面' : '人物'}深度图…`
+            ? `正在生成${modeLabel === '专业模式' ? '完整画面' : '人物'}深度图…${loadingHint}`
             : status === 'failed'
                 ? (node.depthMapError || '深度图生成失败')
                 : output?.url

@@ -19,6 +19,9 @@ from .person_depth_components import PersonDepthComponentManager, PersonDepthCom
 
 PERSON_DEPTH_PROTOCOL_VERSION = 1
 PERSON_DEPTH_WORKER_512_SHA256 = "2b75ee4c77e759ca0dc3467fabcca81c66696d444d3cefb7e9ea5d67683e70da"
+# worker 每次推理后把模型留在内存，空闲 300 秒后卸载；提前一点按“需要重新加载”处理。
+PERSON_DEPTH_MODEL_RELOAD_IDLE_SECONDS = 240.0
+PERSON_DEPTH_WARM_CHUNK_BYTES = 16 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,50 @@ class PersonDepthWorkerClient:
         self._responses: queue.Queue[dict[str, object]] = queue.Queue()
         self._reader: Optional[threading.Thread] = None
         self._stderr_lines: queue.Queue[str] = queue.Queue(maxsize=100)
+        self._component_root: Optional[Path] = None
+        self._last_model_use = 0.0
+
+    @staticmethod
+    def _warm_files(paths: list[Path]) -> None:
+        """顺序读取组件文件进入系统文件缓存。
+
+        worker 通过 mmap 加载权重、通过映像映射加载 torch/CUDA DLL，冷缓存时按页随机读盘。
+        组件位于机械硬盘时，实测 1.8GB 权重冷加载首个请求约 232 秒；先顺序读取约 35 秒，
+        随后推理约 6 秒。文件已在缓存中时，读取只需数百毫秒到一两秒。
+        """
+        buffer = memoryview(bytearray(PERSON_DEPTH_WARM_CHUNK_BYTES))
+        for path in paths:
+            try:
+                with path.open("rb", buffering=0) as stream:
+                    while stream.readinto(buffer):
+                        pass
+            except OSError:
+                # 缺失或不可读文件交给 worker 报告准确错误，预读不能改变原有失败语义。
+                continue
+
+    @staticmethod
+    def _component_files(*directories: Path) -> list[Path]:
+        files: list[Path] = []
+        for directory in directories:
+            if directory.is_dir():
+                files.extend(sorted(path for path in directory.rglob("*") if path.is_file()))
+        return files
+
+    def _warm_for_new_process(self, root: Path, command: list[str]) -> None:
+        executable = Path(command[0]).resolve()
+        files: list[Path] = []
+        if executable.is_file() and executable.is_relative_to(root.resolve()):
+            # 只预读实际启动的组件 worker 及其 _internal 运行库，不读取未使用的旧 worker。
+            files = [executable, *self._component_files(executable.parent / "_internal")]
+        self._warm_files([*files, *self._component_files(root / "models")])
+
+    def _warm_models_before_reload(self) -> None:
+        root = self._component_root
+        if root is None or not self._last_model_use:
+            return
+        if time.monotonic() - self._last_model_use < PERSON_DEPTH_MODEL_RELOAD_IDLE_SECONDS:
+            return
+        self._warm_files(self._component_files(root / "models"))
 
     def close(self) -> None:
         with self._lock:
@@ -114,6 +161,10 @@ class PersonDepthWorkerClient:
         if command is None:
             original = self.component_manager.worker_command()
             command = [*self._worker_command_with_override(original, root), "--stdio"]
+        # 新进程首个推理会导入运行库并加载全部权重；先顺序预读，避免机械硬盘随机读长时间无响应。
+        self._warm_for_new_process(root, command)
+        self._component_root = root
+        self._last_model_use = 0.0
         self._responses = queue.Queue()
         self._stderr_lines = queue.Queue(maxsize=100)
         environment = os.environ.copy()
@@ -231,6 +282,9 @@ class PersonDepthWorkerClient:
             input_path = root / "input.png"
             output_path = root / "depth.png"
             input_path.write_bytes(content)
+            if self._process and self._process.poll() is None:
+                # 运行中的 worker 空闲卸载模型后会重新读取权重，同样先顺序预读。
+                self._warm_models_before_reload()
             response = self._request(
                 {
                     "op": "estimate",
@@ -239,6 +293,8 @@ class PersonDepthWorkerClient:
                     "bit_depth": bit_depth,
                 }
             )
+            # worker 在推理结束时重新计时空闲卸载，客户端按同一时刻判断下次是否需要预读。
+            self._last_model_use = time.monotonic()
             if not output_path.is_file():
                 raise PersonDepthWorkerError("高精度人物深度 worker 未生成输出文件")
             result = output_path.read_bytes()

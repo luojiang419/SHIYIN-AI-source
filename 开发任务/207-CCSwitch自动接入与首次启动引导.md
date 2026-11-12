@@ -2,16 +2,16 @@
 
 [CODEX_LONG_TASK_CONTINUE_V3]
 
-- 当前状态：原流程已发布；2026-10-20 已完成图片 Key 后续启动不重复提醒的源码修复与验证，未发布
-- 下一步：无
-- TODO：无
-- 最近验证：2026-09-22 专项测试 `69 passed`；三步引导完成深色桌面、浅色桌面和 `390x844` 窄屏截图检查；打包后端独立启动并通过 `/api/health`；完整热更新 `20260922101959` 已由分发中心标记为 `published`
-- branch/commit：本次修复 `fix/image-key-startup-reminder` / 本地提交见 Git；当日同步标记为 2026-10-20，不重复自动推送
-- 阻塞：无
+- 当前状态：2026-11-12 离线识别修复及本机安装同步完成；当前已运行进程保留，重启软件后加载修复
+- 下一步：用户正常退出并重新打开 SHIYIN AI，进入缺少助手配置的引导步骤测试；CC Switch 无需启动
+- TODO：无开发待办
+- 最近验证：2026-11-12 专项与 Responses 协议测试 `45 passed`；冻结候选独立启动健康检查、离线识别和导入、重复导入保护通过；安装文件摘要与真实配置读取通过，现有进程健康检查 HTTP 200
+- branch/commit：`fix/ccswitch-offline-detection` / 本地提交见 Git；当日同步标记为 2026-11-12，不重复自动推送
+- 阻塞：无功能阻塞；仓库布局检查存在两条与本次修改无关的既有文档失效链接，详见本次记录
 
 ## 目标
 
-首次进入软件时使用现有磨砂玻璃弹窗完成三步引导：先填写图片生成 API Key；AI助手为空时，再从本机 CC Switch 当前 Codex 配置读取时颖代理地址和 Key，向用户展示脱敏结果，确认后写入 AI助手配置；最后选择快捷保存或手动保存。用户已经手工配置 AI助手时不检测、不覆盖。
+首次进入软件时使用现有磨砂玻璃弹窗完成三步引导：先填写图片生成 API Key；AI助手为空时，从本机 CC Switch 保存的 Codex 配置查找时颖代理地址和同条配置的 Key，优先当前供应商，向用户展示脱敏结果，确认后写入 AI助手配置；最后选择快捷保存或手动保存。用户已经手工配置 AI助手时不检测、不覆盖。CC Switch 无需运行，目标配置无需处于选中状态。
 
 自动导入固定使用：
 
@@ -69,3 +69,15 @@
 - `node tests/support/startup_onboarding_ui_check.cjs` 通过：首次图片页和原保存流程、跳过后刷新及新窗口不重复、后续助手与保存可继续、旧用户不弹窗、不同账号互不影响、深浅主题与 390px 窄屏布局；跳过流程无平台 PUT、无页面异常。
 - `python -m pytest tests/test_ccswitch_onboarding.py -q`：9 passed。电商契约单项在 setUpClass 遇到仓库现有 `static/gpt-chat.html` 缺失，无法执行；未扩展修改无关模块。`git diff --check` 通过。
 - 未构建安装包、未发布热更新、未覆盖本地安装版。用户数据和其他任务的未提交文档保持原样。
+
+## 2026-11-12 CC Switch 离线配置识别
+
+- 旧读取器只查询 `is_current=1`，目标供应商保存在数据库但未被选中时会漏读；还会把外部 Codex 生效文件中的目标地址与当前数据库供应商的 Key 组合，存在配置错配。
+- 改为只读扫描 `%USERPROFILE%/.cc-switch/cc-switch.db` 中保存的 Codex 配置，优先当前项，再按排序与创建时间选择有效目标项。地址和 `OPENAI_API_KEY` 必须来自同一条供应商记录；没有配置地址时才读取该供应商的端点表。显式非目标地址不会被历史端点覆盖。
+- 不读取运行中 CC Switch 的服务、代理或 Codex 生效文件；保留原读取函数名和参数兼容调用。异常数据库、缺少端点表、坏记录及空 Key 均安全跳过，不阻塞引导。固定模型、Responses 协议、确认导入和已有助手配置保护保持原流程。
+- 修改文件：`canvas_core/ccswitch_import.py`、`tests/test_ccswitch_onboarding.py`。专项和协议测试共 `45 passed`，新增 10 项回归测试覆盖未选中、无当前项、代理生效文件、配置错配、损坏记录和只读数据库等情形。
+- 冻结后端仅替换 `canvas_core.ccswitch_import`，校验安装版模块与修改前源码一致，其他冻结模块和归档成员均保持原样，保留运行归档前缀。候选后端使用独立用户配置及数据目录，只有离线 CC Switch 数据库且目标项未选中；实际引导 GET、POST 导入、配置持久化、脱敏响应和重复导入保护均通过。未发起外部生成请求，也未关闭用户 CC Switch 或 SHIYIN AI。
+- 已同步 `D:/Program Files/SHIYIN AI/app/backend/canvas-backend/canvas-backend.exe`，SHA-256：`b663e70e359964f6a4fc8a3eecd0775b726aae4643796ba47a67dd57c147e9d7`。回退原件：`D:/Program Files/SHIYIN AI/data/hotfix-backups/20261112-090400-ccswitch-offline/canvas-backend.exe`。安装磁盘模块可读取本机真实目标配置，当前服务 `/api/health` 返回 200；运行中的进程须正常退出重开后使用新逻辑。
+- 未构建全量安装包、未向分发中心发布、未递增正式版本；仅本地提交，不自动重复推送。验证报告保存在忽略目录 `本地资料/测试记录/ccswitch-offline-20261112/`。
+- `python tools/verify-repository-layout.py` 已执行，失败于既有 `避坑指南/README.md` 的两条失效链接：`SAM可选视频元数据探测导致接口上传失败.md`、`Topaz新版默认QSV探测失败与离线缓存处理.md`；该索引在任务开始前已存在未提交改动，本次不修改。
+- 构建后缓存上限检查：`.build` 7.213 GiB、`.codex-tmp` 11.421 GiB，均低于 20 GiB；统计跳过重解析点。同步完成后回收本次冻结候选的临时 EXE，保留安装原件备份和验证报告。

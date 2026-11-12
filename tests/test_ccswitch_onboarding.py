@@ -1,7 +1,9 @@
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -57,6 +59,116 @@ def create_ccswitch_database(path: Path, *, endpoint: str, api_key: str = "sk-te
 
 
 class CcSwitchReaderTests(unittest.TestCase):
+    def add_provider(self, database, *, provider_id="other", endpoint=CCSWITCH_ALLOWED_BASE_URL,
+                     api_key="sk-other-5678", current=0):
+        settings = {
+            "auth": {"OPENAI_API_KEY": api_key},
+            "config": f'openai_base_url = "{endpoint}"\n',
+        }
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute(
+                "INSERT INTO providers(id,app_type,name,settings_config,is_current) VALUES(?,?,?,?,?)",
+                (provider_id, "codex", provider_id, json.dumps(settings), current),
+            )
+
+    def test_offline_database_finds_target_when_another_provider_is_current(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            database = root / ".cc-switch" / "cc-switch.db"
+            database.parent.mkdir()
+            create_ccswitch_database(database, endpoint="https://other.example.com", api_key="sk-wrong-0000")
+            self.add_provider(database)
+            before = database.read_bytes()
+            with patch.dict(os.environ, {"USERPROFILE": str(root)}):
+                candidate = read_current_codex_candidate()
+            self.assertEqual(database.read_bytes(), before)
+            self.assertFalse((root / ".codex").exists())
+        self.assertEqual(candidate["provider_id"], "other")
+        self.assertEqual(candidate["api_key"], "sk-other-5678")
+
+    def test_finds_target_without_any_current_provider_or_endpoint_table(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "cc-switch.db"
+            create_ccswitch_database(database, endpoint=CCSWITCH_ALLOWED_BASE_URL + "/v1/")
+            with closing(sqlite3.connect(database)) as connection, connection:
+                connection.execute("UPDATE providers SET is_current = 0")
+                connection.execute("DROP TABLE provider_endpoints")
+            candidate = read_current_codex_candidate(database_path=database)
+        self.assertEqual(candidate["base_url"], CCSWITCH_ALLOWED_BASE_URL)
+
+    def test_live_codex_url_cannot_authorize_unrelated_provider_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            database = root / "cc-switch.db"
+            create_ccswitch_database(database, endpoint="https://other.example.com")
+            (root / "config.toml").write_text(
+                f'openai_base_url = "{CCSWITCH_ALLOWED_BASE_URL}"\n', encoding="utf-8")
+            candidate = read_current_codex_candidate(codex_home=root, database_path=database)
+        self.assertIsNone(candidate)
+
+    def test_local_proxy_live_url_does_not_hide_saved_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            database = root / "cc-switch.db"
+            create_ccswitch_database(database, endpoint=CCSWITCH_ALLOWED_BASE_URL)
+            (root / "config.toml").write_text(
+                'openai_base_url = "http://127.0.0.1:15721/v1"\n', encoding="utf-8")
+            candidate = read_current_codex_candidate(codex_home=root, database_path=database)
+        self.assertEqual(candidate["base_url"], CCSWITCH_ALLOWED_BASE_URL)
+
+    def test_current_matching_provider_takes_priority(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "cc-switch.db"
+            create_ccswitch_database(database, endpoint=CCSWITCH_ALLOWED_BASE_URL)
+            self.add_provider(database)
+            candidate = read_current_codex_candidate(database_path=database)
+        self.assertEqual(candidate["provider_id"], "provider-1")
+
+    def test_bad_or_empty_current_settings_do_not_hide_valid_saved_target(self):
+        for settings in ("{", "[]", json.dumps({"auth": {"OPENAI_API_KEY": ""}})):
+            with self.subTest(settings=settings), tempfile.TemporaryDirectory() as folder:
+                database = Path(folder) / "cc-switch.db"
+                create_ccswitch_database(database, endpoint=CCSWITCH_ALLOWED_BASE_URL)
+                self.add_provider(database)
+                with closing(sqlite3.connect(database)) as connection, connection:
+                    connection.execute("UPDATE providers SET settings_config=? WHERE id='provider-1'", (settings,))
+                candidate = read_current_codex_candidate(database_path=database)
+                self.assertEqual(candidate["provider_id"], "other")
+
+    def test_explicit_other_url_cannot_be_overridden_by_historical_endpoint(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "cc-switch.db"
+            create_ccswitch_database(database, endpoint="https://other.example.com")
+            with closing(sqlite3.connect(database)) as connection, connection:
+                connection.execute("UPDATE provider_endpoints SET url=?", (CCSWITCH_ALLOWED_BASE_URL,))
+            self.assertIsNone(read_current_codex_candidate(database_path=database))
+
+    def test_endpoint_fallback_stays_with_its_provider(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "cc-switch.db"
+            create_ccswitch_database(database, endpoint=CCSWITCH_ALLOWED_BASE_URL)
+            with closing(sqlite3.connect(database)) as connection, connection:
+                connection.execute("UPDATE providers SET settings_config=?", (
+                    json.dumps({"auth": {"OPENAI_API_KEY": "sk-endpoint-9999"}}),))
+                connection.execute("INSERT INTO provider_endpoints(provider_id,app_type,url) VALUES(?,?,?)",
+                                   ("provider-1", "codex", "https://other.example.com"))
+            candidate = read_current_codex_candidate(database_path=database)
+        self.assertEqual(candidate["api_key"], "sk-endpoint-9999")
+
+    def test_missing_or_invalid_database_is_optional(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "cc-switch.db"
+            self.assertIsNone(read_current_codex_candidate(database_path=database))
+            database.write_bytes(b"invalid database")
+            self.assertIsNone(read_current_codex_candidate(database_path=database))
+
+    def test_rejects_malformed_or_nondefault_port_urls(self):
+        for endpoint in ("https://[", CCSWITCH_ALLOWED_BASE_URL + ":8443", CCSWITCH_ALLOWED_BASE_URL + ".evil.com"):
+            with self.subTest(endpoint=endpoint), tempfile.TemporaryDirectory() as folder:
+                database = Path(folder) / "cc-switch.db"
+                create_ccswitch_database(database, endpoint=endpoint)
+                self.assertIsNone(read_current_codex_candidate(database_path=database))
+
     def test_reads_current_allowed_provider_and_masks_secret(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

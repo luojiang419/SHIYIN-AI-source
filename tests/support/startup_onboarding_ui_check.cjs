@@ -45,6 +45,7 @@ const server = http.createServer((request, response) => {
   if (url.pathname === '/api/providers' && request.method === 'GET') return json(response, { providers });
   if (url.pathname === '/api/providers' && request.method === 'PUT') return json(response, { providers: providers.map(item => item.id === 'shiying' ? { ...item, has_key: true } : item) });
   if (url.pathname === '/api/onboarding/ai-assistant') return json(response, { status: 'detected', candidate });
+  if (url.pathname === '/api/onboarding/ai-assistant/validate-ccswitch') return json(response, { status: 'detected', candidate, validation: {ok:true, message:'最小请求验证通过。'} });
   if (url.pathname === '/api/onboarding/ai-assistant/import-ccswitch') return json(response, { status: 'imported', imported: true, candidate });
   if (url.pathname === '/api/onboarding/save-mode' && request.method === 'GET') return json(response, { status: 'pending', mode: 'manual', directory: '' });
   if (url.pathname === '/api/onboarding/save-mode' && request.method === 'POST') return json(response, { status: 'configured', mode: 'manual', directory: '' });
@@ -138,6 +139,50 @@ const server = http.createServer((request, response) => {
     await reopened.reload();
     await reopened.locator('#startupImagePage.active').waitFor({ state: 'visible' });
     assert.deepEqual(pageErrors, []);
+
+    // 检测结果不能直接当作可用；验证中、失败和重试均不得提前导入。
+    const validationPage = await browser.newPage({ viewport: {width:390, height:844} });
+    await validationPage.route('**/api/providers', route => route.fulfill({json:{providers:providers.map(p => ({...p, has_key:true}))}}));
+    let releaseValidation;
+    const validationGate = new Promise(resolve => { releaseValidation = resolve; });
+    let validationCalls = 0, imports = 0;
+    await validationPage.route('**/api/onboarding/ai-assistant/validate-ccswitch', async route => {
+      validationCalls++;
+      if(validationCalls === 1) await validationGate;
+      await route.fulfill({json:{status:'detected', candidate, validation: validationCalls === 1
+        ? {ok:false, message:'密钥无效，请重新配置。'} : {ok:true, message:'最小请求验证通过。'}}});
+    });
+    await validationPage.route('**/api/onboarding/ai-assistant/import-ccswitch', route => {
+      imports++;
+      return route.fulfill({json:{imported:true, candidate}});
+    });
+    await validationPage.goto(origin);
+    await validationPage.locator('#startupAssistantPage.active').waitFor({state:'visible'});
+    assert.match(await validationPage.locator('#startupAssistantStatus').innerText(), /正在验证/);
+    assert.equal(await validationPage.locator('#startupAssistantConfirmBtn').isVisible(), false);
+    releaseValidation();
+    await validationPage.locator('#startupAssistantRetryBtn').waitFor({state:'visible'});
+    assert.equal(imports, 0);
+    assert.match(await validationPage.locator('#startupAssistantCopy').innerText(), /密钥无效/);
+    await validationPage.locator('#studio-boot-screen').waitFor({state:'hidden'});
+    await validationPage.waitForTimeout(300);
+    const failedBox = await validationPage.locator('.startup-onboarding-panel').boundingBox();
+    assert.ok(failedBox && failedBox.x >= 0 && failedBox.y >= 0 && failedBox.x + failedBox.width <= 390 && failedBox.y + failedBox.height <= 844);
+    await validationPage.screenshot({path:path.join(outputDir,'mobile-assistant-validation-failed.png')});
+    await validationPage.locator('#startupAssistantRetryBtn').click();
+    await validationPage.locator('#startupAssistantConfirmBtn').waitFor({state:'visible'});
+    assert.match(await validationPage.locator('#startupAssistantStatus').innerText(), /验证通过/);
+    await validationPage.locator('#startupAssistantConfirmBtn').click();
+    await validationPage.locator('#startupSavePage.active').waitFor({state:'visible'});
+    assert.equal(imports, 1);
+    assert.equal(validationCalls, 2);
+    await validationPage.unroute('**/api/onboarding/ai-assistant/validate-ccswitch');
+    await validationPage.route('**/api/onboarding/ai-assistant/validate-ccswitch', route => route.fulfill({json:{status:'detected',candidate,validation:{ok:false,message:'服务暂不可用'}}}));
+    await validationPage.reload();
+    await validationPage.locator('#startupAssistantRetryBtn').waitFor({state:'visible'});
+    await validationPage.locator('#startupAssistantSkipBtn').click();
+    await validationPage.locator('#startupSavePage.active').waitFor({state:'visible'});
+    assert.equal(imports, 1);
 
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
     await mobile.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });

@@ -3,6 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
+    <meta name="shiyin-onboarding-revision" content="20261112-ccswitch-verify">
     <script src="/static/js/assistant-recovery.js?v=20261026.1"></script>
     <script src="/static/js/studio-page-state.js?v=2026.09.10.1&cold-dispatch=20260913.1&recovery-hotfix=20260913.1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -2694,6 +2695,8 @@
                     <p id="startupAssistantImportStatus" class="shiying-key-status" role="status"></p>
                     <div class="startup-onboarding-actions">
                         <button id="startupAssistantBackBtn" class="studio-modal-btn" type="button" onclick="goToStartupOnboardingStep('image')">←　返回</button>
+                        <button id="startupAssistantRetryBtn" class="studio-modal-btn" type="button" onclick="validateStartupAssistantConfig()" hidden>重新验证</button>
+                        <button id="startupAssistantSkipBtn" class="studio-modal-btn" type="button" onclick="skipStartupAssistantConfig()" hidden>稍后配置</button>
                         <button id="startupAssistantConfirmBtn" class="studio-modal-btn primary" type="button" onclick="confirmStartupAssistantConfig()">确认配置并进入软件　→</button>
                     </div>
                 </section>
@@ -2858,19 +2861,27 @@
             savePage.classList.toggle('active', state.step === 'save');
             const candidate = state.candidate;
             const detected = state.assistantStatus === 'detected' && candidate;
+            const verified = detected && state.validation?.ok === true;
+            const failed = detected && state.validation?.ok === false;
+            const check = assistantPage.querySelector('.startup-onboarding-check');
+            if(check) check.textContent = verified ? '✓' : failed ? '!' : '…';
             document.getElementById('startupAssistantProvider').textContent = detected ? candidate.provider_name : '未找到';
             document.getElementById('startupAssistantBaseUrl').textContent = detected ? candidate.base_url : '—';
             document.getElementById('startupAssistantKey').textContent = detected ? candidate.key_preview : '—';
             document.getElementById('startupAssistantModel').textContent = detected ? candidate.model : 'gpt-5.6-terra';
             document.getElementById('startupAssistantProtocol').textContent = detected ? candidate.protocol_label : 'Responses API';
             const status = document.getElementById('startupAssistantStatus');
-            status.innerHTML = `<span class="startup-onboarding-status-dot${detected ? '' : ' missing'}"></span>${detected ? '读取成功' : '未读取到可用配置'}`;
+            status.innerHTML = `<span class="startup-onboarding-status-dot${verified ? '' : ' missing'}"></span>${verified ? '最小请求验证通过' : failed ? '验证未通过' : detected ? '已识别，正在验证…' : '未读取到可用配置'}`;
             const title = document.getElementById('startup-assistant-title');
             const copy = document.getElementById('startupAssistantCopy');
             const confirm = document.getElementById('startupAssistantConfirmBtn');
             const back = document.getElementById('startupAssistantBackBtn');
-            title.textContent = detected ? '已找到可用的 AI助手配置' : '暂未找到 AI助手配置';
-            copy.textContent = detected ? '配置来自本机 CC Switch，请确认后进入软件。' : '没有发现当前可用的 CC Switch 时颖 Codex 配置，可以稍后在 API 设置中配置。';
+            title.textContent = verified ? '已验证 AI助手配置可用' : detected ? '已识别 AI助手配置' : '暂未找到 AI助手配置';
+            copy.textContent = verified ? '已通过一次极短模型请求验证，请确认配置。' : failed ? state.validation.message : detected ? '正在发送一次极短模型请求，验证地址、密钥和模型是否可用。' : '没有发现可用的 CC Switch 时颖 Codex 配置，可以稍后在 API 设置中配置。';
+            confirm.disabled = !!detected && !verified;
+            confirm.hidden = !!detected && !verified;
+            document.getElementById('startupAssistantRetryBtn').hidden = !failed;
+            document.getElementById('startupAssistantSkipBtn').hidden = !detected || verified;
             confirm.textContent = detected
                 ? (saveRequired ? '确认配置并继续　→' : '确认配置并进入软件　→')
                 : (saveRequired ? '暂不配置，继续　→' : '暂不配置，进入软件　→');
@@ -2929,6 +2940,7 @@
                 assistantStatus,
                 assistantCompleted:false,
                 candidate:assistantState?.candidate || null,
+                validation:null,
                 saveStatus,
                 saveChoice:'',
                 step:imageRequired ? 'image' : assistantStatus !== 'configured' ? 'assistant' : 'save',
@@ -2938,6 +2950,7 @@
             modal.classList.remove('is-closing');
             modal.hidden = false;
             renderStartupOnboarding();
+            if(assistantStatus === 'detected' && startupOnboardingState.candidate) validateStartupAssistantConfig();
             if(imageRequired) localStorage.setItem(startupImageKeyReminderStorageKey(), '1');
             if(startupOnboardingState.step === 'image') setTimeout(() => input.focus(), 80);
         }
@@ -3026,6 +3039,35 @@
             }
         }
 
+        function skipStartupAssistantConfig() {
+            startupOnboardingState.assistantCompleted = true;
+            if(startupOnboardingState.saveStatus !== 'configured') goToStartupOnboardingStep('save');
+            else dismissShiyingApiKeyModal();
+        }
+
+        async function validateStartupAssistantConfig() {
+            const state = startupOnboardingState;
+            if(state.validating) return;
+            state.validating = true;
+            state.validation = null;
+            setStartupAssistantImportStatus('');
+            renderStartupOnboarding();
+            try {
+                const response = await fetch('/api/onboarding/ai-assistant/validate-ccswitch', {method:'POST'});
+                const data = await response.json().catch(() => ({}));
+                if(!response.ok) throw new Error(data.detail || '验证失败，请稍后重试。');
+                if(state !== startupOnboardingState) return;
+                state.assistantStatus = data.status || 'not_found';
+                state.candidate = data.candidate || null;
+                state.validation = data.validation || {ok:false, message:'未取得验证结果，请重试。'};
+            } catch(error) {
+                if(state === startupOnboardingState) state.validation = {ok:false, message:error.message || '验证失败，请稍后重试。'};
+            } finally {
+                state.validating = false;
+                if(state === startupOnboardingState) renderStartupOnboarding();
+            }
+        }
+
         async function confirmStartupAssistantConfig() {
             if(startupOnboardingState.assistantStatus !== 'detected' || !startupOnboardingState.candidate) {
                 startupOnboardingState.assistantCompleted = true;
@@ -3033,12 +3075,17 @@
                 else dismissShiyingApiKeyModal();
                 return;
             }
+            if(startupOnboardingState.validation?.ok !== true) return;
             const confirm = document.getElementById('startupAssistantConfirmBtn');
             if(confirm) confirm.disabled = true;
-            setStartupAssistantImportStatus('正在保存到本机安全存储...');
+            setStartupAssistantImportStatus('正在确认验证结果并保存到本机安全存储...');
             try {
                 const response = await fetch('/api/onboarding/ai-assistant/import-ccswitch', {method:'POST'});
                 const data = await response.json().catch(() => ({}));
+                if(response.status === 422) {
+                    startupOnboardingState.validation = {ok:false, message:data.detail || '验证未通过，请重试。'};
+                    renderStartupOnboarding();
+                }
                 if(!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
                 setStartupAssistantImportStatus(data.imported ? 'AI助手配置已保存。' : '检测到已有 AI助手配置，已保留原配置。');
                 broadcastStudioApiChange({type:'providers-changed', updated_at:Date.now()});
@@ -3051,7 +3098,7 @@
             } catch(error) {
                 setStartupAssistantImportStatus(error.message || '自动配置失败，请稍后重试。', true);
             } finally {
-                if(confirm) confirm.disabled = false;
+                if(confirm) confirm.disabled = startupOnboardingState.assistantStatus === 'detected' && startupOnboardingState.validation?.ok !== true;
             }
         }
 

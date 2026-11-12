@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import asyncio
+import hashlib
 import os
 import sqlite3
 import urllib.parse
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -18,6 +21,60 @@ CCSWITCH_ALLOWED_HOST = "xsy-proxy.shiyingai.com"
 CCSWITCH_ASSISTANT_MODEL = "gpt-5.6-terra"
 CCSWITCH_ASSISTANT_PROTOCOL = "responses"
 CCSWITCH_RESPONSES_ENDPOINT = "/v1/responses"
+_verified_candidate: tuple[str, float] = ("", 0.0)
+
+
+async def validate_codex_candidate(candidate: dict[str, str]) -> dict[str, Any]:
+    """用目标模型的一次极短 Responses 请求验证，成功短暂复用，避免确认时重复计费。"""
+    from . import api_network as httpx
+
+    global _verified_candidate
+    if (candidate.get("base_url") != CCSWITCH_ALLOWED_BASE_URL
+            or not candidate.get("api_key")):
+        return {"ok": False, "message": "配置无效，请重新识别。"}
+    fingerprint = hashlib.sha256(
+        f"{CCSWITCH_ALLOWED_BASE_URL}\0{CCSWITCH_ASSISTANT_MODEL}\0{candidate['api_key']}".encode()
+    ).hexdigest()
+    if _verified_candidate[0] == fingerprint and _verified_candidate[1] > time.monotonic():
+        return {"ok": True, "message": "最小请求验证通过。"}
+    try:
+        async with asyncio.timeout(15):
+            async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
+                response = await client.post(
+                    CCSWITCH_ALLOWED_BASE_URL + CCSWITCH_RESPONSES_ENDPOINT,
+                    headers={"Authorization": f"Bearer {candidate['api_key']}"},
+                    json={"model": CCSWITCH_ASSISTANT_MODEL, "input": "Reply OK.",
+                          "max_output_tokens": 16, "store": False, "stream": False},
+                )
+        status = response.status_code
+        if status != 200:
+            message = {
+                401: "密钥无效或已过期，请在 CC Switch 中更新。",
+                403: "密钥没有访问该模型的权限。",
+                402: "账户余额不足，请检查服务账户。",
+                404: "测试模型或 Responses 接口不可用。",
+                429: "服务限流或额度不足，请稍后重试。",
+            }.get(status, f"服务验证失败（HTTP {status}），请稍后重试。")
+            return {"ok": False, "message": message}
+        payload = response.json()
+        output = payload.get("output") if isinstance(payload, dict) else None
+        has_text = isinstance(output, list) and any(
+            isinstance(item, dict) and item.get("type") == "message"
+            and isinstance(item.get("content"), list)
+            and any(isinstance(part, dict) and part.get("type") == "output_text"
+                    and isinstance(part.get("text"), str) and part["text"].strip()
+                    for part in item["content"])
+            for item in output
+        )
+        if not has_text or payload.get("status") not in ("completed", "incomplete") or payload.get("error"):
+            return {"ok": False, "message": "服务未返回有效模型回复，请稍后重试或检查模型权限。"}
+    except (httpx.TimeoutException, TimeoutError):
+        return {"ok": False, "message": "最小请求验证超时，请检查网络后重试。"}
+    except (httpx.HTTPError, ValueError, TypeError):
+        # 不回传上游错误正文或异常内容，避免泄露密钥和代理信息。
+        return {"ok": False, "message": "无法完成最小请求验证，请检查网络和服务配置。"}
+    _verified_candidate = (fingerprint, time.monotonic() + 300)
+    return {"ok": True, "message": "最小请求验证通过。"}
 
 
 def _user_home(home: Optional[Path] = None) -> Path:

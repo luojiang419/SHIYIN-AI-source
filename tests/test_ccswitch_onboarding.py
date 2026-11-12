@@ -1,13 +1,17 @@
 import json
 import os
+import asyncio
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
+
+import httpx
 
 import main
+from canvas_core import ccswitch_import
 from canvas_core.ccswitch_import import (
     CCSWITCH_ALLOWED_BASE_URL,
     CCSWITCH_ASSISTANT_MODEL,
@@ -243,6 +247,99 @@ class AssistantImportTests(unittest.TestCase):
         self.assertEqual(imported["chat_models"], ["gpt-5.6-terra"])
         self.assertEqual(imported["model_protocols"], {"gpt-5.6-terra": "responses"})
         self.assertEqual(secret_updates, [{"API_PROVIDER_ECOMMERCE_VISION_KEY": "sk-test-secret-1234"}])
+
+
+class CandidateValidationTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        ccswitch_import._verified_candidate = ("", 0)
+        self.candidate = {"base_url": CCSWITCH_ALLOWED_BASE_URL, "api_key": "sk-local-fixture-1234"}
+        self.client = AsyncMock()
+        self.client.__aenter__.return_value = self.client
+        self.patcher = patch("canvas_core.api_network.AsyncClient", return_value=self.client)
+        self.patcher.start()
+        self.addCleanup(self.patcher.stop)
+        self.addCleanup(setattr, ccswitch_import, "_verified_candidate", ("", 0))
+
+    def response(self, status=200, payload=None):
+        if payload is None:
+            payload = {"status": "completed", "output": [{"type": "message", "content": [
+                {"type": "output_text", "text": "OK"}]}]}
+        self.client.post.return_value = httpx.Response(status, json=payload)
+
+    async def test_minimal_model_request_and_success_reused_on_confirm(self):
+        self.response()
+        first = await ccswitch_import.validate_codex_candidate(self.candidate)
+        second = await ccswitch_import.validate_codex_candidate(self.candidate)
+        self.assertTrue(first["ok"] and second["ok"])
+        self.client.post.assert_awaited_once()
+        args, kwargs = self.client.post.call_args
+        self.assertEqual(args[0], CCSWITCH_ALLOWED_BASE_URL + "/v1/responses")
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer " + self.candidate["api_key"])
+        self.assertEqual(kwargs["json"]["model"], CCSWITCH_ASSISTANT_MODEL)
+        self.assertLessEqual(kwargs["json"]["max_output_tokens"], 16)
+        self.assertFalse(kwargs["json"]["stream"])
+
+    async def test_changed_key_and_expired_success_require_new_request(self):
+        self.response()
+        await ccswitch_import.validate_codex_candidate(self.candidate)
+        await ccswitch_import.validate_codex_candidate({**self.candidate, "api_key": "sk-changed"})
+        fingerprint, _ = ccswitch_import._verified_candidate
+        ccswitch_import._verified_candidate = (fingerprint, 0)
+        await ccswitch_import.validate_codex_candidate({**self.candidate, "api_key": "sk-changed"})
+        self.assertEqual(self.client.post.await_count, 3)
+
+    async def test_auth_quota_redirect_and_server_failures_are_not_cached_or_exposed(self):
+        for status in (401, 402, 403, 404, 429, 302, 500):
+            with self.subTest(status=status):
+                self.response(status, {"error": self.candidate["api_key"]})
+                result = await ccswitch_import.validate_codex_candidate(self.candidate)
+                self.assertFalse(result["ok"])
+                self.assertNotIn(self.candidate["api_key"], json.dumps(result))
+                self.assertEqual(ccswitch_import._verified_candidate, ("", 0))
+        self.response()
+        self.assertTrue((await ccswitch_import.validate_codex_candidate(self.candidate))["ok"])
+
+    async def test_http_200_requires_real_model_output(self):
+        for payload in ({}, [], {"status": "failed", "error": {"message": "secret"}},
+                        {"status": "incomplete", "output": []},
+                        {"status": "completed", "output": [{"type": "message", "content": None}]}):
+            with self.subTest(payload=payload):
+                self.response(payload=payload)
+                self.assertFalse((await ccswitch_import.validate_codex_candidate(self.candidate))["ok"])
+
+    async def test_timeout_network_and_html_fail_safely(self):
+        for error in (httpx.ReadTimeout("secret"), httpx.ConnectError("secret"), TimeoutError("secret")):
+            self.client.post.side_effect = error
+            result = await ccswitch_import.validate_codex_candidate(self.candidate)
+            self.assertFalse(result["ok"])
+            self.assertNotIn("secret", result["message"])
+        self.client.post.side_effect = None
+        self.client.post.return_value = httpx.Response(200, text="<html>login</html>")
+        self.assertFalse((await ccswitch_import.validate_codex_candidate(self.candidate))["ok"])
+
+    async def test_invalid_target_never_sends_secret(self):
+        result = await ccswitch_import.validate_codex_candidate({**self.candidate, "base_url": "https://other.example.com"})
+        self.assertFalse(result["ok"])
+        self.client.post.assert_not_called()
+
+    async def test_failed_validation_blocks_import_without_saving(self):
+        with patch.object(main, "require_local_admin"), patch.object(main, "ecommerce_assistant_config_is_empty", return_value=True), patch.object(
+            main, "read_current_codex_candidate", return_value=self.candidate
+        ), patch.object(ccswitch_import, "validate_codex_candidate", new=AsyncMock(return_value={"ok":False,"message":"密钥无效"})), patch.object(
+            main, "import_ccswitch_assistant_candidate"
+        ) as save:
+            with self.assertRaises(main.HTTPException) as caught:
+                await main.import_onboarding_ai_assistant(object())
+            self.assertEqual(caught.exception.status_code, 422)
+            save.assert_not_called()
+
+    async def test_existing_manual_config_skips_probe_and_import(self):
+        with patch.object(main, "require_local_admin"), patch.object(main, "ecommerce_assistant_config_is_empty", return_value=False), patch.object(
+            ccswitch_import, "validate_codex_candidate", new=AsyncMock()
+        ) as probe:
+            self.assertEqual((await main.validate_onboarding_ai_assistant(object()))["status"], "configured")
+            self.assertFalse((await main.import_onboarding_ai_assistant(object()))["imported"])
+            probe.assert_not_called()
 
 
 class QuickSaveOnboardingTests(unittest.TestCase):

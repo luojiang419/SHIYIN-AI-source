@@ -17247,14 +17247,33 @@ async def onboarding_ai_assistant(request: Request):
     return {"status": "detected", "candidate": public_ccswitch_candidate(candidate)}
 
 
+@app.post("/api/onboarding/ai-assistant/validate-ccswitch")
+async def validate_onboarding_ai_assistant(request: Request):
+    from canvas_core.ccswitch_import import validate_codex_candidate
+
+    require_local_admin(request)
+    if not ecommerce_assistant_config_is_empty():
+        return {"status": "configured", "candidate": None}
+    candidate = await asyncio.to_thread(read_current_codex_candidate)
+    if not candidate:
+        return {"status": "not_found", "candidate": None}
+    validation = await validate_codex_candidate(candidate)
+    return {"status": "detected", "candidate": public_ccswitch_candidate(candidate), "validation": validation}
+
+
 @app.post("/api/onboarding/ai-assistant/import-ccswitch")
 async def import_onboarding_ai_assistant(request: Request):
+    from canvas_core.ccswitch_import import validate_codex_candidate
+
     require_local_admin(request)
     if not ecommerce_assistant_config_is_empty():
         return {"status": "configured", "imported": False, "candidate": None}
     candidate = await asyncio.to_thread(read_current_codex_candidate)
     if not candidate:
         raise HTTPException(status_code=404, detail="没有读取到可用的 CC Switch 时颖 Codex 配置")
+    validation = await validate_codex_candidate(candidate)
+    if not validation["ok"]:
+        raise HTTPException(status_code=422, detail=validation["message"])
     result = import_ccswitch_assistant_candidate(candidate)
     return {**result, "candidate": public_ccswitch_candidate(candidate)}
 

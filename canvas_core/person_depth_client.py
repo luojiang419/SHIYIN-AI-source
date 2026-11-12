@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,6 +57,7 @@ class PersonDepthWorkerClient:
                     process.wait(timeout=3)
                 except Exception:  # noqa: BLE001
                     process.kill()
+                    process.wait(timeout=3)
 
     @staticmethod
     def _worker_override_source() -> Optional[Path]:
@@ -130,40 +132,42 @@ class PersonDepthWorkerClient:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             env=environment,
         )
-        self._reader = threading.Thread(target=self._read_stdout, name="person-depth-worker-reader", daemon=True)
+        self._reader = threading.Thread(target=self._read_stdout, args=(self._process, self._responses), name="person-depth-worker-reader", daemon=True)
         self._reader.start()
-        threading.Thread(target=self._read_stderr, name="person-depth-worker-stderr", daemon=True).start()
+        threading.Thread(target=self._read_stderr, args=(self._process, self._stderr_lines), name="person-depth-worker-stderr", daemon=True).start()
         hello = self._request({"op": "hello"}, start=False, timeout=60.0)
         if int(hello.get("protocol_version") or 0) != PERSON_DEPTH_PROTOCOL_VERSION:
             self.close()
             raise PersonDepthWorkerError("高精度人物深度 worker 协议版本不匹配")
 
-    def _read_stdout(self) -> None:
-        process = self._process
+    def _read_stdout(self, process, responses) -> None:
         if not process or not process.stdout:
             return
-        for line in process.stdout:
-            try:
-                payload = json.loads(line)
-                if isinstance(payload, dict):
-                    self._responses.put(payload)
-            except ValueError:
-                continue
+        try:
+            for line in process.stdout:
+                try:
+                    payload = json.loads(line)
+                    if isinstance(payload, dict):
+                        responses.put(payload)
+                except ValueError:
+                    continue
+        finally:
+            # 进程退出立即唤醒等待者；旧进程只能写入自己的响应队列。
+            responses.put({"_worker_exited": True})
 
-    def _read_stderr(self) -> None:
-        process = self._process
+    def _read_stderr(self, process, stderr_lines) -> None:
         if not process or not process.stderr:
             return
         for line in process.stderr:
             clean = line.strip()
             if not clean:
                 continue
-            if self._stderr_lines.full():
+            if stderr_lines.full():
                 try:
-                    self._stderr_lines.get_nowait()
+                    stderr_lines.get_nowait()
                 except queue.Empty:
                     pass
-            self._stderr_lines.put_nowait(clean)
+            stderr_lines.put_nowait(clean)
 
     def _stderr_detail(self) -> str:
         lines: list[str] = []
@@ -188,17 +192,29 @@ class PersonDepthWorkerClient:
             raise PersonDepthWorkerError("高精度人物深度 worker 未运行")
         request_id = str(payload.get("id") or uuid.uuid4().hex)
         payload["id"] = request_id
-        process.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
-        process.stdin.flush()
+        try:
+            process.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            process.stdin.flush()
+        except OSError as exc:
+            self.close()
+            raise PersonDepthWorkerError("高精度人物深度 worker 连接中断，请重新生成") from exc
         wait_seconds = float(timeout if timeout is not None else self.timeout)
+        deadline = time.monotonic() + wait_seconds
         try:
             while True:
-                response = self._responses.get(timeout=wait_seconds)
+                response = self._responses.get(timeout=max(0.0, deadline - time.monotonic()))
+                if response.get("_worker_exited"):
+                    detail = self._stderr_detail()
+                    raise PersonDepthWorkerError("高精度人物深度 worker 已退出，请重新生成" + (f"：{detail}" if detail else ""))
                 if str(response.get("id") or "") != request_id:
                     continue
                 if not response.get("ok"):
                     raise PersonDepthWorkerError(str(response.get("error") or "高精度人物深度推理失败"))
                 return response
+        except PersonDepthWorkerError:
+            # 加载异常可能留下半初始化模型，不能继续复用故障进程。
+            self.close()
+            raise
         except queue.Empty as exc:
             detail = self._stderr_detail()
             self.close()

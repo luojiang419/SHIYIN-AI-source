@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 import requests
 
-from canvas_core.person_depth_client import PersonDepthWorkerClient
+from canvas_core.person_depth_client import PersonDepthWorkerClient, PersonDepthWorkerError
 from canvas_core.person_depth_components import (
     PersonDepthComponentManager,
     PersonDepthComponentUnavailable,
@@ -485,6 +485,70 @@ for line in sys.stdin:
             client.close()
         assert result.content == b"fake-png"
         assert (result.width, result.height, result.bit_depth) == (2, 3, 16)
+
+
+def test_worker_failure_does_not_poison_later_portrait_requests(tmp_path, monkeypatch):
+    monkeypatch.setattr(PersonDepthWorkerClient, "_source_worker_command", staticmethod(lambda root: None))
+    script = tmp_path / "worker.py"
+    script.write_text('''
+import json, pathlib, shutil, sys
+failed = False
+marker = pathlib.Path("first-load-failed")
+for line in sys.stdin:
+    request = json.loads(line)
+    if request["op"] == "shutdown": break
+    response = {"id": request["id"], "ok": True, "protocol_version": 1}
+    if request["op"] == "estimate":
+        if not marker.exists():
+            marker.touch()
+            failed = True
+        if failed:
+            response.update(ok=False, error="model initialization failed")
+        else:
+            shutil.copyfile(request["input"], request["output"])
+            response.update(width=2, height=3, bit_depth=8)
+    print(json.dumps(response), flush=True)
+''', encoding="utf-8")
+
+    class Manager:
+        def installation_path(self): return tmp_path
+        def worker_command(self): return [sys.executable, str(script)]
+
+    client = PersonDepthWorkerClient(Manager(), timeout=3)
+    try:
+        with pytest.raises(PersonDepthWorkerError, match="initialization failed"):
+            client.estimate(b"image")
+        assert client.estimate(b"image").content == b"image"
+    finally:
+        client.close()
+
+
+def test_worker_exit_reports_failure_without_waiting_for_inference_timeout(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(PersonDepthWorkerClient, "_source_worker_command", staticmethod(lambda root: None))
+    script = tmp_path / "worker.py"
+    script.write_text('''
+import json, sys
+request = json.loads(sys.stdin.readline())
+print(json.dumps({"id": request["id"], "ok": True, "protocol_version": 1}), flush=True)
+sys.stdin.readline()
+print("worker initialization crashed", file=sys.stderr, flush=True)
+sys.exit(1)
+''', encoding="utf-8")
+
+    class Manager:
+        def installation_path(self): return tmp_path
+        def worker_command(self): return [sys.executable, str(script)]
+
+    client = PersonDepthWorkerClient(Manager(), timeout=4)
+    started = time.monotonic()
+    try:
+        with pytest.raises(PersonDepthWorkerError, match="退出|crashed"):
+            client.estimate(b"image")
+        assert time.monotonic() - started < 3
+    finally:
+        client.close()
 
 
 def test_backend_exposes_person_depth_contract_without_replacing_fast_depth():

@@ -8,6 +8,32 @@ function extract(name) {
     const end = source.indexOf('\n    ', source.indexOf('\n    }', start) + 6);
     return source.slice(start, end < 0 ? undefined : end);
 }
+{
+    const switching = vm.createContext({assert});
+    vm.runInContext(`
+        let depthMapSettings = {mode:'person', modelPreference:'lite', controls:{}};
+        let depthMapSettingsLoaded = true;
+        const depth = {type:'depthMap', depthMapGeneratedSignature:'old-lite', depthMapFailedSignature:'failed-lite'};
+        const pose = {poseReplicateMode:'depth', poseDepthSourceSignature:'old-lite', poseDepthFailedSignature:'failed-lite'};
+        const personDepthBindings = new Map([['depth',{node:depth,options:{}}],['pose',{node:pose,options:{}}]]);
+        const normalizeDepthMapControls = x => x;
+        const depthMapControlSignature = () => 'controls';
+        const notify = () => {};
+        const applyDepthMapControls = () => Promise.resolve();
+        const applyPoseDepthGlobalControls = () => Promise.resolve();
+        const depthMapBaseOutput = () => null;
+        const refreshPersonDepthStatus = () => Promise.resolve();
+        const refreshProfessionalDepthStatus = () => Promise.resolve();
+        ${['activeDepthMapMode','isDepthMapNode','depthMapSettingsSignature','notifyDepthMapBindings','applyDepthMapSettingsMessage'].map(extract).join('\n')}
+        ${source.includes('function depthMapInferenceSignature(') ? extract('depthMapInferenceSignature') : ''}
+        applyDepthMapSettingsMessage({mode:'person',modelPreference:'quality',controls:{}});
+        assert.equal(depth.depthMapGeneratedSignature, undefined, '切换模型必须重新提取深度');
+        assert.equal(pose.poseDepthSourceSignature, undefined, '一键复刻必须使用新模型');
+        assert.equal(depth.depthMapFailedSignature, undefined, '切换模型后允许重新尝试');
+        assert.equal(pose.poseDepthFailedSignature, undefined);
+    `, switching);
+    console.log('PASS: person model switching invalidates cached output and failure');
+}
 const context = vm.createContext({assert, TypeError, Date, fetch: null});
 vm.runInContext(`
 let personDepthStatus = {state:'downloading', progress:0.38, downloaded_bytes:38, total_bytes:100, install_available:true};

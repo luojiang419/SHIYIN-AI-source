@@ -1528,19 +1528,26 @@
     function activeDepthMapStatus(){ return activeDepthMapMode() === 'professional' ? professionalDepthStatus : personDepthStatus; }
     function activeDepthMapModeLabel(){ return activeDepthMapMode() === 'professional' ? '专业模式' : '人物模式'; }
     function isDepthMapNode(node){ return node?.type === 'depthMap' || node?.specialType === 'depth-map'; }
-    function depthMapSettingsSignature(){ return `${activeDepthMapMode()}|${depthMapSettings.modelPreference || 'auto'}|${depthMapControlSignature(depthMapSettings.controls)}`; }
+    function depthMapInferenceSignature(){ return `${activeDepthMapMode()}|${depthMapSettings.modelPreference || 'auto'}`; }
+    function depthMapSettingsSignature(){ return `${depthMapInferenceSignature()}|${depthMapControlSignature(depthMapSettings.controls)}`; }
     function notifyDepthMapBindings(options={}){
         personDepthBindings.forEach(binding => {
             const node = binding.node;
             if(isDepthMapNode(node)){
                 node.depthMapControls = normalizeDepthMapControls(depthMapSettings.controls);
                 node.depthMapSharedConfigSignature = depthMapSettingsSignature();
-                if(options.modeChanged) delete node.depthMapGeneratedSignature;
+                if(options.modeChanged){
+                    delete node.depthMapGeneratedSignature;
+                    delete node.depthMapFailedSignature;
+                }
                 else if(depthMapBaseOutput(node)?.url) applyDepthMapControls(node, binding.options).catch(error => binding.options.toast?.(error.message || '共享深度参数应用失败'));
             }
             if(node?.poseReplicateMode === 'depth'){
                 node.poseDepthSharedConfigSignature = depthMapSettingsSignature();
-                if(options.modeChanged) delete node.poseDepthSourceSignature;
+                if(options.modeChanged){
+                    delete node.poseDepthSourceSignature;
+                    delete node.poseDepthFailedSignature;
+                }
                 else applyPoseDepthGlobalControls(node, binding.options).catch(error => binding.options.toast?.(error.message || '一键复刻深度参数应用失败'));
             }
             try { notify(binding.options, node, true); } catch(_) {}
@@ -1577,14 +1584,14 @@
             .then(async response => {
                 if(!response.ok) throw new Error(await responseError(response, '深度图设置读取失败'));
                 const data = await response.json();
-                const previousMode = activeDepthMapMode();
+                const previousInference = depthMapInferenceSignature();
                 depthMapSettings = {
                     mode:data.depth_map_mode === 'person' ? 'person' : 'professional',
                     modelPreference:['quality','lite'].includes(data.depth_model_preference) ? data.depth_model_preference : 'auto',
                     controls:normalizeDepthMapControls(data.depth_map_controls || DEFAULT_DEPTH_MAP_CONTROLS)
                 };
                 depthMapSettingsLoaded = true;
-                notifyDepthMapBindings({modeChanged:previousMode !== activeDepthMapMode()});
+                notifyDepthMapBindings({modeChanged:previousInference !== depthMapInferenceSignature()});
                 if(activeDepthMapMode() === 'professional') refreshProfessionalDepthStatus(true).catch(() => {});
                 else refreshPersonDepthStatus(true).catch(() => {});
                 return depthMapSettings;
@@ -1594,14 +1601,14 @@
         return depthMapSettingsPromise;
     }
     function applyDepthMapSettingsMessage(data){
-        const previousMode = activeDepthMapMode();
+        const previousInference = depthMapInferenceSignature();
         depthMapSettings = {
             mode:data?.mode === 'person' ? 'person' : 'professional',
             modelPreference:['quality','lite'].includes(data?.modelPreference) ? data.modelPreference : 'auto',
             controls:normalizeDepthMapControls(data?.controls || DEFAULT_DEPTH_MAP_CONTROLS)
         };
         depthMapSettingsLoaded = true;
-        notifyDepthMapBindings({modeChanged:previousMode !== activeDepthMapMode()});
+        notifyDepthMapBindings({modeChanged:previousInference !== depthMapInferenceSignature()});
         if(activeDepthMapMode() === 'professional') refreshProfessionalDepthStatus(true).catch(() => {});
         else refreshPersonDepthStatus(true).catch(() => {});
     }
@@ -2428,25 +2435,27 @@
     }
     async function runPersonDepth(node, options, force=false){
         const source = poseReplicateInput(node, options, 'pose-reference');
-        const signature = `depth|${activeDepthMapMode()}|${sourceSignature(source)}`;
+        const signature = `depth|${depthMapInferenceSignature()}|${sourceSignature(source)}`;
         if(!source?.url) return;
         if(!activeDepthMapStatus()?.ready){
             registerPersonDepthBinding(node, options);
             return;
         }
         if(!force && node.poseDepthSourceSignature === signature && node.poseDepthUrl) return poseReplicateControlItem(node);
-        const taskKey = `${options.canvasKey || 'canvas'}:${node.id}:person-depth`;
+        const taskKey = `${options.canvasKey || 'canvas'}:${node.id}:person-depth:${signature}`;
         if(poseTasks.has(taskKey)) return poseTasks.get(taskKey);
         const task = (async () => {
             node.poseDepthStatus = 'running'; node.poseDepthError = ''; notify(options, node, true);
             try {
                 const baseFile = await estimateConfiguredDepthFile(source, options, `${activeDepthMapMode()}-depth-base-${Date.now()}.png`);
+                if(`depth|${depthMapInferenceSignature()}|${sourceSignature(poseReplicateInput(node, options, 'pose-reference'))}` !== signature) return null;
                 node.poseDepthBaseUrl = baseFile.url || '';
                 node.poseDepthBaseName = baseFile.name || 'depth-base.png';
                 node.poseDepthBaseWidth = baseFile.natural_w || baseFile.width || 0;
                 node.poseDepthBaseHeight = baseFile.natural_h || baseFile.height || 0;
                 const controls = poseDepthControls(node);
                 const file = await adjustDepthFile(baseFile, controls, options, `pose-depth-adjusted-${Date.now()}.png`);
+                if(`depth|${depthMapInferenceSignature()}|${sourceSignature(poseReplicateInput(node, options, 'pose-reference'))}` !== signature) return null;
                 node.poseDepthUrl = file.url || '';
                 node.poseDepthName = file.name || 'person-depth.png';
                 node.poseDepthWidth = file.natural_w || file.width || source.natural_w || 0;
@@ -2458,6 +2467,7 @@
                 notify(options, node, true);
                 return poseReplicateControlItem(node);
             } catch(error){
+                if(`depth|${depthMapInferenceSignature()}|${sourceSignature(poseReplicateInput(node, options, 'pose-reference'))}` !== signature) return null;
                 node.poseDepthStatus = 'failed'; node.poseDepthFailedSignature = signature;
                 node.poseDepthError = error.message || '高精度人物深度图生成失败';
                 notify(options, node, true); throw error;
@@ -2469,7 +2479,7 @@
 
     async function runDepthMap(node, options, force=false){
         const source = depthMapInput(node, options);
-        const signature = `${activeDepthMapMode()}|${sourceSignature(source)}`;
+        const signature = `${depthMapInferenceSignature()}|${sourceSignature(source)}`;
         if(!source?.url) return null;
         if(!activeDepthMapStatus()?.ready){
             registerPersonDepthBinding(node, options);
@@ -2485,7 +2495,7 @@
             notify(options, node, true);
             try {
                 const file = await estimateConfiguredDepthFile(source, options, `depth-map-${activeDepthMapMode()}-${Date.now()}.png`);
-                if(`${activeDepthMapMode()}|${sourceSignature(depthMapInput(node, options))}` !== signature) return null;
+                if(`${depthMapInferenceSignature()}|${sourceSignature(depthMapInput(node, options))}` !== signature) return null;
                 node.depthMapGeneratedSignature = signature;
                 delete node.depthMapFailedSignature;
                 node.depthMapStatus = 'done';
@@ -2498,7 +2508,7 @@
                 options.toast?.('深度图已生成，可继续连接下游节点');
                 return outputItem(node) || file;
             } catch(error){
-                if(`${activeDepthMapMode()}|${sourceSignature(depthMapInput(node, options))}` === signature){
+                if(`${depthMapInferenceSignature()}|${sourceSignature(depthMapInput(node, options))}` === signature){
                     node.depthMapStatus = 'failed';
                     node.depthMapFailedSignature = signature;
                     node.depthMapError = error.message || '深度图生成失败';
@@ -2594,7 +2604,7 @@
         root.querySelector('[data-special-action="retry-person-depth"]')?.addEventListener('click', event => {
             event.preventDefault(); event.stopPropagation(); openPersonDepthDialog(options, true);
         });
-        const signature = `${activeDepthMapMode()}|${sourceSignature(source)}`;
+        const signature = `${depthMapInferenceSignature()}|${sourceSignature(source)}`;
         if(source?.url && activeDepthMapStatus()?.ready && (node.depthMapStatus !== 'failed' || node.depthMapFailedSignature !== signature)){
             runDepthMap(node, options, false).catch(() => {});
         }
@@ -2837,7 +2847,7 @@
         if(action?.url){
             if(options.previewOnly) return;
             if(node.poseReplicateMode === 'depth'){
-                const depthSignature = `depth|${activeDepthMapMode()}|${sourceSignature(action)}`;
+                const depthSignature = `depth|${depthMapInferenceSignature()}|${sourceSignature(action)}`;
                 if(activeDepthMapStatus()?.ready && (node.poseDepthStatus !== 'failed' || node.poseDepthFailedSignature !== depthSignature)) runPersonDepth(node, options, false).catch(() => {});
             } else {
                 const poseOptions = poseReplicatePoseOptions(options);

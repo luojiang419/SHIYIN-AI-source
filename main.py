@@ -2879,15 +2879,22 @@ app.mount("/static", VersionedStaticFiles(directory=STATIC_DIR), name="static")
 # --- Pydantic 模型 ---
 
 def current_app_version():
+    embedded_version = str(globals().get("APP_VERSION") or "").strip()
     version_file = str(APP_PATHS.version_file)
     try:
         if os.path.exists(version_file):
             with open(version_file, "r", encoding="utf-8") as f:
                 version = (f.read().strip().splitlines() or [""])[0].strip()
                 if version:
+                    if (re.fullmatch(r"\d+\.\d+\.\d+", version)
+                            and re.fullmatch(r"\d+\.\d+\.\d+", embedded_version)
+                            and tuple(map(int, embedded_version.split('.'))) > tuple(map(int, version.split('.')))):
+                        return embedded_version
                     return version
     except Exception:
         pass
+    if embedded_version:
+        return embedded_version
     try:
         return time.strftime("%Y.%m.%d", time.localtime())
     except Exception:

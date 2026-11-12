@@ -975,6 +975,7 @@ let managerSelectedWorkflowIds = new Set();
 let managerSelectedPromptIds = new Set();
 let activeCanvasWorkflowCategoryId = '';
 const activeCanvasTaskPolls = new Set();
+const activeCanvasImagePendingIds = new Set();
 const activeEcommerceLookbookPolls = new Set();
 const activeCanvasVideoTaskPolls = new Set();
 let hoveredConnectionId = '';
@@ -3106,6 +3107,8 @@ function pruneCompletedOrphanOutputPending(){
     (nodes || []).filter(node => node?.type === 'output' && Array.isArray(node._pending)).forEach(out => {
         const pending = out._pending;
         const retained = pending.filter(item => {
+            // 新任务取得编号前也属于活动任务，不能被上一轮的完成状态清掉。
+            if(activeCanvasImagePendingIds.has(item?.id)) return true;
             if(item?.canvasTaskId || item?.recoverTaskId) return true;
             const sourceId = item?.run?.node?.id;
             const source = sourceId ? nodes.find(node => node.id === sourceId) : null;
@@ -17879,6 +17882,9 @@ async function runGenerator(genId, opts={}){
     if(quality) payload.quality = quality;
     run.image_request = JSON.parse(JSON.stringify(payload));
     let pendingIds = out ? Array.from({length:count}, () => uid('p')) : [];
+    pendingIds.forEach(id => activeCanvasImagePendingIds.add(id));
+    gen.runStatus = 'running';
+    gen.runError = '';
     const startedAt = nowMs();
     if(out) out._pending = [
         ...(out._pending || []),
@@ -17945,6 +17951,8 @@ async function runGenerator(genId, opts={}){
         if(remainingPending.some(p => p.failed && p.recoverTaskId) && !removableIds.length) return;
         if(opts.cascade) throw err;
         showErrorModal(err.message || tr('canvas.generationFailed'), tr('canvas.apiFailed'));
+    } finally {
+        pendingIds.forEach(id => activeCanvasImagePendingIds.delete(id));
     }
 }
 function batchGeneratorImageRefs(node, context={}){

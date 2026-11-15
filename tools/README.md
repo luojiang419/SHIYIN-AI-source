@@ -10,6 +10,7 @@
 | 安装与热更新 | `build-installer.ps1`、`build-hot-update.py`、`publish-lan-hot-update.ps1`；遵循根目录 AGENTS.md |
 | 模型与组件 | `build/prepare/publish/sync-*-depth-*`、`build-cutout-runtime-package.py` |
 | 回归检查 | `smoke-*`、`verify-*`、项目 `tests/` |
+| 图片节点真实耗时 | `benchmark-image-node-real.cjs --execute --plan <本机计划.json>`：安装版独立画布、真实按钮、多参考付费生成及逐阶段计时；计划、图片和记录放忽略的本地资料，见[任务325](../开发任务/325-图片生成节点多参考时装耗时验证.md) |
 | 图片工作流 API 增量 | `patch-image-workflow-backend.py`、`verify-image-workflow-backend.py`：核对主模块基线并隔离验证工作流目录及提交参数，见[任务321](../开发任务/321-MiniMax全工作流图片API与角色合成适配.md) |
 | 创意设计增量 | `patch-commerce-creative-backend.py`：只增补当前安装后端的创意模块；验证后按任务记录同步，不构建全量安装器 |
 | Atlas 编辑增量 | `patch-atlas-union-backend.py`：核对旧源码基线后定向更新 Atlas 冻结模块，可用 `--modules` 限定替换模块、`--add-modules` 增补新模块，保留其他安装模块和运行归档前缀；见[任务 303](../开发任务/303-重构视界多区域连贯重构与真实验证.md)、[任务 319](../开发任务/319-重构视界项目版本与历史缓存管理.md) |

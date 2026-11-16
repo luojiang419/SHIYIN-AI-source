@@ -31848,6 +31848,8 @@ from canvas_core.pose_gallery_cache import register_pose_gallery_cache
 register_pose_gallery_cache(app, globals())
 from canvas_core.api_network import register_api_network
 register_api_network(app, globals())
+from canvas_core.ai_set_service import install_ai_set
+install_ai_set(app, globals())
 
 if __name__ == "__main__":
     # 关闭服务端协议级 WebSocket ping：部分客户端（如 PS UXP 面板）不会自动回 pong，

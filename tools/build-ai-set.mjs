@@ -1,0 +1,14 @@
+import {build} from 'esbuild';
+import {resolve} from 'node:path';
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+const root=resolve(import.meta.dirname,'..');
+const manifest=JSON.parse(await readFile(resolve(root,'third_party/three-r160-addons/manifest.json'),'utf8'));
+for(const file of manifest.files){const text=(await readFile(resolve(root,'third_party/three-r160-addons',file.path),'utf8')).replace(/\r\n/g,'\n');if(createHash('sha256').update(text).digest('hex')!==file.sha256)throw new Error('Three.js固定资源摘要不一致：'+file.path);}
+await build({absWorkingDir:root,entryPoints:['src/ai-set/workbench.mjs'],bundle:true,format:'esm',target:'chrome110',minify:true,charset:'utf8',outfile:'static/ai-set/workbench.js',external:['/static/*'],plugins:[{name:'shared-three',setup(b){b.onResolve({filter:/^three$/},()=>({path:'/static/vendor/js/three-0.160.0.module.js',external:true}));}}]});
+console.log('AI片场构建完成：static/ai-set/workbench.js 与 workbench.css');
+
+await build({absWorkingDir:root,entryPoints:['src/ai-set/shared.mjs'],bundle:true,format:'esm',target:'chrome110',minify:true,charset:'utf8',outfile:'static/ai-set/shared.js',plugins:[{name:'standalone-three',setup(b){b.onResolve({filter:/^(?:three|\/static\/vendor\/js\/three-0.160.0.module.js)$/},()=>({path:resolve(root,'static/vendor/js/three-0.160.0.module.js')}));}}]});
+await writeFile(resolve(root,'static/ai-set/NOTICE'),'Three.js r160 与 addons（MIT）\n'+await readFile(resolve(root,'third_party/three-r160-addons/LICENSE'),'utf8')+'\n\nmp4-muxer（MIT）\n'+await readFile(resolve(root,'node_modules/mp4-muxer/LICENSE'),'utf8'));
+// 上游GLSL模板保留原文件；只清理生成JS的行尾空白，不改着色器语义。
+for(const name of ['workbench.js','shared.js']){const path=resolve(root,'static/ai-set',name),code=await readFile(path,'utf8');await writeFile(path,code.replace(/[\t ]+$/gm,''));}

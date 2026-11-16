@@ -12,3 +12,16 @@ export function putCameraKey(shot,time,view,interpolation='smooth'){
   if(keys.length>300)throw new Error('每个镜头最多300个关键帧');
   return {...structuredClone(shot),keys,from:structuredClone(keys[0].value),to:structuredClone(keys.at(-1).value)};
 }
+export const TIMELINE_FPS=30; // 与现有MP4编码时钟一致，工程继续以秒保存。
+export function retimeCameraKey(shot,index,time){
+  if(!Number.isFinite(time)||time<0||time>shot.duration)throw new Error('帧数必须在当前镜头范围内');
+  if(!shot.keys?.[index])throw new Error('关键帧不存在');
+  if(shot.keys.some((k,i)=>i!==index&&Math.abs(k.time-time)<.001))throw new Error('该帧已有关键帧');
+  const next=structuredClone(shot);next.keys[index].time=time;next.keys.sort((a,b)=>a.time-b.time);next.from=structuredClone(next.keys[0].value);next.to=structuredClone(next.keys.at(-1).value);return next;
+}
+export function removeCameraKey(shot,index){
+  if(!shot.keys?.[index])throw new Error('关键帧不存在');const next=structuredClone(shot);next.keys.splice(index,1);
+  if(next.keys.length){next.from=structuredClone(next.keys[0].value);next.to=structuredClone(next.keys.at(-1).value);}
+  else{next.from=structuredClone(shot.keys[index].value);next.to=structuredClone(next.from);delete next.keys;}
+  return next;
+}

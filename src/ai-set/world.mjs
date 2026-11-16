@@ -1,5 +1,7 @@
 // 地形、导航与事件均使用工程数据和片场时间，不依赖设备帧率。
 export const TERRAIN_SEGMENTS=64;
+// 正X一侧是人物右臂；正Z旋转使下垂手臂向身体外侧抬起。
+export const waveAngle=time=>2.35+Math.sin(time*6)*.3;
 export function newTerrain(size=160){const n=(TERRAIN_SEGMENTS+1)**2;return {size,segments:TERRAIN_SEGMENTS,heights:Array(n).fill(0),paint:Array(n).fill(0),waterLevel:-.5};}
 export function terrainHeight(terrain,x,z){
   if(!terrain)return 0;const n=terrain.segments,u=Math.max(0,Math.min(n,(x/terrain.size+.5)*n)),v=Math.max(0,Math.min(n,(z/terrain.size+.5)*n)),i=Math.min(n-1,Math.floor(u)),j=Math.min(n-1,Math.floor(v)),a=u-i,b=v-j;

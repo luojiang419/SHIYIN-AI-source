@@ -7,7 +7,7 @@
   }
   function open(node,options={}){
     const existing=document.querySelector('.ai-set-overlay');if(existing){options.toast?.('请先返回当前片场');return;}
-    const overlay=document.createElement('div');overlay.className='director3d-overlay ai-set-overlay';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label','AI片场');overlay.setAttribute('aria-modal','true');overlay.innerHTML='<div class="director3d-frame"><iframe title="AI片场" src="/static/ai-set/index.html?v=20261116.4"></iframe></div>';document.body.appendChild(overlay);
+    const overlay=document.createElement('div');overlay.className='director3d-overlay ai-set-overlay';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label','AI片场');overlay.setAttribute('aria-modal','true');overlay.innerHTML='<div class="director3d-frame"><iframe title="AI片场" src="/static/ai-set/index.html?v=20261116.5"></iframe></div>';document.body.appendChild(overlay);
     const iframe=overlay.querySelector('iframe');let closed=false,ready=false,saving=0;const alive=()=>!closed&&options.isAlive?.(node)!==false;
     const post=(type,payload,requestId)=>iframe.contentWindow?.postMessage({type,payload,requestId},location.origin);
     function captureFinal(){const target=iframe.contentWindow?.AISet;if(target?.project&&ready&&!target.hasDraft){node.aiSetProject=structuredClone(target.project);options.onChange?.(node,{render:false});}}

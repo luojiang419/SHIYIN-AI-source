@@ -7,7 +7,7 @@ export class MotionPaths{
   rebuild(project){
     this.clear();
     for(const o of project.objects){
-      if(o.kind!=='person'||!o.motion?.path?.length)continue;
+      if(!o.motion?.path?.length)continue;
       const group=new THREE.Group(),core=new THREE.MeshBasicMaterial({color:'#454a50',toneMapped:false}),glow=new THREE.MeshBasicMaterial({color:'#a6b3be',transparent:true,opacity:.16,depthWrite:false,toneMapped:false});
       const points=[o.position,...o.motion.path].map(p=>new THREE.Vector3(p[0],p[1]+.10,p[2]));
       const tube=(curve,radius,material)=>{const mesh=new THREE.Mesh(new THREE.TubeGeometry(curve,1,radius,6,false),material);mesh.renderOrder=3;group.add(mesh);};

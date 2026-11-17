@@ -8,13 +8,13 @@ export class CameraRigs{
   constructor(){this.root=new THREE.Group();this.root.name='camera-position-markers';this.rigs=new Map();}
   rebuild(project){
     dispose(this.root);this.root.clear();this.rigs.clear();
-    for(const {shot}of cameraSlots(project)){
+    for(const {shot,index}of cameraSlots(project)){
       const group=new THREE.Group(),body=new THREE.MeshBasicMaterial({color:'#526b79',toneMapped:false}),dark=new THREE.MeshBasicMaterial({color:'#263139',toneMapped:false});
       const add=(geometry,material,position)=>{const mesh=new THREE.Mesh(geometry,material);mesh.position.fromArray(position);mesh.userData.cameraId=shot.id;group.add(mesh);return mesh;};
       add(new THREE.BoxGeometry(.66,.42,.75),body,[0,0,0]);const lens=add(new THREE.CylinderGeometry(.19,.25,.42,14),dark,[0,0,.54]);lens.rotation.x=Math.PI/2;
       for(const x of [-.22,.22]){const reel=add(new THREE.CylinderGeometry(.23,.23,.12,18),body,[x,.38,0]);reel.rotation.x=Math.PI/2;}
       for(const x of [-.38,.38]){const leg=add(new THREE.BoxGeometry(.045,.65,.045),dark,[x/2,-.48,0]);leg.rotation.z=x;}
-      const canvas=document.createElement('canvas');canvas.width=256;canvas.height=40;const ctx=canvas.getContext('2d');ctx.fillStyle='rgba(27,33,38,.85)';ctx.fillRect(0,0,256,40);ctx.font='26px Microsoft YaHei,sans-serif';ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(shot.name.slice(0,20),128,20,240);
+      const canvas=document.createElement('canvas');canvas.width=256;canvas.height=40;const ctx=canvas.getContext('2d');ctx.fillStyle='rgba(27,33,38,.85)';ctx.fillRect(0,0,256,40);ctx.font='26px Microsoft YaHei,sans-serif';ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(`摄影机 ${index+1}`,128,20,240);
       const label=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(canvas),depthTest:false,depthWrite:false,toneMapped:false}));label.position.y=.95;label.scale.set(2,.325,1);label.userData.cameraId=shot.id;group.add(label);
       const frustum=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:'#6b97ac',transparent:true,opacity:.42,depthWrite:false,toneMapped:false}));group.add(frustum);this.root.add(group);this.rigs.set(shot.id,{group,body,frustum,label,shot});
     }

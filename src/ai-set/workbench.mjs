@@ -23,7 +23,7 @@ document.body.innerHTML=`<header><div class="brand">◉ <b>AI片场</b><span>WOR
 <dialog id="template-dialog"><div class="dialog-heading"><div><small>START WITH A WORLD</small><h1>从一个世界，开始拍戏。</h1><p>选择可继续编辑的程序化场景，或从空白开始。</p></div><button data-action="dismiss-template" aria-label="关闭模板">×</button></div><div class="template-grid">${Object.entries(templates).map(([k,n],i)=>`<button data-template="${k}" class="template-card"><div class="template-art art-${k}"><span>${['○','♧','⌂','▥','⛩','▤'][i%6]}</span></div><b>${n}</b><small>${k==='blank'?'自由构建你的片场':'建筑 · 环境 · 角色，可逐件编辑'}</small></button>`).join('')}</div><p class="muted">本地构件与预演可离线使用；AI编排使用设置中已配置的模型。</p></dialog>
 <input id="project-file" type="file" accept="application/json,.json" hidden>`;
 
-const viewport=new Viewport($('#viewport'),{onCameraCommit:kind=>cameraEditor?.manual(viewport.view(),kind),onCameraChange:()=>editCameraView(),onPick:id=>{if(busy||draft)return;cameraSelected=false;cameraEditor?.disarm();selected=id;renderInspector();},onError:message=>status(message,true),onSculpt:(point,end)=>extensions?.sculpt(point,end),onMove:(id,position)=>{if(!extensions?.move(id,position))edit([{type:'update',id,changes:{position}}]);},onPlace:(kind,position)=>{
+const viewport=new Viewport($('#viewport'),{onCameraCommit:kind=>cameraEditor?.manual(viewport.view(),kind),onCameraChange:()=>editCameraView(),onFocusPick:id=>cameraEditor?.pickFocus(id),onPick:id=>{if(busy||draft)return;cameraSelected=false;cameraEditor?.disarm();selected=id;renderInspector();},onError:message=>status(message,true),onSculpt:(point,end)=>extensions?.sculpt(point,end),onMove:(id,position)=>{if(!extensions?.move(id,position))edit([{type:'update',id,changes:{position}}]);},onPlace:(kind,position)=>{
   if(busy||draft)return;if(extensions?.place(kind,position))return;if(kind==='path'){const o=project.objects.find(x=>x.id===selected);if(!o)return status('请先选择对象',true);const motion=o.motion||defaultMotion(),path=[...motion.path,position],points=[o.position,...path],length=path.reduce((sum,p,i)=>sum+Math.hypot(...p.map((v,k)=>v-points[i][k])),0),arrival=motion.start+length/motion.speed;edit([{type:'duration',value:Math.max(project.duration,Math.min(300,Math.ceil(arrival*10)/10))},{type:'update',id:o.id,changes:{motion:{...motion,path}}}]);if(arrival>300)status('动线超过300秒片长，请提高移动速度以抵达终点。',true);}
   else edit([{type:'add',kind,position}]);
 }});
@@ -64,7 +64,7 @@ function renderInspector(){colorGesture=null;if(cameraSelected&&cameraEditor){ca
   extensions?.renderInspector();
 }
 function currentCameraShot(){return cameraShotAt(project,time,cameraShotId);}
-function editCameraView(){cameraLive=false;playing=false;previewCamera=false;worldView=viewport.view();updateClock();}
+function editCameraView(){cameraEditor?.cancelFocusPick();cameraLive=false;playing=false;previewCamera=false;worldView=viewport.view();updateClock();}
 function editCameraProperties(){playing=false;if(!previewCamera)worldView=viewport.view();previewCamera=true;cameraLive=true;cameraSelected=true;updateClock();}
 function setPreviewCamera(value){if(value===previewCamera)return;cameraEditor?.flushAuto();cameraLive=false;if(value){worldView=viewport.view();cameraSelected=true;}else{cameraEditor?.disarm();cameraSelected=false;if(worldView)viewport.setView(worldView);}previewCamera=value;viewport.render(time,{shot:previewCamera&&!cameraLive});renderInspector();updateClock();}
 function applyLiveColor(el){
@@ -72,13 +72,14 @@ function applyLiveColor(el){
   const next=transaction(project,[{type:'update',id:o.id,changes:{color:value}}]);if(colorGesture!==o.id){pushUndo();colorGesture=o.id;}project=next;playing=false;viewport.playing=false;viewport.project=project;viewport.previewColor(o.id,value);persist();updateClock();
 }
 function seekCamera(value,shotId='',{edit=false}={}){
+  cameraEditor?.cancelFocusPick();
   cameraEditor?.flushAuto();cameraLive=false;playing=false;time=Math.max(0,Math.min(project.duration,value));cameraShotId=shotId;
   const current=currentCameraShot();cameraShotId=current?.shot.id||'';
   if(current&&(edit||previewCamera)){const sample=sampleShot({...project,shots:project.shots.slice(0,current.index+1)},time);viewport.setView(sample.view);}
   if(!previewCamera)worldView=viewport.view();viewport.render(time,{shot:previewCamera&&!cameraLive});updateClock();extensions?.refreshTime?.();
 }
 function recordCameraKey(interpolation=$('#camera-interpolation').value,providedView){
-  assertEditable();if(playing)throw new Error('请先暂停预演，再录制关键帧');cameraSelected=true;time=Math.min(project.duration,Math.round(time*30)/30);const view=providedView||viewport.view();if(previewCamera)cameraLive=true;else editCameraView();let current=currentCameraShot();
+  assertEditable();if(playing)throw new Error('请先暂停预演，再录制关键帧');cameraEditor?.cancelFocusPick();cameraSelected=true;time=Math.min(project.duration,Math.round(time*30)/30);const view=providedView||viewport.view();if(previewCamera)cameraLive=true;else editCameraView();let current=currentCameraShot();
   if(!current){const shot={id:uid(),name:'运镜 1',duration:project.duration,from:clone(view),to:clone(view),follow:'',prompt:''};cameraShotId=shot.id;commit(transaction(project,[{type:'shot',shot:putCameraKey(shot,time,view,interpolation)}]));}
   else{cameraShotId=current.shot.id;commit(transaction(project,[{type:'shot',shot:putCameraKey(current.shot,time-current.start,view,interpolation)}]));}
   current=currentCameraShot();cameraEditor?.selectKey(current.shot.id,time-current.start);status(`已记录「${current.shot.name}」${(time-current.start).toFixed(2)}s 关键帧；移动时间后调整取景，再按 K。`);

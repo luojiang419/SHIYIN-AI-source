@@ -37,3 +37,5 @@ main{height:calc(100vh - 119px - var(--timeline-height))}#camera-track{height:va
 .motion-key{top:8px;min-width:18px;min-height:22px;line-height:22px;cursor:pointer}.motion-lane{touch-action:none}
 
 .camera-optics{padding:12px;border:1px solid var(--line);border-radius:12px;margin-bottom:16px}.camera-optics .field select{width:100%;margin-bottom:6px}.camera-optics .check{margin:14px 0}.camera-optics .muted{line-height:1.65}.camera-optics output{font-variant-numeric:tabular-nums}
+
+#viewport[data-focus-picking=true] canvas{cursor:crosshair}#viewport[data-focus-picking=true]::after{content:"点击模型对焦 · Esc取消";position:absolute;left:50%;top:140px;transform:translateX(-50%);padding:9px 15px;border-radius:10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);pointer-events:none;z-index:2;white-space:nowrap}

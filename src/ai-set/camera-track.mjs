@@ -5,7 +5,7 @@ export const parallelCameras=project=>project.shots.some(s=>s.start!==undefined)
 export const cameraTimelineEnd=project=>Math.max(0,...cameraSlots(project).map(s=>s.end));
 export function cameraShotAt(project,time,preferredId=''){
   const slots=cameraSlots(project),preferred=slots.find(s=>s.shot.id===preferredId&&time>=s.start-.00001&&time<=s.end+.00001);if(preferred)return preferred;
-  const active=slots.filter(s=>time>=s.start&&time<s.end);if(active.length)return active.reduce((a,b)=>b.start>a.start?b:a);
+  const active=slots.find(s=>time>=s.start&&time<s.end);if(active)return active;
   const completed=slots.filter(s=>s.end<=time);return completed.length?completed.reduce((a,b)=>b.end>=a.end?b:a):slots[0]||null;
 }
 export function materializeCameraStarts(project){const next=structuredClone(project),slots=cameraSlots(project);next.shots.forEach((s,i)=>s.start=slots[i].start);return next;}

@@ -72,7 +72,7 @@ html:root[data-theme] .assistant-launcher{position:absolute;right:20px;bottom:19
 html:root[data-theme] .assistant-launcher:hover{filter:brightness(1.08)}
 html:root[data-theme] .assistant-launcher:focus-visible{outline:2px solid var(--studio-text);outline-offset:3px}
 
-html:root[data-theme].camera-preview-immersive .stage>:not(#viewport):not(#subtitle){display:none!important}
+html:root[data-theme].camera-preview-immersive:not(.camera-view-locked) .stage>:not(#viewport):not(#subtitle):not(.camera-view-lock),html:root[data-theme].camera-preview-immersive.camera-view-locked .stage>:not(#viewport):not(#subtitle):not(.camera-view-lock):not(.stage-controls){display:none!important}
 html:root[data-theme].camera-preview-immersive #subtitle{bottom:5%;z-index:1}
 
 /* 宝石双色：固定矢量形状与双色填充，亮色主题使用更深的分类色。 */
@@ -89,3 +89,11 @@ html:root[data-theme].camera-preview-immersive #subtitle{bottom:5%;z-index:1}
 html:root[data-theme] .dock>button .dock-icon{display:grid;place-items:center;width:28px;height:28px;flex:none;color:var(--dock-icon-color);line-height:0}
 .dock-icon svg{display:block;width:28px;height:28px;pointer-events:none}
 html:root[data-theme] .dock>button:focus-visible{outline:2px solid var(--studio-accent);outline-offset:2px}
+
+/* 摄影机视角锁定：只显示镜头设计控件，仍使用原有关键帧与保存流程。 */
+html:root[data-theme] .camera-view-lock{position:absolute;top:18px;right:18px;z-index:9;display:grid;place-items:center;width:36px;height:36px;padding:7px;border-radius:11px;background:var(--studio-panel);color:var(--studio-text);border:1px solid var(--studio-border-strong);box-shadow:var(--studio-shadow-raised)}
+.camera-view-lock[hidden]{display:none!important}.camera-view-lock svg{display:block;width:22px;height:22px;pointer-events:none}
+html:root[data-theme] .camera-view-lock[aria-pressed=true]{color:var(--studio-accent);background:var(--studio-accent-soft);border-color:var(--studio-accent)}
+html:root[data-theme] .camera-view-lock:focus-visible{outline:2px solid var(--studio-text);outline-offset:3px}
+html:root[data-theme].camera-preview-immersive.camera-view-locked .stage>.stage-controls{display:block!important;right:72px}
+.camera-preview-immersive.camera-view-locked .stage-top>:not(#navigation-mode):not(.lens-label),.camera-preview-immersive.camera-view-locked .stage-controls .hint{display:none!important}

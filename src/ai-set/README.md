@@ -20,6 +20,10 @@
 - `library.mjs/geometry.mjs/environment.mjs/assets.mjs/maps.mjs`：场景库、构件、水体天气、模型与地图。
 - `camera-track.mjs/camera-visuals.mjs`：旧顺序/并行机位时间、运动区间、世界摄影机标记与同场景实时监视。
 - `panels.mjs/workbench.mjs`：编辑面板、录帧与宿主；`shared.mjs`：不需要登录的限时授权查看/手机控制界面。
+- `program-client.mjs` / `program-worker.mjs` / `program-engine.mjs`：场景程序编排、独立Worker与QuickJS/WASM隔离执行，结果作为数据校验后进入草稿。
+- `program-sdk.mjs` / `spatial-math.mjs`：可编程场景SDK、数学布局、接触约束与程序结果。
+- `scene-shapes.mjs` / `scripted-geometry.mjs`：自定义几何树校验与实际Three.js构造。
+- `pose-rig.mjs`：渲染和测量共享现有人物关节姿势。
 - `assistant.mjs`：助手停靠、历史任务与持续对话、选中对象名称/ID上下文、纯聊天及草稿状态；历史按账号+片场节点保存在本机，不嵌入场景快照。
 - `panel-widths.mjs`：左右面板分隔线、键盘与Esc取消、宽度限制及跨窗口/重开偏好。
 - `dock-icons.mjs`：左侧八个入口的宝石双色 SVG，固定资源及 MIT 许可见 `third_party/phosphor-ai-set/`；随主脚本离线打包，深浅主题分别配色。
@@ -56,7 +60,7 @@ node --test tests/ai-set-extended-browser.test.mjs
 
 ## 构件拖拽搭建
 
-“搭建场景”包含建筑、场景、环境、室内、道具和交通构件，可搜索中文名称或英文类型。64种内置构件都由实际三维几何生成；卡片缩略图用同一套几何离屏渲染并缓存，只使用一个共享WebGL上下文。“导入 GLB 模型”打开文件选择器，导入成功后使用模型资产，不生成空构件。
+“搭建场景”包含建筑、场景、环境、室内、道具和交通构件，可搜索中文名称或英文类型。65类本地构件（含程序模型）都由实际三维几何生成；卡片缩略图用同一套几何离屏渲染并缓存，只使用一个共享WebGL上下文。“导入 GLB 模型”打开文件选择器，导入成功后使用模型资产，不生成空构件。
 
 直接拖动卡片到三维画面，半透明预览随鼠标投影到地面，松手按0.5米网格和当前位置地形高度放置，自动选中后可移动、改朝向、缩放或编辑构件参数。拖出三维画面、放到工具栏/面板或按Esc不会落物；放置可Ctrl+Z撤销、保存重开。保留点击构件再点地面的连续放置。素材库、环境与角色面板使用同一拖拽机制。
 
@@ -82,7 +86,7 @@ node --test tests/ai-set-extended-browser.test.mjs
 
 手工动线优先控制位置，旧位置关键帧和人物移动事件、自主生活与人群分离均不推偏；人物自动面向行进方向，其他模型保留原朝向及旋转关键帧。其他姿势、关节和缩放轨道仍保留；导入模型的内部AnimationMixer与外层动线独立。手工动线/关键帧角色作为固定人群位置，由自主角色避让。清空动线后恢复其他位置轨道。拍摄跟随对象可选择全部模型。工程保存、撤销和重做保持原协议。
 
-专项 `node --test tests/ai-set-motion.test.mjs` 用真实鼠标、WebGL和PNG验证非零时间绘制冻结、多段精确地形落点、中点与终点Mesh位置、旧事件/关键帧冲突、人群避让、微光变化、全局显隐、自动片长、播放与暂停、干净截图、撤销重做及保存重开。全模型用例检查65类对象的界面入口，实际绘制汽车、建筑、绘线道路与带内部动画GLB的路线，检查GLB位置动画及摄像机跟随；`AI_SET_WEB_ROOT`可指向安装版web目录进行隔离验收。
+专项 `node --test tests/ai-set-motion.test.mjs` 用真实鼠标、WebGL和PNG验证非零时间绘制冻结、多段精确地形落点、中点与终点Mesh位置、旧事件/关键帧冲突、人群避让、微光变化、全局显隐、自动片长、播放与暂停、干净截图、撤销重做及保存重开。全模型用例检查66类对象的界面入口，实际绘制汽车、建筑、绘线道路与带内部动画GLB的路线，检查GLB位置动画及摄像机跟随；`AI_SET_WEB_ROOT`可指向安装版web目录进行隔离验收。
 
 角色、场景和环境面板的“场景对象”列表按当前列表顺序显示数字序号，例如“1. 角色、2. 角色”。编号仅用于列表显示；用户名称、选择绑定、隐藏/锁定状态与工程数据保留原协议，列表更新时重新连续编号。
 
@@ -217,3 +221,14 @@ K/Ctrl+K、录制当前关键帧及自动K共同保存位置、朝向、焦段�
 
 
 预览区工具栏最左侧的工具图标可展开/收纳整排按钮及下方提示；状态由独立本机偏好shiyin.ai-set.tools-collapsed.v1持久保存，并跨已打开画布同步。支持鼠标、Enter和Space，Space不会触发预演；纯预览隐藏整个工具区，锁定摄影机设计时仍可通过图标收纳/展开取景控件，不改变工程数据。专项见tests/ai-set-appearance.test.mjs的“片场工具栏收纳”。
+
+
+## 片场内编程智能体
+
+助手可用program工具编写JavaScript，执行scene SDK创建/编辑模型、任意基础几何/三角网格组合、三轴旋转、数学布局、烘焙动作关键帧及镜头。生成代码在独立Worker内的QuickJS 0.31.0中运行：96MiB JS内存、512KiB栈、2.5秒执行预算及15秒外层终止；没有DOM、网络、文件或本机命令绑定。程序产生数据操作与结果约束，主界面先做原子事务、几何/颜色/位置/旋转校验，成功后才作为待应用草稿；失败程序不写场景，模型可检查诊断并改写代码。
+
+支持capabilities、inspect、program、verify工具，执行请求不会把未尝试或失败后的“暂不支持”当完成；最多32轮/8次连续无效操作，真实阻塞必须如实给出。执行过程可展开查看代码、错误修复和检查结果，随对话历史保存。原有固定工具仍用于简单编辑，普通讨论不改工程。
+
+床的支撑面取床垫而非床头板；人物可整体rotationX=-90横向躺卧，再由scene.placeOn计算位置/朝向/缩放与贴合。motion.stationary用于不参与自主生活/全局背景事件的站位，手工动作仍可明确编排。编程模型kind=custom支持group/box/sphere/cylinder/cone/torus/capsule/mesh；节点最多8层/256个，总10万顶点，尺寸/颜色/索引均校验。自定义模型同样支持选中、动线、动作和GLB导出；现有对象补齐rotationX/rotationZ，默认0保持旧工程行为。
+
+QuickJS依赖与锁文件固定版本，build-ai-set复制约507KiB WASM并生成摘要清单，Worker运行前核对SHA256，MIT许可进入NOTICE；不依赖CDN或本机Node来执行模型代码。新版资源为program-worker.js、program-runtime.wasm/json。测试tests/ai-set-program.test.mjs含真实Worker、资源限制、错误修复、躺卧贴合、自定义模型/动画和GLB；真实模型验收单独记录，不把fixture当真实调用。

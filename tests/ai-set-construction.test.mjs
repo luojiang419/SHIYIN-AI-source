@@ -15,7 +15,7 @@ test('全目录真实拖拽：几何、缩略图、地形落点、取消、选�
   const p=freshProject();p.name='构件拖拽验收';p.terrain.heights.fill(1.5);
   await page.addInitScript(p=>{if(!localStorage.getItem('shiyin.ai-set.standalone.v1'))localStorage.setItem('shiyin.ai-set.standalone.v1',JSON.stringify(p));},p);
   await page.goto(`http://127.0.0.1:${server.address().port}/static/ai-set/index.html`);await page.waitForFunction(()=>window.AISet?.viewport);await page.getByRole('button',{name:'素材',exact:true}).click();
-  const kinds=Object.keys(catalog).filter(k=>k!=='model');assert.equal(kinds.length,64);await page.waitForFunction(()=>[...document.querySelectorAll('img[data-kind-preview]')].every(e=>e.complete&&e.naturalWidth>0),undefined,{timeout:60000});
+  const kinds=Object.keys(catalog).filter(k=>k!=='model');assert.equal(kinds.length,65);await page.waitForFunction(()=>[...document.querySelectorAll('img[data-kind-preview]')].every(e=>e.complete&&e.naturalWidth>0),undefined,{timeout:60000});
   const canvas=page.locator('#viewport canvas'),rect=await canvas.boundingBox(),dest={x:rect.x+rect.width*.55,y:rect.y+rect.height*.44};
   async function drag(kind,target=dest,release=true){const button=page.locator(`[data-construction-kind="${kind}"]`).first();await button.scrollIntoViewIfNeeded();const b=await button.boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.mouse.move(target.x,target.y,{steps:9});if(release)await page.mouse.up();}
   const results=[];

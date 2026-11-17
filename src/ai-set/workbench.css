@@ -108,3 +108,5 @@ html:root[data-theme] #inspector-assistant>.ai-bar{height:100%;min-height:0;flex
 .stage-toolbar>.stage-top{flex:1;min-width:0;width:auto}
 .stage-toolbar>.stage-tools-toggle{flex:none;display:grid;place-items:center;width:32px;height:30px;padding:5px;pointer-events:auto}
 .stage-tools-toggle svg{pointer-events:none}
+
+.assistant-program{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}.assistant-program>summary{cursor:pointer;font-size:10px;color:var(--muted)}.assistant-program pre{white-space:pre-wrap;overflow:auto;max-height:200px;font:10px/1.6 Consolas,monospace;background:var(--input);border-radius:6px;padding:8px;overflow-wrap:anywhere}.assistant-program>div{margin-top:8px}.assistant-program b{font-size:10px}

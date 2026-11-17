@@ -69,7 +69,7 @@ test('真实点击动线：绘制不漂移、精确落点、沿线抵达、人�
   await writeFile(resolve(out,process.env.AI_SET_WEB_ROOT?'安装版资源验收.json':'动线验收.json'),JSON.stringify({web,targets,screens,origin,endpoint,route,samples,cleanExportBytes:captures[0].length,persistence:true,errors},null,2));
 });
 
-test('全部模型动线：65类入口、旧工程、车辆建筑道路与真实GLB移动/动画导出',{timeout:180000},async t=>{
+test('全部模型动线：66类入口、旧工程、车辆建筑道路与真实GLB移动/动画导出',{timeout:180000},async t=>{
   await mkdir(out,{recursive:true});
   // 自带局部平移动画的内嵌三角形GLB，验证外层动线不与模型内部AnimationMixer争用。
   const binary=Buffer.alloc(68);[0,0,0,1,0,0,0,1,0,0,1,0,0,0,.2,0,0].forEach((v,i)=>binary.writeFloatLE(v,i*4));
@@ -83,7 +83,7 @@ test('全部模型动线：65类入口、旧工程、车辆建筑道路与真实
   await page.addInitScript(p=>{if(!localStorage.getItem('shiyin.ai-set.standalone.v1'))localStorage.setItem('shiyin.ai-set.standalone.v1',JSON.stringify(p));},p);await page.goto(`http://127.0.0.1:${server.address().port}/static/ai-set/index.html`);await page.waitForFunction(()=>window.AISet?.viewport?.mixers.has('model'));
   await page.getByRole('button',{name:'场景',exact:true}).click();const checked=[];
   for(const o of p.objects.filter(o=>o.kind!=='person')){await page.locator(`[data-select="${o.id}"]`).click();assert.equal(await page.locator('[data-action="draw-path"]').count(),1,o.kind);assert.equal(await page.locator('[data-field="motion.pose"]').count(),0,o.kind);checked.push(o.kind);}
-  await page.getByRole('button',{name:'角色',exact:true}).click();await page.locator('[data-select="person"]').click();assert.equal(await page.locator('[data-action="draw-path"]').count(),1);assert.equal(await page.locator('[data-field="motion.pose"]').count(),1);checked.push('person');assert.equal(checked.length,65);
+  await page.getByRole('button',{name:'角色',exact:true}).click();await page.locator('[data-select="person"]').click();assert.equal(await page.locator('[data-action="draw-path"]').count(),1);assert.equal(await page.locator('[data-field="motion.pose"]').count(),1);checked.push('person');assert.equal(checked.length,66);
   await page.getByRole('button',{name:'场景',exact:true}).click();await page.locator('[data-select="tree"]').click();await page.locator('[data-action="draw-path"]').click();assert.match(await page.locator('#status').innerText(),/锁定/);assert.equal(await page.evaluate(()=>AISet.viewport.tool),'select');
   const results=[];
   for(const id of ['car','house','road','model']){

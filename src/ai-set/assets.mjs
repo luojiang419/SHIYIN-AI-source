@@ -1,3 +1,4 @@
+import {sampleTrack} from './world.mjs';
 import * as THREE from '/static/vendor/js/three-0.160.0.module.js';
 import {GLTFLoader} from '../../third_party/three-r160-addons/examples/jsm/loaders/GLTFLoader.js';
 import {GLTFExporter} from '../../third_party/three-r160-addons/examples/jsm/exporters/GLTFExporter.js';
@@ -19,13 +20,13 @@ export async function exportGLB(content,project){
       // 与视频相同的30fps采样；避免旧位置关键帧与手工路径在导出中争用同一属性。
       const times=Array.from({length:Math.ceil(project.duration*30)+1},(_,i)=>Math.min(project.duration,i/30)),samples=times.map(t=>sampleActor(o,t));
       const tracks=[new THREE.VectorKeyframeTrack(`${o.id}.position`,times,samples.flatMap(s=>s.position))];
-      if(o.kind==='person')tracks.push(new THREE.QuaternionKeyframeTrack(`${o.id}.quaternion`,times,samples.flatMap(s=>new THREE.Quaternion().setFromEuler(new THREE.Euler(0,s.rotation*Math.PI/180,0)).toArray()),THREE.InterpolateDiscrete));
+      if(o.kind==='person')tracks.push(new THREE.QuaternionKeyframeTrack(`${o.id}.quaternion`,times,samples.flatMap((s,i)=>{const k=sampleTrack(o.keyframes,times[i]);return new THREE.Quaternion().setFromEuler(new THREE.Euler((k?.rotationX??o.rotationX??0)*Math.PI/180,s.rotation*Math.PI/180,(k?.rotationZ??o.rotationZ??0)*Math.PI/180,'YXZ')).toArray();}),THREE.InterpolateDiscrete));
       clips.push(new THREE.AnimationClip(`${o.name}动线`,-1,tracks));
     }
     for(const property of ['position','scale','rotation']){
       if(manual&&(property==='position'||o.kind==='person'&&property==='rotation'))continue;
-      const frames=keys.filter(k=>k.value[property]!==undefined);if(!frames.length)continue;const times=frames.map(k=>k.time);
-      if(property==='rotation'){const values=frames.flatMap(k=>new THREE.Quaternion().setFromEuler(new THREE.Euler(0,k.value.rotation*Math.PI/180,0)).toArray());clips.push(new THREE.AnimationClip(`${o.name}朝向`,-1,[new THREE.QuaternionKeyframeTrack(`${o.id}.quaternion`,times,values)]));}
+      const frames=keys.filter(k=>property==='rotation'?['rotation','rotationX','rotationZ'].some(axis=>k.value[axis]!==undefined):k.value[property]!==undefined);if(!frames.length)continue;const times=frames.map(k=>k.time);
+      if(property==='rotation'){const values=frames.flatMap(k=>new THREE.Quaternion().setFromEuler(new THREE.Euler((k.value.rotationX??o.rotationX??0)*Math.PI/180,(k.value.rotation??o.rotation)*Math.PI/180,(k.value.rotationZ??o.rotationZ??0)*Math.PI/180,'YXZ')).toArray());clips.push(new THREE.AnimationClip(`${o.name}朝向`,-1,[new THREE.QuaternionKeyframeTrack(`${o.id}.quaternion`,times,values)]));}
       else clips.push(new THREE.AnimationClip(`${o.name}${property}`,-1,[new THREE.VectorKeyframeTrack(`${o.id}.${property}`,times,frames.flatMap(k=>k.value[property]))]));
     }
   }

@@ -1,4 +1,4 @@
-import {cameraSlots,cameraShotAt,cameraTracks} from './camera-track.mjs';
+import {cameraSlots,cameraShotAt,cameraTracks,materializeCameraStarts} from './camera-track.mjs';
 import {sampleMotion,assignMotionColors,validateMotionCurves} from './motion-curves.mjs';
 // AI片场工程、事务和确定性预演；不执行模型返回的代码。
 import {interpolateCamera} from './camera-optics.mjs';
@@ -49,6 +49,7 @@ export function transaction(project,operations){
     else if(op.type==='remove'){const o=p.objects.find(x=>x.id===op.id);if(!o||o.locked)throw new Error('对象不存在或已锁定');p.objects=p.objects.filter(x=>x.id!==op.id);for(const s of p.shots)if(s.follow===op.id)s.follow='';}
     else if(op.type==='environment'){for(const [k,v]of Object.entries(op.changes||{})){if(!Object.hasOwn(p.environment,k)&&!['wind','exposure'].includes(k))throw new Error('未知环境参数');p.environment[k]=v;}}
     else if(op.type==='shot'){const existing=p.shots.findIndex(x=>x.id===op.shot?.id);if(existing<0)p.shots.push(clone(op.shot));else p.shots[existing]=clone(op.shot);}
+    else if(op.type==='remove-shot'){if(!p.shots.some(s=>s.id===op.id))throw new Error('摄影机不存在');p.shots=materializeCameraStarts(p).shots.filter(s=>s.id!==op.id);}
     else if(op.type==='script')p.script=clone(op.lines);
     else if(op.type==='duration')p.duration=op.value;
     else if(op.type==='terrain')p.terrain=clone(op.value);

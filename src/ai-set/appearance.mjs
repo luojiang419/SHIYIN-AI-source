@@ -1,11 +1,13 @@
+import {mountPanelWidths} from './panel-widths.mjs';
 import './appearance.css';
-export function mountAppearance({resize=()=>{},monitorChanged=()=>{}}={}){
+export function mountAppearance({resize=()=>{},monitorChanged=()=>{},assistantChanged=()=>{}}={}){
   const root=document.documentElement,key='shiyin.ai-set.layout.v1',media=matchMedia('(prefers-color-scheme: dark)');
   const monitorKey='shiyin.ai-set.monitor-collapsed.v1';
   let monitorCollapsed=false;
   try{monitorCollapsed=localStorage.getItem(monitorKey)==='true';}catch{}
   let mode='system',followHost=false,tokens={},layout={timeline:false,inspector:false,assistant:false},cameraDesign=false;
   try{const saved=JSON.parse(localStorage.getItem(key)||'{}');for(const k of Object.keys(layout))layout[k]=saved[k]===true;}catch{}
+  const panelWidths=mountPanelWidths({resize});
   function applyTheme(payload={}){
     if(payload.themeTokens)followHost=true;
     mode=['light','dark','pure-white','system'].includes(payload.mode)?payload.mode:['light','dark','pure-white','system'].includes(payload.theme)?payload.theme:mode;
@@ -18,7 +20,7 @@ export function mountAppearance({resize=()=>{},monitorChanged=()=>{}}={}){
   function readHeight(){try{preferredHeight=Number(localStorage.getItem(heightKey))||204;}catch{}applyHeight();}
   function applyHeight(){const max=Math.max(140,innerHeight-380),value=Math.max(140,Math.min(max,preferredHeight));root.style.setProperty('--timeline-height',Math.round(value)+'px');resizer.setAttribute('aria-valuemin','140');resizer.setAttribute('aria-valuemax',String(max));resizer.setAttribute('aria-valuenow',String(Math.round(value)));requestAnimationFrame(()=>{const button=document.querySelector('[data-motion-height]');if(button)button.textContent=value>=260?'收起轨道':'展开轨道';resize();});}
   function setTimelineHeight(value,{save=true}={}){if(!Number.isFinite(value))return;preferredHeight=Math.round(Math.max(140,Math.min(Math.max(140,innerHeight-380),value)));applyHeight();if(save)try{localStorage.setItem(heightKey,String(preferredHeight));}catch{}}
-  function heightDown(event){if(event.button!==0)return;event.preventDefault();heightDrag={id:event.pointerId,y:event.clientY,height:document.querySelector('#camera-track').getBoundingClientRect().height,previous:preferredHeight};resizer.setPointerCapture(event.pointerId);root.classList.add('timeline-resizing');window.getSelection()?.removeAllRanges();}
+  function heightDown(event){if(event.button!==0)return;event.preventDefault();resizer.focus({preventScroll:true});heightDrag={id:event.pointerId,y:event.clientY,height:document.querySelector('#camera-track').getBoundingClientRect().height,previous:preferredHeight};resizer.setPointerCapture(event.pointerId);root.classList.add('timeline-resizing');window.getSelection()?.removeAllRanges();}
   function heightMove(event){if(heightDrag?.id!==event.pointerId)return;event.preventDefault();setTimelineHeight(heightDrag.height+heightDrag.y-event.clientY,{save:false});}
   function heightUp(event){if(heightDrag?.id!==event.pointerId)return;heightDrag=null;root.classList.remove('timeline-resizing');setTimelineHeight(preferredHeight);if(resizer.hasPointerCapture(event.pointerId))resizer.releasePointerCapture(event.pointerId);}
   function cancelHeight(){if(!heightDrag)return;preferredHeight=heightDrag.previous;heightDrag=null;root.classList.remove('timeline-resizing');applyHeight();}
@@ -39,7 +41,7 @@ export function mountAppearance({resize=()=>{},monitorChanged=()=>{}}={}){
   }
   function updateLayout(){
     for(const name of Object.keys(layout)){const collapsed=name==='inspector'&&cameraDesign?false:layout[name];root.dataset[name+'Collapsed']=String(collapsed);document.querySelectorAll(`[data-action="toggle-${name}"]`).forEach(e=>{e.setAttribute('aria-expanded',String(!collapsed));if(name!=='assistant')e.textContent=(collapsed?'展开':'收起')+(name==='timeline'?'时间轴':'右侧面板');if(name==='inspector')e.disabled=cameraDesign;});}
-    document.querySelector('#ai-assistant-panel').hidden=layout.assistant;document.querySelector('#ai-assistant-launcher').hidden=!layout.assistant;
+    document.querySelector('#ai-assistant-panel').hidden=layout.assistant;document.querySelector('#ai-assistant-launcher').hidden=!layout.assistant;panelWidths.apply();assistantChanged();
     requestAnimationFrame(resize);
   }
   function toggle(name){if(!Object.hasOwn(layout,name))return;layout[name]=!layout[name];try{localStorage.setItem(key,JSON.stringify(layout));}catch{}updateLayout();if(name==='assistant'){const input=document.querySelector('#instruction');(layout.assistant?document.querySelector('#ai-assistant-launcher'):input.disabled?document.querySelector('[data-action=ai-settings]'):input).focus({preventScroll:true});}}
@@ -47,5 +49,5 @@ export function mountAppearance({resize=()=>{},monitorChanged=()=>{}}={}){
   function storage(e){if(e.storageArea===localStorage&&(e.key===heightKey||e.key===null))readHeight();if(e.storageArea===localStorage&&(e.key===monitorKey||e.key===null)){try{monitorCollapsed=localStorage.getItem(monitorKey)==='true';}catch{}updateMonitor();}if(!followHost&&(e.key==='studio_theme'||e.key==='canvas_theme'))applyTheme({mode:e.newValue||'system'});}
   let savedMode='system';try{savedMode=localStorage.getItem('studio_theme')||localStorage.getItem('canvas_theme')||'system';}catch{}
   applyTheme({mode:savedMode});updateLayout();updateMonitor();media.addEventListener('change',systemChanged);window.addEventListener('storage',storage);
-  return {applyTheme,toggle,toggleMonitor,setTimelineHeight,updateLayout,setCameraDesign(value){cameraDesign=value;updateLayout();},dispose(){cancelHeight();resizer.remove();window.removeEventListener('pointermove',heightMove);window.removeEventListener('pointerup',heightUp);window.removeEventListener('blur',cancelHeight);window.removeEventListener('resize',applyHeight);document.removeEventListener('keydown',heightKeydown);media.removeEventListener('change',systemChanged);window.removeEventListener('storage',storage);}};
+  return {applyTheme,toggle,toggleMonitor,setTimelineHeight,updateLayout,setCameraDesign(value){cameraDesign=value;updateLayout();},dispose(){panelWidths.dispose();cancelHeight();resizer.remove();window.removeEventListener('pointermove',heightMove);window.removeEventListener('pointerup',heightUp);window.removeEventListener('blur',cancelHeight);window.removeEventListener('resize',applyHeight);document.removeEventListener('keydown',heightKeydown);media.removeEventListener('change',systemChanged);window.removeEventListener('storage',storage);}};
 }

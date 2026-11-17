@@ -539,3 +539,11 @@ REA 无登录临时环境只能证明登录跳转。Chrome 已登录工程为“
 - 最终回退：D:/Program Files/SHIYIN AI/backup/ai-set-assistant-workspace-20261117-230131；首次完整功能原件回退仍在D:/Program Files/SHIYIN AI/backup/ai-set-assistant-workspace-20261117-225153。后一次覆盖前用已记录摘要核对首轮安装文件，保留安装版其他差异；没有停止用户程序或修改账号/作品/配置/固定模型。
 - 证据：本地资料/产出/验证输出/ai-set/assistant-workspace/的源码/安装版验收、三主题/尺寸截图、首轮及最终安装同步和缓存检查。源码导航已补齐新模块，正式软件版本不变，无全量安装器/分发中心发布，当日仅本地提交不推送。
 - 缓存.build为7.213GiB、.codex-tmp为14.767GiB，均低于20GiB；diff空白检查通过。布局检查仍只有原有SAM/Topaz两处失效链接，不改其他任务的避坑索引。
+
+
+## 2026-11-17 工具栏收纳
+
+- 工具栏最左侧新增工具图标，展开/收纳全部工具按钮及说明，独立偏好shiyin.ai-set.tools-collapsed.v1保存并跨画布同步；键盘Enter/Space可切换，不误触播放。纯预览及锁定机位设计兼容，工程数据不变。
+- 源码主题/收纳/预览与锁定6/6通过（119.8秒），安装工具栏专项1/1通过（37.9秒），三主题/窗口、实际截图、跨画布和重新打开恢复均已检查。
+- 本机增量5文件workbench.js/css、index.html、ai-set-node.js、canvas.html，缓存20261117.38；实际HTTP摘要与引用正确，健康200/PID36600。回退D:/Program Files/SHIYIN AI/backup/ai-set-tools-collapse-20261117-231647，证据tools-collapse目录。
+- 缓存7.213/14.767GiB，均低于20GiB；布局检查仍只有原有SAM/Topaz断链。无用户data、版本、安装器、分发或推送变更。

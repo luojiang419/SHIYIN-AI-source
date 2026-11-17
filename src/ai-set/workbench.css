@@ -103,3 +103,8 @@ html:root[data-theme] #inspector-assistant>.ai-bar{height:100%;min-height:0;flex
   #inspector-assistant .ai-input textarea{min-height:44px;max-height:80px}
   #inspector-assistant #status{max-height:24px;margin-top:3px;padding-top:3px}
 }
+
+.stage-toolbar{display:flex;align-items:flex-start;gap:7px;pointer-events:none}
+.stage-toolbar>.stage-top{flex:1;min-width:0;width:auto}
+.stage-toolbar>.stage-tools-toggle{flex:none;display:grid;place-items:center;width:32px;height:30px;padding:5px;pointer-events:auto}
+.stage-tools-toggle svg{pointer-events:none}

@@ -10476,6 +10476,7 @@ async function generateClassicPoseReplicate(node, inputs, prompt){
                 target_image:target,
                 model_subject:inputs.modelSubject || null,
                 scene:inputs.scene || null,
+                pattern_detail:targets.length === 1 ? inputs.patternDetail || null : null,
                 fabric_detail:targets.length === 1 ? inputs.fabricDetail || null : null
             },
             user_instruction:prompt || '',
@@ -12462,6 +12463,7 @@ function classicNodeLayoutLimits(nodeOrType){
     if(type === 'output') return {...classicNodeLayoutLimits('group'),
         ...(typeof nodeOrType === 'object' ? CanvasPlatformGroups.layoutLimits(nodeOrType) : {})};
     if(type === 'text') return {minWidth:80,minHeight:28,maxWidth:4000,autoHeight:true};
+    if(type === 'poseReplicate') return {minWidth:640,minHeight:320,maxWidth:Number.POSITIVE_INFINITY,autoHeight:true};
     if(type === 'image' && nodeOrType?.preserveOutputThumbnailSize){
         return {minWidth:1, minHeight:1, maxWidth:Number.POSITIVE_INFINITY, autoHeight:false};
     }
@@ -12920,7 +12922,7 @@ function renderNode(node){
     } else if(node.type === 'multiView'){
         el.insertAdjacentHTML('beforeend', classicMultiViewInputSlots(node).map(([role, label], index) => `<div class="port in classic-multi-view-port" data-input-role="${escapeAttr(role)}" data-role-label="${escapeAttr(label)}" data-port-index="${index}" style="--multi-view-port-index:${index};--multi-view-port-top:${125 + index * 44}px" aria-label="${escapeAttr(`输入端口：${label}`)}" title="连接${escapeAttr(label)}"></div>`).join(''));
     } else if(node.type === 'poseReplicate'){
-        el.insertAdjacentHTML('beforeend', [['pose-reference','目标图片'],['target-image','服装参考'],['model-subject','模特主体'],['scene','场景'],['fabric-detail','面料细节']].map(([role,label], index) => `<div class="port in pose-role-port" data-input-role="${role}" data-role-label="${label}" style="--pose-port-index:${index};" aria-label="输入端口：${label}" title="连接${label}"></div>`).join(''));
+        el.insertAdjacentHTML('beforeend', [['pose-reference','目标图片'],['target-image','服装参考'],['model-subject','模特主体'],['scene','场景'],['fabric-detail','面料细节'],['pattern-detail','版型细节']].map(([role,label], index) => `<div class="port in pose-role-port" data-input-role="${role}" data-role-label="${label}" style="--pose-port-index:${index};" aria-label="输入端口：${label}" title="连接${label}"></div>`).join(''));
     } else if(node.type === 'colorFidelityFit'){
         el.insertAdjacentHTML('beforeend', [['color-reference','参考商品图'],['color-generated','待追色生成图']].map(([role,label], index) => `<div class="port in color-fidelity-port" data-input-role="${role}" data-role-label="${label}" style="--color-fidelity-port-top:${index ? '68%' : '32%'}" aria-label="输入端口：${label}" title="连接${label}"></div>`).join(''));
     } else if(node.type === 'resultCompare'){
@@ -13288,7 +13290,7 @@ function defaultNodeSize(type){
     if(type === 'depthVideo') return {w:620, h:390};
     if(type === 'resultCompare') return {w:520, h:560};
     if(type === 'colorFidelityFit') return {w:520, h:420};
-    if(type === 'poseReplicate') return {w:720, h:820};
+    if(type === 'poseReplicate') return {w:720, h:0};
     if(type === 'angle') return {w:460, h:660};
     if(type === 'storyboardMerge') return {w:460, h:0};
     return {w:260, h:0};
@@ -24602,7 +24604,7 @@ function canConnect(fromId, toId, inputRole=''){
     if(to.type==='autoCutout')return !wouldCreateGeneratorCycle(fromId,toId) && mediaRefsFromNode(from).some(ref=>ref.url&&(ref.kind||'image')==='image');
     if(from.type==='autoCutout'){
         if(wouldCreateGeneratorCycle(fromId,toId)) return false;
-        if(to.type==='poseReplicate') return ['pose-reference','target-image','model-subject','scene','fabric-detail'].includes(inputRole);
+        if(to.type==='poseReplicate') return ['pose-reference','target-image','model-subject','scene','fabric-detail','pattern-detail'].includes(inputRole);
         return to.type==='output'||CANVAS_GENERATOR_TYPES.includes(to.type)||['autoCutout','relight','depthMap','dwpose','angle','llm'].includes(to.type);
     }
 
@@ -24708,7 +24710,7 @@ function canConnect(fromId, toId, inputRole=''){
     if(from.type === 'depthVideo') return to.type === 'output' || to.type === 'topazVideo' || CANVAS_GENERATOR_TYPES.includes(to.type);
     const specialTypes = ['panorama','dwpose','autoCutout','relight','depthMap','angle'];
     if(to.type === 'poseReplicate'){
-        if(!['pose-reference','target-image','model-subject','scene','fabric-detail'].includes(inputRole)) return false;
+        if(!['pose-reference','target-image','model-subject','scene','fabric-detail','pattern-detail'].includes(inputRole)) return false;
         return ['image','group','output','panorama','dwpose','autoCutout','relight','depthMap','angle','generator'].includes(from.type);
     }
     if(from.type === 'poseReplicate' || from.type === 'colorFidelityFit') return to.type === 'output';

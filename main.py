@@ -4934,6 +4934,7 @@ class PoseReplicateInputs(BaseModel):
     model_subject: Optional[AIReference] = None
     scene: Optional[AIReference] = None
     fabric_detail: Optional[AIReference] = None
+    pattern_detail: Optional[AIReference] = None
 
 
 class PoseReplicateGeneration(BaseModel):
@@ -12526,14 +12527,15 @@ def gemini_reference_part(ref):
     role = str((ref or {}).get("role") or "").strip().lower()
     label = str((ref or {}).get("role_label") or (ref or {}).get("label") or "").strip()
     is_depth_map = role == "control_map" and "深度" in label
-    is_garment_reference = role in {"target_image", "fabric_detail", "source_calibration", "garment", "upper_garment", "lower_garment", "full_garment", "detail", "subject", "model_subject", "model_identity"} or (ref or {}).get("reference_id") == "universal_pose_anchor"
+    pattern_workflow = (ref or {}).get("reference_id") == "pose_pattern_multiview"
+    is_garment_reference = role in {"target_image", "pattern_detail", "fabric_detail", "source_calibration", "garment", "upper_garment", "lower_garment", "full_garment", "detail", "subject", "model_subject", "model_identity"} or (ref or {}).get("reference_id") == "universal_pose_anchor"
     is_pose_transfer_source = (role == "source" and (ref or {}).get("garment_design_owner") is True) or role in {"source_view_1", "source_view_2"}
     pose_pair = role in {"pose_reference", "pose", "control_map"}
     value = reference_to_data_url(
         ref,
         max_size=None if is_garment_reference else (3072 if is_pose_transfer_source else 2048 if pose_pair else 1536),
         # 身份、服装和两阶段编辑底图保留原尺寸，防止细节证据被下采样。
-        lossless=is_depth_map or is_garment_reference,
+        lossless=is_depth_map or (is_garment_reference and not pattern_workflow),
     )
     if not value:
         return None
@@ -12547,6 +12549,7 @@ def gemini_reference_part(ref):
 
 
 GEMINI_REFERENCE_ROLE_CONTRACTS = {
+    "pattern_detail": "这是当前服装参考同款商品的版型结构补充，只提供可定位的调节袢、扣件、裁片、拼缝、口袋和下摆走线。按主图部位与真实视角对应，保留数量与叠压关系，不镜像、不把侧后袋搬到正面；不提供人物、姿势、构图或背景。",
     "pose_reference": "这是目标图片，只提供需要换装的人物、姿势、动作、身体重心、主体相对构图与空间遮挡，不提供最终服装或新场景。",
     "control_map": "只提供控制图所记录的人物结构，不提供最终人物身份、服装视觉设计或场景。",
     "target_image": "这是当前任务的服装参考，只提供最终服装设计、材质、版型、颜色、图案与结构细节，不提供最终人物身份、姿势或场景，也不得混入同批其他款式。",
@@ -12611,6 +12614,7 @@ def gemini_reference_roles_anchor(reference_images) -> str:
     return (
         "以上参考图已按图号和角色逐一绑定。执行时不得交换角色：最终人物身份只取模特主体（若未提供则取目标图片），"
         "最终服装只取当前服装参考，姿势只取目标图片与控制图，最终环境只取场景图（若未提供则取目标图片背景）。"
+        + ("版型细节补足同款服装局部结构，扣件和拼缝不得简化；按最终视角自然遮挡。" if "pattern_detail" in roles else "")
         + ("面料细节图补充控制该服装的微观质感，服装参考继续控制款式、配色与纹样尺度。" if "fabric_detail" in roles else "")
     )
 
@@ -23773,6 +23777,7 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
         "model_subject": payload.inputs.model_subject,
         "scene": payload.inputs.scene,
         "fabric_detail": payload.inputs.fabric_detail,
+        "pattern_detail": payload.inputs.pattern_detail,
     }
     missing = [role for role in ("pose_reference", "control_map", "target_image") if not input_items[role].url]
     if missing:
@@ -23785,6 +23790,28 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
             raise HTTPException(status_code=400, detail="自定义模板组合与当前模式和输入不一致")
     if payload.scenario and payload.scenario != expected_scenario:
         raise HTTPException(status_code=400, detail=f"一键复刻场景与输入端口不一致，应为 {expected_scenario}")
+    pattern_facts = {}
+    pattern_analysis = {"status":"not_required", "references":0}
+    if payload.inputs.pattern_detail and payload.inputs.pattern_detail.url and payload.prompt_policy.custom_template is None:
+        route = configured_ecommerce_vision_route()
+        if route:
+            fact_prompt = (
+                "只观察这张商品图片中实际可见的服装结构，输出JSON，不写生成提示词。"
+                "键为garment_type, collar_or_waist, fastening, pockets, sleeves_or_legs, hem, unique_visible_details。"
+                "逐项记录腰头/领口、开合及独立调节袢、纽扣实际数量与相对位置、扣眼、腰带环、"
+                "衣片拼接边界及明线条数/方向、口袋形状及其处于前侧/后侧、裤脚/下摆宽度及走线。"
+                "特别区分中央主扣和侧腰调节扣，普通侧缝和两条分离拼缝之间的独立长裁片；"
+                "只在图中确实存在时记录，不根据常见款式补全，不猜被遮挡部位。保留能辨认的特殊设计，不泛化成普通款。"
+            )
+            front_facts, detail_facts = await asyncio.gather(
+                analyze_try_on_reference_fact(payload.inputs.target_image.model_dump(), fact_prompt, route),
+                analyze_try_on_reference_fact(payload.inputs.pattern_detail.model_dump(), fact_prompt, route),
+            )
+            pattern_facts = {"front":front_facts, "detail":detail_facts}
+            pattern_analysis = {"status":"succeeded" if front_facts and detail_facts else "partial" if front_facts or detail_facts else "unavailable",
+                                "references":2, "facts":pattern_facts}
+        else:
+            pattern_analysis = {"status":"unavailable", "references":0}
     batch_outfit_context = None
     if payload.batch_outfit is not None:
         try:
@@ -23809,7 +23836,7 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
     mentions = validate_prompt_mention_inputs(original_instruction, payload.instruction_mentions)
     mention_refs = None
     if mentions:
-        mention_order = pose_replicate_reference_order(mode, has_model, has_scene, bool(input_items["fabric_detail"] and input_items["fabric_detail"].url))
+        mention_order = pose_replicate_reference_order(mode, has_model, has_scene, bool(input_items["fabric_detail"] and input_items["fabric_detail"].url), bool(input_items["pattern_detail"] and input_items["pattern_detail"].url))
         base_refs = [{**input_items[item["role"]].model_dump(), "role": item["role"]} for item in mention_order]
         try:
             original_instruction, mention_refs = compile_mentions(original_instruction, base_refs, mentions, original_instruction)
@@ -23833,6 +23860,8 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
             has_scene=has_scene,
             output_aspect_ratio=resolved_output_ratio,
             has_fabric_detail=bool(input_items["fabric_detail"] and input_items["fabric_detail"].url),
+            has_pattern_detail=bool(input_items["pattern_detail"] and input_items["pattern_detail"].url),
+            pattern_detail_facts=pattern_facts,
             user_instruction=original_instruction,
             normalized_instruction=normalized_result.get("analysis"),
             use_original_instruction=normalized_result.get("metadata", {}).get("status") == "fallback",
@@ -23857,6 +23886,10 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
     if mention_refs is not None:
         references = [AIReference(**item) for item in mention_refs]
         final_prompt += "\n【用户素材引用要求】\n" + original_instruction
+    if input_items['pattern_detail'] and input_items['pattern_detail'].url:
+        for ref in references:
+            if ref.role in {'target_image', 'pattern_detail'}:
+                ref.reference_id = 'pose_pattern_multiview'
     if len(final_prompt) > ONLINE_IMAGE_PROMPT_MAX_LENGTH:
         raise HTTPException(status_code=400, detail="引用展开后的提示词过长，请缩短补充要求")
     assistant_metadata = normalized_result.get("metadata") or {}
@@ -23879,6 +23912,8 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
         "reference_order": [dict(item) for item in compiled.reference_order],
     }
     prompt_context['fabric_enhancement'] = bool(input_items['fabric_detail'] and input_items['fabric_detail'].url)
+    prompt_context['pattern_detail'] = bool(input_items['pattern_detail'] and input_items['pattern_detail'].url)
+    prompt_context['pattern_analysis'] = pattern_analysis
     if mention_refs is not None:
         submitted_order = [{"index": index, "role": ref.role, "url": ref.url, "name": ref.name} for index, ref in enumerate(references, 1)]
         prompt_context["submitted_reference_order"] = submitted_order

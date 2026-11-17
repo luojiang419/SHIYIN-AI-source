@@ -47,7 +47,7 @@ const {chromium} = require('playwright');
                 root.style.position='relative';
                 root.style.border='1px solid #444';
                 root.innerHTML='<div class="node-head" style="display:flex;justify-content:space-between;height:38px"><strong>一键复刻</strong>'+CanvasSpecialNodes.poseReplicateInputModeHtml(fixtureNode)+'</div>'+CanvasSpecialNodes.poseReplicateBodyHtml(fixtureNode,{providers})
-                    +['pose-reference','target-image','model-subject','scene','fabric-detail'].map(role=>`<div class="port in pose-role-port" data-input-role="${role}" style="position:absolute;width:10px;height:10px;transform:translateY(-50%)"></div>`).join('');
+                    +['pose-reference','target-image','model-subject','scene','fabric-detail','pattern-detail'].map(role=>`<div class="port in pose-role-port" data-input-role="${role}" style="position:absolute;width:10px;height:10px;transform:translateY(-50%)"></div>`).join('');
                 CanvasSpecialNodes.bindPoseReplicate(root,fixtureNode,{
                     smart:fixtureNode.specialType==='pose-replicate',
                     toast:message=>notices.push(message),
@@ -62,7 +62,7 @@ const {chromium} = require('playwright');
         const frozen=await page.evaluate(()=>({manual:fixtureNode.poseReplicateManualInputs,control:fixtureNode.poseDepthUrl,model:fixtureNode.poseReplicateModel}));
         await page.locator('[data-pose-input-mode="ports"]').click();
         await page.waitForFunction(()=>fixtureNode.poseReplicateInputMode==='ports');
-        assert.equal(await page.locator('.pose-replicate-input-row:visible').count(),5);
+        assert.equal(await page.locator('.pose-replicate-input-row:visible').count(),6);
         assert.equal(await page.locator('.pose-replicate-inputs:visible').count(),0);
         for(const scale of [.65,1.25]){
             await page.evaluate(value=>{document.getElementById('node').style.transform=`scale(${value})`;CanvasSpecialNodes.syncPoseReplicateInputLayout(document.getElementById('node'),fixtureNode);},scale);
@@ -75,7 +75,7 @@ const {chromium} = require('playwright');
         await page.locator('[data-pose-input-mode="compact"]').click();
         await page.waitForFunction(()=>fixtureNode.poseReplicateInputMode==='compact');
         assert.deepEqual(await page.evaluate(()=>({manual:fixtureNode.poseReplicateManualInputs,control:fixtureNode.poseDepthUrl,model:fixtureNode.poseReplicateModel})),frozen);
-        assert.deepEqual(await page.locator('.pose-replicate-inputs [data-pose-replicate-slot]').evaluateAll(elements=>elements.map(e=>e.dataset.poseReplicateSlot)),['pose-reference','target-image','model-subject','scene','fabric-detail']);
+        assert.deepEqual(await page.locator('.pose-replicate-inputs [data-pose-replicate-slot]').evaluateAll(elements=>elements.map(e=>e.dataset.poseReplicateSlot)),['pose-reference','target-image','model-subject','scene','pattern-detail','fabric-detail']);
         const platform=page.locator('[data-pose-platform-trigger]');
         await platform.click();
         await page.locator('[data-provider-id="second"]').click();

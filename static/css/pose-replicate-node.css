@@ -61,7 +61,7 @@
 
 .pose-replicate-inputs {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     min-height: 138px;
 }
@@ -248,9 +248,10 @@
 
 .poseReplicate-node .node-body,
 .pose-replicate-node .node-body { overflow: visible; }
-.poseReplicate-node.sized,
-.pose-replicate-node.sized { min-width: 640px; min-height: 760px; }
-.smart-special-node.smart-pose-replicate-node { min-width: 640px; min-height: 760px; }
+.poseReplicate-node,
+.pose-replicate-node { min-width: 640px; min-height: 0; height: auto !important; }
+.smart-special-node.smart-pose-replicate-node { min-width: 640px; min-height: 0; height: auto !important; }
+.smart-special-node.smart-pose-replicate-node .node-body { height: auto; }
 
 .person-depth-dialog-backdrop { position:fixed; inset:0; z-index:10050; display:flex; align-items:center; justify-content:center; padding:20px; background:rgba(0,0,0,.56); }
 .person-depth-dialog { width:min(520px,100%); padding:18px; border:1px solid var(--line,#ddd); border-radius:8px; background:var(--card,#fff); color:var(--text,#222); box-shadow:0 24px 70px rgba(0,0,0,.28); }

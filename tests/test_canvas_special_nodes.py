@@ -160,7 +160,7 @@ class CanvasSpecialNodeContractTests(unittest.TestCase):
             for marker in markers:
                 self.assertIn(marker, source)
 
-    def test_pose_replicate_node_is_available_on_both_canvases_with_four_role_ports(self):
+    def test_pose_replicate_node_is_available_on_both_canvases_with_six_role_ports(self):
         for page in (self.classic_html, self.smart_html):
             self.assertIn("一键复刻", page)
             self.assertIn("/static/css/pose-replicate-node.css?v=2026.09.05.pose-replicate-batch.1", page)
@@ -176,6 +176,7 @@ class CanvasSpecialNodeContractTests(unittest.TestCase):
             "['target-image','服装参考']",
             "['model-subject','模特主体']",
             "['scene','场景']",
+            "['pattern-detail','版型细节']",
             "poseReplicateBodyHtml(node, {providers:",
         ):
             self.assertIn(marker, self.classic)

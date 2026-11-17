@@ -33,20 +33,25 @@ export class CameraRigs{
 // 小尺寸离屏监视器复用当前场景，不创建第二个WebGL上下文或重复加载模型。
 export class CameraMonitor{
   constructor(){
-    this.camera=new THREE.PerspectiveCamera(45,16/9,.01,3000);this.linear=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType});this.output=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});this.scene=new THREE.Scene();this.screen=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+    this.camera=new THREE.PerspectiveCamera(45,16/9,.01,3000);this.linear=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType});this.scene=new THREE.Scene();this.screen=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
     this.material=new THREE.ShaderMaterial({toneMapped:false,depthTest:false,depthWrite:false,uniforms:{image:{value:this.linear.texture},toneMappingExposure:{value:1}},vertexShader:'varying vec2 screenUV;void main(){screenUV=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:'varying vec2 screenUV;uniform sampler2D image;\n#include <tonemapping_pars_fragment>\nvoid main(){gl_FragColor=sRGBTransferOETF(vec4(ACESFilmicToneMapping(texture2D(image,screenUV).rgb),1.));}'});
-    this.quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),this.material);this.scene.add(this.quad);this.focusById=new Map();
+    this.quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),this.material);this.scene.add(this.quad);this.focusById=new Map();this.savedViewport=new THREE.Vector4();this.savedScissor=new THREE.Vector4();
   }
   render(renderer,scene,helpers,meshes,view,id,canvas,width=216,height=122){
-    if(this.output.width!==width||this.output.height!==height){this.linear.setSize(width,height);this.output.setSize(width,height);this.pixels=new Uint8Array(width*height*4);this.flipped=new Uint8ClampedArray(width*height*4);canvas.width=width;canvas.height=height;}
+    if(this.linear.width!==width||this.linear.height!==height){this.linear.setSize(width,height);canvas.width=width;canvas.height=height;}
     this.camera.position.fromArray(view.position);this.camera.fov=view.fov;this.camera.aspect=width/height;this.camera.far=Math.max(3000,this.camera.position.length()+4000);this.camera.updateProjectionMatrix();this.camera.lookAt(new THREE.Vector3(...view.target));this.camera.updateMatrixWorld(true);
     const settings=optics(view);let focus=settings.focusDistance;
     if(settings.focusTarget){const key=id+':'+settings.focusTarget;focus=this.focusById.get(key)??focus;const model=meshes.get(settings.focusTarget);if(model?.visible){model.updateWorldMatrix(true,true);const box=new THREE.Box3().setFromObject(model),frustum=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));if(!box.isEmpty()&&frustum.intersectsBox(box)){const center=box.getCenter(new THREE.Vector3()).applyMatrix4(this.camera.matrixWorldInverse);if(-center.z>.01){focus=-center.z;this.focusById.set(key,focus);}}}}
-    const target=renderer.getRenderTarget(),helpersVisible=helpers.visible;
-    try{helpers.visible=false;renderer.setRenderTarget(this.linear);if(settings.dof){this.depth??=new DepthOfField();this.depth.render(renderer,scene,this.camera,settings,focus);}else renderer.render(scene,this.camera);this.material.uniforms.toneMappingExposure.value=renderer.toneMappingExposure;renderer.setRenderTarget(this.output);renderer.render(this.scene,this.screen);renderer.readRenderTargetPixels(this.output,0,0,width,height,this.pixels);
-      for(let y=0;y<height;y++)this.flipped.set(this.pixels.subarray(y*width*4,(y+1)*width*4),(height-1-y)*width*4);canvas.getContext('2d').putImageData(new ImageData(this.flipped,width,height),0,0);
-    }finally{helpers.visible=helpersVisible;renderer.setRenderTarget(target);}
+    const target=renderer.getRenderTarget(),helpersVisible=helpers.visible,scissorTest=renderer.getScissorTest(),shadowAutoUpdate=renderer.shadowMap.autoUpdate;
+    renderer.getViewport(this.savedViewport);renderer.getScissor(this.savedScissor);
+    try{helpers.visible=false;renderer.shadowMap.autoUpdate=false;renderer.setRenderTarget(this.linear);if(settings.dof){this.depth??=new DepthOfField();this.depth.render(renderer,scene,this.camera,settings,focus);}else renderer.render(scene,this.camera);this.material.uniforms.toneMappingExposure.value=renderer.toneMappingExposure;
+      // 在主视口正式绘制前，借用画布左上小区域做色调映射与直接拷贝。
+      // drawImage交给浏览器传输，避免readPixels同步回读和CPU逐行翻转。
+      const source=renderer.domElement,ratio=renderer.getPixelRatio(),scale=Math.min(1,source.width/width,source.height/height),w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
+      renderer.setRenderTarget(null);renderer.setViewport(0,(source.height-h)/ratio,w/ratio,h/ratio);renderer.setScissor(0,(source.height-h)/ratio,w/ratio,h/ratio);renderer.setScissorTest(true);renderer.render(this.scene,this.screen);
+      canvas.getContext('2d').drawImage(source,0,0,w,h,0,0,width,height);
+    }finally{helpers.visible=helpersVisible;renderer.shadowMap.autoUpdate=shadowAutoUpdate;renderer.setRenderTarget(target);renderer.setViewport(this.savedViewport);renderer.setScissor(this.savedScissor);renderer.setScissorTest(scissorTest);}
     this.lastView=structuredClone(view);this.lastCameraId=id;this.lastFocus=focus;
   }
-  dispose(){this.depth?.dispose();this.linear.dispose();this.output.dispose();this.quad.geometry.dispose();this.material.dispose();this.focusById.clear();}
+  dispose(){this.depth?.dispose();this.linear.dispose();this.quad.geometry.dispose();this.material.dispose();this.focusById.clear();}
 }

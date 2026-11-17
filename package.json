@@ -4,7 +4,7 @@
   "version": "2.0.23",
   "scripts": {
     "ai-set:build": "node tools/build-ai-set.mjs",
-    "ai-set:test": "node --test --test-concurrency=1 tests/ai-set-core.test.mjs tests/ai-set-world.test.mjs tests/ai-set-motion.test.mjs tests/ai-set-camera.test.mjs tests/ai-set-navigation.test.mjs tests/ai-set-camera-editor.test.mjs tests/ai-set-appearance.test.mjs tests/ai-set-construction.test.mjs tests/ai-set-browser.test.mjs",
+    "ai-set:test": "node --test --test-concurrency=1 tests/ai-set-core.test.mjs tests/ai-set-world.test.mjs tests/ai-set-motion.test.mjs tests/ai-set-camera.test.mjs tests/ai-set-navigation.test.mjs tests/ai-set-reference-view.test.mjs tests/ai-set-camera-editor.test.mjs tests/ai-set-appearance.test.mjs tests/ai-set-construction.test.mjs tests/ai-set-browser.test.mjs",
     "director:build": "node tools/build-director.mjs",
     "director:test": "node --test tests/director-workbench.test.mjs tests/director-native-animation.test.mjs",
     "pose-gallery:build": "esbuild src/pose-gallery/workbench.js --bundle --minify --format=iife --target=chrome110 --outfile=static/vendor/js/pose-gallery-workbench.js",

@@ -5,6 +5,8 @@ import {terrainHeight,buildWorldLife,sampleLife,sampleTrack,samplePolyline,separ
 import {createTerrain,createWater,createWeather,updateWeather} from './environment.mjs';
 import {parseModel,duplicateModel,exportGLB} from './assets.mjs';
 import {MotionPaths} from './motion-paths.mjs';
+import {NameLabels} from './name-labels.mjs';
+export function tintObject(group,color){const materials=new Set();group.traverse(c=>{for(const m of Array.isArray(c.material)?c.material:[c.material])if(m?.color)materials.add(m);});for(const m of materials)m.color.set(color);}
 
 // 所有构件由本地几何生成；不依赖 TapNow 引擎或在线素材。
 export function buildObject(o,whitebox){
@@ -49,7 +51,7 @@ export function buildObject(o,whitebox){
   }else if(o.kind==='boat'){
     const hull=add(new THREE.SphereGeometry(1,16,8),0,.2,0,palette.wood);hull.scale.set(1,.45,2.6);box(0,.4,0,1.6,.12,3);cyl(0,.5,0,.045,.06,4,palette.dark);const sail=box(.7,1,0,1.4,3,.05);sail.rotation.z=-.15;
   }
-  group.userData.objectId=o.id;group.traverse(child=>{child.userData.objectId=o.id;});return group;
+  group.userData.objectId=o.id;group.traverse(child=>{child.userData.objectId=o.id;});if(o.colorOverride&&!whitebox)tintObject(group,o.color);return group;
 }
 export class Viewport{
   constructor(container,callbacks={}){
@@ -59,17 +61,17 @@ export class Viewport{
     this.ambient=new THREE.HemisphereLight('#eaf3ff','#9b9487',2);this.sun=new THREE.DirectionalLight('#fff3d8',3);this.sun.position.set(30,60,20);this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-65,right:65,top:65,bottom:-65,far:220});this.sun.shadow.bias=-.0005;this.scene.add(this.ambient,this.sun,this.sun.target);
     this.content=new THREE.Group();this.helpers=new THREE.Group();this.scene.add(this.content,this.helpers);this.ground=new THREE.Mesh(new THREE.PlaneGeometry(1500,1500),new THREE.MeshStandardMaterial({color:'#b6b7a8',roughness:1}));this.ground.rotation.x=-Math.PI/2;this.ground.position.y=-.15;this.ground.receiveShadow=true;this.scene.add(this.ground);
     this.grid=new THREE.GridHelper(160,80,'#8c9189','#a4aaa2');this.grid.position.y=-.13;this.helpers.add(this.grid);this.ray=new THREE.Raycaster();this.plane=new THREE.Plane(new THREE.Vector3(0,1,0),0);this.meshes=new Map();this.selected='';this.tool='select';this.time=0;this.pathLine=null;this.assetCache=new Map();this.assetJobs=new Map();this.mixers=new Map();this.weather=createWeather();this.scene.add(this.weather);this.sceneVersion=0;this.navigationMode='orbit';this.keys=new Set();this.eventPaths=new Map();
-    this.motionPaths=new MotionPaths();this.helpers.add(this.motionPaths.root);this.playing=false;
+    this.nameLabels=new NameLabels();this.scene.add(this.nameLabels.root);this.motionPaths=new MotionPaths();this.helpers.add(this.motionPaths.root);this.playing=false;
     this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(container);this.bind();this.resize();
   }
   resize(){if(this.exporting)return;const w=this.container.clientWidth,h=this.container.clientHeight;this.renderer.setSize(w,h);this.camera.aspect=w/Math.max(1,h);this.camera.updateProjectionMatrix();this.render();}
   disposeGroup(g){const geometries=new Set(),materials=new Set();g.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material])if(m)materials.add(m);});geometries.forEach(x=>x.dispose());materials.forEach(x=>x.dispose());}
   setProject(project){this.project=project;this.sceneVersion++;const version=this.sceneVersion;this.disposeGroup(this.content);this.content.clear();this.meshes.clear();this.mixers.clear();
-    for(const o of project.objects){const g=buildObject(o,project.environment.whitebox);this.content.add(g);this.meshes.set(o.id,g);if(o.kind==='model'&&o.assetUrl)this.loadModel(o,version);}this.motionPaths.rebuild(project);
+    for(const o of project.objects){const g=buildObject(o,project.environment.whitebox);this.content.add(g);this.meshes.set(o.id,g);if(o.kind==='model'&&o.assetUrl)this.loadModel(o,version);}this.motionPaths.rebuild(project);this.nameLabels.rebuild(project);
     if(this.terrainMesh){this.scene.remove(this.terrainMesh);this.disposeGroup(this.terrainMesh);}if(this.water){this.scene.remove(this.water);this.water.material.uniforms.heightMap.value.dispose();this.disposeGroup(this.water);}this.terrainMesh=project.terrain?createTerrain(project.terrain,project.environment.weather==='snow'?'#e9eeef':project.environment.ground):null;if(this.terrainMesh)this.scene.add(this.terrainMesh);this.water=project.terrain?createWater(project.terrain):null;if(this.water)this.scene.add(this.water);
     this.ground.position.y=project.terrain?Math.min(-.2,...project.terrain.heights)-.2:-.15;this.life=buildWorldLife(project);this.eventPaths.clear();for(const e of project.events||[])if(e.target&&['walk','run','gather','scatter'].includes(e.action))for(const o of project.objects.filter(o=>o.kind==='person'&&(!e.actorId||e.actorId===o.id))){const target=e.action==='scatter'?[o.position[0]+Math.sin(o.position[2]+1)*10,0,o.position[2]+Math.cos(o.position[0]+1)*10]:e.target;this.eventPaths.set(e.id+o.id,findPath(o.position,target,project.objects,project.terrain,{maxVisited:2000}));}this.environment();this.select(this.selected);this.render(this.time);
   }
-  async loadModel(o,version){try{let gltf=this.assetCache.get(o.assetUrl);if(!gltf){let pending=this.assetJobs.get(o.assetUrl);if(!pending){pending=fetch(o.assetUrl).then(r=>{if(!r.ok)throw new Error('模型读取失败');return r.arrayBuffer();}).then(parseModel);this.assetJobs.set(o.assetUrl,pending);}gltf=await pending;this.assetCache.set(o.assetUrl,gltf);this.assetJobs.delete(o.assetUrl);}if(version!==this.sceneVersion)return;const {group,mixer,clips}=duplicateModel(gltf);group.traverse(child=>child.userData.objectId=o.id);group.userData.objectId=o.id;const old=this.meshes.get(o.id);this.content.remove(old);this.disposeGroup(old);this.content.add(group);this.meshes.set(o.id,group);if(mixer){for(const clip of clips)mixer.clipAction(clip).play();this.mixers.set(o.id,mixer);}this.select(this.selected);this.render();}catch(e){this.callbacks.onError?.(e.message);}}
+  async loadModel(o,version){try{let gltf=this.assetCache.get(o.assetUrl);if(!gltf){let pending=this.assetJobs.get(o.assetUrl);if(!pending){pending=fetch(o.assetUrl).then(r=>{if(!r.ok)throw new Error('模型读取失败');return r.arrayBuffer();}).then(parseModel);this.assetJobs.set(o.assetUrl,pending);}gltf=await pending;this.assetCache.set(o.assetUrl,gltf);this.assetJobs.delete(o.assetUrl);}if(version!==this.sceneVersion)return;const {group,mixer,clips}=duplicateModel(gltf),current=this.project.objects.find(x=>x.id===o.id)||o;if(current.colorOverride&&!this.project.environment.whitebox)tintObject(group,current.color);group.traverse(child=>child.userData.objectId=o.id);group.userData.objectId=o.id;const old=this.meshes.get(o.id);this.content.remove(old);this.disposeGroup(old);this.content.add(group);this.meshes.set(o.id,group);if(mixer){for(const clip of clips)mixer.clipAction(clip).play();this.mixers.set(o.id,mixer);}this.select(this.selected);this.render();}catch(e){this.callbacks.onError?.(e.message);}}
   async settled(){await Promise.all([...this.assetJobs.values()]);await new Promise(r=>setTimeout(r,0));}
   async exportModel(){await this.settled();return exportGLB(this.content,this.project);}
   previewTerrain(t){if(this.terrainMesh){this.scene.remove(this.terrainMesh);this.disposeGroup(this.terrainMesh);}this.terrainMesh=createTerrain(t,this.project.environment.ground);this.scene.add(this.terrainMesh);this.render();}
@@ -87,11 +89,14 @@ export class Viewport{
     // 靠近或穿过旧目标后，将取景目标续到镜头前方；2米仅是操控参照，不限制镜头位置。
     if(this.target.clone().sub(this.camera.position).dot(direction)<2)this.target.copy(this.camera.position).addScaledVector(direction,2);
   }
-  rotateCamera(dx,dy){
-    const distance=this.camera.position.distanceTo(this.target),orbit=this.navigationMode==='orbit'&&distance>2.00001,offset=orbit?this.camera.position.clone().sub(this.target):this.navigationDirection().multiplyScalar(Math.max(2,distance)),s=new THREE.Spherical().setFromVector3(offset);
-    s.theta-=dx*.006;s.phi+=dy*.006;s.makeSafe();
-    if(orbit)this.camera.position.copy(this.target).add(new THREE.Vector3().setFromSpherical(s));else this.target.copy(this.camera.position).add(new THREE.Vector3().setFromSpherical(s));
+  rotateCamera(dx,dy,{orbit=false}={}){
+    const distance=this.camera.position.distanceTo(this.target);
+    if(orbit&&this.navigationMode==='orbit'&&distance>1e-6){const s=new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.target));s.theta-=dx*.006;s.phi+=dy*.006;s.makeSafe();this.camera.position.copy(this.target).add(new THREE.Vector3().setFromSpherical(s));return;}
+    const direction=this.navigationDirection(),yaw=Math.atan2(direction.x,direction.z)-dx*.006,pitch=Math.max(-Math.PI/2+.0001,Math.min(Math.PI/2-.0001,Math.asin(THREE.MathUtils.clamp(direction.y,-1,1))-dy*.006));
+    this.target.copy(this.camera.position).addScaledVector(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),Math.max(2,distance));
   }
+  previewColor(id,color){const model=this.meshes.get(id);if(model&&!this.project.environment.whitebox)tintObject(model,color);this.render();}
+  updateLabels(){this.nameLabels.update(this.meshes,this.camera,this.renderer.getSize(new THREE.Vector2()));}
   updateCameraClipping(){const far=Math.max(3000,this.camera.position.length()+4000);if(this.camera.far!==far){this.camera.far=far;this.camera.updateProjectionMatrix();}}
   view(){return {position:this.camera.position.toArray(),target:this.target.toArray(),fov:this.camera.fov};}
   setView(v){this.camera.position.fromArray(v.position);this.target.fromArray(v.target);this.camera.fov=v.fov;this.updateCameraClipping();this.camera.updateProjectionMatrix();this.camera.lookAt(this.target);}
@@ -105,9 +110,9 @@ export class Viewport{
     canvas.addEventListener('pointermove',e=>{if(!this.drag||this.exporting||this.disabled)return;const a=this.drag,dx=e.clientX-a.px,dy=e.clientY-a.py;a.px=e.clientX;a.py=e.clientY;if(Math.hypot(e.clientX-a.x,e.clientY-a.y)<4)return;a.changed=true;
       if(a.button===0&&this.tool.startsWith('terrain:')){this.callbacks.onSculpt?.(this.point(e)?.toArray(),false);return;}
       if(a.button===0&&!e.altKey&&!a.shift&&a.hit&&this.tool==='select'){const o=this.project.objects.find(o=>o.id===a.hit);if(!o||o.locked)return;const point=this.point(e);if(point){const g=this.meshes.get(a.hit);g.position.x=point.x;g.position.z=point.z;a.moved=[Math.round(point.x*2)/2,o.position[1],Math.round(point.z*2)/2];}}
-      else if(a.button===2||e.altKey||(this.tool==='view'&&a.button===0)){a.cameraChanged=true;this.callbacks.onCameraChange?.();this.rotateCamera(dx,dy);}
+      else if(a.button===2||e.altKey||(this.tool==='view'&&a.button===0)){a.cameraChanged=true;this.callbacks.onCameraChange?.();this.rotateCamera(dx,dy,{orbit:a.button!==2});}
       else if(a.button===1||a.shift){a.cameraChanged=true;this.callbacks.onCameraChange?.();this.panCamera(dx,dy);}
-      this.camera.lookAt(this.target);this.selection?.update();this.renderer.render(this.scene,this.camera);
+      this.camera.lookAt(this.target);this.updateLabels();this.selection?.update();this.renderer.render(this.scene,this.camera);
     });
     canvas.addEventListener('pointerup',e=>{const a=this.drag;this.drag=null;if(!a||this.disabled)return;if(this.tool.startsWith('terrain:')){this.callbacks.onSculpt?.(null,true);return;}if(a.moved)this.callbacks.onMove?.(a.hit,a.moved);else if(!a.changed&&a.button===0&&!e.altKey&&!a.shift){const point=this.point(e);if(point&&this.tool!=='select')this.callbacks.onPlace?.(this.tool,this.tool==='path'?point.toArray():[Math.round(point.x*2)/2,Math.round(point.y*100)/100,Math.round(point.z*2)/2]);}this.render();if(a.cameraChanged)this.callbacks.onCameraCommit?.('gesture');});
     canvas.addEventListener('pointercancel',()=>{this.drag=null;this.render();});
@@ -118,7 +123,7 @@ export class Viewport{
       const l=g.userData.limbs;if(l){for(const x of Object.values(l))x.rotation.set(0,0,0);if(a.moving||['walk','run','dance'].includes(pose)){const swing=Math.sin(time*(pose==='run'?11:7))*(pose==='run'?.9:.55);l['arm-1'].rotation.x=swing;l.arm1.rotation.x=-swing;l['leg-1'].rotation.x=-swing;l.leg1.rotation.x=swing;}if(pose==='sit'){l['leg-1'].rotation.x=l.leg1.rotation.x=-Math.PI/2;}if(pose==='wave'){l.arm1.rotation.z=waveAngle(time);}const joints=g.userData.joints;if(joints){for(const name of ['head','torso','leftElbow','rightElbow','leftKnee','rightKnee'])joints[name]?.rotation.set(0,0,0);if(pose==='sit'){joints.leftKnee.rotation.x=joints.rightKnee.rotation.x=Math.PI/2;if(!drawing&&!manual)g.position.y-=.35;}if(pose==='point')l.arm1.rotation.x=-Math.PI/2;for(const [name,v]of Object.entries(this.poseOverride?.id===o.id?{...track?.pose,...this.poseOverride.pose}:track?.pose||{}))joints[name]?.rotation.fromArray(v);}}
     }
     if(this.project.world?.enabled){const actors=this.project.objects.filter(o=>o.kind==='person'&&o.visible),poses=new Map(actors.map(o=>[o.id,this.meshes.get(o.id).position.toArray()])),fixed=new Set(actors.filter(o=>o.motion?.path?.length||o.keyframes?.length||this.tool==='path'&&o.id===this.selected).map(o=>o.id));for(const [id,v]of separateCrowd(poses,this.project.objects,this.project.terrain,fixed))this.meshes.get(id).position.fromArray(v);}this.motionPaths.update({playing:this.playing,moving});
-    if(shot){const s=sampleShot(this.project,time);if(s){if(s.shot.follow){const actual=this.meshes.get(s.shot.follow),o=this.project.objects.find(o=>o.id===s.shot.follow);if(actual&&o){const prior=sampleActor(o,time).position,delta=actual.position.toArray().map((v,k)=>v-prior[k]);s.view.position=s.view.position.map((v,k)=>v+delta[k]);s.view.target=s.view.target.map((v,k)=>v+delta[k]);}}this.setView(s.view);}}if(this.water)this.water.material.uniforms.clock.value=time;updateWeather(this.weather,this.project.environment,time,this.target);this.updateCameraClipping();this.camera.lookAt(this.target);this.helpers.visible=!clean;if(clean&&this.placementPreview)this.placementPreview.visible=false;this.selection?.update();this.renderer.render(this.scene,this.camera);
+    if(shot){const s=sampleShot(this.project,time);if(s){if(s.shot.follow){const actual=this.meshes.get(s.shot.follow),o=this.project.objects.find(o=>o.id===s.shot.follow);if(actual&&o){const prior=sampleActor(o,time).position,delta=actual.position.toArray().map((v,k)=>v-prior[k]);s.view.position=s.view.position.map((v,k)=>v+delta[k]);s.view.target=s.view.target.map((v,k)=>v+delta[k]);}}this.setView(s.view);}}if(this.water)this.water.material.uniforms.clock.value=time;updateWeather(this.weather,this.project.environment,time,this.target);this.updateCameraClipping();this.camera.lookAt(this.target);this.updateLabels();this.helpers.visible=!clean;if(clean&&this.placementPreview)this.placementPreview.visible=false;this.selection?.update();this.renderer.render(this.scene,this.camera);
   }
   async capture({width=1280,height=720,time=0,shot=true,video}={}){
     await this.settled();const before=this.view(),size=this.renderer.getSize(new THREE.Vector2()),ratio=this.renderer.getPixelRatio(),oldTime=this.time;this.exporting=true;this.renderer.setPixelRatio(1);this.renderer.setSize(width,height,false);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();
@@ -131,5 +136,5 @@ export class Viewport{
     if(!this.placementPreview||this.placementPreview.userData.previewKind!==kind){this.clearPlacementPreview();this.placementPreview=buildObject({id:'placement-preview',kind,params:{},color:'#92bba1',position:[0,0,0]},true);this.placementPreview.userData.previewKind=kind;this.placementPreview.traverse(c=>{if(c.material){c.material.transparent=true;c.material.opacity=.52;c.material.depthWrite=false;}c.castShadow=false;});this.scene.add(this.placementPreview);}
     this.placementPreview.visible=true;this.placementPreview.position.fromArray(position);this.render();
   }
-  dispose(){this.clearPlacementPreview();window.removeEventListener('keydown',this.onKeyDown);window.removeEventListener('keyup',this.onKeyUp);this.resizeObserver.disconnect();this.motionPaths.dispose();this.disposeGroup(this.scene);for(const gltf of this.assetCache.values())this.disposeGroup(gltf.scene);this.renderer.dispose();this.renderer.forceContextLoss();this.renderer.domElement.remove();}
+  dispose(){this.clearPlacementPreview();window.removeEventListener('keydown',this.onKeyDown);window.removeEventListener('keyup',this.onKeyUp);this.resizeObserver.disconnect();this.motionPaths.dispose();this.nameLabels.dispose();this.disposeGroup(this.scene);for(const gltf of this.assetCache.values())this.disposeGroup(gltf.scene);this.renderer.dispose();this.renderer.forceContextLoss();this.renderer.domElement.remove();}
 }

@@ -1,5 +1,5 @@
 import * as THREE from '/static/vendor/js/three-0.160.0.module.js';
-import {cameraSlots} from './camera-track.mjs';
+import {cameraSlots,cameraEnabled} from './camera-track.mjs';
 import {optics} from './camera-optics.mjs';
 import {DepthOfField} from './depth-of-field.mjs';
 
@@ -9,6 +9,7 @@ export class CameraRigs{
   rebuild(project){
     dispose(this.root);this.root.clear();this.rigs.clear();
     for(const {shot,index}of cameraSlots(project)){
+      if(!cameraEnabled(project,shot.id))continue;
       const group=new THREE.Group(),body=new THREE.MeshBasicMaterial({color:'#526b79',toneMapped:false}),dark=new THREE.MeshBasicMaterial({color:'#263139',toneMapped:false});
       const add=(geometry,material,position)=>{const mesh=new THREE.Mesh(geometry,material);mesh.position.fromArray(position);mesh.userData.cameraId=shot.id;group.add(mesh);return mesh;};
       add(new THREE.BoxGeometry(.66,.42,.75),body,[0,0,0]);const lens=add(new THREE.CylinderGeometry(.19,.25,.42,14),dark,[0,0,.54]);lens.rotation.x=Math.PI/2;

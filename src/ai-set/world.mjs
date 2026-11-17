@@ -1,3 +1,4 @@
+import {enabledCameraSlots} from './camera-track.mjs';
 import {interpolateCamera,validateOptics} from './camera-optics.mjs';
 // 地形、导航与事件均使用工程数据和片场时间，不依赖设备帧率。
 export const TERRAIN_SEGMENTS=64;
@@ -73,8 +74,8 @@ export function sampleTrack(keys,time,{smooth=true}={}){
   const mix=(a,b)=>Array.isArray(a)?a.map((v,k)=>mix(v,b[k])):typeof a==='object'?Object.fromEntries(Object.keys(a).map(k=>[k,mix(a[k],b[k])])):a+(b-a)*t;return mix(a.value,b.value);
 }
 export function automaticEdit(project,{shotLength=4}={}){
-  if(!project.shots.length)throw new Error('先添加机位，再自动剪辑');const events=(project.events||[]).filter(e=>e.time>0&&e.time<project.duration),cuts=new Set([0,...events.map(e=>e.time)]);for(let t=shotLength;t<project.duration;t+=shotLength)cuts.add(t);const sorted=[...cuts].sort((a,b)=>a-b),shots=[];
-  for(let i=0;i<sorted.length;i++){const t=sorted[i],event=events.find(e=>e.time===t),candidates=project.shots.filter(s=>event?.actorId?s.follow===event.actorId:true),s=(candidates.length?candidates:project.shots)[i%(candidates.length||project.shots.length)];const duration=(sorted[i+1]??project.duration)-t;const {start:unusedStart,...source}=structuredClone(s);shots.push({...source,id:crypto.randomUUID(),name:`${i+1} · ${s.name}`,duration,...(s.keys?{keys:s.keys.map(k=>({...structuredClone(k),time:k.time/s.duration*duration}))}:{})});if(shots.length>=48)break;}if(shots.length===48)shots.at(-1).duration+=project.duration-shots.reduce((n,s)=>n+s.duration,0);return shots;
+  const sources=enabledCameraSlots(project).map(s=>s.shot);if(!sources.length)throw new Error('先启用摄影机机位，再自动剪辑');const events=(project.events||[]).filter(e=>e.time>0&&e.time<project.duration),cuts=new Set([0,...events.map(e=>e.time)]);for(let t=shotLength;t<project.duration;t+=shotLength)cuts.add(t);const sorted=[...cuts].sort((a,b)=>a-b),shots=[];
+  for(let i=0;i<sorted.length;i++){const t=sorted[i],event=events.find(e=>e.time===t),candidates=sources.filter(s=>event?.actorId?s.follow===event.actorId:true),s=(candidates.length?candidates:sources)[i%(candidates.length||sources.length)];const duration=(sorted[i+1]??project.duration)-t;const {start:unusedStart,trackId:unusedTrack,trackDisabled:unusedDisabled,...source}=structuredClone(s);shots.push({...source,id:crypto.randomUUID(),name:`${i+1} · ${s.name}`,duration,...(s.keys?{keys:s.keys.map(k=>({...structuredClone(k),time:k.time/s.duration*duration}))}:{})});if(shots.length>=48)break;}if(shots.length===48)shots.at(-1).duration+=project.duration-shots.reduce((n,s)=>n+s.duration,0);return shots;
 }
 export function validateExtended(p,ensure,num,vec,text){
   if(p.environment.wind!==undefined)num(p.environment.wind,0,5,'风力');if(p.environment.exposure!==undefined)num(p.environment.exposure,.1,4,'曝光');const t=p.terrain;if(t){num(t.size,20,1000,'地形大小');num(t.segments,8,128,'地形分段');ensure(Number.isInteger(t.segments),'地形分段需整数');const n=(t.segments+1)**2;ensure(Array.isArray(t.heights)&&t.heights.length===n&&Array.isArray(t.paint)&&t.paint.length===n,'地形数组长度错误');t.heights.forEach(h=>num(h,-50,100,'地形高度'));t.paint.forEach(c=>num(c,0,4,'地表材质'));num(t.waterLevel,-50,100,'水位');}

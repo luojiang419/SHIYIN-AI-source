@@ -74,3 +74,18 @@ html:root[data-theme] .assistant-launcher:focus-visible{outline:2px solid var(--
 
 html:root[data-theme].camera-preview-immersive .stage>:not(#viewport):not(#subtitle){display:none!important}
 html:root[data-theme].camera-preview-immersive #subtitle{bottom:5%;z-index:1}
+
+/* 宝石双色：固定矢量形状与双色填充，亮色主题使用更深的分类色。 */
+:root{--dock-environment:#e8c580;--dock-scene:#9cd2b9;--dock-actor:#e7aeaf;--dock-scenes:#b9abeb;--dock-shoot:#97c7ee;--dock-assets:#8acdcb;--dock-timeline:#c3b3ef;--dock-collaboration:#a9cdb6}
+:root[data-theme=light],:root[data-theme=pure-white]{--dock-environment:#93631c;--dock-scene:#327455;--dock-actor:#a34f67;--dock-scenes:#7553ae;--dock-shoot:#346fa3;--dock-assets:#247777;--dock-timeline:#7b57ad;--dock-collaboration:#4a7652}
+.dock>button[data-mode=environment]{--dock-icon-color:var(--dock-environment)}
+.dock>button[data-mode=scene]{--dock-icon-color:var(--dock-scene)}
+.dock>button[data-mode=actor]{--dock-icon-color:var(--dock-actor)}
+.dock>button[data-mode=scenes]{--dock-icon-color:var(--dock-scenes)}
+.dock>button[data-mode=shoot]{--dock-icon-color:var(--dock-shoot)}
+.dock>button[data-mode=assets]{--dock-icon-color:var(--dock-assets)}
+.dock>button[data-mode=timeline]{--dock-icon-color:var(--dock-timeline)}
+.dock>button[data-mode=collaboration]{--dock-icon-color:var(--dock-collaboration)}
+html:root[data-theme] .dock>button .dock-icon{display:grid;place-items:center;width:28px;height:28px;flex:none;color:var(--dock-icon-color);line-height:0}
+.dock-icon svg{display:block;width:28px;height:28px;pointer-events:none}
+html:root[data-theme] .dock>button:focus-visible{outline:2px solid var(--studio-accent);outline-offset:2px}

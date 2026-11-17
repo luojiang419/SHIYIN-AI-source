@@ -20,6 +20,7 @@
 - `library.mjs/geometry.mjs/environment.mjs/assets.mjs/maps.mjs`：场景库、构件、水体天气、模型与地图。
 - `camera-track.mjs/camera-visuals.mjs`：旧顺序/并行机位时间、运动区间、世界摄影机标记与同场景实时监视。
 - `panels.mjs/workbench.mjs`：编辑面板、录帧与宿主；`shared.mjs`：不需要登录的限时授权查看/手机控制界面。
+- `dock-icons.mjs`：左侧八个入口的宝石双色 SVG，固定资源及 MIT 许可见 `third_party/phosphor-ai-set/`；随主脚本离线打包，深浅主题分别配色。
 - `motion-paths.mjs`：选中动线隔离、顺序配色、贝塞尔控制柄/锚点、箭头、微光与播放显隐；仅存在于辅助层，不进入截图、视频或GLB几何。
 - `motion-curves.mjs`：旧折线/三次贝塞尔共享弧长采样、控制柄编辑、保形插点、删点与持久颜色序号。
 - `name-labels.mjs`：用户开启的模型名称卡片，跟随实际模型并进入参考PNG/视频，独立于辅助线与导出模型几何。

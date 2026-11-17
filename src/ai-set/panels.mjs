@@ -2,6 +2,7 @@ import {catalog,parameterDefaults,clone,uid,object,template,templates,sceneSnaps
 import {newTerrain,sculptTerrain,terrainHeight,automaticEdit,findPath} from './world.mjs';
 import {inspectGLB} from './assets.mjs';
 import {osmObjects} from './maps.mjs';
+import {dockIcon} from './dock-icons.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=s=>document.querySelector(s),button=(key,label,extra='')=>`<button class="wide" data-extended-action="${key}" ${extra}>${label}</button>`,opts=(items,value)=>items.map(([k,n])=>`<option value="${esc(k)}" ${k===value?'selected':''}>${esc(n)}</option>`).join('');
 const row=(name,id,value,type='number',extra='')=>`<label class="field">${name}<input id="${id}" type="${type}" value="${esc(value)}" ${extra}></label>`;
@@ -111,6 +112,6 @@ export function mountPanels(api){
   function tick(now){if(handheld){if(!lastRecord)lastRecord=now;if(now-lastRecord>=100){const start=handheldSamples.length?handheldSamples[0].wall:now;handheldSamples.push({time:(now-start)/1000,value:api.viewport.view(),wall:now,interpolation:'linear'});lastRecord=now;if(handheldSamples.length>=300){handheld=false;api.status('已达到300帧，请重新记录或保存机位',true);}}}void sync(now);}
   function move(id,position){const o=p().objects.find(o=>o.id===id);if(!o?.groupId)return false;const delta=position.map((v,i)=>v-o.position[i]);api.edit(p().objects.filter(x=>x.groupId===o.groupId).map(x=>({type:'update',id:x.id,changes:{position:x.position.map((v,i)=>v+delta[i])}})));return true;}
   async function load(){try{caps=await request('/capabilities');if(api.session())await persist();}catch{caps=null;}}
-  const dock=$('.dock');for(const [mode,label,icon]of [['timeline','时间轴','◷'],['collaboration','版本分享','⇄']]){const b=document.createElement('button');b.dataset.mode=mode;b.setAttribute('aria-label',label);b.innerHTML=`<span>${icon}</span>${label}`;dock.insertBefore(b,$('.dock-bottom'));}
+  const dock=$('.dock');for(const [mode,label]of [['timeline','时间轴'],['collaboration','版本分享']]){const b=document.createElement('button');b.dataset.mode=mode;b.setAttribute('aria-label',label);b.title=label;b.innerHTML=`${dockIcon(mode)}${label}`;dock.insertBefore(b,$('.dock-bottom'));}
   return {importModel:()=>actions['import-model'](),refreshTime(){if(currentMode==='timeline')renderTimeline();},renderLibrary,renderInspector,place,sculpt,move,tick,persist,load};
 }

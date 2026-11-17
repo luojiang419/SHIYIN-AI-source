@@ -68,6 +68,6 @@ html:root[data-theme] main{grid-template-rows:minmax(0,1fr);min-height:0}html:ro
 html:root[data-theme] .motion-key.selected{background:var(--studio-accent);color:var(--studio-accent-contrast);border-radius:5px;outline:2px solid var(--studio-text);outline-offset:-1px;box-shadow:none}
 
 html:root[data-theme] .ai-title button[data-action=toggle-assistant]{margin-left:0;display:grid;place-items:center;width:24px;height:24px;padding:3px}
-html:root[data-theme] .assistant-launcher{position:absolute;right:20px;bottom:19px;width:48px;height:48px;display:grid;place-items:center;padding:0;border-radius:50%;font-size:24px;background:var(--studio-accent);color:var(--studio-accent-contrast);border-color:var(--studio-border-strong);box-shadow:var(--studio-shadow-raised);z-index:3}
+html:root[data-theme] .assistant-launcher{position:absolute;right:20px;bottom:19px;width:48px;height:48px;display:grid;place-items:center;padding:0;border-radius:50%;font-size:24px;background:var(--studio-accent);color:var(--studio-accent-contrast);border-color:var(--studio-border-strong);box-shadow:var(--studio-shadow-raised);z-index:3;opacity:.3}
 html:root[data-theme] .assistant-launcher:hover{filter:brightness(1.08)}
 html:root[data-theme] .assistant-launcher:focus-visible{outline:2px solid var(--studio-text);outline-offset:3px}

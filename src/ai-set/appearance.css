@@ -72,8 +72,5 @@ html:root[data-theme] .assistant-launcher{position:absolute;right:20px;bottom:19
 html:root[data-theme] .assistant-launcher:hover{filter:brightness(1.08)}
 html:root[data-theme] .assistant-launcher:focus-visible{outline:2px solid var(--studio-text);outline-offset:3px}
 
-html:root[data-theme].camera-preview-immersive body>header,html:root[data-theme].camera-preview-immersive body>footer,html:root[data-theme].camera-preview-immersive #camera-track,html:root[data-theme].camera-preview-immersive #ai-set-inspector,html:root[data-theme].camera-preview-immersive main>:not(.stage){display:none!important}
-html:root[data-theme].camera-preview-immersive main{position:fixed;inset:0;width:100%;height:100%;padding:0;display:block;background:#000}
-html:root[data-theme].camera-preview-immersive main>.stage{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;box-shadow:none}
 html:root[data-theme].camera-preview-immersive .stage>:not(#viewport):not(#subtitle){display:none!important}
 html:root[data-theme].camera-preview-immersive #subtitle{bottom:5%;z-index:1}

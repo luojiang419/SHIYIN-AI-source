@@ -22,22 +22,30 @@ def test_pattern_reference_preserves_existing_numbering(mode, model, scene, fabr
     assert '调节袢' in actual.final_prompt and '不把侧后袋贴到正面' in actual.final_prompt
 
 
-def test_endpoint_sends_structure_and_fabric_as_separate_roles():
+@pytest.mark.parametrize('mode', ['depth', 'skeleton'])
+def test_endpoint_sends_structure_and_fabric_as_separate_roles(mode):
+    from types import SimpleNamespace
     ref = lambda name: main.AIReference(url=f'/assets/{name}.png', kind='image')
-    payload = main.PoseReplicateTaskRequest(mode='skeleton', inputs=main.PoseReplicateInputs(
+    payload = main.PoseReplicateTaskRequest(mode=mode, inputs=main.PoseReplicateInputs(
         pose_reference=ref('target'), control_map=ref('control'), target_image=ref('garment'),
         fabric_detail=ref('fabric'), pattern_detail=ref('side')),
         generation=main.PoseReplicateGeneration(aspect_ratio='3:4'))
     submit = AsyncMock(return_value={'task_id': 'pattern-test', 'status': 'queued'})
     with patch.object(main, 'create_canvas_image_task', submit), patch.object(
         main, 'resolve_image_generation_selection', return_value={'provider_id':'shiying', 'model':'gemini-3-pro-image-preview'}
-    ), patch.object(main, 'configured_ecommerce_vision_route', return_value=None):
+    ), patch.object(main, 'configured_ecommerce_vision_route', return_value=None), patch.object(
+        main, 'read_app_config', return_value={'depth_map_mode':'professional'}
+    ), patch.object(main, 'DEPTH_MODEL_MANAGER', SimpleNamespace(public_status=lambda:{'ready':True})):
         asyncio.run(main.create_pose_replicate_task(payload))
     actual = submit.await_args.args[0]
     assert [item.role for item in actual.reference_images] == [
         'pose_reference', 'control_map', 'target_image', 'fabric_detail', 'pattern_detail']
     assert actual.reference_images[-1].url == '/assets/side.png'
     assert actual.reference_images[-1].reference_id == 'pose_pattern_multiview'
+    control = actual.reference_images[1]
+    assert control.reference_id == ('derived_pose_depth' if mode == 'depth' else '')
+    control_contract = main.gemini_reference_role_text(control.model_dump(), 2)
+    assert ('不能覆盖新商品' if mode == 'depth' else '关节位置') in control_contract
     assert actual.prompt_context['pattern_detail'] is True
     assert actual.prompt_context['assistant_calls'] == 0
     assert '调节袢' in main.gemini_reference_role_text({'role':'pattern_detail', 'asset_index':5}, 1)

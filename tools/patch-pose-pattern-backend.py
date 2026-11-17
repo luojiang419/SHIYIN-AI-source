@@ -17,6 +17,7 @@ from PyInstaller.archive.writers import CArchiveWriter
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = "canvas_core.pose_replicate_prompts"
+ALIGNMENT_MODULE = "canvas_core.pose_replicate_alignment"
 TARGETS = {"PoseReplicateInputs", "create_pose_replicate_task", "gemini_reference_part", "gemini_reference_roles_anchor"}
 
 
@@ -69,6 +70,8 @@ def patch_pyz(data, source):
     if data[:4] != b"PYZ\0" or data[4:8] != importlib.util.MAGIC_NUMBER:
         raise ValueError("当前Python与冻结字节码不兼容")
     entries = dict(marshal.loads(data[struct.unpack("!i", data[8:12])[0]:]))
+    if ALIGNMENT_MODULE in entries:
+        raise ValueError('安装原件已包含预对齐模块，需明确核验新基线后再更新')
     output = io.BytesIO(data[:16]); output.seek(16)
     toc = []
     present = MODULE in entries
@@ -87,6 +90,9 @@ def patch_pyz(data, source):
     if not present:
         chunk = zlib.compress(marshal.dumps(compile(source, "canvas_core/pose_replicate_prompts.py", "exec", optimize=1)), 6)
         toc.append((MODULE, (0, output.tell(), len(chunk)))); output.write(chunk)
+    alignment = (ROOT/'canvas_core/pose_replicate_alignment.py').read_text(encoding='utf-8-sig')
+    chunk = zlib.compress(marshal.dumps(compile(alignment, 'canvas_core/pose_replicate_alignment.py', 'exec', optimize=1)), 6)
+    toc.append((ALIGNMENT_MODULE, (0, output.tell(), len(chunk)))); output.write(chunk)
     offset = output.tell(); output.write(marshal.dumps(toc)); output.seek(8); output.write(struct.pack("!i", offset))
     return output.getvalue()
 
@@ -117,7 +123,7 @@ def main():
     after = CArchiveReader(str(args.output)); before_pyz = archive.open_embedded_archive("PYZ.pyz"); after_pyz = after.open_embedded_archive("PYZ.pyz")
     changed = {name for name in before_pyz.toc if before_pyz.extract(name, raw=True) != after_pyz.extract(name, raw=True)}
     added = set(after_pyz.toc) - set(before_pyz.toc)
-    assert changed <= {"main", MODULE} and added <= {MODULE}
+    assert changed <= {"main", MODULE} and added == {ALIGNMENT_MODULE}
     assert set(before_pyz.toc) <= set(after_pyz.toc)
     assert all(archive.extract(name) == after.extract(name) for name in archive.toc if name != "PYZ.pyz")
     print(json.dumps({"changed": sorted(changed), "added": sorted(added), "other_members_unchanged": True, "source_sha256": hashlib.sha256(source.encode()).hexdigest(), "sha256": hashlib.sha256(args.output.read_bytes()).hexdigest()}))

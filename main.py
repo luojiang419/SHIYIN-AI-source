@@ -23890,6 +23890,37 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
         for ref in references:
             if ref.role in {'target_image', 'pattern_detail'}:
                 ref.reference_id = 'pose_pattern_multiview'
+            elif ref.role == 'control_map' and mode == 'depth':
+                # 新版型优先于旧衣几何；仍由同一深度图锁定人体姿势与遮挡。
+                ref.reference_id = 'derived_pose_depth'
+    pattern_alignment = {'status':'not_required'}
+    garment_type = str((pattern_facts.get('front') or {}).get('garment_type') or '')
+    if (mode == 'depth' and payload.generation.model == 'gemini-3-pro-image-preview'
+            and pattern_facts and not has_model and not has_scene and not mentions
+            and payload.prompt_policy.custom_template is None
+            and re.search(r'牛仔|denim|jeans', garment_type, re.I)
+            and re.search(r'裤|shorts|pants|jeans|trousers', garment_type, re.I)):
+        try:
+            from canvas_core.pose_replicate_alignment import align_denim_reference
+            target_path = output_file_from_url(payload.inputs.pose_reference.url)
+            garment_path = output_file_from_url(payload.inputs.target_image.url)
+            control_path = output_file_from_url(payload.inputs.control_map.url)
+            alignment_key = hashlib.sha256('|'.join(f'{path}:{os.stat(path).st_mtime_ns}:{os.stat(path).st_size}'
+                for path in (target_path, garment_path, control_path)).encode('utf-8')).hexdigest()[:20]
+            aligned_path = output_path_for('pose_pattern_aligned_v1_'+alignment_key+'.png', 'input')
+            pattern_alignment = await asyncio.to_thread(align_denim_reference, target_path, garment_path, control_path, aligned_path)
+            if pattern_alignment.get('status') == 'applied':
+                aligned_url = media_url_from_path(aligned_path)
+                pattern_alignment.update(original_target_url=payload.inputs.pose_reference.url, aligned_target_url=aligned_url)
+                for ref in references:
+                    if ref.role == 'pose_reference':
+                        ref.url = aligned_url
+                        ref.instruction = '该目标图衣物区域已经使用当前服装参考原像素预对齐，保留已正确的商品结构与面料，只协调边界、接触及自然穿着；人物、上衣、皮肤、手和背景不变。'
+                final_prompt += ('\n【商品原像素预对齐结果】目标图的下装现在已经是当前服装商品原像素，不是待保留的旧款。'
+                                 '保留其原色、洗水、细织纹、横向调节袢与实际侧扣数量、独立侧片两边的纵向明线、前弧形口袋和压边裤脚。'
+                                 '只协调边界及自然穿着，不重做或简化款式，不增加纵向多扣门襟。面料仍严格执行原服装与面料细节规则；明确的用户补充要求优先。')
+        except Exception as exc:
+            pattern_alignment = {'status':'skipped', 'reason':type(exc).__name__}
     if len(final_prompt) > ONLINE_IMAGE_PROMPT_MAX_LENGTH:
         raise HTTPException(status_code=400, detail="引用展开后的提示词过长，请缩短补充要求")
     assistant_metadata = normalized_result.get("metadata") or {}
@@ -23914,6 +23945,8 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
     prompt_context['fabric_enhancement'] = bool(input_items['fabric_detail'] and input_items['fabric_detail'].url)
     prompt_context['pattern_detail'] = bool(input_items['pattern_detail'] and input_items['pattern_detail'].url)
     prompt_context['pattern_analysis'] = pattern_analysis
+    if payload.inputs.pattern_detail and payload.inputs.pattern_detail.url:
+        prompt_context['pattern_alignment'] = pattern_alignment
     if mention_refs is not None:
         submitted_order = [{"index": index, "role": ref.role, "url": ref.url, "name": ref.name} for index, ref in enumerate(references, 1)]
         prompt_context["submitted_reference_order"] = submitted_order

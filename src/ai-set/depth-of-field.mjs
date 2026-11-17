@@ -33,7 +33,7 @@ export class DepthOfField{
     this.quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),this.material);this.scene.add(this.quad);
   }
   render(renderer,scene,camera,optics,focus){
-    const size=renderer.getDrawingBufferSize(new THREE.Vector2());if(this.target.width!==size.x||this.target.height!==size.y)this.target.setSize(size.x,size.y);
+    const current=renderer.getRenderTarget(),size=current?new THREE.Vector2(current.width,current.height):renderer.getDrawingBufferSize(new THREE.Vector2());if(this.target.width!==size.x||this.target.height!==size.y)this.target.setSize(size.x,size.y);
     const u=this.material.uniforms;u.size.value.copy(size);u.near.value=camera.near;u.far.value=camera.far;u.focus.value=focus;u.focal.value=fovToFocal(camera.fov);u.aperture.value=optics.aperture;
     const before=renderer.getRenderTarget();
     try{renderer.setRenderTarget(this.target);renderer.render(scene,camera);renderer.setRenderTarget(before);renderer.render(this.scene,this.camera);}

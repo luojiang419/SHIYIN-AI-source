@@ -1,9 +1,18 @@
 import {optics} from './camera-optics.mjs';
 // 镜头局部时间与轨道编辑共用，避免剪辑边界把末帧写进下一镜。
+export function cameraSlots(project){let cursor=0;return project.shots.map((shot,index)=>{const start=shot.start??cursor;cursor=start+shot.duration;return {shot,index,start,end:cursor};});}
+export const parallelCameras=project=>project.shots.some(s=>s.start!==undefined);
+export const cameraTimelineEnd=project=>Math.max(0,...cameraSlots(project).map(s=>s.end));
 export function cameraShotAt(project,time,preferredId=''){
-  let start=0;const slots=project.shots.map((shot,index)=>{const slot={shot,index,start};start+=shot.duration;return slot;});
-  return slots.find(s=>s.shot.id===preferredId&&time>=s.start-.00001&&time<=s.start+s.shot.duration+.00001)
-    ||slots.find((s,i)=>time<s.start+s.shot.duration||i===slots.length-1)||null;
+  const slots=cameraSlots(project),preferred=slots.find(s=>s.shot.id===preferredId&&time>=s.start-.00001&&time<=s.end+.00001);if(preferred)return preferred;
+  const active=slots.filter(s=>time>=s.start&&time<s.end);if(active.length)return active.reduce((a,b)=>b.start>a.start?b:a);
+  const completed=slots.filter(s=>s.end<=time);return completed.length?completed.reduce((a,b)=>b.end>=a.end?b:a):slots[0]||null;
+}
+export function materializeCameraStarts(project){const next=structuredClone(project),slots=cameraSlots(project);next.shots.forEach((s,i)=>s.start=slots[i].start);return next;}
+export function retimeCameraInterval(project,id,start,end){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>project.duration+.00001||end-start<.1-.00001)throw new Error('机位区间需在片长内，且至少3帧');
+  const next=materializeCameraStarts(project),shot=next.shots.find(s=>s.id===id);if(!shot)throw new Error('机位不存在');const duration=Math.max(.1,end-start),ratio=duration/shot.duration;
+  if(shot.keys)shot.keys=shot.keys.map(k=>({...k,time:k.time*ratio}));shot.start=start;shot.duration=duration;return next;
 }
 export function cameraKeys(shot){return shot.keys||(JSON.stringify([shot.from.position,shot.from.target,shot.from.fov,optics(shot.from)])!==JSON.stringify([shot.to.position,shot.to.target,shot.to.fov,optics(shot.to)])?[{time:0,value:structuredClone(shot.from),interpolation:'smooth'},{time:shot.duration,value:structuredClone(shot.to),interpolation:'smooth'}]:[]);}
 export function putCameraKey(shot,time,view,interpolation='smooth'){

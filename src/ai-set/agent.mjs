@@ -5,7 +5,7 @@ read: {ids?:[对象ID]} 获取真实工程；edit:{operations:[操作]} 原子�
 操作：{type:"add",id?:稳定ID,kind,position:[x,y,z],rotation?:角度,scale?:[x,y,z],color?:"#rrggbb",name?,params?:{width,height,depth,floors}，可用参数以parameters为准，不可给角色等无构件参数的类型设置params；调整角色大小用scale}；kind只用catalog。Y向上，单位米，角色朝向+Z。房屋正门+Z。道路沿Z，rotation为绕Y角度。
 {type:"update",id,changes:{name?,position?,rotation?,scale?,color?,visible?,locked?,showName?,params?,motion?}}；motion完整格式 {path:[[x,y,z],...],speed:1.2,start:0,loop:false,pose:"stand|walk|sit|wave"}，支持所有内置构件和导入GLB。path从对象当前位置出发，按米每秒匀速移动；姿势仅对角色生效，不是动作捕捉。
 {type:"remove",id}；{type:"environment",changes:{hour?:0到24,weather?:"clear|cloudy|fog|rain|snow",whitebox?:true,ground?:"#rrggbb",shadows?:true,fog?:0到0.05}}；{type:"duration",value:片长秒数0.1到300}。
-{type:"shot",shot:{id,name,duration,from:{position:[x,y,z],target:[x,y,z],fov:45},to:{position:[x,y,z],target:[x,y,z],fov:45},follow?:角色ID,prompt?:真实生成用镜头描述}}。镜头按数组顺序剪辑，from到to平滑运镜，机位支持跟拍。相机和target不能相同。镜头总时长应等于片长。
+{type:"shot",shot:{id,name,duration,from:{position:[x,y,z],target:[x,y,z],fov:45},to:{position:[x,y,z],target:[x,y,z],fov:45},follow?:角色ID,prompt?:真实生成用镜头描述}}。可选start为全局开始秒数，可让多个机位区间重叠以同时拍摄；缺省时按数组顺序剪辑。from到to平滑运镜，机位支持跟拍。相机和target不能相同。镜头总时长应等于片长。
 {type:"script",lines:[{time:秒,duration:秒,who:"角色名",text:"台词"}]}替换对白表，预演时显示对白；没有配音。
 新功能：terrain工具 {mode:"raise|lower|flatten|smooth|paint|water",x,z,radius:1到40,strength:0.1到5,height?:平整高度,paint?:0到4}，局部修改地形而不输出高程数组。
 navigate工具 {id:角色ID,target:[x,y,z]}，自动绕开建筑墙体，失败时换目标。

@@ -47,3 +47,10 @@ main{height:calc(100vh - 119px - var(--timeline-height))}#camera-track{height:va
 .motion-timeline{-webkit-user-select:none;user-select:none}.motion-timeline input{-webkit-user-select:text;user-select:text}html.timeline-dragging,html.timeline-dragging *{-webkit-user-select:none!important;user-select:none!important}
 
 .stage-controls{position:absolute;top:18px;left:20px;right:calc(var(--camera-monitor-width) + 28px);pointer-events:none}.stage-controls .stage-top{position:static;width:100%;max-width:100%}.stage-controls .hint{position:static;display:table;margin-top:12px;max-width:100%}
+
+/* 对象常用动线操作固定在属性标题下，低频变换保留在滚动内容底部。 */
+.inspector:has(.object-path-actions){display:flex;flex-direction:column;overflow:hidden}
+.inspector:has(.object-path-actions)>.panel-title{flex-shrink:0}
+#inspector-content:has(.object-path-actions){min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#4a514b transparent}
+.object-path-actions{position:sticky;top:-16px;z-index:2;margin:-16px -16px 16px;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.object-transform{margin-bottom:4px}

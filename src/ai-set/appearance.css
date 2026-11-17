@@ -25,7 +25,11 @@ html:root[data-theme] .hint{color:var(--studio-text-soft);background:color-mix(i
 html:root[data-theme] .ai-bar{color:var(--ink);background:color-mix(in srgb,var(--studio-panel-raised) 96%,transparent);border-color:var(--studio-border-strong);border-radius:18px;box-shadow:var(--studio-shadow-raised)}
 html:root[data-theme] .ai-title>b,html:root[data-theme] .ai-input textarea{color:var(--ink)}
 html:root[data-theme] .ai-title>span,html:root[data-theme] .ai-title button,html:root[data-theme] #status,html:root[data-theme] #references{color:var(--muted)}
-html:root[data-theme] .ai-input textarea{background:transparent;border:0;box-shadow:none}
+html:root[data-theme] .ai-input textarea{background:var(--input);border:1px solid color-mix(in srgb,var(--studio-text) 55%,var(--panel));border-radius:10px;padding:10px 12px;box-shadow:none}
+html:root[data-theme] .ai-input textarea:focus{border-color:var(--studio-text);outline:2px solid color-mix(in srgb,var(--studio-text) 22%,transparent);outline-offset:1px}
+#ai-assistant-panel #draft-actions{flex-wrap:wrap;border-color:var(--line)}
+#ai-assistant-panel #draft-actions span{flex-basis:100%;color:var(--muted);line-height:1.6}
+#ai-assistant-panel #draft-actions button{margin-left:0;padding:7px 10px;font-size:11px;border:1px solid var(--studio-border-strong)}
 html:root[data-theme] .ai-input textarea::placeholder{color:var(--muted)}
 html:root[data-theme] #status,html:root[data-theme] #draft-actions{border-color:var(--line)}
 html:root[data-theme] .camera-key-card,html:root[data-theme] .inspector-tip,html:root[data-theme] .catalog button,html:root[data-theme] .asset-library-grid article{background:var(--studio-panel-raised);border:1px solid var(--line);border-radius:14px;box-shadow:0 3px 10px var(--studio-shadow-color)}

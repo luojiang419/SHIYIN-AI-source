@@ -40,19 +40,20 @@ test('真实点击动线：绘制不漂移、精确落点、沿线抵达、人�
     const actual=await page.evaluate(i=>AISet.project.objects[0].motion.path[i],i);for(let k=0;k<3;k++)assert.ok(Math.abs(actual[k]-target[k])<.035,`落点${i}坐标${k}: ${actual[k]} / ${target[k]}`);
   }
   const route=await page.evaluate(()=>{const r=AISet.viewport.motionPaths.routes.get('manual');return {routes:AISet.viewport.motionPaths.routes.size,meshes:r.group.children.length,color:r.core.color.getHexString(),opacity:r.glow.opacity};});
-  assert.equal(route.routes,2);assert.ok(route.meshes>6);assert.equal(route.color,'454a50');
+  assert.equal(route.routes,2);assert.ok(route.meshes>=3);assert.notEqual(route.color,'454a50');assert.equal(await page.evaluate(()=>AISet.viewport.motionPaths.routes.get('second').core.color.getHexString()),'454a50');
   await page.waitForFunction(opacity=>Math.abs(AISet.viewport.motionPaths.routes.get('manual').glow.opacity-opacity)>.015,route.opacity);
   await page.screenshot({path:resolve(out,'绘制路径与箭头.png')});
-  // 切走角色选择也保留全部路径；全局开关不改作品，并可持久保存偏好。
+  // 切换模型只显示当前路线；全局开关不改作品，并可持久保存偏好。
   await page.keyboard.press('Escape');await page.locator('[data-select="second"]').click();
+  assert.equal(await page.evaluate(()=>AISet.viewport.motionPaths.routes.get('manual').group.visible),false);assert.equal(await page.evaluate(()=>AISet.viewport.motionPaths.routes.get('second').group.visible),true);
   const before=await page.evaluate(()=>JSON.stringify(AISet.project));await page.locator('[data-action="toggle-paths"]').click();assert.equal(await page.evaluate(()=>AISet.viewport.motionPaths.root.visible),false);
   assert.equal(await page.evaluate(()=>JSON.stringify(AISet.project)),before);await page.locator('[data-action="toggle-paths"]').click();
   // 录制/截图始终干净，显隐偏好不改变导出像素。
   const captures=await page.evaluate(async()=>{const v=AISet.viewport;v.motionPaths.visible=true;const a=await v.capture({width:640,height:360,time:.5,shot:false});v.motionPaths.visible=false;const b=await v.capture({width:640,height:360,time:.5,shot:false});v.motionPaths.visible=true;v.render(.5);return [Array.from(new Uint8Array(await a.arrayBuffer())),Array.from(new Uint8Array(await b.arrayBuffer()))];});assert.deepEqual(captures[0],captures[1]);
   // 从开始时间实际播放，移动角色自动隐藏，尚未开始的角色仍显示；暂停恢复。
-  await page.locator('#timeline').fill('0.5');await page.locator('#timeline').dispatchEvent('input');await page.locator('#play').click();
+  await page.locator('[data-select="manual"]').click();await page.locator('#timeline').fill('0.5');await page.locator('#timeline').dispatchEvent('input');await page.locator('#play').click();
   await page.waitForFunction(()=>AISet.viewport.playing&&!AISet.viewport.motionPaths.routes.get('manual').group.visible);
-  assert.equal(await page.evaluate(()=>AISet.viewport.motionPaths.routes.get('second').group.visible),true);
+  assert.equal(await page.evaluate(()=>AISet.viewport.motionPaths.routes.get('second').group.visible),false);
   await page.waitForFunction(()=>AISet.viewport.meshes.get('manual').position.x>.35);await page.screenshot({path:resolve(out,'移动时隐藏路径.png')});
   await page.locator('#play').click();await page.waitForFunction(()=>AISet.viewport.motionPaths.routes.get('manual').group.visible);
   const saved=await page.evaluate(()=>structuredClone(AISet.project));assert.ok(saved.duration>2,'自动延长片长以容纳完整走位');

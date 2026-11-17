@@ -33,12 +33,12 @@ test('真实WebGL：K录帧、编辑不回弹、末帧定位、撤销、持久�
   await page.addInitScript(p=>{if(!localStorage.getItem('shiyin.ai-set.standalone.v1'))localStorage.setItem('shiyin.ai-set.standalone.v1',JSON.stringify(p));},p);
   const url=`http://127.0.0.1:${server.address().port}/static/ai-set/index.html`;await page.goto(url);await page.waitForFunction(()=>window.AISet?.project.objects.length);
   const canvas=page.locator('#viewport canvas');await canvas.focus();await page.keyboard.press('k');
-  assert.equal(await page.evaluate(()=>AISet.project.shots.length),1);assert.deepEqual(await page.evaluate(()=>AISet.project.shots[0].keys.map(k=>k.time)),[0,1]);
+  assert.equal(await page.evaluate(()=>AISet.project.shots.length),1);assert.deepEqual(await page.evaluate(()=>AISet.project.shots[0].keys.map(k=>k.time)),[0]);
   await page.locator('#camera-time').fill('0.5');await page.locator('#camera-time').press('Tab');
   const r=await canvas.boundingBox();await page.mouse.move(r.x+r.width*.5,r.y+r.height*.4);await page.mouse.down({button:'right'});await page.mouse.move(r.x+r.width*.68,r.y+r.height*.48,{steps:8});await page.mouse.up({button:'right'});
   await page.locator('#fov').fill('58');await page.locator('#fov').press('Tab');const middle=await page.evaluate(()=>AISet.viewport.view());assert.equal(middle.fov,58);await canvas.focus();await page.keyboard.press('k');
-  assert.equal(await page.evaluate(()=>AISet.project.shots[0].keys.length),3);assert.deepEqual(await page.evaluate(()=>AISet.project.shots[0].keys[1].value),middle);
-  await page.locator('#instruction').fill('k');await page.locator('#instruction').press('k');assert.equal(await page.evaluate(()=>AISet.project.shots[0].keys.length),3,'输入框K不触发录帧');
+  assert.equal(await page.evaluate(()=>AISet.project.shots[0].keys.length),2);assert.deepEqual(await page.evaluate(()=>AISet.project.shots[0].keys[1].value),middle);
+  await page.locator('#instruction').fill('k');await page.locator('#instruction').press('k');assert.equal(await page.evaluate(()=>AISet.project.shots[0].keys.length),2,'输入框K不触发录帧');
   await page.locator('#camera-time').fill('1');await page.locator('#camera-time').press('Tab');await page.mouse.move(r.x+r.width*.5,r.y+r.height*.4);await page.mouse.wheel(0,-220);await canvas.focus();await page.keyboard.press('k');
   const end=await page.evaluate(()=>AISet.viewport.view());assert.deepEqual(await page.evaluate(()=>AISet.project.shots[0].keys.at(-1).value),end);
   await page.keyboard.press('Control+z');assert.notDeepEqual(await page.evaluate(()=>AISet.project.shots[0].keys.at(-1).value),end);await page.keyboard.press('Control+Shift+z');assert.deepEqual(await page.evaluate(()=>AISet.project.shots[0].keys.at(-1).value),end);

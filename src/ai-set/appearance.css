@@ -65,3 +65,4 @@ html:root[data-theme] header .layout-toggle{padding:7px 9px;font-size:10px;white
 html:root[data-theme] .ai-bar button.primary{background:var(--studio-accent);color:var(--studio-accent-contrast)}html:root[data-theme] .dock button>span,html:root[data-theme] .catalog button>span{color:inherit}
 
 html:root[data-theme] main{grid-template-rows:minmax(0,1fr);min-height:0}html:root[data-theme] main>.stage,html:root[data-theme] .library,html:root[data-theme] .inspector,html:root[data-theme] .dock{min-height:0;min-width:0}html:root[data-theme] .dock{overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+html:root[data-theme] .motion-key.selected{background:var(--studio-accent);color:var(--studio-accent-contrast);border-radius:5px;outline:2px solid var(--studio-text);outline-offset:-1px;box-shadow:none}

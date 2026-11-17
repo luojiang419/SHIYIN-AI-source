@@ -28,3 +28,10 @@ main{height:calc(100vh - 119px - var(--timeline-height))}#camera-track{height:va
 .motion-timeline{height:calc(var(--timeline-height) - 36px)}.motion-scroll{height:calc(var(--timeline-height) - 72px)}button.motion-label{border:0;border-right:1px solid var(--line);border-radius:0;text-align:left;font-size:9px;padding:8px 6px}
 
 .camera-key-rows li{grid-template-columns:minmax(0,1fr) 60px 24px}.camera-key-rows li>button{min-width:0;overflow:hidden;text-overflow:ellipsis}@media(min-width:901px) and (max-width:1200px){main{grid-template-columns:64px 190px minmax(200px,1fr) 280px}}
+/* 镜头控制固定为一行，折叠入口始终位于横条最右侧。 */
+.camera-track-controls{display:flex;align-items:center;gap:8px;flex:0 0 100%;width:100%;min-width:0;height:32px}
+.camera-track-controls>select,.camera-track-controls>label,.camera-track-controls>#camera-key-strip,.camera-track-controls>#camera-state{margin-top:0;height:28px}
+.camera-track-controls #camera-key-strip{min-width:0;flex:1;max-width:260px}
+#camera-track .timeline-collapse{margin-left:auto;flex:none;height:28px;padding:4px 10px;font-size:10px;white-space:nowrap}
+#camera-track{gap:4px}.motion-timeline{height:calc(var(--timeline-height) - 36px)}.motion-scroll{height:calc(100% - 36px)}
+.motion-key{top:8px;min-width:18px;min-height:22px;line-height:22px;cursor:pointer}.motion-lane{touch-action:none}

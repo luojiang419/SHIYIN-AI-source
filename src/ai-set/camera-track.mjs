@@ -4,13 +4,14 @@ export function cameraShotAt(project,time,preferredId=''){
   return slots.find(s=>s.shot.id===preferredId&&time>=s.start-.00001&&time<=s.start+s.shot.duration+.00001)
     ||slots.find((s,i)=>time<s.start+s.shot.duration||i===slots.length-1)||null;
 }
-export function cameraKeys(shot){return shot.keys||[{time:0,value:structuredClone(shot.from),interpolation:'smooth'},{time:shot.duration,value:structuredClone(shot.to),interpolation:'smooth'}];}
+export function cameraKeys(shot){return shot.keys||(JSON.stringify([shot.from.position,shot.from.target,shot.from.fov])!==JSON.stringify([shot.to.position,shot.to.target,shot.to.fov])?[{time:0,value:structuredClone(shot.from),interpolation:'smooth'},{time:shot.duration,value:structuredClone(shot.to),interpolation:'smooth'}]:[]);}
 export function putCameraKey(shot,time,view,interpolation='smooth'){
   if(!['smooth','linear','hold'].includes(interpolation))throw new Error('未知镜头插值');
-  const t=Math.max(0,Math.min(shot.duration,time));
+  if(!Number.isFinite(time)||time<0||time>300)throw new Error('关键帧时间需在0～300秒内');
+  const t=time,duration=Math.max(shot.duration,t);
   const keys=[...cameraKeys(shot).filter(k=>Math.abs(k.time-t)>.001),{time:t,value:structuredClone(view),interpolation}].sort((a,b)=>a.time-b.time);
-  if(keys.length>300)throw new Error('每个镜头最多300个关键帧');
-  return {...structuredClone(shot),keys,from:structuredClone(keys[0].value),to:structuredClone(keys.at(-1).value)};
+  if(keys.length>9001)throw new Error('关键帧数量超过300秒、30fps的逐帧容量');
+  return {...structuredClone(shot),duration,keys,from:structuredClone(keys[0].value),to:structuredClone(keys.at(-1).value)};
 }
 export const TIMELINE_FPS=30; // 与现有MP4编码时钟一致，工程继续以秒保存。
 export function retimeCameraKey(shot,index,time){

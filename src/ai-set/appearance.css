@@ -98,7 +98,7 @@ html:root[data-theme] .camera-view-lock:focus-visible{outline:2px solid var(--st
 html:root[data-theme].camera-preview-immersive.camera-view-locked .stage>.stage-controls{display:block!important;right:72px}
 .camera-preview-immersive.camera-view-locked .stage-top>:not(#navigation-mode):not(.lens-label),.camera-preview-immersive.camera-view-locked .stage-controls .hint{display:none!important}
 
-/* 低频镜头参数集中在关键帧面板底部，初次进入默认折叠。 */
+/* 低频变换参数放在关键帧面板底部，初次进入默认折叠。 */
 html:root[data-theme] .camera-settings-section{margin-top:14px;border:1px solid var(--studio-border);border-radius:12px;background:var(--studio-control)}
 .camera-settings-section>summary{padding:12px;cursor:pointer;font-weight:600;line-height:1.5;list-style-position:inside}
 .camera-settings-section>summary::marker{color:var(--muted)}

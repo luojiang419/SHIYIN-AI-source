@@ -1,3 +1,5 @@
+import {DepthOfField} from './depth-of-field.mjs';
+import {optics,hasOptics} from './camera-optics.mjs';
 import * as THREE from '/static/vendor/js/three-0.160.0.module.js';
 import {sampleActor,sampleShot,parameterDefaults} from './core.mjs';
 import {buildingShell,extraGeometry,lineGeometry} from './geometry.mjs';
@@ -98,8 +100,8 @@ export class Viewport{
   previewColor(id,color){const model=this.meshes.get(id);if(model&&!this.project.environment.whitebox)tintObject(model,color);this.render();}
   updateLabels(){this.nameLabels.update(this.meshes,this.camera,this.renderer.getSize(new THREE.Vector2()));}
   updateCameraClipping(){const far=Math.max(3000,this.camera.position.length()+4000);if(this.camera.far!==far){this.camera.far=far;this.camera.updateProjectionMatrix();}}
-  view(){return {position:this.camera.position.toArray(),target:this.target.toArray(),fov:this.camera.fov};}
-  setView(v){this.camera.position.fromArray(v.position);this.target.fromArray(v.target);this.camera.fov=v.fov;this.updateCameraClipping();this.camera.updateProjectionMatrix();this.camera.lookAt(this.target);}
+  view(){return {position:this.camera.position.toArray(),target:this.target.toArray(),fov:this.camera.fov,...this.cameraOptics};}
+  setView(v){this.cameraOptics=hasOptics(v)?optics(v):undefined;this.camera.position.fromArray(v.position);this.target.fromArray(v.target);this.camera.fov=v.fov;this.updateCameraClipping();this.camera.updateProjectionMatrix();this.camera.lookAt(this.target);}
   home(){this.setView({position:[36,32,46],target:[0,2,0],fov:45});this.render();}
   focus(id){const g=this.meshes.get(id);if(!g)return;const box=new THREE.Box3().setFromObject(g),center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()).length(),offset=this.camera.position.clone().sub(this.target).normalize().multiplyScalar(Math.max(6,size*1.8));this.target.copy(center);this.camera.position.copy(center).add(offset);this.render();}
   select(id){this.selected=id;if(this.selection){this.helpers.remove(this.selection);this.disposeGroup(this.selection);this.selection=null;}const g=this.meshes.get(id);if(g){this.selection=new THREE.BoxHelper(g,'#4b9081');this.helpers.add(this.selection);}}
@@ -112,7 +114,7 @@ export class Viewport{
       if(a.button===0&&!e.altKey&&!a.shift&&a.hit&&this.tool==='select'){const o=this.project.objects.find(o=>o.id===a.hit);if(!o||o.locked)return;const point=this.point(e);if(point){const g=this.meshes.get(a.hit);g.position.x=point.x;g.position.z=point.z;a.moved=[Math.round(point.x*2)/2,o.position[1],Math.round(point.z*2)/2];}}
       else if(a.button===2||e.altKey||(this.tool==='view'&&a.button===0)){a.cameraChanged=true;this.callbacks.onCameraChange?.();this.rotateCamera(dx,dy,{orbit:a.button!==2});}
       else if(a.button===1||a.shift){a.cameraChanged=true;this.callbacks.onCameraChange?.();this.panCamera(dx,dy);}
-      this.camera.lookAt(this.target);this.updateLabels();this.selection?.update();this.renderer.render(this.scene,this.camera);
+      this.camera.lookAt(this.target);this.updateLabels();this.selection?.update();this.draw();
     });
     canvas.addEventListener('pointerup',e=>{const a=this.drag;this.drag=null;if(!a||this.disabled)return;if(this.tool.startsWith('terrain:')){this.callbacks.onSculpt?.(null,true);return;}if(a.moved)this.callbacks.onMove?.(a.hit,a.moved);else if(!a.changed&&a.button===0&&!e.altKey&&!a.shift){const point=this.point(e);if(point&&this.tool!=='select')this.callbacks.onPlace?.(this.tool,this.tool==='path'?point.toArray():[Math.round(point.x*2)/2,Math.round(point.y*100)/100,Math.round(point.z*2)/2]);}this.render();if(a.cameraChanged)this.callbacks.onCameraCommit?.('gesture');});
     canvas.addEventListener('pointercancel',()=>{this.drag=null;this.render();});
@@ -123,7 +125,23 @@ export class Viewport{
       const l=g.userData.limbs;if(l){for(const x of Object.values(l))x.rotation.set(0,0,0);if(a.moving||['walk','run','dance'].includes(pose)){const swing=Math.sin(time*(pose==='run'?11:7))*(pose==='run'?.9:.55);l['arm-1'].rotation.x=swing;l.arm1.rotation.x=-swing;l['leg-1'].rotation.x=-swing;l.leg1.rotation.x=swing;}if(pose==='sit'){l['leg-1'].rotation.x=l.leg1.rotation.x=-Math.PI/2;}if(pose==='wave'){l.arm1.rotation.z=waveAngle(time);}const joints=g.userData.joints;if(joints){for(const name of ['head','torso','leftElbow','rightElbow','leftKnee','rightKnee'])joints[name]?.rotation.set(0,0,0);if(pose==='sit'){joints.leftKnee.rotation.x=joints.rightKnee.rotation.x=Math.PI/2;if(!drawing&&!manual)g.position.y-=.35;}if(pose==='point')l.arm1.rotation.x=-Math.PI/2;for(const [name,v]of Object.entries(this.poseOverride?.id===o.id?{...track?.pose,...this.poseOverride.pose}:track?.pose||{}))joints[name]?.rotation.fromArray(v);}}
     }
     if(this.project.world?.enabled){const actors=this.project.objects.filter(o=>o.kind==='person'&&o.visible),poses=new Map(actors.map(o=>[o.id,this.meshes.get(o.id).position.toArray()])),fixed=new Set(actors.filter(o=>o.motion?.path?.length||o.keyframes?.length||this.tool==='path'&&o.id===this.selected).map(o=>o.id));for(const [id,v]of separateCrowd(poses,this.project.objects,this.project.terrain,fixed))this.meshes.get(id).position.fromArray(v);}this.motionPaths.update({playing:this.playing,moving});
-    if(shot){const s=sampleShot(this.project,time);if(s){if(s.shot.follow){const actual=this.meshes.get(s.shot.follow),o=this.project.objects.find(o=>o.id===s.shot.follow);if(actual&&o){const prior=sampleActor(o,time).position,delta=actual.position.toArray().map((v,k)=>v-prior[k]);s.view.position=s.view.position.map((v,k)=>v+delta[k]);s.view.target=s.view.target.map((v,k)=>v+delta[k]);}}this.setView(s.view);}}if(this.water)this.water.material.uniforms.clock.value=time;updateWeather(this.weather,this.project.environment,time,this.target);this.updateCameraClipping();this.camera.lookAt(this.target);this.updateLabels();this.helpers.visible=!clean;if(clean&&this.placementPreview)this.placementPreview.visible=false;this.selection?.update();this.renderer.render(this.scene,this.camera);
+    if(shot){const s=sampleShot(this.project,time);if(s){if(s.shot.follow){const actual=this.meshes.get(s.shot.follow),o=this.project.objects.find(o=>o.id===s.shot.follow);if(actual&&o){const prior=sampleActor(o,time).position,delta=actual.position.toArray().map((v,k)=>v-prior[k]);s.view.position=s.view.position.map((v,k)=>v+delta[k]);s.view.target=s.view.target.map((v,k)=>v+delta[k]);}}this.setView(s.view);}}if(this.water)this.water.material.uniforms.clock.value=time;updateWeather(this.weather,this.project.environment,time,this.target);this.updateCameraClipping();this.camera.lookAt(this.target);this.updateLabels();this.helpers.visible=!clean;if(clean&&this.placementPreview)this.placementPreview.visible=false;this.selection?.update();this.draw();
+  }
+  updateFocus(){
+    const settings=optics(this.view()),id=settings.focusTarget;
+    if(!id){this.focusTargetId='';this.resolvedFocusDistance=settings.focusDistance;return;}
+    if(this.focusTargetId!==id){this.focusTargetId=id;this.resolvedFocusDistance=settings.focusDistance;}
+    const g=this.meshes.get(id);if(!g?.visible)return;
+    this.scene.updateMatrixWorld(true);this.camera.updateMatrixWorld(true);
+    const box=new THREE.Box3().setFromObject(g),frustum=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));
+    if(box.isEmpty()||!frustum.intersectsBox(box))return;
+    const point=box.getCenter(new THREE.Vector3()).applyMatrix4(this.camera.matrixWorldInverse);
+    if(-point.z>.01)this.resolvedFocusDistance=-point.z;
+  }
+  draw(){
+    this.updateFocus();const settings=optics(this.view());
+    if(settings.dof){this.depthOfField??=new DepthOfField();this.depthOfField.render(this.renderer,this.scene,this.camera,settings,this.resolvedFocusDistance);}
+    else this.renderer.render(this.scene,this.camera);
   }
   async capture({width=1280,height=720,time=0,shot=true,video}={}){
     await this.settled();const before=this.view(),size=this.renderer.getSize(new THREE.Vector2()),ratio=this.renderer.getPixelRatio(),oldTime=this.time;this.exporting=true;this.renderer.setPixelRatio(1);this.renderer.setSize(width,height,false);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();
@@ -136,5 +154,5 @@ export class Viewport{
     if(!this.placementPreview||this.placementPreview.userData.previewKind!==kind){this.clearPlacementPreview();this.placementPreview=buildObject({id:'placement-preview',kind,params:{},color:'#92bba1',position:[0,0,0]},true);this.placementPreview.userData.previewKind=kind;this.placementPreview.traverse(c=>{if(c.material){c.material.transparent=true;c.material.opacity=.52;c.material.depthWrite=false;}c.castShadow=false;});this.scene.add(this.placementPreview);}
     this.placementPreview.visible=true;this.placementPreview.position.fromArray(position);this.render();
   }
-  dispose(){this.clearPlacementPreview();window.removeEventListener('keydown',this.onKeyDown);window.removeEventListener('keyup',this.onKeyUp);this.resizeObserver.disconnect();this.motionPaths.dispose();this.nameLabels.dispose();this.disposeGroup(this.scene);for(const gltf of this.assetCache.values())this.disposeGroup(gltf.scene);this.renderer.dispose();this.renderer.forceContextLoss();this.renderer.domElement.remove();}
+  dispose(){this.clearPlacementPreview();window.removeEventListener('keydown',this.onKeyDown);window.removeEventListener('keyup',this.onKeyUp);this.resizeObserver.disconnect();this.motionPaths.dispose();this.nameLabels.dispose();this.disposeGroup(this.scene);for(const gltf of this.assetCache.values())this.disposeGroup(gltf.scene);this.depthOfField?.dispose();this.renderer.dispose();this.renderer.forceContextLoss();this.renderer.domElement.remove();}
 }

@@ -1,3 +1,4 @@
+import {interpolateCamera,validateOptics} from './camera-optics.mjs';
 // 地形、导航与事件均使用工程数据和片场时间，不依赖设备帧率。
 export const TERRAIN_SEGMENTS=64;
 // 正X一侧是人物右臂；正Z旋转使下垂手臂向身体外侧抬起。
@@ -68,6 +69,7 @@ export function separateCrowd(samples,objects,terrain,fixed=new Set()){
 export function sampleTrack(keys,time,{smooth=true}={}){
   if(!keys?.length)return null;if(time<=keys[0].time)return structuredClone(keys[0].value);if(time>=keys.at(-1).time)return structuredClone(keys.at(-1).value);
   const i=keys.findIndex((k,i)=>keys[i+1]&&time>=k.time&&time<keys[i+1].time),a=keys[i],b=keys[i+1];let t=(time-a.time)/(b.time-a.time);if(a.interpolation==='hold')t=0;else if(a.interpolation==='smooth'||smooth&&a.interpolation!=='linear')t=t*t*(3-2*t);
+  if(a.value?.target&&b.value?.target)return interpolateCamera(a.value,b.value,t);
   const mix=(a,b)=>Array.isArray(a)?a.map((v,k)=>mix(v,b[k])):typeof a==='object'?Object.fromEntries(Object.keys(a).map(k=>[k,mix(a[k],b[k])])):a+(b-a)*t;return mix(a.value,b.value);
 }
 export function automaticEdit(project,{shotLength=4}={}){
@@ -83,5 +85,5 @@ export function validateExtended(p,ensure,num,vec,text){
     if(o.openings){ensure(Array.isArray(o.openings)&&o.openings.length<=40,'开洞过多');for(const a of o.openings){ensure(['front','back','left','right'].includes(a.side),'开洞墙面无效');for(const k of ['x','y','width','height'])num(a[k],k==='x'?-100:0,k==='x'?100:50,'开洞尺寸');ensure(a.width>.1&&a.height>.1,'开洞尺寸过小');}}
     if(o.keyframes){let shape='';const schema=v=>typeof v==='number'?'n':Array.isArray(v)?v.map(schema):Object.fromEntries(Object.keys(v||{}).sort().map(k=>[k,schema(v[k])]));for(const k of o.keyframes){ensure(k.value&&typeof k.value==='object'&&!Array.isArray(k.value),'关键帧值无效');ensure(Object.keys(k.value).every(k=>['position','scale','rotation','pose'].includes(k)),'未知关键帧属性');const current=JSON.stringify(schema(k.value));ensure(!shape||shape===current,'各关键帧需要相同的属性/关节结构');shape=current;}ensure(Array.isArray(o.keyframes)&&o.keyframes.length<=300,'关键帧过多');let prev=-1;for(const k of o.keyframes){num(k.time,0,p.duration,'动作帧时间');ensure(k.time>prev,'关键帧时间需递增');prev=k.time;for(const name of ['position','scale'])if(k.value[name])vec(k.value[name],name==='scale'?.05:-2000,name==='scale'?100:2000,'动作关键帧');if(k.value.rotation!==undefined)num(k.value.rotation,-3600,3600,'动作旋转');if(k.value.pose){ensure(Object.keys(k.value.pose).every(x=>['head','torso','leftArm','rightArm','leftLeg','rightLeg','leftElbow','rightElbow','leftKnee','rightKnee'].includes(x)),'未知动作关节');Object.values(k.value.pose).forEach(v=>vec(v,-Math.PI,Math.PI,'关节旋转'));}}}
   }
-  for(const s of p.shots){if(s.keys){ensure(Array.isArray(s.keys)&&s.keys.length>=1&&s.keys.length<=9001,'运镜需要1～9001关键帧');let prev=-1;for(const k of s.keys){num(k.time,0,s.duration,'机位帧时间');ensure(k.time>prev,'运镜帧时间需递增');prev=k.time;vec(k.value.position,-1000000,1000000,'运镜位置');vec(k.value.target,-1000000,1000000,'运镜目标');num(k.value.fov,10,110,'镜头视野');}}if(s.handheld!==undefined)num(s.handheld,0,2,'手持强度');}
+  for(const s of p.shots){for(const v of [s.from,s.to,...(s.keys||[]).map(k=>k.value)])validateOptics(v,ensure,num,text);if(s.keys){ensure(Array.isArray(s.keys)&&s.keys.length>=1&&s.keys.length<=9001,'运镜需要1～9001关键帧');let prev=-1;for(const k of s.keys){num(k.time,0,s.duration,'机位帧时间');ensure(k.time>prev,'运镜帧时间需递增');prev=k.time;vec(k.value.position,-1000000,1000000,'运镜位置');vec(k.value.target,-1000000,1000000,'运镜目标');num(k.value.fov,1,140,'镜头视野');}}if(s.handheld!==undefined)num(s.handheld,0,2,'手持强度');}
 }

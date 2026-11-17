@@ -35,3 +35,5 @@ main{height:calc(100vh - 119px - var(--timeline-height))}#camera-track{height:va
 #camera-track .timeline-collapse{margin-left:auto;flex:none;height:28px;padding:4px 10px;font-size:10px;white-space:nowrap}
 #camera-track{gap:4px}.motion-timeline{height:calc(var(--timeline-height) - 36px)}.motion-scroll{height:calc(100% - 36px)}
 .motion-key{top:8px;min-width:18px;min-height:22px;line-height:22px;cursor:pointer}.motion-lane{touch-action:none}
+
+.camera-optics{padding:12px;border:1px solid var(--line);border-radius:12px;margin-bottom:16px}.camera-optics .field select{width:100%;margin-bottom:6px}.camera-optics .check{margin:14px 0}.camera-optics .muted{line-height:1.65}.camera-optics output{font-variant-numeric:tabular-nums}

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {waveAngle,newTerrain,sculptTerrain,terrainHeight,findPath,collides,buildWorldLife,sampleLife,sampleTrack,automaticEdit} from '../src/ai-set/world.mjs';
+import {waveAngle,newTerrain,sculptTerrain,terrainHeight,findPath,collides,buildWorldLife,sampleLife,sampleTrack,automaticEdit,separateCrowd} from '../src/ai-set/world.mjs';
 import {freshProject,object,template,validate,transaction,clone} from '../src/ai-set/core.mjs';
 import {osmObjects} from '../src/ai-set/maps.mjs';
 test('地形抬降、平整、平滑、材质和水域均可恢复，不修改原数组',()=>{const t=newTerrain();const raised=sculptTerrain(t,{x:0,z:0,radius:10,strength:4});assert.equal(terrainHeight(t,0,0),0);assert.equal(terrainHeight(raised,0,0),4);const lowered=sculptTerrain(raised,{x:0,z:0,mode:'lower',strength:1});assert.equal(terrainHeight(lowered,0,0),3);const flat=sculptTerrain(lowered,{x:0,z:0,mode:'flatten',height:2,strength:1});assert.equal(terrainHeight(flat,0,0),2);const smooth=sculptTerrain(flat,{x:0,z:0,mode:'smooth'});assert.ok(terrainHeight(smooth,0,0)<2);const paint=sculptTerrain(flat,{x:0,z:0,mode:'paint',paint:3});assert.ok(paint.paint.includes(3));const water=sculptTerrain(t,{x:0,z:0,mode:'water',strength:2});assert.ok(terrainHeight(water,0,0)<t.waterLevel);});
@@ -11,3 +11,10 @@ test('真实街区导入保留道路和建筑轮廓，拒绝空图',()=>{const d
 test('新数据字段边界与原子事务不丢老工程；移动路径对象同时移动控制点',()=>{const p=template('coast'),o=object('road',[0,0,0],{width:3,depth:10});o.path=[[0,0,0],[0,0,10]];p.objects.push(o);const result=transaction(p,[{type:'update',id:o.id,changes:{position:[5,0,0]}}]);assert.deepEqual(result.objects.at(-1).path,[[5,0,0],[5,0,10]]);assert.deepEqual(p.objects.at(-1).path,[[0,0,0],[0,0,10]]);assert.throws(()=>transaction(p,[{type:'events',events:[{id:'bad',time:1000,duration:2,action:'wave',name:'越界'}]}]));});
 
 test('挥手在整个周期抬到右肩外侧，不穿过躯干或头部',()=>{for(let t=0;t<12;t+=.05){const angle=waveAngle(t),handX=.36+.7*Math.sin(angle),handY=1.45-.7*Math.cos(angle);assert.ok(handX>.65);assert.ok(handY>1.7);}});
+
+test('人群避让保持手工动线和关键帧落点，只有自主角色让行',()=>{
+  const samples=new Map([['manual',[1.23,0,2.34]],['life',[1.23,0,2.34]],['key',[1.25,0,2.35]]]),before=structuredClone(samples),fixed=new Set(['manual','key']);
+  const result=separateCrowd(samples,[],newTerrain(),fixed);
+  assert.deepEqual(result.get('manual'),before.get('manual'));assert.deepEqual(result.get('key'),before.get('key'));assert.notDeepEqual(result.get('life'),before.get('life'));assert.deepEqual(samples,before);
+  for(const id of fixed)assert.ok(Math.hypot(result.get('life')[0]-result.get(id)[0],result.get('life')[2]-result.get(id)[2])>=.79);
+});

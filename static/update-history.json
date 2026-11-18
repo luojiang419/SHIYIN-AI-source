@@ -1,6 +1,40 @@
 {
   "history": [
     {
+      "id": "hot:20261118140023",
+      "version": "20261118140023",
+      "kind": "hot",
+      "updated_at": "2026-11-18T14:00:23+08:00",
+      "record_status": "published",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "AI 片场续写、局部动作替换、沙发自动摆位和路线规划。局域网与魔搭完整热更新均已发布。"
+        }
+      ]
+    },
+    {
+      "id": "baseline:2.0.24:20261118135459",
+      "version": "2.0.24",
+      "kind": "baseline",
+      "updated_at": "2026-11-18T13:54:59+08:00",
+      "record_status": "published",
+      "baseline": "20261118135459",
+      "min_desktop_version": "",
+      "items": [
+        {
+          "type": "baseline",
+          "text": "全量安装基线切换至 2.0.24，内置更新基线 20261118135459；历史更新日志持续保留。"
+        },
+        {
+          "type": "update",
+          "text": "局域网和魔搭已启用同一全量安装包，包含 AI 片场续写与局部替换、Lookbook 成品数量修复和画布工程总览。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261118112426",
       "version": "20261118112426",
       "kind": "hot",

@@ -23,7 +23,8 @@ const base=process.argv[2] || 'http://127.0.0.1:3027';
    const result=await page.evaluate(async kind=>{
     if(kind==='full') render();
     else if(kind==='partial') refreshNodes(['i','o']);
-    else {const n=nodes.find(n=>n.id==='i');n.name='changed';renderClassicMutation({replaceIds:new Set(['i','o'])});}
+    // renderClassicMutation 已移除；内容变化后按引擎失效路径重建，验证卸载暂存的旧图片被复用。
+    else {const n=nodes.find(n=>n.id==='i');n.name='changed';CanvasEngine.invalidate(['i','o',...(nodes.find(n=>n.id==='o')?.items||[])]);render();}
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     return originalImages.map(img=>({connected:img.isConnected,ready:img.complete&&img.naturalWidth>0}));
    },kind);
@@ -31,12 +32,14 @@ const base=process.argv[2] || 'http://127.0.0.1:3027';
   }
   await page.waitForTimeout(400);
   assert.equal(requests,before,'未变化资源不应重新请求');
-  await page.evaluate(()=>{nodes=nodes.map(n=>({...n}));render();window.previewCalls=[];openImageEditor=(...args)=>previewCalls.push(args);});
-  await page.locator('.image-node img').dispatchEvent('dblclick');
+  await page.evaluate(()=>{nodes=nodes.map(n=>({...n}));render();window.previewCalls=[];openImageNodePreview=(...args)=>previewCalls.push(args);});
+  await page.locator('.node[data-id="i"] img').dispatchEvent('dblclick');
   assert.equal(await page.evaluate(()=>previewCalls.length),1,'多次重绘不能积累图片事件');
-  await page.evaluate(()=>{window.outputUsesCurrent=false;openOutputLightbox=(_url,node)=>{outputUsesCurrent=node===nodes.find(n=>n.id==='o');};});
-  await page.locator('.output-node img').dispatchEvent('dblclick');
-  assert(await page.evaluate(()=>outputUsesCurrent),'输出图交互必须绑定当前模型');
+  // 输出组已改为平台组：组内图片是独立图片节点，复用的旧图片同样不能积累事件。
+  const member=await page.evaluate(()=>nodes.find(n=>n.id==='o')?.items?.[0]);
+  assert(member,'输出组未生成成员图片节点');
+  await page.locator(`.node[data-id="${member}"] img`).dispatchEvent('dblclick');
+  assert.equal(await page.evaluate(()=>previewCalls.length),2,'输出组成员图片重绘后事件重复或丢失');
   let release;
   const gate=new Promise(resolve=>release=resolve);
   let replacementRequests=0;

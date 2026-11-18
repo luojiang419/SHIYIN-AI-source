@@ -32,7 +32,8 @@ import ipaddress
 import xml.etree.ElementTree as ET
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from contextvars import copy_context
+from contextvars import ContextVar, copy_context
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple, Callable
 from threading import Lock, RLock, Thread
@@ -95,7 +96,7 @@ from canvas_core.accounts import (
 )
 from canvas_core.account_storage import ScopedPath, current_account_id, reset_current_account, set_current_account
 from canvas_core.media_integrity import atomic_write_bytes, canonical_media_extension, file_image_info, image_content_info
-from canvas_core.works_snapshot import WorksSnapshotCache, database_stamp
+from canvas_core.works_snapshot import WorksSnapshotCache, database_stamp, probe_media_file, revision_token
 from canvas_core.lookbook_styles import (
     FASHION_EDITORIAL_STYLE, FASHION_EDITORIAL_STYLE_ID,
     load_styles as load_lookbook_styles, save_styles as save_lookbook_styles, shiying_cover_route,
@@ -116,6 +117,7 @@ from canvas_core.depth_models import DEPTH_MODEL_SET_VERSION
 from canvas_core.depth_png_cache import DepthPNG, DepthPNGCache
 
 from canvas_core.depth_model_policy import select_depth_model_tier
+from canvas_core.component_profiles import refresh_runtime_devices
 from canvas_core.person_depth_client import PersonDepthWorkerClient, PersonDepthWorkerError
 from canvas_core.person_depth_components import PersonDepthComponentUnavailable
 from canvas_core.distribution_client import distribution_status
@@ -516,6 +518,29 @@ atlas_router = create_atlas_router(
 app.include_router(atlas_router)
 
 
+# 只有 rev 与源文件当前 mtime+size 一致的预览才是内容寻址的 URL；文件被覆盖后 rev 必然变化。
+MEDIA_PREVIEW_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
+# (If-None-Match, If-Modified-Since)，由鉴权中间件按请求写入，仅 /assets 与 /output 使用。
+MEDIA_CONDITIONAL_REQUEST: ContextVar[Tuple[str, str]] = ContextVar("media_conditional_request", default=("", ""))
+
+
+def http_not_modified(etag: str, last_modified: str, if_none_match: str = "", if_modified_since: str = "") -> bool:
+    """按 RFC 9110 判断条件 GET：有 If-None-Match 时只比 ETag（弱比较），否则再看 If-Modified-Since。"""
+    if if_none_match:
+        if if_none_match.strip() == "*":
+            return bool(etag)
+        current = etag.strip().removeprefix("W/")
+        return bool(current) and any(
+            candidate.strip().removeprefix("W/") == current for candidate in if_none_match.split(",")
+        )
+    if if_modified_since and last_modified:
+        try:
+            return parsedate_to_datetime(last_modified) <= parsedate_to_datetime(if_modified_since)
+        except (TypeError, ValueError):
+            return False
+    return False
+
+
 @app.middleware("http")
 async def account_authentication_middleware(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
@@ -531,8 +556,13 @@ async def account_authentication_middleware(request: Request, call_next):
             return await call_next(request)
         finally:
             reset_current_account(bridge_context)
+    account_token = request_account_token(request)
+    # 进程内会话缓存命中时直接在事件循环里取身份，省掉线程池切换和账号库查询；
+    # 未命中（首次、TTL 到期或已失效）才回到线程池查库。
+    identity = ACCOUNT_STORE.cached_session(account_token)
     try:
-        identity = await asyncio.to_thread(ACCOUNT_STORE.resolve_session, request_account_token(request))
+        if not isinstance(identity, AccountIdentity):
+            identity = await asyncio.to_thread(ACCOUNT_STORE.resolve_session, account_token)
     except sqlite3.OperationalError as error:
         if not is_account_database_busy(error):
             raise
@@ -551,19 +581,32 @@ async def account_authentication_middleware(request: Request, call_next):
     ):
         return JSONResponse({"detail": "普通账号无权查看或修改本机配置"}, status_code=403)
     context_token = set_current_account(identity.account_id)
+    # /assets、/output 路由签名不带 Request（安装版补丁按函数体替换，不能改参数），
+    # 条件请求头经上下文交给 account_file_response 判断 304，避免丢弃整文件响应体。
+    conditional_token = MEDIA_CONDITIONAL_REQUEST.set((
+        request.headers.get("if-none-match", ""), request.headers.get("if-modified-since", ""),
+    )) if path.startswith(("/assets/", "/output/")) else None
     try:
         response = await call_next(request)
         # 相对媒体 URL 在不同账号间相同。HTTP 缓存必须按 Cookie 隔离，
-        # SW 用不可逆会话标识分区，且缓存命中前重新鉴权。
+        # SW 用不可逆会话标识分区；SW 侧鉴权结果只短时缓存，账号变更时立即作废。
         if path.startswith(("/api/", "/assets/", "/output/")):
-            response.headers["X-Media-Account"] = hashlib.sha256(request_account_token(request).encode()).hexdigest()[:24]
+            response.headers["X-Media-Account"] = hashlib.sha256(account_token.encode()).hexdigest()[:24]
             response.headers["Vary"] = ", ".join(dict.fromkeys(
                 [part.strip() for part in response.headers.get("Vary", "").split(",") if part.strip()] + ["Cookie"]
             ))
-            response.headers["Cache-Control"] = "private, no-cache" if path.startswith(("/assets/", "/output/", "/api/media-preview", "/api/image-jpeg")) else "no-store"
+            # 预览接口只在 rev 等于源文件当前 mtime+size 时声明长缓存（URL 即内容版本），保留该声明。
+            keep_immutable = (
+                path == "/api/media-preview"
+                and response.headers.get("Cache-Control") == MEDIA_PREVIEW_IMMUTABLE_CACHE_CONTROL
+            )
+            if not keep_immutable:
+                response.headers["Cache-Control"] = "private, no-cache" if path.startswith(("/assets/", "/output/", "/api/media-preview", "/api/image-jpeg")) else "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response
     finally:
+        if conditional_token is not None:
+            MEDIA_CONDITIONAL_REQUEST.reset(conditional_token)
         reset_current_account(context_token)
 
 app.add_middleware(
@@ -6473,13 +6516,9 @@ def extract_canvas_assets(canvas):
 CANVAS_ASSETS_INDEX_LOCK = Lock()
 CANVAS_ASSETS_INDEX_CACHE = {"items_by_canvas": {}}
 
-def canvas_assets_index():
-    canvases = []
-    items = []
-    canvas_counts = {"all": 0, "smart": 0, "classic": 0}
-    item_counts = {"all": 0, "smart": 0, "classic": 0}
-    cleanup_expired_canvas_trash()
-    records = DATABASE.list_canvas_records(include_deleted=False)
+def canvas_asset_record_items(records):
+    """按“画布 ID:修订号”复用节点资产提取结果，返回 [(画布记录, 资产列表)]。"""
+    pairs = []
     with CANVAS_ASSETS_INDEX_LOCK:
         scope = str(DATABASE.path)
         previous = dict((CANVAS_ASSETS_INDEX_CACHE.get("items_by_canvas") or {}).get(scope) or {})
@@ -6493,20 +6532,70 @@ def canvas_assets_index():
                 canvas = DATABASE.get_canvas(canvas_id) or {}
                 canvas_items = extract_canvas_assets(canvas)
             current[cache_key] = canvas_items
-            record = dict(record)
-            record["kind"] = "classic"
-            record["asset_count"] = len(canvas_items)
-            canvases.append(record)
-            items.extend(canvas_items)
-            kind = record.get("kind") or "classic"
-            canvas_counts["all"] += 1
-            canvas_counts[kind] = canvas_counts.get(kind, 0) + 1
-            item_counts["all"] += len(canvas_items)
-            item_counts[kind] = item_counts.get(kind, 0) + len(canvas_items)
+            pairs.append((record, canvas_items))
         scopes = CANVAS_ASSETS_INDEX_CACHE.setdefault("items_by_canvas", {})
         scopes[scope] = current
         while len(scopes) > 8:
             scopes.pop(next(iter(scopes)))
+    return pairs
+
+def canvas_assets_works_fingerprint():
+    """画布资产中会进入作品列表的部分的内容指纹。
+
+    只移动节点、改连线或视口的画布保存不会改变指纹；新增/删除媒体、改节点标题、
+    改画布标题或删除画布才会改变。按与 canvas_generated_work_items 相同的
+    画布更新时间顺序和 URL 去重计算，避免共享同一图片的画布排序变化被漏掉。
+    """
+    records = DATABASE.list_canvas_records(include_deleted=False)
+    pairs = canvas_asset_record_items(records)
+    keys = tuple(f"{record.get('id') or ''}:{int(record.get('revision') or 0)}" for record, _ in pairs)
+    scope = str(DATABASE.path)
+    with CANVAS_ASSETS_INDEX_LOCK:
+        cached = (CANVAS_ASSETS_INDEX_CACHE.get("works_fingerprint") or {}).get(scope)
+    if cached and cached[0] == keys:
+        return cached[1]
+    items = [item for _, canvas_items in pairs for item in canvas_items]
+    items.sort(key=lambda item: int(item.get("canvas_updated_at") or item.get("created_at") or 0), reverse=True)
+    fields = (
+        "id", "kind", "canvas_id", "canvas_title", "canvas_kind", "node_id", "node_title", "node_type",
+        "source_path", "created_at", "canvas_created_at", "width", "height", "natural_w", "natural_h",
+    )
+    selected = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        url = canonical_local_media_origin_url(str(item.get("url") or "").strip())
+        kind = str(item.get("kind") or "").lower()
+        if canvas_asset_is_research_path(item.get("source_path")) or kind not in {"image", "video"} or not url or url in selected:
+            continue
+        selected[url] = [str(item.get(field) or "") for field in fields]
+    digest = hashlib.sha1(json.dumps(sorted(selected.items()), ensure_ascii=False).encode("utf-8", "surrogatepass")).hexdigest()
+    with CANVAS_ASSETS_INDEX_LOCK:
+        scopes = CANVAS_ASSETS_INDEX_CACHE.setdefault("works_fingerprint", {})
+        scopes[scope] = (keys, digest)
+        while len(scopes) > 8:
+            scopes.pop(next(iter(scopes)))
+    return digest
+
+def canvas_assets_index():
+    canvases = []
+    items = []
+    canvas_counts = {"all": 0, "smart": 0, "classic": 0}
+    item_counts = {"all": 0, "smart": 0, "classic": 0}
+    # 过期回收站清理会写库，已由画布列表 iter_canvas_records 负责；这里只服务作品列表读取，
+    # 且只读取未删除画布，跳过清理不改变结果，也避免读路径写库使作品快照失效。
+    records = DATABASE.list_canvas_records(include_deleted=False)
+    for record, canvas_items in canvas_asset_record_items(records):
+        record = dict(record)
+        record["kind"] = "classic"
+        record["asset_count"] = len(canvas_items)
+        canvases.append(record)
+        items.extend(canvas_items)
+        kind = record.get("kind") or "classic"
+        canvas_counts["all"] += 1
+        canvas_counts[kind] = canvas_counts.get(kind, 0) + 1
+        item_counts["all"] += len(canvas_items)
+        item_counts[kind] = item_counts.get(kind, 0) + len(canvas_items)
     canvases.sort(key=lambda item: (0 if item.get("pinned") else 1, -int(item.get("updated_at") or item.get("created_at") or 0)))
     items.sort(key=lambda item: int(item.get("canvas_updated_at") or item.get("created_at") or 0), reverse=True)
     categories = [
@@ -9487,19 +9576,40 @@ def resolve_media_preview_request(url: str, width: int):
     return path, webp_path, png_path, None
 
 
+def media_preview_revision_is_current(path: str, rev: str) -> bool:
+    """rev 与作品列表的 media_revision 同格式（mtime_ns 与 size 的十六进制）时才视为内容版本。"""
+    if not rev:
+        return False
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return False
+    return rev == f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
+
+
 @app.get("/api/media-preview")
 async def media_preview(url: str, w: int = 512, request: Request = None):
     width = max(64, min(2048, int(w or 512)))
-    path, webp_path, png_path, cached = await asyncio.to_thread(resolve_media_preview_request, url, width)
+    # 路由签名保持不变；rev 从查询串读取。画布用 URL 哈希作 rev，不代表内容版本，只能继续重新验证。
+    rev = str(request.query_params.get("rev") or "") if request is not None else ""
+
+    def resolve():
+        resolved = resolve_media_preview_request(url, width)
+        return resolved, media_preview_revision_is_current(resolved[0], rev)
+
+    (path, webp_path, png_path, cached), immutable = await asyncio.to_thread(resolve)
     etag = '"' + os.path.basename(webp_path).split('.')[0] + '"'
-    if cached and request is not None and request.headers.get("if-none-match") == etag:
-        return Response(status_code=304, headers={"ETag": etag})
+    headers = {"ETag": etag}
+    if immutable:
+        headers["Cache-Control"] = MEDIA_PREVIEW_IMMUTABLE_CACHE_CONTROL
+    if cached and request is not None and http_not_modified(etag, "", request.headers.get("if-none-match", "")):
+        return Response(status_code=304, headers=headers)
     if cached:
-        return FileResponse(cached[0], media_type=cached[1], headers={"ETag": etag})
+        return FileResponse(cached[0], media_type=cached[1], headers=headers)
 
     try:
         out_path, media_type = await get_or_build_media_preview(path, width, webp_path, png_path)
-        return FileResponse(out_path, media_type=media_type, headers={"ETag": etag})
+        return FileResponse(out_path, media_type=media_type, headers=headers)
     except Exception as exc:
         raise HTTPException(status_code=415, detail=f"无法生成预览图：{exc}") from exc
 
@@ -14657,7 +14767,19 @@ def account_file_response(root: Path, relative_path: str):
         raise HTTPException(status_code=403, detail="文件路径越界") from exc
     if not candidate.is_file():
         raise HTTPException(status_code=404, detail="文件不存在")
-    return FileResponse(str(candidate), media_type=content_type_for_path(str(candidate)))
+    # 预先给 FileResponse 传入 stat，ETag/Last-Modified 在构造时即可用于条件请求判断；
+    # 同一 URL 的文件可能被覆盖，所以仍保持 no-cache，只把重新验证从 200 全量改成 304。
+    response = FileResponse(
+        str(candidate), media_type=content_type_for_path(str(candidate)), stat_result=candidate.stat()
+    )
+    if_none_match, if_modified_since = MEDIA_CONDITIONAL_REQUEST.get()
+    if (if_none_match or if_modified_since) and http_not_modified(
+        response.headers.get("etag", ""), response.headers.get("last-modified", ""), if_none_match, if_modified_since
+    ):
+        return Response(status_code=304, headers={
+            key: response.headers[key] for key in ("etag", "last-modified") if key in response.headers
+        })
+    return response
 
 
 @app.get("/output/{relative_path:path}")
@@ -15608,7 +15730,8 @@ async def detect_dwpose(request: Request, file: UploadFile = File(...)):
     except Exception as exc:
         raise HTTPException(status_code=400, detail="DWPose 输入图片无法读取") from exc
     status = DWPOSE_MODEL_MANAGER.status()
-    if not status.get("ready") and not await asyncio.to_thread(DWPOSE_MODEL_MANAGER.verify_installed):
+    # 未就绪（如关闭自动下载）时按已校验标记快速判断，不在每次请求里重新哈希整套模型。
+    if not status.get("ready") and not await asyncio.to_thread(DWPOSE_MODEL_MANAGER.verify_installed_cached):
         if DWPOSE_AUTO_DOWNLOAD_ENABLED:
             DWPOSE_MODEL_MANAGER.start_background()
         detail = str(DWPOSE_MODEL_MANAGER.status().get("message") or "DWPose 模型尚未下载完成")
@@ -30729,21 +30852,24 @@ def finalize_work_items(works: List[Dict[str, Any]], offset: int = 0) -> List[Di
         value = normalize_local_media_origins(dict(item))
         value["media_type"] = work_media_type(value)
         local_path = work_local_file_path(value)
+        # 一次 stat 同时提供 mtime/size；格式探测按 路径+mtime+size 缓存，重建快照时不再重复打开图片。
+        probe = probe_media_file(local_path) if local_path else None
+        if probe is None:
+            local_path = ""
         value["resource_status"] = "local" if local_path else "missing" if internal_media_request_path(value.get("url")) else "remote"
         if local_path:
-            info = file_image_info(local_path)
+            stat, info = probe
             if info:
                 value["detected_extension"] = info[0]
                 value["media_type"] = "image"
             elif value["media_type"] == "image":
                 value["resource_status"] = "invalid"
-            stat = os.stat(local_path)
             value["media_revision"] = f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
             # 旧 exports/generated 地址仍保留作品 ID，但显示使用真实可解析路径。
             value["preview_source"] = media_url_from_path(local_path) or value.get("url", "")
         # 同一批生成结果共享历史记录时间，无法区分每个文件的真实完成时间。
         # 对本地媒体使用文件 mtime，远程媒体或旧文件不存在时继续沿用历史时间。
-        file_created_at = float(os.path.getmtime(local_path)) if local_path else 0.0
+        file_created_at = float(probe[0].st_mtime) if local_path else 0.0
         if file_created_at > 0:
             value["created_at"] = file_created_at
         value["download_sequence"] = index
@@ -30902,7 +31028,8 @@ def all_works_with_canvas(metadata: Optional[Dict[str, Dict[str, Any]]] = None) 
     return works
 
 
-WORKS_SNAPSHOT_CACHE = WorksSnapshotCache()
+# 版本戳只含作品相关业务修订，与作品无关的写库不再使快照失效；TTL 只兜底外部文件增删改。
+WORKS_SNAPSHOT_CACHE = WorksSnapshotCache(ttl=30.0)
 
 
 def compact_work_list_references(item: Dict[str, Any]) -> Dict[str, Any]:
@@ -30930,7 +31057,19 @@ def works_snapshot_stamp() -> tuple:
             atlas_stamp.append((record.parent.name, job_stat.st_mtime_ns, output_stat.st_mtime_ns if output_stat else 0))
         except OSError:
             continue
-    return database_stamp(DATABASE.path), tuple(sorted(atlas_stamp))
+    # 不再使用 canvas.db 文件 mtime：偏好、任务进度、画布移动节点等写入都会改变文件，
+    # 却不影响作品列表。改用作品表聚合、作品元数据修订与画布媒体指纹。
+    try:
+        canvas_stamp = canvas_assets_works_fingerprint()
+    except Exception:
+        # 与 canvas_generated_work_items 一致：画布资产不可读时按空处理，不让作品列表整体失败。
+        canvas_stamp = "unavailable"
+    return DATABASE.works_revision_state(), canvas_stamp, tuple(sorted(atlas_stamp))
+
+
+def works_revision_sync() -> Dict[str, str]:
+    """轻量修订号：只做聚合查询与增量画布资产提取，不重建作品快照。"""
+    return {"revision": revision_token(works_snapshot_stamp())}
 
 
 def list_generated_works_sync(
@@ -30948,9 +31087,12 @@ def list_generated_works_sync(
     normalized_media = str(media_type or "all").strip().lower()
     if normalized_media not in {"all", "image", "video"}:
         normalized_media = "all"
+    snapshot_key = str(DATABASE.path)
+    # 快照对象在多个请求间共享且只读；下面只复制当前页及其前序条目，不再整表深拷贝。
     works = WORKS_SNAPSHOT_CACHE.get(
-        str(DATABASE.path), works_snapshot_stamp, works_list_snapshot,
+        snapshot_key, works_snapshot_stamp, works_list_snapshot, shared=True,
     )
+    snapshot_version = WORKS_SNAPSHOT_CACHE.version_of(snapshot_key, works)
     filtered: List[Dict[str, Any]] = []
     query = str(search or "").strip().lower()
     for item in works:
@@ -30971,7 +31113,6 @@ def list_generated_works_sync(
         filtered.append(item)
     reverse = str(sort_order or "desc").lower() != "asc"
     filtered.sort(key=lambda item: (float(item.get("created_at") or 0), str(item.get("id") or "")), reverse=reverse)
-    normalize_work_display_names(filtered)
     offset = 0
     if cursor:
         try:
@@ -30979,16 +31120,26 @@ def list_generated_works_sync(
         except (IndexError, ValueError):
             offset = 0
     safe_limit = max(1, min(1000, int(limit or 500)))
-    page_items = filtered[offset:offset + safe_limit]
+    # 展示名去重只依赖前序条目，因此只需对 [0, 页尾) 的浅拷贝做与原先整表相同的第一轮规范化。
+    head = [dict(item) for item in filtered[:offset + safe_limit]]
+    normalize_work_display_names(head)
+    page_items = head[offset:]
     next_cursor = f"works#{offset + len(page_items)}" if offset + len(page_items) < len(filtered) else ""
     normalize_work_display_names(page_items, offset)
     for item in page_items:
+        # 当前页再复制参考图列表，响应对象与共享快照完全隔离。
+        if isinstance(item.get("references"), list):
+            item["references"] = [dict(ref) if isinstance(ref, dict) else ref for ref in item["references"]]
         source = item.get("preview_source") or item.get("url") or ""
         if internal_media_request_path(source) and item.get("resource_status") == "local":
             item["preview_url"] = "/api/media-preview?" + urllib.parse.urlencode({
                 "url": source, "w": 512, "rev": item.get("media_revision", ""),
             })
-    return {"works": page_items, "total": len(filtered), "next_cursor": next_cursor}
+    return {
+        "works": page_items, "total": len(filtered), "next_cursor": next_cursor,
+        # 与 /api/works/revision 同源；快照未入缓存（构建期间又有提交）时为空，前端会在下次检查时重新拉取。
+        "revision": revision_token(snapshot_version) if snapshot_version is not None else "",
+    }
 
 
 @app.get("/api/works")
@@ -31000,6 +31151,11 @@ async def list_generated_works(
         list_generated_works_sync, favorite, kind, search, limit, cursor,
         include_trashed, sort_order, media_type, trashed_only,
     )
+
+
+@app.get("/api/works/revision")
+async def get_works_revision():
+    return await asyncio.to_thread(works_revision_sync)
 
 
 def update_work_metadata(work_id: str, *, name: Optional[str] = None, favorite: Optional[bool] = None, trashed: Optional[bool] = None) -> Tuple[Dict[str, Any], int]:
@@ -31916,6 +32072,9 @@ def install_person_depth_component(request: Request):
 
 @app.post("/api/person-depth/component/retry", status_code=202)
 def retry_person_depth_component(request: Request):
+    # 显卡检测结果在进程内缓存；管理员主动重试时重新检测，便于驱动恢复后改选高质量档。
+    require_admin(request)
+    refresh_runtime_devices()
     return install_person_depth_component(request)
 
 
@@ -32127,7 +32286,8 @@ async def estimate_depth(request: Request, file: UploadFile = File(...)):
     except Exception as exc:
         raise HTTPException(status_code=400, detail="深度输入图片无法读取") from exc
     status = DEPTH_MODEL_MANAGER.status()
-    if not status.get("ready") and not await asyncio.to_thread(DEPTH_MODEL_MANAGER.verify_installed):
+    # 未就绪时按已校验标记快速判断；标记不符才回退全量 SHA-256。
+    if not status.get("ready") and not await asyncio.to_thread(DEPTH_MODEL_MANAGER.verify_installed_cached):
         if DEPTH_AUTO_DOWNLOAD_ENABLED:
             DEPTH_MODEL_MANAGER.start_background()
         current_status = DEPTH_MODEL_MANAGER.status()

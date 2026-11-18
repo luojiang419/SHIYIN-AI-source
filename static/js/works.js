@@ -40,6 +40,9 @@
         suppressCardClickUntil:0,
         renderStart:-1,
         renderEnd:-1,
+        revision:'',
+        restoreCount:0,
+        restoreScroll:null,
     };
     const el = {};
     const byId = id => document.getElementById(id);
@@ -81,12 +84,30 @@
         return mediaPlaybackUrl(url, name || 'image.png');
     }
 
-    function workThumbnail(item){
+    function workThumbnail(item,eager=true){
         if (['missing','invalid'].includes(item.resource_status)) return '<span class="works-media-unavailable">' + (item.resource_status === 'missing' ? '原文件缺失' : '文件内容无效') + '</span>';
         const source = item.preview_url || mediaDisplayUrl(item.url, item.name);
         // 卡片统一使用小预览；打开作品后才创建视频播放器或解码原图。
         if (workMediaType(item) === 'video' && !item.preview_url) return '<span class="works-media-unavailable">点击播放视频</span>';
-        return `<img src="${escapeHtml(source)}" alt="${escapeHtml(item.name)}" loading="eager" decoding="async" data-work-thumbnail="1">`;
+        // 可视行立即加载；上下缓冲行交给浏览器懒加载，避免一次排队几十张缩略图生成。
+        return `<img src="${escapeHtml(source)}" alt="${escapeHtml(item.name)}" loading="${eager?'eager':'lazy'}" decoding="async" data-work-thumbnail="1">`;
+    }
+    // 卡片内容签名：相同 id 且签名未变的卡片直接复用 DOM，<img> 不重新创建、不重新加载。
+    function cardSignature(item){
+        return [item.id,item.trashed?1:0,item.favorite?1:0,item.name,item.prompt,item.model,item.created_at,item.kind,item.operation,
+            item.resource_status,item.preview_url,item.url,item.media_type,item.mediaKind,item.original_name,item.filename,
+            document.documentElement.lang].map(value=>String(value ?? '')).join('\u0001');
+    }
+    // 列表数据签名：卡片字段之外再包含预览、下载、对比使用的字段，用于判断刷新结果是否真的变化。
+    function workSignature(item){
+        return cardSignature(item)+'\u0002'+[item.download_name,item.download_sequence,item.width,item.height,item.source_url,item.media_revision,
+            item.trashed_at,item.favorite_updated_at,item.metadata_updated_at,item.references_omitted,Array.isArray(item.references)?item.references.length:0]
+            .map(value=>String(value ?? '')).join('\u0001');
+    }
+    function sameWorks(next,current){
+        if(next.length!==current.length) return false;
+        const known=new Map(current.map(item=>[item.id,workSignature(item)]));
+        return next.every(item=>known.get(item.id)===workSignature(item));
     }
 
     function cache(){
@@ -132,9 +153,11 @@
         if(state.tab === 'favorite' && !item.favorite) return false;
         return true;
     }
-    function renderKinds(){
+    function renderKinds(keepCurrent=false){
         const current=state.kind;
         const kinds=[...new Set(state.works.filter(serverVisible).map(item=>item.kind).filter(Boolean))].sort();
+        // 恢复页面状态时作品尚未重新请求，保留已保存的类型筛选，等列表返回后再按实际类型校正。
+        if(keepCurrent && current && !kinds.includes(current)) kinds.push(current);
         el.worksKind.innerHTML=`<option value="">${escapeHtml(t('works.allTypes'))}</option>`+kinds.map(kind=>`<option value="${escapeHtml(kind)}">${escapeHtml(kind==='ecommerce'?t('works.ecommerce'):kind==='online'?t('works.online'):kind==='atlas'?'重构视界':kind)}</option>`).join('');
         state.kind=kinds.includes(current)?current:'';
         el.worksKind.value=state.kind;
@@ -161,7 +184,7 @@
         const cardWidth = Math.floor((width - GRID_GAP * (columns - 1)) / columns);
         return {columns,cardWidth,rowHeight:CARD_HEIGHT + GRID_GAP};
     }
-    function renderCard(item,index,metrics){
+    function renderCard(item,index,metrics,eager=true){
         const col = index % metrics.columns;
         const row = Math.floor(index / metrics.columns);
         const left = col * (metrics.cardWidth + GRID_GAP);
@@ -170,41 +193,52 @@
         const selected = state.selectedIds.has(item.id);
         return `<article class="works-card ${item.trashed?'trashed':''} ${selected?'selected':''}" data-work-id="${escapeHtml(item.id)}" aria-selected="${selected?'true':'false'}" style="position:absolute;width:${metrics.cardWidth}px;left:${left}px;top:${top}px">
             <label class="works-card-checkbox" title="选择作品"><input type="checkbox" data-select-work="${escapeHtml(item.id)}" ${selected?'checked':''}><span aria-hidden="true">${selected?'✓':''}</span></label>
-            <button class="works-card-media" type="button" data-preview-work="${escapeHtml(item.id)}">${workThumbnail(item)}<span class="works-kind">${escapeHtml(kindLabel(item))}</span></button>
+            <button class="works-card-media" type="button" data-preview-work="${escapeHtml(item.id)}">${workThumbnail(item,eager)}<span class="works-kind">${escapeHtml(kindLabel(item))}</span></button>
             ${item.trashed?'':`<button class="works-favorite ${item.favorite?'active':''}" type="button" data-favorite-work="${escapeHtml(item.id)}" aria-label="${escapeHtml(t('works.favorite'))}">${item.favorite?'★':'☆'}</button>`}
             <div class="works-card-body"><h2 title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</h2><p>${escapeHtml(item.prompt || t('works.noPrompt'))}</p>
                 <div class="works-card-meta"><span>${escapeHtml(item.model || '-')}</span><span>${escapeHtml(dateText(item.created_at))}</span></div>
                 <div class="works-card-actions"><button class="primary" type="button" data-compare-work="${escapeHtml(item.id)}">${escapeHtml(t('works.compare'))}</button><button type="button" data-download-work="${escapeHtml(item.id)}">${escapeHtml(t('works.download'))}</button><button type="button" data-reveal-work="${escapeHtml(item.id)}">${escapeHtml(t('works.openDirectory'))}</button><button type="button" data-trash-work="${escapeHtml(item.id)}" data-trash-value="${item.trashed?'false':'true'}">${escapeHtml(t(item.trashed?'works.restore':'works.moveToTrash'))}</button></div>
             </div></article>`;
     }
-    function bindGridActions(){
-        el.worksGrid.querySelectorAll('[data-preview-work]').forEach(button=>button.addEventListener('click',event=>{
+    // 卡片事件统一委托到网格容器，卡片复用或新建时都不需要重新绑定监听器。
+    function handleGridClick(event){
+        const target=event.target instanceof Element ? event.target : null;
+        if(!target || !el.worksGrid.contains(target)) return;
+        if(target.closest('[data-works-load-more]')){ loadWorks({reset:!state.nextCursor}); return; }
+        const preview=target.closest('[data-preview-work]');
+        if(preview){
             if(Date.now()<state.suppressCardClickUntil) return;
-            if(state.selectionMode || state.shiftPressed || event.shiftKey){ event.preventDefault(); toggleSelection(button.dataset.previewWork); return; }
-            openPreview(button.dataset.previewWork);
-        }));
-        el.worksGrid.querySelectorAll('[data-select-work]').forEach(input=>input.addEventListener('change',event=>{
-            event.stopPropagation();
-            const id=input.dataset.selectWork;
-            if(input.checked) state.selectedIds.add(id); else state.selectedIds.delete(id);
-            syncSelectionVisuals();
-        }));
-        el.worksGrid.querySelectorAll('[data-compare-work]').forEach(button=>button.addEventListener('click',()=>openCompare(button.dataset.compareWork)));
-        el.worksGrid.querySelectorAll('[data-favorite-work]').forEach(button=>button.addEventListener('click',()=>toggleFavorite(button.dataset.favoriteWork)));
-        el.worksGrid.querySelectorAll('[data-download-work]').forEach(button=>button.addEventListener('click',()=>downloadWork(state.works.find(item=>item.id===button.dataset.downloadWork))));
-        el.worksGrid.querySelectorAll('[data-reveal-work]').forEach(button=>button.addEventListener('click',()=>revealWork(button.dataset.revealWork)));
-        el.worksGrid.querySelectorAll('[data-trash-work]').forEach(button=>button.addEventListener('click',()=>setTrashed(button.dataset.trashWork,button.dataset.trashValue==='true')));
+            if(state.selectionMode || state.shiftPressed || event.shiftKey){ event.preventDefault(); toggleSelection(preview.dataset.previewWork); return; }
+            openPreview(preview.dataset.previewWork);
+            return;
+        }
+        const action=target.closest('[data-compare-work],[data-favorite-work],[data-download-work],[data-reveal-work],[data-trash-work]');
+        if(!action) return;
+        if(action.dataset.compareWork!==undefined) openCompare(action.dataset.compareWork);
+        else if(action.dataset.favoriteWork!==undefined) toggleFavorite(action.dataset.favoriteWork);
+        else if(action.dataset.downloadWork!==undefined) downloadWork(state.works.find(item=>item.id===action.dataset.downloadWork));
+        else if(action.dataset.revealWork!==undefined) revealWork(action.dataset.revealWork);
+        else if(action.dataset.trashWork!==undefined) setTrashed(action.dataset.trashWork,action.dataset.trashValue==='true');
+    }
+    function handleGridChange(event){
+        const input=event.target instanceof Element ? event.target.closest('[data-select-work]') : null;
+        if(!input || !el.worksGrid.contains(input)) return;
+        event.stopPropagation();
+        const id=input.dataset.selectWork;
+        if(input.checked) state.selectedIds.add(id); else state.selectedIds.delete(id);
+        syncSelectionVisuals();
+    }
+    function applyCardSelection(card){
+        const selected=state.selectedIds.has(card.dataset.workId);
+        card.classList.toggle('selected',selected);
+        card.setAttribute('aria-selected',selected?'true':'false');
+        const input=card.querySelector('[data-select-work]');
+        if(input) input.checked=selected;
+        const indicator=input?.nextElementSibling;
+        if(indicator) indicator.textContent=selected?'✓':'';
     }
     function syncSelectionVisuals(){
-        el.worksGrid.querySelectorAll('[data-work-id]').forEach(card=>{
-            const selected=state.selectedIds.has(card.dataset.workId);
-            card.classList.toggle('selected',selected);
-            card.setAttribute('aria-selected',selected?'true':'false');
-            const input=card.querySelector('[data-select-work]');
-            if(input) input.checked=selected;
-            const indicator=input?.nextElementSibling;
-            if(indicator) indicator.textContent=selected?'✓':'';
-        });
+        el.worksGrid.querySelectorAll('[data-work-id]').forEach(applyCardSelection);
         renderSelectionActions();
     }
     function renderSelectionActions(){
@@ -311,22 +345,104 @@
         const contentHeight = Math.max(0, totalRows * metrics.rowHeight - GRID_GAP);
         const hasFooter = state.loading || state.nextCursor || state.loadError;
         const spacerHeight = contentHeight + (hasFooter ? 64 : 0);
-        const cards = visibleWorks.slice(start,end).map((item,i)=>renderCard(item,start+i,metrics)).join('');
         const footerStyle = `top:${contentHeight + 12}px;bottom:auto`;
         const loading = state.loading ? `<div class="works-loading" role="status" style="${footerStyle}">加载中...</div>`
             : hasFooter ? `<button type="button" class="works-loading" data-works-load-more style="${footerStyle}">${state.loadError ? `${escapeHtml(state.loadError)} · 点击重试` : '加载更多'}</button>` : '';
-        el.worksGrid.innerHTML = `<div class="works-virtual-spacer" style="position:relative;height:${spacerHeight}px">${cards}${loading}</div>`;
-        bindGridActions();
-        el.worksGrid.querySelector('[data-works-load-more]')?.addEventListener('click',()=>loadWorks({reset:!state.nextCursor}));
+        const spacer = ensureVirtualSpacer();
+        spacer.style.height = `${spacerHeight}px`;
+        const firstVisibleRow = Math.floor(scrollTop / metrics.rowHeight);
+        const lastVisibleRow = firstVisibleRow + visibleRows;
+        const nodes = [];
+        visibleWorks.slice(start,end).forEach((item,i)=>{
+            const index = start + i;
+            const row = Math.floor(index / metrics.columns);
+            nodes.push(cardNode(item,index,metrics,row>=firstVisibleRow && row<=lastVisibleRow));
+        });
+        const wanted = new Set(nodes);
+        [...spacer.children].forEach(child=>{ if(!wanted.has(child)) child.remove(); });
+        let reference = spacer.firstElementChild;
+        for(const node of nodes){
+            if(node === reference){ reference = reference.nextElementSibling; continue; }
+            spacer.insertBefore(node, reference);
+        }
+        if(loading){
+            if(virtualFooterHtml !== loading || !virtualFooter){
+                const template = document.createElement('template');
+                template.innerHTML = loading;
+                virtualFooter = template.content.firstElementChild;
+                virtualFooterHtml = loading;
+            }
+            spacer.appendChild(virtualFooter);
+        }
+        trimCardCache();
+    }
+    const CARD_CACHE_LIMIT = 360;
+    const cardCache = new Map();
+    let virtualSpacer = null;
+    let virtualFooter = null;
+    let virtualFooterHtml = '';
+    function ensureVirtualSpacer(){
+        if(virtualSpacer && virtualSpacer.parentNode === el.worksGrid) return virtualSpacer;
+        virtualSpacer = document.createElement('div');
+        virtualSpacer.className = 'works-virtual-spacer';
+        virtualSpacer.style.position = 'relative';
+        el.worksGrid.replaceChildren(virtualSpacer);
+        cardCache.clear();
+        return virtualSpacer;
+    }
+    function cardNode(item,index,metrics,eager){
+        const signature = cardSignature(item);
+        let entry = cardCache.get(item.id);
+        // 缩略图曾加载失败的卡片在重新进入视口时重建，给缩略图一次重试机会；仍在视口内的不打扰。
+        const retry = entry && !entry.node.isConnected && entry.node.dataset.thumbnailFailed === '1';
+        if(!entry || entry.signature !== signature || retry){
+            const template = document.createElement('template');
+            template.innerHTML = renderCard(item,index,metrics,eager);
+            entry = {node:template.content.firstElementChild, signature, layout:''};
+        }
+        cardCache.delete(item.id);
+        cardCache.set(item.id, entry);
+        const col = index % metrics.columns;
+        const layout = `${col * (metrics.cardWidth + GRID_GAP)}:${Math.floor(index / metrics.columns) * metrics.rowHeight}:${metrics.cardWidth}`;
+        if(entry.layout !== layout){
+            const [left,top,width] = layout.split(':');
+            Object.assign(entry.node.style,{position:'absolute',left:`${left}px`,top:`${top}px`,width:`${width}px`});
+            entry.layout = layout;
+        }
+        applyCardSelection(entry.node);
+        return entry.node;
+    }
+    function trimCardCache(){
+        if(cardCache.size <= CARD_CACHE_LIMIT) return;
+        for(const [id,entry] of cardCache){
+            if(cardCache.size <= CARD_CACHE_LIMIT) break;
+            if(!entry.node.isConnected) cardCache.delete(id);
+        }
     }
     let worksLoadId = 0;
     let worksLoadController = null;
     let lastForegroundRefresh = 0;
+    // 修订号未变时不重新拉列表；仍按此间隔做一次完整刷新，让外部删除/替换文件最多滞后约两分钟。
+    const FULL_REFRESH_INTERVAL_MS = 120000;
+    let lastFullLoadAt = 0;
+    let revisionCheck = null;
     function refreshOnForeground(force=false){
         if(window.frameElement && !window.frameElement.classList.contains('active')) return;
         if(document.hidden || (!force && Date.now()-lastForegroundRefresh<1500)) return;
         lastForegroundRefresh=Date.now();
-        void loadWorks({reset:true,preserve:true});
+        void refreshIfChanged();
+    }
+    function refreshIfChanged(){
+        if(revisionCheck || state.loading) return revisionCheck;
+        revisionCheck=(async()=>{
+            let revision='';
+            // 旧后端没有修订号接口时请求失败，回退为原来的完整刷新。
+            try { revision=String((await fetchJson('/api/works/revision',{cache:'no-store'})).revision || ''); } catch(_) {}
+            const stale=Date.now()-lastFullLoadAt>=FULL_REFRESH_INTERVAL_MS;
+            if((revision && revision===state.revision && !stale) || state.loading) return;
+            await loadWorks({reset:true,preserve:true});
+        })().finally(()=>{revisionCheck=null;});
+        return revisionCheck;
     }
     const completedPageCursors = new Set();
     async function loadWorks({reset=false,preserve=false}={}){
@@ -340,8 +456,12 @@
         let received = false;
         let unchanged = false;
         const valid = pageSession?.guard() || (()=>true);
-        const previousScroll = el.worksGrid.scrollTop;
-        const previousCount = state.works.length;
+        // 页面状态只保存条数与滚动位置；恢复时按这些信息重新请求，而不是使用快照里的作品数组。
+        const hadWorks = state.works.length > 0;
+        const previousScroll = state.restoreScroll ?? el.worksGrid.scrollTop;
+        const previousCount = Math.max(state.works.length, Number(state.restoreCount) || 0);
+        state.restoreScroll = null;
+        state.restoreCount = 0;
         el.worksRefresh.disabled=true;
         try {
             if(reset && !preserve){
@@ -354,20 +474,27 @@
                 state.renderEnd=-1;
                 el.worksGrid.scrollTop=0;
             }
-            if(!preserve) renderVirtual(true);
+            if(!preserve || !hadWorks) renderVirtual(true);
             const requestedCursor = reset ? '' : state.nextCursor;
             let data=await fetchJson(`/api/works?${queryParams(requestedCursor)}`,{cache:'no-store',signal:worksLoadController.signal});
+            const revisions=new Set([String(data.revision || '')]);
             if(preserve){
                 const seen=new Set();
                 while(data.next_cursor && (data.works || []).length < previousCount && !seen.has(data.next_cursor)){
                     seen.add(data.next_cursor);
                     const next=await fetchJson(`/api/works?${queryParams(data.next_cursor)}`,{cache:'no-store',signal:worksLoadController.signal});
+                    revisions.add(String(next.revision || ''));
                     data={...next,works:[...(data.works || []),...(next.works || [])]};
                 }
-                if(!valid()) { unchanged=true; return; }
-                unchanged=JSON.stringify(data.works || [])===JSON.stringify(state.works);
+                // 刷新期间用户改过列表时丢弃旧结果；恢复中的空列表没有可保护的内容，直接采用。
+                if(hadWorks && !valid()) { unchanged=true; return; }
+                unchanged=hadWorks && sameWorks(data.works || [],state.works);
             }
             if(loadId !== worksLoadId) return;
+            // 多页跨越了不同修订时置空，下一次检查必然重新拉取，避免把混合数据当成最新。
+            const pageRevision=revisions.size===1 ? [...revisions][0] : '';
+            if(reset){ state.revision=pageRevision; lastFullLoadAt=Date.now(); }
+            else if(pageRevision!==state.revision) state.revision='';
             const merged = reset ? (data.works || []) : [...state.works, ...(data.works || [])];
             state.works = [...new Map(merged.map(item=>[item.id,item])).values()];
             sortWorksForDisplay();
@@ -380,6 +507,11 @@
                 throw new Error('作品分页未前进，请刷新列表');
             }
             renderKinds();
+            if(preserve && !hadWorks){
+                // 恢复路径：先按新数据撑开虚拟列表高度，再回到保存的滚动位置。
+                state.loading=false;
+                renderVirtual(true);
+            }
             if(preserve) el.worksGrid.scrollTop=previousScroll;
             pageSession?.checkpoint();
             received = true;
@@ -667,6 +799,8 @@
         el.worksClearSelection?.addEventListener('click',clearSelection);
         el.worksSelectionModeToggle?.addEventListener('click',toggleSelectionMode);
         el.worksGrid.addEventListener('mousedown',beginSelectionDrag);
+        el.worksGrid.addEventListener('click',handleGridClick);
+        el.worksGrid.addEventListener('change',handleGridChange);
         document.addEventListener('keydown',event=>{if(event.key==='Shift')state.shiftPressed=true;});
         document.addEventListener('keyup',event=>{if(event.key==='Shift')state.shiftPressed=false;});
         window.addEventListener('blur',()=>{state.shiftPressed=false;});
@@ -684,20 +818,39 @@
         cache();bind();
         el.worksGrid.addEventListener('error', event => {
             if (!event.target.matches?.('[data-work-thumbnail]')) return;
+            const card = event.target.closest('[data-work-id]');
+            if (card) card.dataset.thumbnailFailed = '1';
             const message = document.createElement('span');
             message.className = 'works-media-unavailable';
             message.textContent = '预览不可用，请刷新重试';
             event.target.replaceWith(message);
         }, true);
+        // 只保存恢复所需的筛选、条数、滚动和选中项；作品数组可达数千条，每次交互克隆写 IndexedDB 代价很高。
         pageSession?.watch(()=>({
-            works:state.works,total:state.total,nextCursor:state.nextCursor,tab:state.tab,search:state.search,kind:state.kind,
-            sortOrder:state.sortOrder,mediaType:state.mediaType,selectedIds:[...state.selectedIds],selectionMode:state.selectionMode,
-            scroll:el.worksGrid.scrollTop
+            tab:state.tab,search:state.search,kind:state.kind,sortOrder:state.sortOrder,mediaType:state.mediaType,
+            selectedIds:[...state.selectedIds],selectionMode:state.selectionMode,
+            loadedCount:state.works.length,total:state.total,scroll:el.worksGrid.scrollTop
         }));
         const restored=await pageSession?.restore(saved=>{
-            Object.assign(state,{...saved,selectedIds:new Set(saved.selectedIds || []),loading:false});
-            el.worksSearch.value=state.search;renderKinds();el.worksKind.value=state.kind;
-            renderVirtual(true);el.worksGrid.scrollTop=saved.scroll || 0;renderVirtual(true);
+            const text=value=>typeof value==='string' ? value : '';
+            Object.assign(state,{
+                tab:['all','favorite','trash'].includes(saved.tab) ? saved.tab : state.tab,
+                search:text(saved.search),kind:text(saved.kind),
+                sortOrder:saved.sortOrder==='asc' ? 'asc' : saved.sortOrder==='desc' ? 'desc' : state.sortOrder,
+                mediaType:['all','image','video'].includes(saved.mediaType) ? saved.mediaType : state.mediaType,
+                selectedIds:new Set(saved.selectedIds || []),selectionMode:Boolean(saved.selectionMode),loading:false,
+            });
+            // 兼容旧快照：仍带作品数组时先用它即时显示，随后按同样条数从服务端刷新。
+            const legacyWorks=Array.isArray(saved.works) ? saved.works : null;
+            if(legacyWorks){
+                state.works=legacyWorks;
+                state.total=Number(saved.total || legacyWorks.length);
+                state.nextCursor=text(saved.nextCursor);
+            }
+            state.restoreCount=Math.max(legacyWorks?.length || 0, Number(saved.loadedCount) || 0);
+            state.restoreScroll=Number(saved.scroll) || 0;
+            el.worksSearch.value=state.search;renderKinds(true);el.worksKind.value=state.kind;
+            renderVirtual(true);el.worksGrid.scrollTop=state.restoreScroll;renderVirtual(true);
         });
         void loadWorks({reset:true,preserve:Boolean(restored)});
         lastForegroundRefresh=Date.now();

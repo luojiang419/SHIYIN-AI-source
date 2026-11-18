@@ -10,6 +10,7 @@ import threading
 import time
 import unicodedata
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -23,6 +24,12 @@ DESKTOP_ACCOUNT_SESSION_COOKIE = "canvas_desktop_account_session"
 MAX_ACCOUNT_CHARS = 4096
 SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 DESKTOP_COOKIE_TTL_SECONDS = 400 * 24 * 60 * 60
+# 鉴权中间件对每个请求（含静态资源和每张缩略图）都要解析会话，逐次开库查询约 1ms，
+# 进入画布时数百个请求会排队占满线程池。会话结果在进程内短时缓存；登出、改密码、
+# 禁用或改名账号都会在提交后立即失效对应条目，TTL 只兜底其他进程直接改库的情况。
+SESSION_CACHE_TTL_SECONDS = 30.0
+# 键是不可逆的会话摘要；上限防止伪造 Cookie 或大量过期会话让缓存无界增长。
+SESSION_CACHE_MAX_ENTRIES = 1024
 
 
 def is_account_database_busy(error: sqlite3.OperationalError) -> bool:
@@ -193,6 +200,54 @@ class AccountStore:
         self._unprotect = unprotect
         self._lock = threading.RLock()
         self.rate_limiter = LoginRateLimiter()
+        # 值为 (身份, 缓存截止的 monotonic 秒, 会话 expires_at 毫秒)；按最近使用排序淘汰。
+        self._session_cache: OrderedDict[str, tuple[AccountIdentity, float, int]] = OrderedDict()
+        self._session_cache_lock = threading.Lock()
+        # 任何失效都递增代数；查库期间若发生失效，查库结果不得再写回缓存。
+        self._session_cache_generation = 0
+
+    def cached_session(self, token: str) -> Optional[AccountIdentity]:
+        """只查进程内缓存，不访问数据库；未命中返回 None，由调用方再走 resolve_session。"""
+        if not token:
+            return None
+        return self._cached_session_identity(session_hash(token))
+
+    def _cached_session_identity(self, digest: str) -> Optional[AccountIdentity]:
+        current = time.monotonic()
+        with self._session_cache_lock:
+            entry = self._session_cache.get(digest)
+            if entry is None:
+                return None
+            identity, deadline, expires_at = entry
+            if current >= deadline or (expires_at > 0 and expires_at < now_ms()):
+                # 会话自然过期时不能等 TTL 结束，交回数据库路径删除并拒绝。
+                self._session_cache.pop(digest, None)
+                return None
+            self._session_cache.move_to_end(digest)
+            return identity
+
+    def _remember_session(self, digest: str, identity: AccountIdentity, expires_at: int, generation: int) -> None:
+        with self._session_cache_lock:
+            if generation != self._session_cache_generation:
+                return
+            self._session_cache[digest] = (identity, time.monotonic() + SESSION_CACHE_TTL_SECONDS, int(expires_at))
+            self._session_cache.move_to_end(digest)
+            while len(self._session_cache) > SESSION_CACHE_MAX_ENTRIES:
+                self._session_cache.popitem(last=False)
+
+    def invalidate_session_cache(self, *, token: Optional[str] = None, account_id: Optional[str] = None) -> None:
+        """在会话或账号变更提交后调用；两个参数都省略时清空全部缓存。"""
+        with self._session_cache_lock:
+            self._session_cache_generation += 1
+            if token is None and account_id is None:
+                self._session_cache.clear()
+                return
+            if token is not None:
+                self._session_cache.pop(session_hash(token), None)
+            if account_id is not None:
+                target = str(account_id or "")
+                for digest in [key for key, entry in self._session_cache.items() if entry[0].account_id == target]:
+                    self._session_cache.pop(digest, None)
 
     def connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(
@@ -259,6 +314,8 @@ class AccountStore:
             connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_account_key ON accounts(account_key)")
             connection.execute("DELETE FROM sessions WHERE expires_at>0 AND expires_at<?", (now_ms(),))
             connection.execute("DELETE FROM sessions WHERE account_id NOT IN (SELECT id FROM accounts)")
+        # 迁移可能删除旧管理员会话和孤立会话，已缓存的身份一律作废。
+        self.invalidate_session_cache()
 
     def has_registered_accounts(self) -> bool:
         with self.connect() as connection:
@@ -342,6 +399,11 @@ class AccountStore:
         digest = session_hash(token)
         if not token:
             return None
+        cached = self._cached_session_identity(digest)
+        if cached is not None:
+            return cached
+        with self._session_cache_lock:
+            generation = self._session_cache_generation
         timestamp = now_ms()
         with self.connect() as connection:
             row = connection.execute("SELECT * FROM sessions WHERE token_hash=?", (digest,)).fetchone()
@@ -367,12 +429,16 @@ class AccountStore:
                 except sqlite3.OperationalError as error:
                     if not is_account_database_busy(error):
                         raise
-            return identity
+        # 只缓存已确认有效的会话；无效令牌每次仍查库，避免伪造 Cookie 挤占缓存。
+        self._remember_session(digest, identity, int(row["expires_at"]), generation)
+        return identity
 
     def logout(self, token: str) -> None:
         with self.connect() as connection:
             connection.execute("DELETE FROM sessions WHERE token_hash=?", (session_hash(token),))
             connection.execute("DELETE FROM desktop_login WHERE token_hash=?", (session_hash(token),))
+        # 删除提交后再失效：先失效会让并发请求在删除前把旧会话重新写回缓存。
+        self.invalidate_session_cache(token=token)
 
     def remember_desktop_session(self, token: str) -> None:
         encrypted = self._protect(token)
@@ -462,6 +528,8 @@ class AccountStore:
                 raise KeyError("账号不存在")
             if password is not None or disabled:
                 connection.execute("DELETE FROM sessions WHERE account_id=?", (str(account_id or ""),))
+        # 改密码/禁用会删除会话；改名或启用不删会话但缓存里的身份字段已过时，统一按账号失效。
+        self.invalidate_session_cache(account_id=str(account_id or ""))
         record = self.account_by_id(account_id)
         if not record:
             raise KeyError("账号不存在")

@@ -81,11 +81,24 @@ function viewportTransform(viewport: ViewportTransform) {
     return `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`;
 }
 
+// 反向缩放变量只有文字节点的标签和手柄使用。写在 #world 上会让整个节点子树
+// 随每次缩放重算样式，因此只写到已挂载的文字节点元素。
+let inverseScale = "1";
+function applyInverseScale(element: HTMLElement) {
+    if (element.style.getPropertyValue("--canvas-inverse-scale") !== inverseScale) element.style.setProperty("--canvas-inverse-scale", inverseScale);
+}
+function syncInverseScale(viewport: ViewportTransform) {
+    const next = String(1 / viewport.k);
+    if (next === inverseScale) return;
+    inverseScale = next;
+    for (const record of records.values()) if (record.mounted && record.node.type === "text") applyInverseScale(record.element);
+}
+
 function applyViewportTransform(viewport: ViewportTransform) {
     const world = document.getElementById("world") as HTMLElement | null;
     if (!world) return;
     world.style.transform = viewportTransform(viewport);
-    world.style.setProperty("--canvas-inverse-scale", String(1 / viewport.k));
+    syncInverseScale(viewport);
 }
 
 const EngineNode = React.memo(function EngineNode({ node, epoch }: { node: CanvasNode; epoch: number }) {
@@ -107,6 +120,7 @@ const EngineNode = React.memo(function EngineNode({ node, epoch }: { node: Canva
         records.delete(node.id);
         records.set(node.id, { node, element, revision: bridge.nodeRevision(node), mounted: true });
         root.appendChild(element);
+        if (node.type === "text") applyInverseScale(element);
         bridge.syncNode(node, element);
         bridge.onNodeMount(node, element);
         return () => {
@@ -187,6 +201,7 @@ if (mount && !mount.hidden) {
             for (const id of nodeVersions.keys()) if (!ids.has(id)) nodeVersions.delete(id);
             for (const id of invalidated) if (!ids.has(id)) invalidated.delete(id);
             scene = { ...scene, nodes: nodes.slice(), viewport: { ...viewport }, epoch: scene.epoch + 1 };
+            syncInverseScale(scene.viewport);
             draw();
         },
         updateViewport(viewport) {

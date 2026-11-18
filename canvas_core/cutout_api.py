@@ -6,8 +6,8 @@ import os
 import secrets
 import threading
 import time
+from typing import TYPE_CHECKING
 
-import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -15,6 +15,10 @@ from pydantic import BaseModel, Field
 from canvas_core.account_storage import current_account_id
 
 from canvas_core.cutout_engine import SegmentationSession, SamSegmenter, decode_image, mask_png, refine_alpha, rgba_png
+
+if TYPE_CHECKING:
+    # numpy 只用于类型标注；运行期由 cutout_engine 在首次抠图时按需导入。
+    import numpy as np
 
 
 class Point(BaseModel):

@@ -1213,7 +1213,8 @@ function localViewportForCanvas(canvasId, fallback={x:0, y:0, scale:1}){
     return {
         x:Number.isFinite(Number(item.x)) ? Number(item.x) : Number(fallback.x || 0),
         y:Number.isFinite(Number(item.y)) ? Number(item.y) : Number(fallback.y || 0),
-        scale:Number.isFinite(Number(item.scale)) ? Math.max(.12, Math.min(8, Number(item.scale))) : Number(fallback.scale || 1)
+        // 与引擎滚轮缩放范围 0.06–4 一致；下限同“适应全部”，恢复时不会把该比例抬到旧下限 0.12。
+        scale:Number.isFinite(Number(item.scale)) ? Math.max(.06, Math.min(4, Number(item.scale))) : Number(fallback.scale || 1)
     };
 }
 function saveLocalViewport(){
@@ -10089,6 +10090,10 @@ function markClassicEngineVisibilityChanged(id){
 }
 let engineNodeDependencies = new Map();
 const engineNodeScrolls = new WeakMap();
+// 引擎重建节点时先卸载旧元素、再调用 renderNode，此时 DOM 索引已清除。
+// 暂存卸载的旧元素供 renderNode 迁移已解码图片；条目随引擎记录释放或重新挂载即删除，
+// 只引用引擎离屏缓存仍持有的元素，不额外延长寿命。
+const detachedClassicNodeElements = new Map();
 function engineNodeContentRevision(node){
     const seen = new WeakSet();
     return JSON.stringify(node, function(key, value) {
@@ -10127,7 +10132,10 @@ window.CanvasEngineBridge = {
         element.classList.toggle('selected', selected.has(node.id));
         if(node.type === 'text') window.CanvasTextNode.sync(node, element);
     },
-    onNodeDispose(node, element){ window.CanvasSpecialNodes?.disposePanoramasIn?.(element); },
+    onNodeDispose(node, element){
+        if(detachedClassicNodeElements.get(node.id) === element) detachedClassicNodeElements.delete(node.id);
+        window.CanvasSpecialNodes?.disposePanoramasIn?.(element);
+    },
     nodeSize(node){
         if(node.type === 'text') return window.CanvasTextNode.size(node);
         const measured = classicEngineNodeSizeIndex.get(node.id);
@@ -10159,6 +10167,7 @@ window.CanvasEngineBridge = {
         scheduleViewportSave();
     },
     onNodeMount(node, element){
+        detachedClassicNodeElements.delete(node.id);
         indexClassicNodeDom(element, node, {measure:false});
         refreshIcons(element);
         bindCanvasPreviewImageFallbacks(element);
@@ -10182,6 +10191,7 @@ window.CanvasEngineBridge = {
         const target = selector && element?.querySelector(selector);
         if(target) engineNodeScrolls.set(element, {selector,top:target.scrollTop,left:target.scrollLeft,
             bottom:node.type === 'llm' && target.scrollHeight-target.scrollTop-target.clientHeight<12});
+        if(element) detachedClassicNodeElements.set(node.id, element);
         removeClassicNodeDomIndex(node.id);
         markClassicEngineVisibilityChanged(node.id);
     },
@@ -12790,7 +12800,7 @@ function canvasTextNodeContext(){
 function renderNode(node){
     if(node.type === 'output') return CanvasPlatformGroups.renderOutput(node, renderNode);
     if(node.type === 'text') return window.CanvasTextNode.render(node, canvasTextNodeContext());
-    const priorNode=canvasNodeDomIndex.get(node.id);
+    const priorNode=canvasNodeDomIndex.get(node.id) || detachedClassicNodeElements.get(node.id);
     const previous=priorNode?.classList.contains(`${node.type}-node`) ? priorNode : null;
     window.CanvasLookbookNode?.normalize?.(node);
     window.CanvasEcommerceNodes?.normalize?.(node);
@@ -24500,6 +24510,8 @@ function onNodeDrag(e){
     if(!dragNode) return;
     // 单击及轻微手抖不进入拖动结算，保留原节点以接收随后的 click 选择事件。
     if(!dragNode.moved && Math.hypot(e.clientX - dragNode.sx, e.clientY - dragNode.sy) <= 4) return;
+    // 整画布撤销快照推迟到真正开始移动；此时模型仍是拖动前位置，单击不再拍快照。
+    if(!dragNode.moved && dragNode.pendingUndo){ dragNode.pendingUndo = false; pushUndo(); }
     dragNode.moved = true;
     const dx = (e.clientX - dragNode.sx) / viewport.scale;
     const dy = (e.clientY - dragNode.sy) / viewport.scale;
@@ -24876,7 +24888,8 @@ function endDrag(event=null){
         const moved = [dragNode.node, ...(dragNode.children || []).map(c => c.node)].filter(Boolean);
         // 拖动 group/promptGroup 自身时不重新评估（成员跟着一起走，包含关系不变）
         const draggedGroup = moved.some(n => isCanvasPlatformGroup(n) || n.type === 'promptGroup');
-        if(!draggedGroup) { updateGroupMembership(moved); CanvasPlatformGroups.settle(); }
+        // 成员变化统一由 settle 做一次局部失效、渲染和排队保存。
+        if(!draggedGroup) { updateGroupMembership(moved, {deferRender:true}); CanvasPlatformGroups.settle(moved); }
         if(dragNode.textHistory){
             const changes = dragNode.textBefore.map(change => ({...change,after:cloneClassicHistoryValue(serializableCanvasNode(nodes.find(node => node.id === change.id)))}))
                 .filter(change => JSON.stringify(change.before) !== JSON.stringify(change.after));
@@ -25245,7 +25258,7 @@ function arrangeSelectedCanvasNodes(){
     render();
     scheduleSave();
 }
-function updateGroupMembership(movedNodes){
+function updateGroupMembership(movedNodes, {deferRender=false}={}){
     const pairs = [
         {childType:'image', groupType:'group'},
         {childType:'prompt', groupType:'group'},
@@ -25296,12 +25309,13 @@ function updateGroupMembership(movedNodes){
             }
         });
     });
-    if(changed){
+    if(changed && !deferRender){
         syncGeneratorInputs();
         refreshGeneratorInputViews();
         render();
         scheduleSave();
     }
+    return changed;
 }
 
 function portPoint(id, kind, inputRole='', layout=null){

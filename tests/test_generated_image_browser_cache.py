@@ -39,8 +39,9 @@ class GeneratedImageBrowserCacheTests(unittest.TestCase):
 
     def test_cache_worker_has_bounded_versioned_storage_and_network_fallback(self):
         text = (ROOT / "static" / "media-cache-sw.js").read_text(encoding="utf-8")
-        self.assertIn("MAX_ENTRIES = 1000", text)
-        self.assertIn("MAX_BYTES = 256 * 1024 * 1024", text)
+        # 第二批（任务331）按缩略图总量调大上限并改近似 LRU，仍保留字节上限。
+        self.assertIn("MAX_ENTRIES = 4000", text)
+        self.assertIn("MAX_BYTES = 384 * 1024 * 1024", text)
         self.assertIn("CACHE_PREFIX", text)
         self.assertIn("return Response.error()", text)
         self.assertIn("clear-generated-image-cache", text)

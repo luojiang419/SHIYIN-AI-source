@@ -193,6 +193,8 @@ class AccountStoreTests(unittest.TestCase):
             self.assertFalse(store.resolve_session(token).is_admin)
             with store.connect() as connection:
                 connection.execute("UPDATE sessions SET expires_at=1")
+            # 绕过 AccountStore 直接改库属于进程外改动，只受会话缓存 TTL 约束；这里模拟随后的失效通知。
+            store.invalidate_session_cache()
             self.assertIsNone(store.resolve_session(token))
 
     def test_loopback_detection_covers_ipv4_ipv6_and_mapped_ipv4(self):

@@ -1125,6 +1125,25 @@ class CanvasDatabase:
             next_cursor = self._encode_cursor(float(last.get("created_at") or 0), str(last.get("id") or ""))
         return {"items": items, "total": total, "next_cursor": next_cursor}
 
+    def works_revision_state(self) -> tuple:
+        """作品列表的廉价业务修订号：work_items 聚合加作品元数据文档修订。
+
+        只读取每行靠前的定长/短列，不触及参考图 JSON 的溢出页；偏好、任务、画布等
+        与作品无关的写入不会改变结果。删除后同 rowid 重新插入时依靠 url/名称长度
+        与时间合计区分，极端碰撞由快照 TTL 兜底。
+        """
+        with self.connect() as connection:
+            works = connection.execute(
+                """SELECT COUNT(*),COALESCE(MAX(rowid),0),TOTAL(rowid),TOTAL(created_at),TOTAL(output_index),
+                          TOTAL(favorite),TOTAL(trashed),TOTAL(favorite_updated_at),TOTAL(trashed_at),
+                          TOTAL(metadata_updated_at),TOTAL(LENGTH(url)),TOTAL(LENGTH(name))
+                   FROM work_items"""
+            ).fetchone()
+            metadata = connection.execute(
+                "SELECT revision,updated_at FROM kv_documents WHERE namespace='works' AND key='metadata'"
+            ).fetchone()
+        return tuple(works) + ((int(metadata["revision"]), int(metadata["updated_at"])) if metadata else (0, 0))
+
     def get_work_item(self, work_id: str) -> Optional[dict[str, Any]]:
         with self.connect() as connection:
             row = connection.execute("SELECT * FROM work_items WHERE id=?", (str(work_id or ""),)).fetchone()

@@ -8,10 +8,13 @@ import sys
 import threading
 from pathlib import Path
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-import cv2
-import numpy as np
 from PIL import Image, ImageOps
+
+if TYPE_CHECKING:
+    # 主程序导入期会经 cutout_api 加载本模块；cv2 约 98MB、numpy 也较重，只在真正抠图时再导入。
+    import numpy as np
 
 
 MAX_IMAGE_PIXELS = 60_000_000
@@ -53,6 +56,9 @@ def decode_image(payload: bytes) -> Image.Image:
 
 
 def refine_alpha(mask: np.ndarray, threshold: float, feather: float, positive_points: list[tuple[int, int]], edge_shift: int = 0) -> np.ndarray:
+    import cv2
+    import numpy as np
+
     probability = np.clip(mask.astype(np.float32), 0.0, 1.0)
     binary = (probability >= threshold).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
@@ -86,6 +92,8 @@ def refine_alpha(mask: np.ndarray, threshold: float, feather: float, positive_po
 
 
 def rgba_png(image: Image.Image, alpha: np.ndarray) -> bytes:
+    import numpy as np
+
     rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
     alpha_u8 = np.round(np.clip(alpha, 0.0, 1.0) * 255).astype(np.uint8)
     output = Image.fromarray(np.dstack((rgb, alpha_u8)), "RGBA")
@@ -95,6 +103,8 @@ def rgba_png(image: Image.Image, alpha: np.ndarray) -> bytes:
 
 
 def mask_png(alpha: np.ndarray) -> bytes:
+    import numpy as np
+
     output = Image.fromarray(np.round(np.clip(alpha, 0.0, 1.0) * 255).astype(np.uint8), "L")
     buffer = io.BytesIO()
     output.save(buffer, "PNG", optimize=True)

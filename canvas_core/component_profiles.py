@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import math
 import os
 import platform
 import re
 import shutil
 import subprocess
+import threading
+import time
 from dataclasses import dataclass
-from typing import Mapping, Sequence
+from typing import Mapping, Optional, Sequence
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,52 @@ def _normalized_arch(value: str) -> str:
     return value
 
 
+# nvidia-smi 每次约 50–70ms：启动时四个组件管理器和深度档位选择各调一次，深度状态接口
+# 每次请求还会再调。显卡清单在进程生命周期内基本不变，所以按可执行文件路径缓存原始输出；
+# 失败或超时只缓存 60 秒，驱动暂时无响应时稍后仍能恢复检测。
+NVIDIA_SMI_FAILURE_RETRY_SECONDS = 60.0
+_NVIDIA_SMI_CACHE: dict[str, tuple[Optional[str], float]] = {}
+_NVIDIA_SMI_LOCK = threading.Lock()
+
+
+def _query_nvidia_smi(executable: str) -> Optional[str]:
+    # 持锁执行子进程：并发首次调用排队复用同一次结果，而不是各自再起一个 nvidia-smi。
+    with _NVIDIA_SMI_LOCK:
+        cached = _NVIDIA_SMI_CACHE.get(executable)
+        if cached is not None and time.monotonic() < cached[1]:
+            return cached[0]
+        stdout: Optional[str] = None
+        try:
+            result = subprocess.run(
+                [
+                    executable,
+                    "--query-gpu=name,memory.total,compute_cap,driver_version,uuid,index",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+                check=False,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            )
+            if result.returncode == 0:
+                stdout = str(result.stdout or "")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            stdout = None
+        expires = math.inf if stdout is not None else time.monotonic() + NVIDIA_SMI_FAILURE_RETRY_SECONDS
+        _NVIDIA_SMI_CACHE[executable] = (stdout, expires)
+        return stdout
+
+
+def refresh_runtime_devices() -> list[RuntimeCapabilities]:
+    """显式重新检测显卡（例如管理员点击重试安装），丢弃进程内缓存后立即重查。"""
+    with _NVIDIA_SMI_LOCK:
+        _NVIDIA_SMI_CACHE.clear()
+    return probe_runtime_devices()
+
+
 def probe_runtime_capabilities() -> RuntimeCapabilities:
     return probe_runtime_devices()[0]
 
@@ -62,27 +111,15 @@ def probe_runtime_devices() -> list[RuntimeCapabilities]:
         executable = next((candidate for candidate in candidates if os.path.isfile(candidate)), None)
     if not executable:
         return [capabilities]
+    stdout = _query_nvidia_smi(executable)
+    if stdout is None:
+        return [capabilities]
     try:
-        result = subprocess.run(
-            [
-                executable,
-                "--query-gpu=name,memory.total,compute_cap,driver_version,uuid,index",
-                "--format=csv,noheader,nounits",
-            ],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=5,
-            check=False,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-        )
-        if result.returncode != 0:
-            return [capabilities]
         devices = []
+        # CUDA_VISIBLE_DEVICES 每次调用现读，缓存的只是 nvidia-smi 原始输出。
         visible = os.getenv('CUDA_VISIBLE_DEVICES')
         allowed = {part.strip() for part in visible.split(',')} if visible is not None else None
-        for row in result.stdout.splitlines():
+        for row in stdout.splitlines():
             fields = [part.strip() for part in row.split(',')]
             if len(fields) < 6:
                 continue

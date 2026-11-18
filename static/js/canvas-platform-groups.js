@@ -331,14 +331,24 @@ window.installCanvasPlatformGroups = function () {
             } finally { preparing = false; }
         }
 
-        function badges() {
+        // ids 为空时全量刷新；拖动中只传受影响组的成员，避免每帧遍历全部图片节点。
+        // 一个节点最多属于一个组，所以只需统计包含这些成员的组。
+        function badges(ids = null) {
             if (!dragNode) {
                 dragSession = null;
                 CanvasGroupMotion.slot(null);
             }
+            const scope = ids ? new Set(ids) : null;
             const numbered = new Map();
-            groups().forEach(group => mediaMembers(group).filter(n => contains(group, n)).forEach((n, i) => numbered.set(n.id, sequenced(group) ? n.platformMultiViewSequence || i + 1 : i + 1)));
-            nodesEl.querySelectorAll('.node.image-node').forEach(el => {
+            groups().forEach(group => {
+                const members = mediaMembers(group);
+                if (scope && !members.some(n => scope.has(n.id))) return;
+                members.filter(n => contains(group, n)).forEach((n, i) => numbered.set(n.id, sequenced(group) ? n.platformMultiViewSequence || i + 1 : i + 1));
+            });
+            const elements = scope
+                ? [...scope].map(id => canvasNodeDomIndex.get(id)).filter(el => el?.classList.contains('image-node'))
+                : nodesEl.querySelectorAll('.node.image-node');
+            elements.forEach(el => {
                 el.classList.toggle('canvas-group-dragging', dragNode?.node?.id === el.dataset.id);
                 const number = numbered.get(el.dataset.id);
                 let badge = el.querySelector('.canvas-group-number');
@@ -365,60 +375,126 @@ window.installCanvasPlatformGroups = function () {
             });
         }
 
+        // 拖动开始时各组成员快照；松手时据此只失效发生变化的组。
+        let dragStartItems = null;
+        let liveFrame = 0;
+        const sameList = (a = [], b = []) => a.length === b.length && a.every((id, i) => id === b[i]);
+        const memberElements = list => [...list].flatMap(group => mediaMembers(group).map(n => canvasNodeDomIndex.get(n.id))).filter(Boolean);
+        // 拖动中不整次 render，组标题的数量直接改文本，松手渲染时再按模板重建。
+        function syncCount(group) {
+            const label = canvasNodeDomIndex.get(group.id)?.querySelector('.group-image-count');
+            if (!label) return;
+            const members = mediaMembers(group);
+            label.textContent = `${members.length}${members.some(n => mediaKindForNode(n) !== 'image') ? '项' : '张'}`;
+        }
+
         function begin(event) {
+            dragStartItems = new Map(groups().map(g => [g.id, (g.items || []).slice()]));
             if (dragNode?.node?.type !== 'image' || dragNode.children?.length) return;
-            dragSession = {id: dragNode.node.id};
+            // 拖动中元素尺寸不变，只在开始时测量一次，避免每帧强制布局。
+            const rect = nodeRect(dragNode.node);
+            dragSession = {id: dragNode.node.id, w: rect.w, h: rect.h, slot: ''};
             CanvasGroupMotion.begin(dragNode.node, event);
-            badges();
+            badges([dragSession.id]);
             const group = groups().find(g => g.items?.includes(dragSession.id));
             if (group) CanvasGroupMotion.slot(group, mediaMembers(group).findIndex(n => n.id === dragSession.id));
         }
 
+        // mousemove 可能一帧多次；合并到下一帧只计算一次。
         function live() {
-            const before = CanvasGroupMotion.capture(nodesEl.querySelectorAll('.node.image-node'));
-            const oldOrder = JSON.stringify(groups().map(g => [g.id, g.items]));
-            if (dragNode?.node?.type === 'image' && !dragNode.children?.length) {
-                updateGroupMembership([dragNode.node]);
-                dragNode.el = canvasNodeDomIndex.get(dragNode.node.id) || null;
-            }
-            if (dragSession && dragNode?.node.id === dragSession.id) {
-                const dragged = dragNode.node;
-                let targetGroup = null, targetIndex = 0;
-                groups().forEach(group => {
-                    const members = mediaMembers(group);
-                    if (members.some(n => n.id === dragged.id)) {
-                        const columns = Math.max(1, Math.ceil(Math.sqrt(members.length)));
-                        const col = Math.max(0, Math.min(columns - 1, Math.round((dragged.x - group.x - 24) / 268)));
-                        const row = Math.max(0, Math.round((dragged.y - group.y - 58) / 268));
-                        targetIndex = Math.min(members.length - 1, row * columns + col);
-                        const ids = members.filter(n => n.id !== dragged.id).map(n => n.id);
-                        ids.splice(targetIndex, 0, dragged.id);
-                        group.items = [...ids, ...(group.items || []).filter(id => !members.some(n => n.id === id))];
-                        targetGroup = group;
-                    }
-                    grid(group, dragged.id);
-                });
-                CanvasGroupMotion.slot(targetGroup, targetIndex);
-            } else groups().forEach(syncOrder);
-            const changed = oldOrder !== JSON.stringify(groups().map(g => [g.id, g.items]));
-            badges();
-            if (changed) {
-                CanvasGroupMotion.play(before, nodesEl.querySelectorAll('.node.image-node'), {skip: dragNode?.node.id});
-                syncGeneratorInputs(); refreshGeneratorInputViews();
-                scheduleLinksRender();
-            }
+            if (liveFrame) return;
+            liveFrame = requestAnimationFrame(() => { liveFrame = 0; liveFrameUpdate(); });
         }
 
-        function settle() {
-            const before = CanvasGroupMotion.capture(nodesEl.querySelectorAll('.node.image-node'));
-            groups().forEach(group => { if (!dragSession) syncOrder(group); grid(group); });
+        function cancelLive() {
+            if (liveFrame) cancelAnimationFrame(liveFrame);
+            liveFrame = 0;
+        }
+
+        function liveFrameUpdate() {
+            if (!dragNode?.moved) return;
+            if (!dragSession || dragNode.node.id !== dragSession.id) {
+                // 多选拖动只同步所在组的阅读顺序与序号，成员变化留到松手。
+                const moved = new Set([dragNode.node.id, ...(dragNode.children || []).map(item => item.node.id)]);
+                const reordered = groups().filter(group => (group.items || []).some(id => moved.has(id)) && syncOrder(group));
+                if (reordered.length) badges(reordered.flatMap(group => mediaMembers(group).map(n => n.id)));
+                return;
+            }
+            const dragged = dragNode.node;
+            if (!dragNode.el?.isConnected) dragNode.el = canvasNodeDomIndex.get(dragged.id) || null;
+            // 与松手时 updateGroupMembership 相同的判定：节点中心落在哪个组内。
+            const cx = dragged.x + dragSession.w / 2, cy = dragged.y + dragSession.h / 2;
+            const container = groups().find(group => {
+                const r = estimatedNodeRect(group);
+                return cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h;
+            }) || null;
+            const touched = new Set();
+            // 中心跨过组边界时只在内存中预览成员变化；连线交接、生成节点输入与保存在松手时落实。
+            groups().forEach(group => {
+                if (group === container || !(group.items || []).includes(dragged.id)) return;
+                group.items = group.items.filter(id => id !== dragged.id);
+                touched.add(group);
+            });
+            if (container && !(container.items || []).includes(dragged.id)) {
+                container.items = [...(container.items || []), dragged.id];
+                touched.add(container);
+            }
+            let targetIndex = 0;
+            if (container) {
+                const members = mediaMembers(container);
+                const columns = Math.max(1, Math.ceil(Math.sqrt(members.length)));
+                const col = Math.max(0, Math.min(columns - 1, Math.round((dragged.x - container.x - 24) / 268)));
+                const row = Math.max(0, Math.round((dragged.y - container.y - 58) / 268));
+                targetIndex = Math.min(members.length - 1, row * columns + col);
+                const ids = members.filter(n => n.id !== dragged.id).map(n => n.id);
+                ids.splice(targetIndex, 0, dragged.id);
+                const next = [...ids, ...(container.items || []).filter(id => !members.some(n => n.id === id))];
+                if (!sameList(next, container.items)) { container.items = next; touched.add(container); }
+            }
+            const slotKey = `${container?.id || ''}:${targetIndex}`;
+            if (dragSession.slot !== slotKey) {
+                dragSession.slot = slotKey;
+                CanvasGroupMotion.slot(container, targetIndex);
+            }
+            if (!touched.size) return;
+            const elements = memberElements(touched);
+            const before = CanvasGroupMotion.capture(elements);
+            touched.forEach(group => { grid(group, dragged.id); syncCount(group); });
+            badges([dragged.id, ...[...touched].flatMap(group => mediaMembers(group).map(n => n.id))]);
+            CanvasGroupMotion.play(before, elements, {skip: dragged.id});
+            scheduleLinksRender();
+        }
+
+        function settle(movedNodes = []) {
+            cancelLive();
+            const startItems = dragStartItems || new Map();
+            dragStartItems = null;
+            const moved = new Set(movedNodes.map(n => n?.id).filter(Boolean));
+            const changed = [], layout = [];
+            groups().forEach(group => {
+                const reordered = !dragSession && syncOrder(group);
+                const itemsChanged = !sameList(startItems.get(group.id) || [], group.items || []);
+                if (reordered || itemsChanged) changed.push(group);
+                // 被拖节点仍在组内时也要回到网格槽位。
+                if (reordered || itemsChanged || (group.items || []).some(id => moved.has(id))) layout.push(group);
+            });
+            const elements = memberElements(layout);
+            const before = CanvasGroupMotion.capture(elements);
+            layout.forEach(group => grid(group));
             syncGeneratorInputs();
-            window.CanvasEngine.invalidate(nodes.map(n => n.id));
-            render(); refreshGeneratorInputViews(); scheduleSave();
+            // 只失效成员有变化的组及其新旧成员；其余节点的位置由 render 同步，内容按 revision 判断。
+            const ids = new Set();
+            changed.forEach(group => {
+                ids.add(group.id);
+                (group.items || []).forEach(id => ids.add(id));
+                (startItems.get(group.id) || []).forEach(id => ids.add(id));
+            });
+            if (ids.size) window.CanvasEngine.invalidate([...ids]);
+            render(); refreshGeneratorInputViews();
+            // 保存走空闲队列，避免松手这一帧同步序列化整份画布。
+            scheduleSave();
             CanvasGroupMotion.slot(null);
-            CanvasGroupMotion.play(before, nodesEl.querySelectorAll('.node.image-node'));
-            // 松手即发起保存，不等待正式画布的空闲期防抖。
-            saveCanvas();
+            CanvasGroupMotion.play(before, memberElements(layout));
         }
 
         return {prepare, badges, begin, live, settle, readingOrder, renderOutput, refreshOutput, sources, media, openMenu, arrange, layoutLimits};
@@ -471,8 +547,10 @@ window.installCanvasPlatformGroups = function () {
 
     const platformOriginalStart = startNodeDrag;
     startNodeDrag = function (event, node) {
-        if (event.button === 0 && !event.altKey && (node.type === 'image' || isCanvasPlatformGroup(node))) pushUndo();
+        const wantsUndo = event.button === 0 && !event.altKey && (node.type === 'image' || isCanvasPlatformGroup(node));
         const result = platformOriginalStart(event, node);
+        // 单击不拍整画布快照；onNodeDrag 越过拖动阈值时再记录，撤销仍回到拖动前位置。
+        if (wantsUndo && dragNode) dragNode.pendingUndo = true;
         if (event.button === 0) platform.begin(event);
         return result;
     };

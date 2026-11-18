@@ -19,6 +19,7 @@ DEPTH_MODEL_BASE_URL = "https://huggingface.co/onnx-community/depth-anything-v2-
 DEPTH_MODEL_NAME = "model_fp16.onnx"
 DEPTH_MODEL_DATA_NAME = "model_fp16.onnx_data"
 DEPTH_MODEL_SET_VERSION = "depth-anything-v2-small-onnx-fp16"
+DEPTH_VERIFIED_MARKER_NAME = "verified.json"
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,8 @@ class DepthModelManager:
         self.model_root = Path(model_root).expanduser().resolve()
         self.download_root = self.model_root / ".downloads"
         self.manifest_path = self.model_root / "manifest.json"
+        # 记录最近一次全量 SHA-256 通过时各文件的 size/mtime_ns；放在模型目录内，随模型一起删除。
+        self.verified_marker_path = self.model_root / DEPTH_VERIFIED_MARKER_NAME
         self.specs = tuple(specs)
         self.proxy_provider = proxy_provider
         self._state_lock = threading.RLock()
@@ -130,14 +133,77 @@ class DepthModelManager:
             self._state["attempts"] = attempts
 
     def _valid_model(self, spec: DepthModelSpec) -> bool:
+        return self._verified_fingerprint(spec) is not None
+
+    def _verified_fingerprint(self, spec: DepthModelSpec) -> Optional[dict[str, object]]:
+        """全量 SHA-256 校验；通过时返回校验前后一致的 size/mtime_ns，供下次启动快速比对。"""
         path = self.model_path(spec.name)
         try:
-            return path.is_file() and path.stat().st_size == spec.size and sha256_file(path) == spec.sha256
+            before = path.stat()
+            if not path.is_file() or before.st_size != spec.size or sha256_file(path) != spec.sha256:
+                return None
+            after = path.stat()
         except OSError:
-            return False
+            return None
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            # 哈希期间文件被替换，这次结果不能代表当前文件。
+            return None
+        return {"size": after.st_size, "mtime_ns": after.st_mtime_ns, "sha256": spec.sha256}
 
     def verify_installed(self) -> bool:
-        return all(self._valid_model(spec) for spec in self.specs)
+        """全量校验（下载、安装后使用）；通过后刷新已校验标记。"""
+        fingerprints: dict[str, dict[str, object]] = {}
+        for spec in self.specs:
+            fingerprint = self._verified_fingerprint(spec)
+            if fingerprint is None:
+                return False
+            fingerprints[spec.name] = fingerprint
+        self._write_verified_marker(fingerprints)
+        return True
+
+    def verify_installed_cached(self) -> bool:
+        """启动检查：文件 size+mtime_ns 与上次全量校验记录一致时跳过约 50MB 的 SHA-256。
+
+        任一文件缺少记录、大小或修改时间变化、或期望摘要已随版本变化，都回退到全量校验。
+        """
+        marker = self._read_verified_marker()
+        for spec in self.specs:
+            entry = marker.get(spec.name)
+            try:
+                current = self.model_path(spec.name).stat()
+            except OSError:
+                return False
+            if not (
+                isinstance(entry, dict)
+                and entry.get("sha256") == spec.sha256
+                and entry.get("size") == spec.size == current.st_size
+                and entry.get("mtime_ns") == current.st_mtime_ns
+            ):
+                return self.verify_installed()
+        return True
+
+    def _read_verified_marker(self) -> dict[str, object]:
+        try:
+            payload = json.loads(self.verified_marker_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            return {}
+        files = payload.get("files") if isinstance(payload, dict) else None
+        if not isinstance(files, dict) or payload.get("model_set") != DEPTH_MODEL_SET_VERSION:
+            return {}
+        return files
+
+    def _write_verified_marker(self, fingerprints: dict[str, dict[str, object]]) -> None:
+        if self._read_verified_marker() == fingerprints:
+            return
+        try:
+            atomic_write_json(self.verified_marker_path, {
+                "model_set": DEPTH_MODEL_SET_VERSION,
+                "verified_at": int(time.time() * 1000),
+                "files": fingerprints,
+            })
+        except OSError:
+            # 标记只是启动加速；写不进去时下次启动继续全量校验。
+            pass
 
     def start_background(self) -> bool:
         with self._state_lock:
@@ -152,7 +218,8 @@ class DepthModelManager:
         with self._ensure_lock:
             self.model_root.mkdir(parents=True, exist_ok=True)
             self.download_root.mkdir(parents=True, exist_ok=True)
-            if self.verify_installed():
+            # 启动检查走已校验标记；下载补齐后的校验仍是下方的全量 verify_installed。
+            if self.verify_installed_cached():
                 self._mark_ready(self._manifest_source() or "existing", "已安装深度模型")
                 return True
             proxies = dict(self.proxy_provider() or {})

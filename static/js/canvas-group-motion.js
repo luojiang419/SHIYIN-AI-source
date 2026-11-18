@@ -22,12 +22,12 @@ const CanvasGroupMotion = (() => {
             const dy = (old.y - target.y) / visualScale;
             const distance = Math.hypot(old.x - target.x, old.y - target.y);
             if (distance < .6) continue;
-            const blur = Math.min(1.65, distance / 110) / visualScale;
             el.classList.add('canvas-group-moving');
+            // 只动画 transform 以留在合成线程；filter:blur 会让带大阴影的节点每帧重新光栅化。
             const animation = el.animate([
-                {transform: `translate(${dx}px,${dy}px)`, filter: 'blur(0px)', offset: 0},
-                {transform: `translate(${dx * .6}px,${dy * .6}px)`, filter: `blur(${blur}px)`, offset: .24},
-                {transform: 'translate(0px,0px)', filter: 'blur(0px)', offset: 1},
+                {transform: `translate(${dx}px,${dy}px)`, offset: 0},
+                {transform: `translate(${dx * .6}px,${dy * .6}px)`, offset: .24},
+                {transform: 'translate(0px,0px)', offset: 1},
             ], {duration: 280 + Math.min(100, distance * .25), easing});
             running.set(el, animation);
             animation.finished.catch(() => {}).then(() => {

@@ -21,6 +21,16 @@ type InfiniteCanvasProps = {
     children: React.ReactNode;
 };
 
+// 下限与经典画布“适应全部”的 0.06 一致，适应全部后滚轮不会把视口弹回更大比例。
+const minScale = 0.06;
+const maxScale = 4;
+// 常见鼠标单格 deltaY=100 时约 ±8%，接近旧版固定 ×0.92/×1.08 的手感。
+const wheelZoomRate = 0.0008;
+// 已在范围外（旧视口或其他入口写入）时只允许向范围内收敛，不在第一格突然跳变。
+function clampScale(next: number, current: number) {
+    return Math.max(Math.min(minScale, current), Math.min(Math.max(maxScale, current), next));
+}
+
 export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgroundMode = "lines", onViewportChange, onCanvasMouseDown, onCanvasDeselect, onCanvasDoubleClick, onContextMenu, onDrop, children }: InfiniteCanvasProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const panState = useRef({
@@ -66,6 +76,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
     useEffect(
         () => () => {
             if (frameRef.current) cancelAnimationFrame(frameRef.current);
+            if (wheelRef.current.frame) cancelAnimationFrame(wheelRef.current.frame);
         },
         [],
     );
@@ -112,7 +123,9 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
         };
     }, []);
 
-    const handleWheel = (event: React.WheelEvent<HTMLDivElement> | WheelEvent) => {
+    // 触控板一帧会派发多次 wheel：累加 deltaY，每帧只测量并提交一次视口。
+    const wheelRef = useRef({ deltaY: 0, clientX: 0, clientY: 0, frame: 0 });
+    const handleWheel = useCallback((event: React.WheelEvent<HTMLDivElement> | WheelEvent) => {
         const target = event.target instanceof Element ? event.target : null;
         if (event instanceof WheelEvent) {
             if (!event.ctrlKey || !containerRef.current?.contains(target)) return;
@@ -120,22 +133,35 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
             event.stopPropagation();
         } else if (target?.closest("[data-canvas-no-zoom],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown")) return;
 
-        const currentViewport = viewportRef.current;
-        const newScale = currentViewport.k * (event.deltaY > 0 ? 0.92 : 1.08);
-        const rect = containerRef.current?.getBoundingClientRect();
-        if (!rect) return;
+        const wheel = wheelRef.current;
+        // 行/页模式换算成像素，使不同设备的单格步长一致。
+        const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? (containerRef.current?.clientHeight || 800) : 1;
+        wheel.deltaY += event.deltaY * unit;
+        wheel.clientX = event.clientX;
+        wheel.clientY = event.clientY;
+        if (wheel.frame) return;
+        wheel.frame = requestAnimationFrame(() => {
+            wheel.frame = 0;
+            const deltaY = wheel.deltaY;
+            wheel.deltaY = 0;
+            const currentViewport = viewportRef.current;
+            const newScale = currentViewport.k > 0 ? clampScale(currentViewport.k * Math.exp(-deltaY * wheelZoomRate), currentViewport.k) : 1;
+            if (newScale === currentViewport.k) return;
+            const rect = containerRef.current?.getBoundingClientRect();
+            if (!rect) return;
 
-        const mouseX = event.clientX - rect.left;
-        const mouseY = event.clientY - rect.top;
-        const worldX = (mouseX - currentViewport.x) / currentViewport.k;
-        const worldY = (mouseY - currentViewport.y) / currentViewport.k;
+            const mouseX = wheel.clientX - rect.left;
+            const mouseY = wheel.clientY - rect.top;
+            const worldX = (mouseX - currentViewport.x) / currentViewport.k;
+            const worldY = (mouseY - currentViewport.y) / currentViewport.k;
 
-        publishViewport({
-            x: mouseX - worldX * newScale,
-            y: mouseY - worldY * newScale,
-            k: newScale,
+            publishViewport({
+                x: mouseX - worldX * newScale,
+                y: mouseY - worldY * newScale,
+                k: newScale,
+            });
         });
-    };
+    }, [containerRef, publishViewport]);
 
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
         const target = event.target instanceof Element ? event.target : null;
@@ -268,7 +294,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, panButton, backgr
             <div
                 id="world"
                 className="world absolute origin-top-left"
-                style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`, "--canvas-inverse-scale": 1 / viewport.k } as React.CSSProperties}
+                style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})` }}
             >
                 {children}
             </div>

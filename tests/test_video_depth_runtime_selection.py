@@ -15,6 +15,14 @@ from canvas_core.person_depth_components import PersonDepthComponentManager
 VARIANTS = json.loads(Path('canvas_core/video_depth_runtime_manifest.json').read_text(encoding='utf-8'))['variants']
 
 
+@pytest.fixture(autouse=True)
+def fresh_nvidia_smi_cache():
+    # nvidia-smi 输出按进程缓存；每个用例伪造不同输出，前后都清空，避免串用和污染其他测试。
+    profiles._NVIDIA_SMI_CACHE.clear()
+    yield
+    profiles._NVIDIA_SMI_CACHE.clear()
+
+
 @pytest.mark.parametrize('compute,memory,driver,expected', [
     (0, 0, '', 'cpu'), (6.1, 8, '576.80', 'cpu'),
     (8.6, 3, '576.80', 'cpu'), (8.6, 8, '552.44', 'cpu'),

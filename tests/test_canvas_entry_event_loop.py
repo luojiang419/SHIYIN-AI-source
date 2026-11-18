@@ -11,7 +11,7 @@ from canvas_core.account_storage import account_scope, current_account_id
     ('canvases', 'list_canvases', (), []),
     ('get_projects', 'list_projects', (), []),
     ('trashed_canvases', 'list_deleted_canvases', (), []),
-    ('get_canvas_meta', 'load_canvas', ('fixture',), {'id': 'fixture'}),
+    ('get_canvas_meta', 'load_canvas_metadata_record', ('fixture',), {'id': 'fixture'}),
     ('runtime_ai_config', 'runtime_api_providers', (), []),
     ('touch_canvas', 'touch_canvas_sync', ('fixture',), {'id': 'fixture'}),
 ])

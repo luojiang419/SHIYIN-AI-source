@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
+from collections import OrderedDict
 import shutil
 import threading
 import time
@@ -27,11 +29,15 @@ ACTIVE: set[str] = set()
 router = APIRouter()
 
 _runtime: dict = {}
+ATLAS_JOBS_CACHE_ENABLED = True
+_JOB_LIST_CACHE = OrderedDict()
+_JOB_LIST_CACHE_LIMIT = 1024
 
 
 def configure_runtime(**settings) -> None:
     """允许桌面宿主注入数据根目录、URL 和路由前缀。"""
     _runtime.update(settings)
+    _JOB_LIST_CACHE.clear()
 
 
 def resolve_job_resolution(width: int, height: int, requested: str, adaptive: bool) -> str:
@@ -735,16 +741,40 @@ def run_worker(identifier, selected):
 @router.get("/jobs")
 def jobs_list(include_trashed: bool = False, source_image_id: str | None = None, document_id: str | None = None, include_archived: bool = False):
     with LOCK:
-        records = sorted(
-            (data_root() / "jobs").glob("*/job.json"),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
-        jobs = [job_status(p.parent.name) for p in records
-                if (include_archived or not read(p).get("history_archived")) and (document_id is None or read(p).get("document_id") == document_id)]
-        return [job for job in jobs
-                if (include_trashed or not job.get("trashed_at"))
-                and (source_image_id is None or job["source_image_id"] == source_image_id)]
+        root=data_root()/"jobs"
+        records=[]
+        for path in root.glob("*/job.json"):
+            try:
+                stat=path.stat()
+            except FileNotFoundError:
+                continue
+            records.append((path,stat.st_mtime_ns,stat.st_size))
+        records.sort(key=lambda item:item[1],reverse=True)
+        result=[]
+        for path,mtime,size in records:
+            key=str(path.resolve())
+            stamps=[(mtime,size)]
+            # 文件原地覆盖不会改变父目录mtime，必须跟踪实际参与public_job的文件。
+            for extra in [path.parent,path.parent/"original.png",path.parent/"submission.json",path.parent/"final.png"]:
+                try:
+                    stat=extra.stat();stamps.append((stat.st_mtime_ns,stat.st_size))
+                except FileNotFoundError:
+                    stamps.append(None)
+            signature=tuple(stamps)
+            cached=_JOB_LIST_CACHE.get(key) if ATLAS_JOBS_CACHE_ENABLED else None
+            if cached and cached[0]==signature:
+                job=cached[1];_JOB_LIST_CACHE.move_to_end(key)
+            else:
+                job=job_status(path.parent.name)
+                if ATLAS_JOBS_CACHE_ENABLED:
+                    _JOB_LIST_CACHE[key]=(signature,deepcopy(job))
+                    if len(_JOB_LIST_CACHE)>_JOB_LIST_CACHE_LIMIT:_JOB_LIST_CACHE.popitem(last=False)
+            if not include_archived and job.get("history_archived"):continue
+            if document_id is not None and job.get("document_id")!=document_id:continue
+            if not include_trashed and job.get("trashed_at"):continue
+            if source_image_id is not None and job.get("source_image_id")!=source_image_id:continue
+            result.append(deepcopy(job))
+        return result
 
 
 def version_library_state(document_id=None):

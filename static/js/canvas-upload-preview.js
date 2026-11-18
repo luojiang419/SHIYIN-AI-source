@@ -3,6 +3,8 @@
     if(window.CanvasUploadPreview)return;
     const CLASSIC_LOCAL_UPLOAD_PREVIEW_ENABLED = true;
     const activeUrls=new Set();
+    const VIDEO_TRANSCODE_WATCH_ENABLED = true;
+    const transcodes=new Map();
     function createUrl(file){try{const url=URL.createObjectURL(file);activeUrls.add(url);return url;}catch(error){return '';}}
     function release(url){if(!url)return;activeUrls.delete(url);URL.revokeObjectURL(url);}
     function token(urls,rollback){
@@ -54,6 +56,51 @@
             const finish=()=>{clearTimeout(timer);resolve();};image.onload=finish;image.onerror=finish;image.src=src;
         });
     }
-    window.addEventListener('pagehide',()=>{for(const url of activeUrls)release(url);});
-    window.CanvasUploadPreview={createUrl,release,local,image,card,replace,preload};
+    function closeTranscode(entry){
+        entry.disposed=true;entry.cancel?.();
+        if(transcodes.get(entry.id)===entry)transcodes.delete(entry.id);
+        entry.listeners.clear();
+    }
+    function watchTranscode(descriptor,listener){
+        if(!VIDEO_TRANSCODE_WATCH_ENABLED||!descriptor?.id)return ()=>{};
+        const id=String(descriptor.id);let entry=transcodes.get(id);
+        if(!entry){
+            entry={id,listeners:new Set(),cancel:null,disposed:false};transcodes.set(id,entry);
+            entry.listeners.add(listener);
+            entry.cancel=window.StudioRouteActivity.poll(async()=>{
+                // poll可立即调用；先让订阅者拿到取消函数，再处理完成/失效。
+                await Promise.resolve();
+                if(entry.disposed)return;
+                for(const item of entry.listeners)if(!item.isCurrent())entry.listeners.delete(item);
+                if(!entry.listeners.size){closeTranscode(entry);return;}
+                let response,payload;
+                try{
+                    response=await fetch('/api/media-transcodes/'+encodeURIComponent(entry.id),{cache:'no-store'});
+                    if(response.status===404){
+                        const original=[...entry.listeners][0].originalUrl;
+                        response=await fetch('/api/media-transcodes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:original})});
+                    }
+                    payload=await response.json();
+                    if(!response.ok){
+                        if(response.status>=500)return;
+                        payload={id:entry.id,status:'failed',error:payload.detail||'播放版本状态读取失败'};
+                    }
+                    if(!payload)payload={id:entry.id,status:'ready'};
+                }catch(error){return;} // 后端重启或网络中断时继续检查，不破坏原视频。
+                if(entry.disposed)return;
+                const listeners=[...entry.listeners];
+                for(const item of listeners)if(item.isCurrent())void item.onUpdate(payload);
+                if(payload.id&&payload.id!==entry.id){
+                    if(transcodes.get(entry.id)===entry)transcodes.delete(entry.id);
+                    const other=transcodes.get(payload.id);
+                    if(other&&other!==entry){listeners.forEach(item=>other.listeners.add(item));closeTranscode(entry);return;}
+                    entry.id=payload.id;transcodes.set(entry.id,entry);
+                }
+                if(['ready','failed'].includes(payload.status))closeTranscode(entry);
+            },1000,{backgroundMs:15000});
+        }else entry.listeners.add(listener);
+        return ()=>{entry.listeners.delete(listener);if(!entry.listeners.size)closeTranscode(entry);};
+    }
+    window.addEventListener('pagehide',()=>{for(const url of activeUrls)release(url);for(const entry of transcodes.values())closeTranscode(entry);});
+    window.CanvasUploadPreview={createUrl,release,local,image,card,replace,preload,watchTranscode};
 })();

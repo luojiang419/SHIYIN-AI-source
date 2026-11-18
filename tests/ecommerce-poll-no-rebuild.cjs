@@ -18,7 +18,7 @@ const png='data:image/gif;base64,R0lGODlhAQABAAAAACw=';
             options:{prompt_policy:'standard'},result:{images:[png+'#1',png+'#2'],image_items:[{},{}]}};
         let pollCount=0;
         const running=()=>({id:'t-run',task_id:'t-run',operation:'universal',status:'running',created_at:now-10,updated_at:now,options:{prompt_policy:'standard'},parameters:{count:2}});
-        await page.route(url=>new URL(url).pathname==='/api/ecommerce/tasks',route=>route.fulfill({json:{tasks:[done,running()]}}));
+        await page.route(url=>['/api/ecommerce/tasks','/api/ecommerce/task-summaries'].includes(new URL(url).pathname),route=>route.fulfill({json:{tasks:[done,running()]}}));
         await page.route(url=>new URL(url).pathname==='/api/ecommerce/tasks/status',route=>{pollCount++;route.fulfill({json:{tasks:[{...running(),updated_at:Date.now()/1000}]}});});
         await page.goto(`${base}/static/ecommerce.html`);
         await page.waitForSelector('#candidateList [data-task-candidate]',{timeout:20000});

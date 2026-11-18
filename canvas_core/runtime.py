@@ -6,6 +6,7 @@ import sys
 import json
 import threading
 import time
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
@@ -72,6 +73,29 @@ RUNTIME_OPTIONS = bootstrap_runtime()
 
 _ACTIVE_SERVER = None
 _ACTIVE_PORT = RUNTIME_OPTIONS.port
+_SHUTDOWN_CALLBACKS = []
+_SHUTDOWN_CALLBACK_LOCK = threading.RLock()
+
+
+def register_shutdown_callback(callback):
+    with _SHUTDOWN_CALLBACK_LOCK:
+        if callback not in _SHUTDOWN_CALLBACKS:
+            _SHUTDOWN_CALLBACKS.append(callback)
+    def unsubscribe():
+        with _SHUTDOWN_CALLBACK_LOCK:
+            if callback in _SHUTDOWN_CALLBACKS:
+                _SHUTDOWN_CALLBACKS.remove(callback)
+    return unsubscribe
+
+
+def run_shutdown_callbacks():
+    with _SHUTDOWN_CALLBACK_LOCK:
+        callbacks = list(_SHUTDOWN_CALLBACKS)
+    for callback in callbacks:
+        try:
+            callback()
+        except Exception:
+            logging.getLogger(__name__).debug("后台资源关闭失败", exc_info=True)
 
 
 def active_port() -> int:
@@ -83,6 +107,7 @@ def request_shutdown() -> bool:
     if server is None:
         return False
     server.should_exit = True
+    run_shutdown_callbacks()
     return True
 
 
@@ -188,6 +213,7 @@ def run_uvicorn(app) -> None:
         threading.Thread(target=publish_bound_port, name="canvas-port-publish", daemon=True).start()
         server.run()
     finally:
+        run_shutdown_callbacks()
         _clear_runtime_files()
         _ACTIVE_PORT = RUNTIME_OPTIONS.port
         _ACTIVE_SERVER = None

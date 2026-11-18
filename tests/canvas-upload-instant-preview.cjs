@@ -28,6 +28,8 @@ function samplePath(){
         await page.goto(`${base}/static/canvas.html?id=${encodeURIComponent(canvas.id)}`);
         await page.waitForFunction(()=>typeof uploadImages==='function'&&eval('canvas?.id'));
         await page.evaluate(()=>{const input=document.createElement('input');input.type='file';input.id='upload-test-input';input.multiple=true;document.body.appendChild(input);});
+        // 人为延迟响应，避免快速后端在检查本机预览前已经完成上传。
+        await page.route('**/api/ai/upload',async route=>{await new Promise(resolve=>setTimeout(resolve,2000));await route.continue();});
         await page.setInputFiles('#upload-test-input',sample);
         const timing=await page.evaluate(async()=>{
             const files=document.getElementById('upload-test-input').files;

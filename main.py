@@ -36,6 +36,7 @@ from contextvars import ContextVar, copy_context
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple, Callable
+from threading import RLock
 from threading import Lock, RLock, Thread
 import httpx
 from PIL import Image, ImageFilter, ImageOps
@@ -273,7 +274,11 @@ from canvas_core.lookbook_brief import (
     DEFAULT_CREATIVE_BRIEF as LOOKBOOK_DEFAULT_CREATIVE_BRIEF,
     delivery_story_rules as lookbook_delivery_story_rules,
 )
-from canvas_core.video_upload import VIDEO_EXTENSIONS, browser_playback_proxy
+from canvas_core.video_upload import (
+    VIDEO_EXTENSIONS, browser_playback_proxy, BROWSER_ASYNC_UPLOAD_ENABLED,
+    queue_browser_playback, get_browser_playback_status, read_browser_playback_record,
+    start_browser_transcodes, stop_browser_transcodes,
+)
 from canvas_core.lookbook_story import (
     LOOKBOOK_MAX_COUNT,
     LOOKBOOK_STORY_MODE,
@@ -835,7 +840,7 @@ async def run_deferred_task_recovery():
     await asyncio.sleep(STARTUP_RECOVERY_DELAY_SECONDS)
     operations = (
         ("在线生图任务", load_online_image_tasks_from_disk),
-        ("电商专用任务", ensure_ecommerce_tasks_loaded),
+        ("电商专用任务", recover_ecommerce_active_tasks),
         ("画布视频任务", ensure_canvas_video_tasks_loaded),
     )
     try:
@@ -862,6 +867,7 @@ def sync_depth_model_preference(config: Optional[Dict[str, Any]] = None):
 
 
 async def startup_event():
+    start_browser_transcodes()
     global GLOBAL_LOOP, STARTUP_MAINTENANCE_TASK, STARTUP_RECOVERY_TASK
     GLOBAL_LOOP = asyncio.get_running_loop()
     if DWPOSE_AUTO_DOWNLOAD_ENABLED:
@@ -902,6 +908,7 @@ async def shutdown_startup_maintenance():
             await task
         except asyncio.CancelledError:
             pass
+    await asyncio.to_thread(stop_browser_transcodes)
 
 
 @asynccontextmanager
@@ -994,7 +1001,8 @@ BLENDER_BRIDGE = BlenderBridgeClient()
 HISTORY_LOCK = Lock()
 GLOBAL_CONFIG_LOCK = RLock()
 CONVERSATION_LOCK = Lock()
-CANVAS_LOCK = Lock()
+CANVAS_LOCK = RLock()
+SYNC_ROUTE_IO_OFF_LOOP_ENABLED = True
 RUNNINGHUB_WORKFLOW_LOCK = Lock()
 ONLINE_IMAGE_TASK_LOCK = Lock()
 ECOMMERCE_TASK_LOCK = Lock()
@@ -3267,7 +3275,7 @@ def health_check():
         "pid": os.getpid(),
         "runtime_mode": RUNTIME_OPTIONS.mode,
         "database": "ok",
-        "schema_version": DATABASE.SCHEMA_VERSION,
+        "schema_version": ADMIN_DATABASE.SCHEMA_VERSION,
         "startup_maintenance": startup_maintenance_public_state(),
     }
 
@@ -9588,6 +9596,39 @@ def media_preview_revision_is_current(path: str, rev: str) -> bool:
     return rev == f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
 
 
+MEDIA_METADATA_CACHE = {}
+MEDIA_METADATA_CACHE_LOCK = RLock()
+MEDIA_METADATA_CACHE_LIMIT = 2048
+
+
+def media_metadata_sync(url: str):
+    path=output_file_from_url(url)
+    if not path or not os.path.isfile(path):raise HTTPException(status_code=404,detail="媒体文件不存在")
+    stat=os.stat(path);key=(os.path.abspath(path),stat.st_mtime_ns,stat.st_size)
+    with MEDIA_METADATA_CACHE_LOCK:
+        cached=MEDIA_METADATA_CACHE.get(key)
+        if cached is not None:return dict(cached)
+    metadata={"width":0,"height":0,"format":os.path.splitext(path)[1].lstrip('.').upper(),
+              "file_size":stat.st_size,"mtime_ns":stat.st_mtime_ns,
+              "media_revision":f"{stat.st_mtime_ns:x}-{stat.st_size:x}","asset_state":"ready"}
+    if str(mimetypes.guess_type(path)[0] or '').startswith('image/'):
+        try:
+            with Image.open(path) as image:
+                width,height=image.size
+                if int(image.getexif().get(274,1)) in {5,6,7,8}:width,height=height,width
+                metadata.update(width=int(width),height=int(height),format=str(image.format or metadata['format']))
+        except (OSError,ValueError):metadata['asset_state']='unavailable'
+    with MEDIA_METADATA_CACHE_LOCK:
+        MEDIA_METADATA_CACHE[key]=dict(metadata)
+        if len(MEDIA_METADATA_CACHE)>MEDIA_METADATA_CACHE_LIMIT:MEDIA_METADATA_CACHE.pop(next(iter(MEDIA_METADATA_CACHE)))
+    return metadata
+
+
+@app.get("/api/media-metadata")
+async def media_metadata(url: str):
+    return await asyncio.to_thread(media_metadata_sync,url)
+
+
 @app.get("/api/media-preview")
 async def media_preview(url: str, w: int = 512, request: Request = None):
     width = max(64, min(2048, int(w or 512)))
@@ -14868,6 +14909,65 @@ def download_output(request: Request, url: str, name: str = "", inline: bool = F
     return StreamingResponse(stream_remote(), media_type=content_type, headers=headers, status_code=upstream.status_code)
 
 
+def media_transcode_store_directory():
+    return os.path.join(os.path.dirname(os.fspath(MEDIA_PREVIEW_DIR)),"media-transcodes")
+
+
+def uploaded_video_playback_started(job):
+    original=job.get("original_url")
+    if original:register_internal_media_object(original,"output" if original.startswith("/assets/output/") else "input","video","ai-upload")
+
+
+def uploaded_video_playback_ready(job):
+    preview_url=job.get("preview_url")
+    if not preview_url:return
+    role="output" if preview_url.startswith("/assets/output/") else "input"
+    register_internal_media_object(preview_url,role,"video","ai-upload-preview")
+    path=output_file_from_url(preview_url)
+    if path:prewarm_upload_media_previews(path,UPLOAD_VIDEO_PREVIEW_WIDTHS)
+
+
+def enqueue_uploaded_video_playback(source, destination, original_url, preview_url):
+    return queue_browser_playback(source,destination,original_url,preview_url,media_transcode_store_directory(),uploaded_video_playback_ready,uploaded_video_playback_started)
+
+
+def media_transcode_status_sync(identifier: str):
+    try:
+        store=media_transcode_store_directory()
+        record=read_browser_playback_record(store,identifier)
+        source=output_file_from_url(record.get("original_url") or "")
+        if not source or os.path.normcase(os.path.abspath(source))!=os.path.normcase(os.path.abspath(record["source"])):raise FileNotFoundError()
+        expected=os.path.splitext(source)[0]+"_playback.mp4"
+        if os.path.normcase(expected)!=os.path.normcase(record["destination"]):raise FileNotFoundError()
+        result=get_browser_playback_status(store,identifier,uploaded_video_playback_ready,uploaded_video_playback_started)
+        return result
+    except (OSError,ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(status_code=404,detail="播放版本任务不存在") from exc
+
+
+@app.get("/api/media-transcodes/{identifier}")
+async def media_transcode_status(identifier: str):
+    return await asyncio.to_thread(media_transcode_status_sync,identifier)
+
+
+def retry_media_transcode_sync(url: str):
+    source=output_file_from_url(url)
+    if not source or os.path.splitext(source)[1].lower() not in VIDEO_EXTENSIONS:
+        raise HTTPException(status_code=404,detail="原视频不存在")
+    destination=os.path.splitext(source)[0]+"_playback.mp4"
+    preview_url=media_url_from_path(destination)
+    try:
+        return enqueue_uploaded_video_playback(source,destination,url,preview_url)
+    except (ValueError,RuntimeError,OSError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.post("/api/media-transcodes")
+async def retry_media_transcode(payload: dict, request: Request):
+    ensure_same_origin_request(request)
+    return await asyncio.to_thread(retry_media_transcode_sync,str(payload.get("url") or ""))
+
+
 @app.post("/api/ai/upload")
 async def upload_ai_reference(files: List[UploadFile] = File(...)):
     uploaded = []
@@ -14918,14 +15018,25 @@ async def upload_ai_reference(files: List[UploadFile] = File(...)):
                     continue
                 proxy_name = f"{os.path.splitext(filename)[0]}_playback.mp4"
                 proxy_path = output_path_for(proxy_name, "input")
-                has_proxy = await asyncio.to_thread(browser_playback_proxy, path, proxy_path)
+                url=output_url_for(filename,"input")
+                transcode=None
+                if BROWSER_ASYNC_UPLOAD_ENABLED:
+                    transcode=await asyncio.to_thread(enqueue_uploaded_video_playback,path,proxy_path,url,output_url_for(proxy_name,"input"))
+                    has_proxy=False
+                else:
+                    has_proxy = await asyncio.to_thread(browser_playback_proxy, path, proxy_path)
             except (ValueError, RuntimeError, OSError) as exc:
                 if os.path.exists(path):
                     os.remove(path)
                 raise HTTPException(status_code=422, detail=f"{file.filename or '视频'} 无法导入：{exc}") from exc
             url = output_url_for(filename, "input")
-            await asyncio.to_thread(register_internal_media_object, url, "input", "video", "ai-upload")
+            if not transcode:await asyncio.to_thread(register_internal_media_object, url, "input", "video", "ai-upload")
             item = {"url": url, "name": file.filename or filename, "kind": "video", "mime": content_type}
+            stat=await asyncio.to_thread(os.stat,path)
+            item["media_revision"]=f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
+            if transcode:
+                if transcode.get("status")=="ready" and transcode.get("preview_url"):item["preview_url"]=transcode["preview_url"]
+                elif transcode.get("status")!="ready":item["transcode"]=transcode
             if has_proxy:
                 item["preview_url"] = output_url_for(proxy_name, "input")
                 await asyncio.to_thread(register_internal_media_object, item["preview_url"], "input", "video", "ai-upload-preview")
@@ -14959,8 +15070,12 @@ async def upload_ai_reference(files: List[UploadFile] = File(...)):
             prewarm_upload_media_previews(path, UPLOAD_IMAGE_PREVIEW_WIDTHS)
         item = {"url": url, "name": file.filename or filename, "kind": kind, "mime": content_type}
         if kind == "image":
+            stat=await asyncio.to_thread(os.stat,path)
+            revision=f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
             # 卡片预览不应重新解码原始高分辨率文件；原图 URL 仍保留给生成链路使用。
             item.update({
+                "media_revision":revision,
+                "file_size":stat.st_size,
                 "width": image_width,
                 "height": image_height,
                 "orientation_normalized": orientation_normalized,
@@ -16344,8 +16459,7 @@ async def list_local_assets(folder: str = "", search: str = "", limit: int = 500
         return {"items": rebuilt["items"][:max(1, min(1000, int(limit or 500)))], "tree": rebuilt["tree"], "total": rebuilt["total"], "next_cursor": "", "indexed": True}
     return await asyncio.to_thread(indexed_local_upload_response, folder, search, limit, cursor)
 
-@app.post("/api/local-assets/folders")
-async def create_local_asset_folder(payload: LocalAssetFolderRequest, request: Request):
+def create_local_asset_folder_sync(payload: LocalAssetFolderRequest, request: Request):
     ensure_same_origin_request(request)
     parent_rel, parent_abs = _local_upload_safe_folder(payload.parent)
     if not os.path.isdir(parent_abs):
@@ -16358,6 +16472,12 @@ async def create_local_asset_folder(payload: LocalAssetFolderRequest, request: R
     os.makedirs(abs_path, exist_ok=False)
     tree = _local_upload_tree_from_index()
     return {"ok": True, "folder": {"path": rel, "name": name}, "tree": tree, "items": []}
+
+@app.post("/api/local-assets/folders")
+async def create_local_asset_folder(payload: LocalAssetFolderRequest, request: Request):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return create_local_asset_folder_sync(payload, request)
+    return await asyncio.to_thread(create_local_asset_folder_sync, payload, request)
 
 @app.patch("/api/local-assets/folders")
 async def rename_local_asset_folder(payload: LocalAssetFolderRequest, request: Request):
@@ -16377,8 +16497,7 @@ async def rename_local_asset_folder(payload: LocalAssetFolderRequest, request: R
     rebuilt = await asyncio.to_thread(rebuild_local_upload_index)
     return {"ok": True, "folder": {"path": new_rel, "name": name}, "tree": rebuilt["tree"], "items": rebuilt["items"][:500], "total": rebuilt["total"]}
 
-@app.patch("/api/local-assets/items")
-async def rename_local_asset_item(payload: LocalAssetRenameRequest, request: Request):
+def rename_local_asset_item_sync(payload: LocalAssetRenameRequest, request: Request):
     ensure_same_origin_request(request)
     rel, abs_path = _local_upload_safe_path(payload.path)
     if not os.path.isfile(abs_path):
@@ -16411,8 +16530,13 @@ async def rename_local_asset_item(payload: LocalAssetRenameRequest, request: Req
     DATABASE.upsert_local_asset_item(item)
     return {"ok": True, "item": item, "old_path": rel, "tree": _local_upload_tree_from_index(), "items": []}
 
-@app.post("/api/local-assets/delete")
-async def delete_local_assets(payload: dict, request: Request):
+@app.patch("/api/local-assets/items")
+async def rename_local_asset_item(payload: LocalAssetRenameRequest, request: Request):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return rename_local_asset_item_sync(payload, request)
+    return await asyncio.to_thread(rename_local_asset_item_sync, payload, request)
+
+def delete_local_assets_sync(payload: dict, request: Request):
     ensure_same_origin_request(request)
     names = payload.get("names") if isinstance(payload, dict) else None
     if not isinstance(names, list):
@@ -16438,8 +16562,13 @@ async def delete_local_assets(payload: dict, request: Request):
                 pass
     return {"deleted": deleted}
 
-@app.post("/api/local-assets/move")
-async def move_local_assets(payload: dict, request: Request):
+@app.post("/api/local-assets/delete")
+async def delete_local_assets(payload: dict, request: Request):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return delete_local_assets_sync(payload, request)
+    return await asyncio.to_thread(delete_local_assets_sync, payload, request)
+
+def move_local_assets_sync(payload: dict, request: Request):
     """把选中的本地素材移动到目标文件夹（folder 为空表示根目录）；连同 .txt / .classification.json 兄弟文件一起搬。"""
     ensure_same_origin_request(request)
     names = payload.get("names") if isinstance(payload, dict) else None
@@ -16483,6 +16612,13 @@ async def move_local_assets(payload: dict, request: Request):
         except OSError:
             continue
     return {"ok": True, "moved": moved, "items": [], "tree": _local_upload_tree_from_index()}
+
+@app.post("/api/local-assets/move")
+async def move_local_assets(payload: dict, request: Request):
+    """把选中的本地素材移动到目标文件夹（folder 为空表示根目录）；连同 .txt / .classification.json 兄弟文件一起搬。"""
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return move_local_assets_sync(payload, request)
+    return await asyncio.to_thread(move_local_assets_sync, payload, request)
 
 @app.post("/api/local-assets/caption")
 async def caption_local_assets(payload: LocalAssetCaptionRequest):
@@ -16561,8 +16697,7 @@ async def classify_local_assets(payload: LocalAssetClassifyRequest):
         items.append(item)
     return {"ok": True, "count": ok_count, "items": items}
 
-@app.patch("/api/local-assets/caption")
-async def save_local_asset_caption(payload: LocalAssetCaptionSaveRequest):
+def save_local_asset_caption_sync(payload: LocalAssetCaptionSaveRequest):
     filename, path = _local_upload_safe_path(payload.name)
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="文件不存在")
@@ -16574,6 +16709,12 @@ async def save_local_asset_caption(payload: LocalAssetCaptionSaveRequest):
     with open(txt_path, "w", encoding="utf-8", newline="") as f:
         f.write(caption)
     return {"ok": True, "caption": caption, "caption_file": os.path.basename(txt_path)}
+
+@app.patch("/api/local-assets/caption")
+async def save_local_asset_caption(payload: LocalAssetCaptionSaveRequest):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return save_local_asset_caption_sync(payload)
+    return await asyncio.to_thread(save_local_asset_caption_sync, payload)
 
 @app.post("/api/temp-sh/upload")
 async def temp_sh_upload(payload: TempShUploadRequest, request: Request):
@@ -19356,7 +19497,7 @@ def public_ecommerce_task(task: Dict[str, Any]) -> Dict[str, Any]:
 
 def write_ecommerce_task_locked(task: Dict[str, Any]):
     if hasattr(DATABASE, "upsert_task"):
-        DATABASE.upsert_task("ecommerce", task)
+        DATABASE.upsert_task("ecommerce", normalize_local_media_origins(task))
     else:
         DATABASE.save_tasks("ecommerce", current_account_tasks(ECOMMERCE_TASKS))
     publish_entity_changed("task", "ecommerce")
@@ -19424,11 +19565,52 @@ def ensure_ecommerce_tasks_loaded() -> None:
             load_ecommerce_tasks_from_disk()
 
 
+ECOMMERCE_LAZY_TASK_READ_ENABLED = True
+ECOMMERCE_ACTIVE_RECOVERY_ACCOUNTS = set()
+
+
+def recover_ecommerce_active_tasks() -> None:
+    account_id=current_account_id()
+    if account_id in ECOMMERCE_TASKS_LOADED_ACCOUNTS or account_id in ECOMMERCE_ACTIVE_RECOVERY_ACCOUNTS:return
+    if not ECOMMERCE_LAZY_TASK_READ_ENABLED or not hasattr(DATABASE,"load_tasks_with_status"):
+        ensure_ecommerce_tasks_loaded();return
+    with ECOMMERCE_TASK_LOAD_LOCK:
+        if account_id in ECOMMERCE_ACTIVE_RECOVERY_ACCOUNTS:return
+        tasks=DATABASE.load_tasks_with_status("ecommerce",ECOMMERCE_ACTIVE_STATUSES)
+        with ECOMMERCE_TASK_LOCK:
+            for record in tasks:
+                task_id=str(record.get("id") or record.get("task_id") or "")
+                if not task_id or current_account_task(ECOMMERCE_TASKS,task_id):continue
+                task=normalize_local_media_origins(record)
+                task.update(id=task_id,task_id=task_id,_account_id=account_id,status="interrupted",
+                            error=ECOMMERCE_TASK_RESTART_ERROR,updated_at=time.time())
+                ECOMMERCE_TASKS[task_id]=task;write_ecommerce_task_locked(task)
+        ECOMMERCE_ACTIVE_RECOVERY_ACCOUNTS.add(account_id)
+
+
+def ensure_ecommerce_task_ids_loaded(ids) -> None:
+    for task_id in ids:ensure_ecommerce_task_loaded(task_id)
+
+
 def ensure_ecommerce_task_loaded(task_id: str) -> None:
     with ECOMMERCE_TASK_LOCK:
         if current_account_task(ECOMMERCE_TASKS, task_id):
             return
-    ensure_ecommerce_tasks_loaded()
+    if not ECOMMERCE_LAZY_TASK_READ_ENABLED or not hasattr(DATABASE, "get_task"):
+        ensure_ecommerce_tasks_loaded()
+        return
+    with ECOMMERCE_TASK_LOAD_LOCK:
+        with ECOMMERCE_TASK_LOCK:
+            if current_account_task(ECOMMERCE_TASKS, task_id):return
+        task=DATABASE.get_task("ecommerce",task_id)
+        if not task:return
+        task=normalize_local_media_origins(task)
+        task.update(id=task_id,task_id=task_id,_account_id=current_account_id())
+        interrupted=task.get("status") in ECOMMERCE_ACTIVE_STATUSES
+        if interrupted:task.update(status="interrupted",error=ECOMMERCE_TASK_RESTART_ERROR,updated_at=time.time())
+        with ECOMMERCE_TASK_LOCK:
+            ECOMMERCE_TASKS[task_id]=task
+            if interrupted:write_ecommerce_task_locked(task)
 
 def update_ecommerce_task(task_id: str, changes: Dict[str, Any]):
     with ECOMMERCE_TASK_LOCK:
@@ -20343,7 +20525,7 @@ def prepare_ecommerce_request(payload: EcommerceTaskRequest) -> Dict[str, Any]:
         candidates = candidates[:1]
     parent_task_id = str(payload.parent_task_id or "").strip()
     if parent_task_id:
-        ensure_ecommerce_tasks_loaded()
+        ensure_ecommerce_task_loaded(parent_task_id)
         with ECOMMERCE_TASK_LOCK:
             parent = dict(current_account_task(ECOMMERCE_TASKS, parent_task_id))
         if not parent:
@@ -23473,7 +23655,7 @@ async def prepare_ecommerce_pose_depth(request: Request, payload: Dict[str, str]
 
 @app.post("/api/ecommerce/tasks")
 async def create_ecommerce_task(payload: EcommerceTaskRequest):
-    ensure_ecommerce_tasks_loaded()
+    await asyncio.to_thread(recover_ecommerce_active_tasks)
     snapshot = prepare_ecommerce_request(payload)
     await preflight_local_qwen_ecommerce(snapshot)
     task_id = f"ecommerce_{uuid.uuid4().hex}"
@@ -23535,6 +23717,16 @@ async def create_ecommerce_task(payload: EcommerceTaskRequest):
     asyncio.create_task(run_ecommerce_task(task_id, snapshot))
     return public_ecommerce_task(task)
 
+@app.get("/api/ecommerce/task-summaries")
+async def list_ecommerce_task_summaries(limit: int = 60, cursor: str = "", operation: str = "", workspace: str = ""):
+    try:
+        if operation:validate_ecommerce_operation(operation)
+        result=await asyncio.to_thread(DATABASE.list_task_summaries,"ecommerce",limit,cursor,operation,workspace)
+    except ValueError as exc:
+        raise HTTPException(status_code=400,detail=str(exc)) from exc
+    return normalize_local_media_origins(result)
+
+
 @app.get("/api/ecommerce/tasks")
 async def list_ecommerce_tasks(limit: int = 50, operation: str = ""):
     # 首次读取可能载入数十 MB 任务记录；放到线程池，避免电商页打开时阻塞上传等其他请求。
@@ -23565,10 +23757,7 @@ def list_ecommerce_tasks_sync(limit: int = 50, operation: str = ""):
 @app.post("/api/ecommerce/tasks/status")
 async def ecommerce_task_status(payload: EcommerceTaskStatusRequest):
     ids = list(dict.fromkeys(str(item or "").strip() for item in payload.ids if str(item or "").strip()))[:2000]
-    with ECOMMERCE_TASK_LOCK:
-        has_loaded_task = any(current_account_task(ECOMMERCE_TASKS, task_id) for task_id in ids)
-    if not has_loaded_task:
-        await asyncio.to_thread(ensure_ecommerce_tasks_loaded)
+    await asyncio.to_thread(ensure_ecommerce_task_ids_loaded, ids)
     tasks = []
     missing = []
     with ECOMMERCE_TASK_LOCK:
@@ -23589,8 +23778,7 @@ async def ecommerce_task_status(payload: EcommerceTaskStatusRequest):
             tasks.append(update)
     return {"tasks": tasks, "missing": missing}
 
-@app.post("/api/ecommerce/tasks/cleanup-abnormal")
-async def cleanup_abnormal_ecommerce_tasks(payload: EcommerceTaskStatusRequest, operation: str = "universal"):
+def cleanup_abnormal_ecommerce_tasks_sync(payload: EcommerceTaskStatusRequest, operation: str = "universal"):
     if operation not in {"universal", "try_on", "pose_transfer"}:
         raise HTTPException(status_code=400, detail="不支持的清理模式")
     ensure_ecommerce_tasks_loaded()
@@ -23647,9 +23835,14 @@ async def cleanup_abnormal_ecommerce_tasks(payload: EcommerceTaskStatusRequest, 
         publish_entity_changed("task", "ecommerce")
     return {"removed_ids": removed_ids, "tasks": tasks, "cleaned_count": cleaned_count}
 
+@app.post("/api/ecommerce/tasks/cleanup-abnormal")
+async def cleanup_abnormal_ecommerce_tasks(payload: EcommerceTaskStatusRequest, operation: str = "universal"):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return cleanup_abnormal_ecommerce_tasks_sync(payload, operation)
+    return await asyncio.to_thread(cleanup_abnormal_ecommerce_tasks_sync, payload, operation)
 
-@app.get("/api/ecommerce/tasks/{task_id}")
-async def get_ecommerce_task(task_id: str):
+
+def get_ecommerce_task_sync(task_id: str):
     ensure_ecommerce_task_loaded(task_id)
     with ECOMMERCE_TASK_LOCK:
         task = public_ecommerce_task(current_account_task(ECOMMERCE_TASKS, task_id))
@@ -23657,8 +23850,13 @@ async def get_ecommerce_task(task_id: str):
         raise HTTPException(status_code=404, detail="电商任务不存在或已过期")
     return task
 
-@app.delete("/api/ecommerce/tasks/{task_id}")
-async def delete_ecommerce_task(task_id: str):
+@app.get("/api/ecommerce/tasks/{task_id}")
+async def get_ecommerce_task(task_id: str):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return get_ecommerce_task_sync(task_id)
+    return await asyncio.to_thread(get_ecommerce_task_sync, task_id)
+
+def delete_ecommerce_task_sync(task_id: str):
     ensure_ecommerce_task_loaded(task_id)
     task_id = str(task_id or "").strip()
     if not task_id:
@@ -23677,8 +23875,13 @@ async def delete_ecommerce_task(task_id: str):
     publish_entity_changed("task", "ecommerce")
     return {"task_id": task_id, "deleted": True}
 
-@app.delete("/api/ecommerce/tasks/{task_id}/outputs/{output_index}")
-async def remove_ecommerce_output(task_id: str, output_index: int):
+@app.delete("/api/ecommerce/tasks/{task_id}")
+async def delete_ecommerce_task(task_id: str):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return delete_ecommerce_task_sync(task_id)
+    return await asyncio.to_thread(delete_ecommerce_task_sync, task_id)
+
+def remove_ecommerce_output_sync(task_id: str, output_index: int):
     ensure_ecommerce_task_loaded(task_id)
     with ECOMMERCE_TASK_LOCK:
         task = current_account_task(ECOMMERCE_TASKS, task_id)
@@ -23715,9 +23918,14 @@ async def remove_ecommerce_output(task_id: str, output_index: int):
     publish_entity_changed("task", "ecommerce")
     return response
 
+@app.delete("/api/ecommerce/tasks/{task_id}/outputs/{output_index}")
+async def remove_ecommerce_output(task_id: str, output_index: int):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return remove_ecommerce_output_sync(task_id, output_index)
+    return await asyncio.to_thread(remove_ecommerce_output_sync, task_id, output_index)
 
-@app.post("/api/ecommerce/tasks/{task_id}/approve")
-async def approve_ecommerce_task(task_id: str, payload: EcommerceApprovalRequest):
+
+def approve_ecommerce_task_sync(task_id: str, payload: EcommerceApprovalRequest):
     ensure_ecommerce_task_loaded(task_id)
     with ECOMMERCE_TASK_LOCK:
         task = dict(current_account_task(ECOMMERCE_TASKS, task_id))
@@ -23744,6 +23952,12 @@ async def approve_ecommerce_task(task_id: str, payload: EcommerceApprovalRequest
     }
     update_ecommerce_task(task_id, {"approval": approval})
     return {"task_id": task_id, "approval": approval}
+
+@app.post("/api/ecommerce/tasks/{task_id}/approve")
+async def approve_ecommerce_task(task_id: str, payload: EcommerceApprovalRequest):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return approve_ecommerce_task_sync(task_id, payload)
+    return await asyncio.to_thread(approve_ecommerce_task_sync, task_id, payload)
 
 @app.post("/api/ecommerce/tasks/{task_id}/export")
 async def export_ecommerce_task(task_id: str):
@@ -28799,13 +29013,26 @@ async def delete_project(project_id: str):
 async def trashed_canvases():
     return {"canvases": await asyncio.to_thread(list_deleted_canvases), "retention_days": 30}
 
+def create_canvas_sync(payload: CanvasCreateRequest):
+    with CANVAS_LOCK:
+        return {"canvas": new_canvas(payload.title, payload.icon, payload.kind, payload.project, payload.board_x, payload.board_y)}
+
 @app.post("/api/canvases")
 async def create_canvas(payload: CanvasCreateRequest):
-    return {"canvas": new_canvas(payload.title, payload.icon, payload.kind, payload.project, payload.board_x, payload.board_y)}
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return create_canvas_sync(payload)
+    return await asyncio.to_thread(create_canvas_sync, payload)
+
+def load_canvas_metadata_record(canvas_id: str):
+    if not hasattr(DATABASE,"get_canvas_record"):return load_canvas(canvas_id)
+    record=DATABASE.get_canvas_record(canvas_path(canvas_id))
+    if not record or record.get("deleted_at"):raise HTTPException(status_code=404,detail="画布不存在")
+    return record
+
 
 @app.get("/api/canvases/{canvas_id}/meta")
 async def get_canvas_meta(canvas_id: str):
-    canvas = await asyncio.to_thread(load_canvas, canvas_id)
+    canvas = await asyncio.to_thread(load_canvas_metadata_record, canvas_id)
     return {
         "id": canvas.get("id"),
         "updated_at": canvas.get("updated_at", 0),
@@ -28814,31 +29041,39 @@ async def get_canvas_meta(canvas_id: str):
         "kind": normalize_canvas_kind(canvas.get("kind")),
     }
 
+def update_canvas_meta_sync(canvas_id: str, payload: CanvasMetaUpdate):
+    """更新画布的轻量元数据（标题/图标/负责人/颜色/置顶）。
+    刻意不走 save_canvas（它会刷新 updated_at），以免打标签/置顶把画布顶到列表最前。"""
+    with CANVAS_LOCK:
+        canvas = load_canvas(canvas_id)
+        if payload.title is not None:
+            canvas["title"] = (payload.title or canvas.get("title") or "未命名画布")[:80]
+        if payload.icon is not None:
+            canvas["icon"] = (payload.icon or "layers")[:32]
+        if payload.owner is not None:
+            canvas["owner"] = str(payload.owner).strip()[:40]
+        if payload.color is not None:
+            canvas["color"] = normalize_canvas_color(payload.color)
+        if payload.pinned is not None:
+            canvas["pinned"] = bool(payload.pinned)
+        if payload.project is not None:
+            canvas["project"] = str(payload.project).strip() or DEFAULT_PROJECT_ID
+        if payload.board_x is not None:
+            canvas["board_x"] = float(payload.board_x)
+        if payload.board_y is not None:
+            canvas["board_y"] = float(payload.board_y)
+        with CANVAS_LOCK:
+            DATABASE.save_canvas(canvas, touch=False)
+        publish_entity_changed("canvas", canvas_id, int(canvas.get("revision") or 0), updated_at=int(canvas.get("updated_at") or 0))
+        return {"canvas": canvas_record(canvas)}
+
 @app.post("/api/canvases/{canvas_id}/meta")
 async def update_canvas_meta(canvas_id: str, payload: CanvasMetaUpdate):
     """更新画布的轻量元数据（标题/图标/负责人/颜色/置顶）。
     刻意不走 save_canvas（它会刷新 updated_at），以免打标签/置顶把画布顶到列表最前。"""
-    canvas = load_canvas(canvas_id)
-    if payload.title is not None:
-        canvas["title"] = (payload.title or canvas.get("title") or "未命名画布")[:80]
-    if payload.icon is not None:
-        canvas["icon"] = (payload.icon or "layers")[:32]
-    if payload.owner is not None:
-        canvas["owner"] = str(payload.owner).strip()[:40]
-    if payload.color is not None:
-        canvas["color"] = normalize_canvas_color(payload.color)
-    if payload.pinned is not None:
-        canvas["pinned"] = bool(payload.pinned)
-    if payload.project is not None:
-        canvas["project"] = str(payload.project).strip() or DEFAULT_PROJECT_ID
-    if payload.board_x is not None:
-        canvas["board_x"] = float(payload.board_x)
-    if payload.board_y is not None:
-        canvas["board_y"] = float(payload.board_y)
-    with CANVAS_LOCK:
-        DATABASE.save_canvas(canvas, touch=False)
-    publish_entity_changed("canvas", canvas_id, int(canvas.get("revision") or 0), updated_at=int(canvas.get("updated_at") or 0))
-    return {"canvas": canvas_record(canvas)}
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return update_canvas_meta_sync(canvas_id, payload)
+    return await asyncio.to_thread(update_canvas_meta_sync, canvas_id, payload)
 
 @app.get("/api/canvases/{canvas_id}")
 async def get_canvas(canvas_id: str):
@@ -28909,13 +29144,14 @@ async def touch_canvas(canvas_id: str):
 
 
 def touch_canvas_sync(canvas_id: str):
-    canvas = load_canvas(canvas_id)
-    global ACTIVE_CANVAS_ID, ACTIVE_CANVAS_LAST_SEEN
-    ACTIVE_CANVAS_ID = canvas["id"]
-    ACTIVE_CANVAS_LAST_SEEN = time.time()
-    ACTIVE_CANVAS_BY_ACCOUNT[current_account_id()] = canvas["id"]
-    save_canvas(canvas, broadcast=False)
-    return {"canvas": canvas_record(canvas), "updated_at": canvas.get("updated_at", 0)}
+    with CANVAS_LOCK:
+        canvas = load_canvas(canvas_id)
+        global ACTIVE_CANVAS_ID, ACTIVE_CANVAS_LAST_SEEN
+        ACTIVE_CANVAS_ID = canvas["id"]
+        ACTIVE_CANVAS_LAST_SEEN = time.time()
+        ACTIVE_CANVAS_BY_ACCOUNT[current_account_id()] = canvas["id"]
+        save_canvas(canvas, broadcast=False)
+        return {"canvas": canvas_record(canvas), "updated_at": canvas.get("updated_at", 0)}
 
 @app.get("/api/canvas-assets")
 async def list_canvas_assets():
@@ -29973,46 +30209,66 @@ async def batch_crop_asset_library_items(payload: AssetLibraryBatchCropRequest):
     save_asset_library(lib)
     return {"library": lib, "added": len(added), "items": added}
 
+CANVAS_SAVE_OFF_LOOP_ENABLED = True
+
+def update_canvas_sync(canvas_id: str, payload: CanvasSaveRequest):
+    with CANVAS_LOCK:
+        canvas = load_canvas(canvas_id)
+        current_updated_at = int(canvas.get("updated_at") or 0)
+        current_revision = int(canvas.get("revision") or 0)
+        revision_conflict = payload.base_revision and current_revision and int(payload.base_revision) != current_revision
+        timestamp_conflict = payload.base_updated_at and current_updated_at and int(payload.base_updated_at) < current_updated_at
+        if revision_conflict or timestamp_conflict:
+            raise HTTPException(status_code=409, detail={
+                "message": "画布已被其他页面更新，已拒绝旧版本覆盖。",
+                "canvas": canvas,
+                "updated_at": current_updated_at,
+                "revision": current_revision,
+            })
+        canvas["title"] = (payload.title or canvas.get("title") or "未命名画布")[:80]
+        canvas["icon"] = (payload.icon or canvas.get("icon") or "layers")[:32]
+        canvas["kind"] = normalize_canvas_kind(canvas.get("kind"))
+        canvas["nodes"] = payload.nodes
+        canvas["connections"] = payload.connections
+        canvas["viewport"] = payload.viewport or canvas.get("viewport") or {"x": 0, "y": 0, "scale": 1}
+        canvas["logs"] = payload.logs[-500:]
+        canvas["settings"] = payload.settings or {}
+        save_canvas(canvas, payload.client_id)
+        return {"canvas": canvas}
+
 @app.put("/api/canvases/{canvas_id}")
 async def update_canvas(canvas_id: str, payload: CanvasSaveRequest):
-    canvas = load_canvas(canvas_id)
-    current_updated_at = int(canvas.get("updated_at") or 0)
-    current_revision = int(canvas.get("revision") or 0)
-    revision_conflict = payload.base_revision and current_revision and int(payload.base_revision) != current_revision
-    timestamp_conflict = payload.base_updated_at and current_updated_at and int(payload.base_updated_at) < current_updated_at
-    if revision_conflict or timestamp_conflict:
-        raise HTTPException(status_code=409, detail={
-            "message": "画布已被其他页面更新，已拒绝旧版本覆盖。",
-            "canvas": canvas,
-            "updated_at": current_updated_at,
-            "revision": current_revision,
-        })
-    canvas["title"] = (payload.title or canvas.get("title") or "未命名画布")[:80]
-    canvas["icon"] = (payload.icon or canvas.get("icon") or "layers")[:32]
-    canvas["kind"] = normalize_canvas_kind(canvas.get("kind"))
-    canvas["nodes"] = payload.nodes
-    canvas["connections"] = payload.connections
-    canvas["viewport"] = payload.viewport or canvas.get("viewport") or {"x": 0, "y": 0, "scale": 1}
-    canvas["logs"] = payload.logs[-500:]
-    canvas["settings"] = payload.settings or {}
-    save_canvas(canvas, payload.client_id)
-    return {"canvas": canvas}
+    if not CANVAS_SAVE_OFF_LOOP_ENABLED:
+        return update_canvas_sync(canvas_id, payload)
+    return await asyncio.to_thread(update_canvas_sync, canvas_id, payload)
+
+def delete_canvas_sync(canvas_id: str):
+    with CANVAS_LOCK:
+        canvas = load_canvas_any(canvas_id)
+        if not canvas.get("deleted_at"):
+            canvas["deleted_at"] = now_ms()
+            save_canvas(canvas)
+        return {"ok": True}
 
 @app.delete("/api/canvases/{canvas_id}")
 async def delete_canvas(canvas_id: str):
-    canvas = load_canvas_any(canvas_id)
-    if not canvas.get("deleted_at"):
-        canvas["deleted_at"] = now_ms()
-        save_canvas(canvas)
-    return {"ok": True}
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return delete_canvas_sync(canvas_id)
+    return await asyncio.to_thread(delete_canvas_sync, canvas_id)
+
+def restore_canvas_sync(canvas_id: str):
+    with CANVAS_LOCK:
+        canvas = load_canvas_any(canvas_id)
+        if canvas.get("deleted_at"):
+            canvas.pop("deleted_at", None)
+            save_canvas(canvas)
+        return {"canvas": canvas}
 
 @app.post("/api/canvases/{canvas_id}/restore")
 async def restore_canvas(canvas_id: str):
-    canvas = load_canvas_any(canvas_id)
-    if canvas.get("deleted_at"):
-        canvas.pop("deleted_at", None)
-        save_canvas(canvas)
-    return {"canvas": canvas}
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return restore_canvas_sync(canvas_id)
+    return await asyncio.to_thread(restore_canvas_sync, canvas_id)
 
 @app.delete("/api/canvases/{canvas_id}/purge")
 async def purge_canvas(canvas_id: str):
@@ -30020,7 +30276,7 @@ async def purge_canvas(canvas_id: str):
         await asyncio.to_thread(purge_canvas_video_clips, os.fspath(OUTPUT_OUTPUT_DIR), canvas_id)
     except VideoClipError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    DATABASE.purge_canvas(canvas_path(canvas_id))
+    await asyncio.to_thread(DATABASE.purge_canvas, canvas_path(canvas_id))
     publish_entity_changed("canvas", canvas_id)
     return {"ok": True}
 
@@ -30543,8 +30799,7 @@ def enrich_online_history_generation_meta(items):
         enriched.append(merge_online_history_meta(item, meta))
     return enriched
 
-@app.get("/api/history")
-async def get_history_api(type: str = None, limit: int = 0, cursor: str = ""):
+def get_history_api_sync(type: str = None, limit: int = 0, cursor: str = ""):
     if limit:
         page = DATABASE.list_history_page(type or "", limit, cursor)
         data = [item for item in page.get("items") or [] if item.get("images") and len(item["images"]) > 0]
@@ -30552,6 +30807,12 @@ async def get_history_api(type: str = None, limit: int = 0, cursor: str = ""):
     data = DATABASE.list_history(type or "")
     data = [item for item in data if item.get("images") and len(item["images"]) > 0]
     return enrich_online_history_generation_meta(data)
+
+@app.get("/api/history")
+async def get_history_api(type: str = None, limit: int = 0, cursor: str = ""):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return get_history_api_sync(type, limit, cursor)
+    return await asyncio.to_thread(get_history_api_sync, type, limit, cursor)
 
 
 WORK_METADATA_LOCK = Lock()
@@ -31672,8 +31933,7 @@ async def clear_generated_works():
     result = await asyncio.to_thread(_delete_selected_work_files, works)
     return {**result, "total": len(works)}
 
-@app.post("/api/history/delete")
-async def delete_history(req: DeleteHistoryRequest):
+def delete_history_sync(req: DeleteHistoryRequest):
     try:
         with HISTORY_LOCK:
             target_record = DATABASE.delete_history_timestamp(float(req.timestamp))
@@ -31693,6 +31953,12 @@ async def delete_history(req: DeleteHistoryRequest):
     except Exception as e:
         print(f"Delete history error: {e}")
         return {"success": False, "message": str(e)}
+
+@app.post("/api/history/delete")
+async def delete_history(req: DeleteHistoryRequest):
+    if not SYNC_ROUTE_IO_OFF_LOOP_ENABLED:
+        return delete_history_sync(req)
+    return await asyncio.to_thread(delete_history_sync, req)
 
 def runninghub_workflow_store_path() -> str:
     return str(DATA_LAYOUT.database_file)

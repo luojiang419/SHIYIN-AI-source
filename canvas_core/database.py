@@ -7,6 +7,13 @@ import re
 import sqlite3
 import threading
 import time
+import atexit
+import weakref
+import base64
+import io
+import math
+import uuid
+from collections import OrderedDict
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Optional
@@ -183,28 +190,162 @@ class ClosingSqliteConnection(sqlite3.Connection):
             self.close()
 
 
-class CanvasDatabase:
-    SCHEMA_VERSION = 4
+class LeasedSqliteConnection:
+    """独占借用一个连接；退出事务后归还，已归还的借用和游标不能继续使用。"""
 
-    def __init__(self, path: Path):
+    def __init__(self, connection, release):
+        object.__setattr__(self, "_connection", connection)
+        object.__setattr__(self, "_release", release)
+        object.__setattr__(self, "_closed", False)
+        object.__setattr__(self, "_cursors", weakref.WeakSet())
+
+    def _check(self):
+        if self._closed:
+            raise sqlite3.ProgrammingError("Cannot operate on a closed connection lease.")
+
+    def __getattr__(self, name):
+        self._check()
+        value = getattr(self._connection, name)
+        if not callable(value):
+            return value
+
+        def call(*args, **kwargs):
+            self._check()
+            result = value(*args, **kwargs)
+            if isinstance(result, sqlite3.Cursor):
+                self._cursors.add(result)
+            return result
+        return call
+
+    def __setattr__(self, name, value):
+        self._check()
+        setattr(self._connection, name, value)
+
+    def __enter__(self):
+        self._check()
+        self._connection.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return self._connection.__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
+
+    def close(self):
+        if self._closed:
+            return
+        object.__setattr__(self, "_closed", True)
+        for cursor in list(self._cursors):
+            try:
+                cursor.close()
+            except sqlite3.Error:
+                pass
+        self._cursors.clear()
+        self._release(self._connection)
+
+
+_DATABASE_INSTANCES = weakref.WeakSet()
+
+
+def _close_database_connections():
+    for database in list(_DATABASE_INSTANCES):
+        database.close_connections()
+
+
+atexit.register(_close_database_connections)
+
+
+class CanvasDatabase:
+    SCHEMA_VERSION = 5
+
+    def __init__(self, path: Path, reuse_connections: bool = False, connection_cache_limit: int = 16):
         self.path = Path(path)
         self._schema_lock = threading.Lock()
         # work_items 与 work_items_fts 的行数核对在冷盘上要全表扫描，启动时不做，
         # 首次搜索或后台维护时再核对一次。
         self._fts_verified = False
+        # 只有长期运行的应用注册表启用；临时数据库保持原来的退出即关闭语义。
+        self._reuse_connections = bool(reuse_connections)
+        self._connection_cache_limit = max(0, int(connection_cache_limit))
+        self._connection_cache_lock = threading.RLock()
+        self._idle_connections = OrderedDict()
+        self._connection_epoch = 0
+        self._connections_created = 0
+        self._connections_reused = 0
+        self._inline_image_cache = OrderedDict()
+        self._inline_image_lock = threading.RLock()
+        _DATABASE_INSTANCES.add(self)
 
-    def connect(self) -> sqlite3.Connection:
+    def _new_connection(self, reusable=False) -> sqlite3.Connection:
         connection = sqlite3.connect(
             str(self.path),
             timeout=5.0,
             isolation_level=None,
-            factory=ClosingSqliteConnection,
+            factory=sqlite3.Connection if reusable else ClosingSqliteConnection,
+            check_same_thread=not reusable,
         )
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=5000")
         connection.execute("PRAGMA synchronous=NORMAL")
+        if reusable:
+            connection.execute("PRAGMA journal_size_limit=67108864")
+            connection.execute("PRAGMA wal_autocheckpoint=1000")
         return connection
+
+    def connect(self) -> sqlite3.Connection:
+        if not self._reuse_connections:
+            return self._new_connection()
+        thread_id = threading.get_ident()
+        connection = None
+        with self._connection_cache_lock:
+            epoch = self._connection_epoch
+            for key in reversed(self._idle_connections):
+                if key[0] == thread_id:
+                    connection = self._idle_connections.pop(key)
+                    self._connections_reused += 1
+                    break
+        if connection is None:
+            connection = self._new_connection(reusable=True)
+            with self._connection_cache_lock:
+                self._connections_created += 1
+        connection.row_factory = sqlite3.Row
+
+        def release(physical):
+            try:
+                if physical.in_transaction:
+                    physical.rollback()
+            except sqlite3.Error:
+                try:
+                    physical.close()
+                except sqlite3.Error:
+                    pass
+                return
+            closing = []
+            with self._connection_cache_lock:
+                if epoch != self._connection_epoch or not self._reuse_connections or not self._connection_cache_limit:
+                    closing.append(physical)
+                else:
+                    self._idle_connections[(thread_id, id(physical))] = physical
+                    while len(self._idle_connections) > self._connection_cache_limit:
+                        closing.append(self._idle_connections.popitem(last=False)[1])
+            for item in closing:
+                item.close()
+        return LeasedSqliteConnection(connection, release)
+
+    def close_connections(self) -> None:
+        with self._connection_cache_lock:
+            self._connection_epoch += 1
+            connections = list(self._idle_connections.values())
+            self._idle_connections.clear()
+        for connection in connections:
+            connection.close()
+
+    def connection_cache_stats(self) -> dict[str, int]:
+        with self._connection_cache_lock:
+            return {"idle": len(self._idle_connections), "limit": self._connection_cache_limit,
+                    "created": self._connections_created, "reused": self._connections_reused}
 
     @contextmanager
     def transaction(self, immediate: bool = False) -> Iterator[sqlite3.Connection]:
@@ -222,7 +363,7 @@ class CanvasDatabase:
     def initialize(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._schema_lock, self.connect() as connection:
-            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("PRAGMA journal_mode=WAL").fetchone()
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -415,6 +556,22 @@ class CanvasDatabase:
                     "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)",
                     (4, "work-items-fts-search", int(time.time() * 1000)),
                 )
+            connection.executescript("""
+                CREATE TABLE IF NOT EXISTS task_summaries (
+                    id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL, operation TEXT NOT NULL DEFAULT '',
+                    prompt_policy TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT '', updated_at REAL NOT NULL DEFAULT 0,
+                    summary_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_task_summaries_created ON task_summaries(kind,created_at DESC,id DESC);
+                CREATE INDEX IF NOT EXISTS idx_task_summaries_operation ON task_summaries(kind,operation,created_at DESC,id DESC);
+                CREATE INDEX IF NOT EXISTS idx_tasks_summary_source ON tasks(kind,id,updated_at,status);
+            """)
+            if not connection.execute("SELECT 1 FROM schema_migrations WHERE version=5").fetchone():
+                self._backfill_task_summaries(connection, "ecommerce")
+                connection.execute("INSERT INTO schema_migrations(version,name,applied_at) VALUES(5,?,?)",
+                                   ("task-summary-pages", int(time.time() * 1000)))
 
     @staticmethod
     def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
@@ -798,6 +955,12 @@ class CanvasDatabase:
         with self.connect() as connection:
             row = connection.execute("SELECT payload_json FROM canvases WHERE id=?", (canvas_id,)).fetchone()
         return _payload(row["payload_json"], None) if row else None
+
+    def get_canvas_record(self, canvas_id: str) -> Optional[dict[str, Any]]:
+        with self.connect() as connection:
+            row = connection.execute("SELECT id,title,icon,kind,updated_at,created_at,revision,deleted_at FROM canvases WHERE id=?",
+                                     (canvas_id,)).fetchone()
+        return dict(row) if row else None
 
     def list_canvases(self, include_deleted: Optional[bool] = None) -> list[dict[str, Any]]:
         query = "SELECT payload_json FROM canvases"
@@ -1497,18 +1660,157 @@ class CanvasDatabase:
             )
         return revision
 
+    def persist_inline_image(self, value: str) -> str:
+        """摘要中的内联图片用内容地址文件显示；原始任务/历史迁移另行分批执行。"""
+        if not isinstance(value, str) or not value.lower().startswith("data:image/"):
+            return value
+        key = hashlib.sha256(value.encode("utf-8")).hexdigest()
+        with self._inline_image_lock:
+            cached = self._inline_image_cache.get(key)
+            if cached and cached[1].is_file():
+                self._inline_image_cache.move_to_end(key)
+                return cached[0]
+            try:
+                header, encoded = value.split(",", 1)
+                if ";base64" not in header.lower():
+                    return value
+                content = base64.b64decode(re.sub(r"\s+", "", encoded), validate=True)
+                from PIL import Image
+                with Image.open(io.BytesIO(content)) as image:
+                    extension = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "GIF": "gif", "BMP": "bmp", "TIFF": "tiff", "AVIF": "avif"}.get(image.format)
+                    image.verify()
+                if not extension:
+                    return value
+            except Exception:
+                # 摘要不是校验入口；不支持或损坏的旧图片保留原始任务，不阻断启动。
+                return value
+            digest = hashlib.sha256(content).hexdigest()
+            root = self.path.parent.parent if self.path.parent.name.lower() == "database" else self.path.parent
+            directory = root / "media" / "input" / "persisted-inline"
+            directory.mkdir(parents=True, exist_ok=True)
+            target = directory / f"{digest}.{extension}"
+            if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                temporary = directory / f"{digest}.{uuid.uuid4().hex}.tmp"
+                try:
+                    temporary.write_bytes(content)
+                    os.replace(temporary, target)
+                finally:
+                    if temporary.exists():
+                        temporary.unlink()
+            url = f"/assets/input/persisted-inline/{target.name}"
+            self._inline_image_cache[key] = (url, target)
+            if len(self._inline_image_cache) > 256:
+                self._inline_image_cache.popitem(last=False)
+            return url
+
+    def _task_summary(self, task: dict[str, Any]) -> dict[str, Any]:
+        request = task.get("request") if isinstance(task.get("request"), dict) else {}
+        options = task.get("options") if isinstance(task.get("options"), dict) else request.get("options")
+        options = options if isinstance(options, dict) else {}
+        parameters = task.get("parameters") if isinstance(task.get("parameters"), dict) else request.get("parameters")
+        parameters = parameters if isinstance(parameters, dict) else {}
+        result = task.get("result") if isinstance(task.get("result"), dict) else {}
+        inputs = task.get("inputs") or request.get("inputs") or result.get("inputs") or []
+        inputs = inputs if isinstance(inputs, list) else []
+        result_images = result.get("images") if isinstance(result.get("images"), list) else []
+        def url(value):
+            text = str(value or "")
+            resolved = self.persist_inline_image(text)
+            return "" if resolved.lower().startswith("data:image/") else resolved
+        references = [{"url": url(item.get("url")), "role": str(item.get("role") or ""),
+                       "reference_type": str(item.get("reference_type") or "")} for item in inputs if isinstance(item, dict) and item.get("url")]
+        task_id = str(task.get("id") or task.get("task_id") or "")
+        summary = {key: task[key] for key in ("status", "operation", "progress", "progress_status", "count", "provider_id", "model", "error") if key in task}
+        summary.update(id=task_id, task_id=task_id, created_at=_number(task.get("created_at")),
+                       updated_at=_number(task.get("updated_at")), inputs=references,
+                       options={"prompt_policy": str(options.get("prompt_policy") or "")},
+                       parameters={key: parameters[key] for key in ("count", "aspect_ratio", "resolution", "quality") if key in parameters},
+                       result={"images": [url(item if isinstance(item, str) else item.get("url")) for item in result_images]},
+                       _summary_only=True)
+        if task.get("comparison_reference_url"):
+            summary["comparison_reference_url"] = url(task["comparison_reference_url"])
+        if isinstance(task.get("approval"), dict):
+            summary["approval"] = {key: value for key, value in task["approval"].items() if key in {"output_index", "asset_id", "library_id", "category_id"}}
+        for key, limit in [("error",2000),("progress_status",500),("model",240),("provider_id",160)]:
+            if isinstance(summary.get(key),str):summary[key]=summary[key][:limit]
+        return summary
+
+    @staticmethod
+    def _write_task_summary(connection, kind: str, summary: dict[str, Any]):
+        connection.execute("""INSERT INTO task_summaries(id,kind,operation,prompt_policy,created_at,status,updated_at,summary_json)
+            VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,operation=excluded.operation,
+            prompt_policy=excluded.prompt_policy,created_at=excluded.created_at,status=excluded.status,
+            updated_at=excluded.updated_at,summary_json=excluded.summary_json""",
+            (summary["id"], kind, str(summary.get("operation") or ""), summary["options"]["prompt_policy"],
+             summary["created_at"], str(summary.get("status") or ""), summary["updated_at"], _json(summary)))
+
+    def _backfill_task_summaries(self, connection, kind: str = ""):
+        while True:
+            rows = connection.execute("""SELECT t.kind,t.payload_json FROM tasks t LEFT JOIN task_summaries s ON s.id=t.id
+                WHERE (s.id IS NULL OR s.kind<>t.kind OR s.updated_at<>t.updated_at OR s.status<>t.status)
+                AND (?='' OR t.kind=?) LIMIT 200""", (kind, kind)).fetchall()
+            if not rows:
+                return
+            for row in rows:
+                task = _payload(row["payload_json"], {})
+                # 兼容缺updated_at的早期快照：索引的修订时间来自tasks列。
+                if not task.get("id") and not task.get("task_id"):
+                    raise ValueError("任务快照缺少ID，无法建立摘要")
+                summary = self._task_summary(task)
+                stamp = connection.execute("SELECT updated_at,status FROM tasks WHERE id=?", (summary["id"],)).fetchone()
+                summary["updated_at"] = float(stamp["updated_at"])
+                summary["status"] = str(stamp["status"])
+                self._write_task_summary(connection, row["kind"], summary)
+
+    def list_task_summaries(self, kind: str, limit: int = 60, cursor: str = "", operation: str = "", workspace: str = "") -> dict[str, Any]:
+        safe_limit = max(1, min(200, int(limit or 60)))
+        conditions, parameters = ["kind=?"], [kind]
+        if operation:
+            conditions.append("operation=?"); parameters.append(operation)
+        if workspace:
+            if workspace not in {"free", "standard"}:
+                raise ValueError("无效的任务工作区")
+            conditions.append("prompt_policy='free'" if workspace == "free" else "prompt_policy<>'free'")
+        if cursor:
+            try:
+                if len(cursor) > 1024:
+                    raise ValueError()
+                stamp, task_id = json.loads(base64.urlsafe_b64decode(cursor + '=' * (-len(cursor) % 4)))
+                stamp = float(stamp)
+                if not math.isfinite(stamp) or not isinstance(task_id, str):
+                    raise ValueError()
+            except (ValueError, TypeError, UnicodeError) as exc:
+                raise ValueError("无效的任务游标") from exc
+            conditions.append("(created_at<? OR (created_at=? AND id<?))")
+            parameters.extend([stamp, stamp, task_id])
+        with self.connect() as connection:
+            self._backfill_task_summaries(connection, kind)
+            rows = connection.execute("SELECT summary_json FROM task_summaries WHERE " + " AND ".join(conditions)
+                                      + " ORDER BY created_at DESC,id DESC LIMIT ?", (*parameters, safe_limit + 1)).fetchall()
+        tasks = [_payload(row["summary_json"], {}) for row in rows[:safe_limit]]
+        next_cursor = ""
+        if len(rows) > safe_limit and tasks:
+            next_cursor = base64.urlsafe_b64encode(_json([tasks[-1]["created_at"], tasks[-1]["id"]]).encode()).decode().rstrip('=')
+        return {"tasks": tasks, "next_cursor": next_cursor, "summary": True}
+
     def save_tasks(self, kind: str, tasks: Iterable[dict[str, Any]]) -> None:
         values = list(tasks)
+        summaries = {str(task.get("id") or task.get("task_id") or ""): self._task_summary(task) for task in values} if kind == "ecommerce" else {}
         with self.transaction(immediate=True) as connection:
             connection.execute("DELETE FROM tasks WHERE kind=?", (kind,))
             for task in values:
                 task_id = str(task.get("id") or task.get("task_id") or "")
                 if not task_id:
                     continue
+                stamp = float(task.get("updated_at") or time.time())
                 connection.execute(
                     "INSERT INTO tasks(id,kind,status,updated_at,payload_json) VALUES(?,?,?,?,?)",
-                    (task_id, kind, str(task.get("status") or ""), float(task.get("updated_at") or time.time()), _json(task)),
+                    (task_id, kind, str(task.get("status") or ""), stamp, _json(task)),
                 )
+                if kind == "ecommerce":
+                    summary = summaries[task_id]
+                    summary["updated_at"] = stamp
+                    self._write_task_summary(connection, kind, summary)
 
     def upsert_task(self, kind: str, task: dict[str, Any]) -> None:
         task_id = str(task.get("id") or task.get("task_id") or "")
@@ -1517,6 +1819,8 @@ class CanvasDatabase:
         updated_at = task.get("updated_at")
         if updated_at is None:
             updated_at = time.time()
+        summary = self._task_summary(task) if kind == "ecommerce" else None
+        if summary is not None:summary["updated_at"] = float(updated_at)
         with self.transaction(immediate=True) as connection:
             connection.execute(
                 """INSERT INTO tasks(id,kind,status,updated_at,payload_json) VALUES(?,?,?,?,?)
@@ -1524,6 +1828,7 @@ class CanvasDatabase:
                    updated_at=excluded.updated_at,payload_json=excluded.payload_json""",
                 (task_id, kind, str(task.get("status") or ""), float(updated_at), _json(task)),
             )
+            if summary is not None:self._write_task_summary(connection, kind, summary)
 
     def delete_task(self, kind: str, task_id: str) -> bool:
         task_id = str(task_id or "")
@@ -1548,6 +1853,20 @@ class CanvasDatabase:
     def load_tasks(self, kind: str) -> list[dict[str, Any]]:
         with self.connect() as connection:
             rows = connection.execute("SELECT payload_json FROM tasks WHERE kind=? ORDER BY updated_at DESC", (kind,)).fetchall()
+        return [_payload(row["payload_json"], {}) for row in rows]
+
+    def get_task(self, kind: str, task_id: str) -> Optional[dict[str, Any]]:
+        with self.connect() as connection:
+            row = connection.execute("SELECT payload_json FROM tasks WHERE kind=? AND id=?", (kind, task_id)).fetchone()
+        return _payload(row["payload_json"], None) if row else None
+
+    def load_tasks_with_status(self, kind: str, statuses: Iterable[str]) -> list[dict[str, Any]]:
+        states = tuple(dict.fromkeys(str(value) for value in statuses))
+        if not states:
+            return []
+        with self.connect() as connection:
+            rows = connection.execute("SELECT payload_json FROM tasks WHERE kind=? AND status IN ("
+                                      + ','.join('?' for _ in states) + ") ORDER BY updated_at DESC", (kind, *states)).fetchall()
         return [_payload(row["payload_json"], {}) for row in rows]
 
     def counts(self) -> dict[str, int]:

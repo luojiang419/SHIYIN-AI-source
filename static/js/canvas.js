@@ -54,6 +54,7 @@ function canvasDisplayMediaUrl(url, name=''){
 }
 function canvasMediaCacheRevision(url){
     const value = String(url || '');
+    const contentRevision=window.ShiyinMediaMetadata?.revision(value);if(contentRevision)return contentRevision;
     let hash = 2166136261;
     for(let index=0;index<value.length;index++){
         hash ^= value.charCodeAt(index);
@@ -115,6 +116,7 @@ function classicPreviewNodeForImage(img){
 }
 function loadCanvasOriginalImageDimensions(url){
     const src = String(url || '');
+    if(CANVAS_SELECTED_PREVIEW_ONLY_ENABLED)return window.ShiyinMediaMetadata?.get(src).then(meta=>meta?.width&&meta?.height?{w:meta.width,h:meta.height}:null).catch(()=>null)||Promise.resolve(null);
     if(!src || /^data:/i.test(src) || /^blob:/i.test(src)) return Promise.resolve(null);
     return new Promise(resolve => {
         const img = new Image();
@@ -145,6 +147,7 @@ function canvasVideoPlayerHtml(url, attrs=''){
 }
 function canvasActivateVideoPreview(img){
     if(!img) return false;
+    if(!canvasVideoPlaybackReady(classicPreviewNodeForImage(img)))return false;
     const target = img.matches?.('img[data-preview-kind="video"]') ? img : img.querySelector?.('img[data-preview-kind="video"]');
     if(!target) {
         const fallback = img.matches?.('video[data-url]') ? img : img.querySelector?.('video[data-url]');
@@ -208,6 +211,7 @@ function replaceCanvasVideoPreviewWithFallback(img){
     return true;
 }
 const CANVAS_SELECTED_HIGH_RES_DELAY = 320;
+const CANVAS_SELECTED_PREVIEW_ONLY_ENABLED = true;
 let canvasSelectedHighResTimer = 0;
 let canvasSelectedHighResSeq = 0;
 const canvasSelectedHighResLoaded = new Set();
@@ -249,15 +253,18 @@ function syncCanvasSelectedImageResolution(root=nodesEl, affectedNodeIds=null){
             if(preview && img.dataset.previewState === 'loaded' && img.getAttribute('src') !== preview) img.src = preview;
             return;
         }
-        const target = canvasDisplayMediaUrl(original);
+        const node=canvasNodeIndex.get(nodeEl.dataset.id);
+        const width=Math.max(Number(node?.w)||260,Number(node?.h)||0)*(viewport.scale||1)*(window.devicePixelRatio||1)>1024?2048:1024;
+        const target = CANVAS_SELECTED_PREVIEW_ONLY_ENABLED?canvasMediaPreviewUrl(original,width):canvasDisplayMediaUrl(original);
         if(!target) return;
         img.dataset.selectedHighResTarget = target;
         if(canvasSelectedHighResLoaded.has(target)){
             if(img.getAttribute('src') !== target) img.src = target;
-            return;
+            if(!CANVAS_SELECTED_PREVIEW_ONLY_ENABLED)return;
+            selectedImages.push({img,target,original,width});return;
         }
         if(preview && img.dataset.previewState === 'loaded' && img.getAttribute('src') !== preview) img.src = preview;
-        selectedImages.push({img, target});
+        selectedImages.push({img, target, original, width});
     });
     if(canvasSelectedHighResTimer) clearTimeout(canvasSelectedHighResTimer);
     const seq = ++canvasSelectedHighResSeq;
@@ -265,6 +272,18 @@ function syncCanvasSelectedImageResolution(root=nodesEl, affectedNodeIds=null){
     canvasSelectedHighResTimer = setTimeout(async () => {
         canvasSelectedHighResTimer = 0;
         if(seq !== canvasSelectedHighResSeq || canvasImageEditorIsOpen()) return;
+        if(CANVAS_SELECTED_PREVIEW_ONLY_ENABLED)await Promise.all(selectedImages.map(async item=>{
+            const meta=await window.ShiyinMediaMetadata?.get(item.original).catch(()=>null);
+            if(!meta||seq!==canvasSelectedHighResSeq)return;
+            const node=classicPreviewNodeForImage(item.img);
+            if(node&&meta.media_revision&&node.mediaRevision!==meta.media_revision){
+                node.mediaRevision=meta.media_revision;
+                if(meta.width&&meta.height){node.natural_w=meta.width;node.natural_h=meta.height;}
+                queueCanvasMediaMetadataSave();
+            }
+            item.target=canvasMediaPreviewUrl(item.original,item.width);item.img.dataset.selectedHighResTarget=item.target;
+        }));
+        if(seq!==canvasSelectedHighResSeq)return;
         await Promise.all(selectedImages.map(item => preloadCanvasSelectedHighRes(item.target)));
         if(seq !== canvasSelectedHighResSeq || canvasImageEditorIsOpen()) return;
         selectedImages.forEach(({img, target}) => {
@@ -3610,6 +3629,7 @@ async function startCanvasSecondaryStartup(session){
     if(!session.isCurrent() || canvas?.id !== openedCanvasId) return;
     resumeCanvasImageTasks();
     resumeCanvasVideoTasks();
+    resumeCanvasMediaTranscodes(true);
     resumeTopazVideoTasks();
     startCanvasRemotePolling();
     await Promise.allSettled([
@@ -4147,6 +4167,7 @@ function applyRemoteCanvasData(remote){
         if(legacyMigration.changed) scheduleSave();
         resumeCanvasImageTasks();
         resumeCanvasVideoTasks();
+        resumeCanvasMediaTranscodes(true);
         resumeTopazVideoTasks();
         if(currentCanvasTitle) currentCanvasTitle.textContent = canvas.title || tr('canvas.untitled');
         if(currentCanvasTime) currentCanvasTime.textContent = formatCanvasTime(canvas.updated_at || canvas.created_at);
@@ -6263,6 +6284,7 @@ function openImageNodePreview(nodeId){
     if(!node?.url || isMissingAssetUrl(node.url)) return;
     const kind = mediaKindForNode(node);
     if(!['image','video'].includes(kind)) return;
+    if(kind==='video'&&!canvasVideoPlaybackReady(node))return;
     openOutputLightbox(kind === 'video' ? (node.previewUrl || node.url) : node.url, node);
 }
 function openOutputNodeMenu(nodeId, clientX, clientY){
@@ -7430,7 +7452,50 @@ function preloadCanvasUploadDisplay(url, timeout=20000){
         img.src = url;
     });
 }
+const canvasMediaTranscodeTrackers=new Map();let canvasMediaTranscodeClosing=false;
+function trackCanvasMediaTranscode(node){
+    const descriptor=node?.mediaTranscode,projectId=String(canvas?.id||'');
+    if(!descriptor?.id||!projectId||!window.CanvasUploadPreview?.watchTranscode)return;
+    const key=projectId+':'+node.id,existing=canvasMediaTranscodeTrackers.get(key);
+    if(existing?.descriptor===descriptor)return;
+    existing?.cancel();
+    const isCurrent=()=>!canvasMediaTranscodeClosing&&String(canvas?.id||'')===projectId
+        &&nodes.some(item=>item.id===node.id&&item.url===node.url&&item.mediaTranscode===descriptor);
+    const cancel=window.CanvasUploadPreview.watchTranscode(descriptor,{originalUrl:node.url,isCurrent,onUpdate:async result=>{
+        if(result.status==='ready'&&result.preview_url)await window.CanvasUploadPreview.preload(result.preview_url,512);
+        if(!isCurrent())return;
+        const current=nodes.find(item=>item.id===node.id),previous=descriptor.status,previousError=descriptor.error;
+        Object.assign(descriptor,result);
+        if(result.status==='ready'){
+            current.previewUrl=result.preview_url||'';
+            if(result.preview_media_revision){current.previewMediaRevision=result.preview_media_revision;window.ShiyinMediaMetadata?.register(current.previewUrl,{media_revision:result.preview_media_revision},{fetched:true});}
+            delete current.mediaTranscode;canvasMediaTranscodeTrackers.delete(key);
+            refreshCanvasMediaNode(current);
+        }else if(result.status==='failed'){
+            canvasMediaTranscodeTrackers.delete(key);
+            if(previous!==result.status||previousError!==result.error){refreshCanvasMediaNode(current);}
+        }else if(previous!==result.status)refreshRunNodes(current);
+    }});
+    canvasMediaTranscodeTrackers.set(key,{descriptor,cancel,projectId,nodeId:node.id});
+}
+function resumeCanvasMediaTranscodes(retryFailed=false){
+    const byId=new Map(nodes.map(node=>[node.id,node])),projectId=String(canvas?.id||'');
+    for(const [key,entry] of canvasMediaTranscodeTrackers){
+        if(entry.projectId!==projectId||byId.get(entry.nodeId)?.mediaTranscode!==entry.descriptor){entry.cancel();canvasMediaTranscodeTrackers.delete(key);}
+    }
+    if(canvasMediaTranscodeClosing)return;
+    for(const node of nodes)if(node.mediaTranscode?.id&&(retryFailed||node.mediaTranscode.status!=='failed'))trackCanvasMediaTranscode(node);
+}
+window.addEventListener('pagehide',()=>{canvasMediaTranscodeClosing=true;for(const entry of canvasMediaTranscodeTrackers.values())entry.cancel();canvasMediaTranscodeTrackers.clear();});
+window.addEventListener('pageshow',event=>{if(event.persisted){canvasMediaTranscodeClosing=false;resumeCanvasMediaTranscodes(true);}});
+function canvasVideoPlaybackReady(node){
+    if(!node?.mediaTranscode)return true;
+    setStatus(node.mediaTranscode.status==='failed'?'播放版本未能准备完成，请重新导入视频':'正在准备播放版本，请稍候');return false;
+}
+
+
 function settleCanvasNodeUpload(node, file, kind){
+    if(file?.media_revision){node.mediaRevision=file.media_revision;window.ShiyinMediaMetadata?.register(file.url,file,{fetched:true});}
     const pending = node._uploadPending;
     node.url = file.url;
     node.previewUrl = file.preview_url || '';
@@ -7438,6 +7503,7 @@ function settleCanvasNodeUpload(node, file, kind){
     node.mediaKind = file.kind || kind;
     node.natural_w = Number(file.natural_w || file.width || 0);
     node.natural_h = Number(file.natural_h || file.height || 0);
+    if(file.transcode){node.mediaTranscode={...file.transcode};trackCanvasMediaTranscode(node);}else delete node.mediaTranscode;
     if(!pending) return;
     pending.uploaded = true;
     void preloadCanvasUploadDisplay(canvasUploadedDisplayTarget(file, node.mediaKind)).then(() => {
@@ -9997,8 +10063,7 @@ function measureCanvasOriginalImageNodesNow(root=nodesEl){
             if(!size || node.natural_w || node.natural_h) return;
             node.natural_w = size.w;
             node.natural_h = size.h;
-            refreshNodes([node.id]);
-            scheduleSave();
+            queueCanvasMediaMetadataSave();
         });
     });
 }
@@ -10147,6 +10212,7 @@ function render(){
     scheduleMinimapRender();
     refreshOutputTimer();
     CanvasPlatformGroups.badges();
+    resumeCanvasMediaTranscodes();
     perfEnd?.();
 }
 const classicEngineVisibilityDirtyIds = new Set();
@@ -10370,7 +10436,7 @@ function patchCanvasNodeCreates(createdNodes=[], refreshIds=[]){
     renderClassicConnectionPatch([...dirtyLinks]);
     classicConnectionDirtyIds.clear();
     updateCanvasStats();refreshSelectionVisuals({syncResolution:false});
-    scheduleMinimapRender();refreshOutputTimer();CanvasPlatformGroups.badges();
+    scheduleMinimapRender();refreshOutputTimer();CanvasPlatformGroups.badges();resumeCanvasMediaTranscodes();
     return true;
 }
 function refreshNodes(ids=[]){
@@ -10386,6 +10452,8 @@ function refreshNodes(ids=[]){
 
 const pendingRunRefreshIds = new Set();
 let pendingRunRefreshCanvasId = '';
+let pendingCanvasMediaSaveId = '';
+let pendingCanvasMediaSaveTimer = 0;
 let pendingRunRefreshTimer = 0;
 let runRefreshPointerHeld = false;
 const runRefreshHeldKeys = new Set();
@@ -10395,18 +10463,40 @@ function canvasRunRefreshBusy(){
         || (active && window.StudioFocusGuard?.isEditable?.(active) && (board?.contains(active) || active.closest?.('#canvasTextPanel,#selectionHub')))
         || nodesEl.querySelector('.image-quick-choice.open,.video-quick-choice.open'));
 }
+function flushCanvasMediaSave(){
+    const projectId=pendingCanvasMediaSaveId;
+    if(!projectId||canvasRunRefreshBusy())return;
+    pendingCanvasMediaSaveId='';clearTimeout(pendingCanvasMediaSaveTimer);
+    pendingCanvasMediaSaveTimer=setTimeout(()=>{
+        pendingCanvasMediaSaveTimer=0;
+        if(String(canvas?.id||'')!==projectId)return;
+        if(canvasRunRefreshBusy()){pendingCanvasMediaSaveId=projectId;return;}
+        if(!localCanvasDirty)scheduleSave();
+    },50);
+}
+function queueCanvasMediaMetadataSave(){
+    pendingCanvasMediaSaveId=String(canvas?.id||'');
+    if(!canvasRunRefreshBusy())flushCanvasMediaSave();
+}
+function refreshCanvasMediaNode(node){
+    if(!canvas||!nodes.includes(node))return;
+    pendingCanvasMediaSaveId=String(canvas.id);
+    refreshRunNodes(node);
+    if(!canvasRunRefreshBusy())flushCanvasMediaSave();
+}
 function flushPendingRunRefresh(){
     if(pendingRunRefreshTimer) clearTimeout(pendingRunRefreshTimer);
     pendingRunRefreshTimer = 0;
-    if(!pendingRunRefreshIds.size) return;
+    if(!pendingRunRefreshIds.size){flushCanvasMediaSave();return;}
     if(!canvas || String(canvas.id) !== pendingRunRefreshCanvasId){ pendingRunRefreshIds.clear(); return; }
     if(canvasRunRefreshBusy()) return;
     const ids = [...pendingRunRefreshIds].filter(id => nodes.some(node => node.id === id));
     pendingRunRefreshIds.clear();
     refreshNodes(ids);
+    flushCanvasMediaSave();
 }
 function schedulePendingRunRefresh(){
-    if(pendingRunRefreshIds.size && !pendingRunRefreshTimer) pendingRunRefreshTimer = setTimeout(flushPendingRunRefresh, 0);
+    if((pendingRunRefreshIds.size || pendingCanvasMediaSaveId) && !pendingRunRefreshTimer) pendingRunRefreshTimer = setTimeout(flushPendingRunRefresh, 0);
 }
 document.addEventListener('pointerdown', event => {
     if(board?.contains(event.target) || event.target?.closest?.('#canvasTextPanel,#selectionHub')) runRefreshPointerHeld = true;
@@ -12922,6 +13012,8 @@ function canvasTextNodeContext(){
     };
 }
 function renderNode(node){
+    if(node.url&&node.mediaRevision)window.ShiyinMediaMetadata?.register(node.url,{media_revision:node.mediaRevision});
+    if(node.previewUrl&&node.previewMediaRevision)window.ShiyinMediaMetadata?.register(node.previewUrl,{media_revision:node.previewMediaRevision});
     if(node.type === 'output') return CanvasPlatformGroups.renderOutput(node, renderNode);
     if(node.type === 'text') return window.CanvasTextNode.render(node, canvasTextNodeContext());
     const priorNode=canvasNodeDomIndex.get(node.id) || detachedClassicNodeElements.get(node.id);
@@ -13038,6 +13130,12 @@ function renderNode(node){
             if(loadedImg) loadedImg._canvasNodeMediaEvents = mediaEvents;
             const onImage = (type, handler, capture=false) => loadedImg.addEventListener(type, handler, {capture, signal:mediaEvents.signal});
             const videoPlayBtn = body.querySelector('.canvas-video-play');
+            if(mediaKind==='video'&&node.mediaTranscode){
+                const failed=node.mediaTranscode.status==='failed',message=failed?'播放版本准备失败':'正在准备播放版本';
+                const caption=body.querySelector('.image-caption');
+                if(caption){caption.textContent+=' · '+message;caption.title=message;caption.dataset.mediaTranscodeStatus=node.mediaTranscode.status||'pending';}
+                if(videoPlayBtn){videoPlayBtn.disabled=!failed;videoPlayBtn.title=message;}
+            }
             const syncMediaOrientation = () => syncClassicMediaNodeOrientation(el, node, loadedImg);
             const openPreview = e => {
                 if(!node.url || missing) return;

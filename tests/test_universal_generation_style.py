@@ -122,7 +122,7 @@ def test_gemini_product_references_keep_full_resolution(role):
 
 def test_deferred_recovery_does_not_reload_live_ecommerce_tasks():
     import main
-    with patch.object(main, "STARTUP_RECOVERY_DELAY_SECONDS", 0), patch.object(main, "ACTIVE_CANVAS_ID", ""), patch.object(main, "load_online_image_tasks_from_disk"), patch.object(main, "ensure_canvas_video_tasks_loaded"), patch.object(main, "resume_canvas_video_tasks"), patch.object(main, "ensure_ecommerce_tasks_loaded") as ensure, patch.object(main, "load_ecommerce_tasks_from_disk") as reload_tasks:
+    with patch.object(main, "STARTUP_RECOVERY_DELAY_SECONDS", 0), patch.object(main, "ACTIVE_CANVAS_ID", ""), patch.object(main, "load_online_image_tasks_from_disk"), patch.object(main, "ensure_canvas_video_tasks_loaded"), patch.object(main, "resume_canvas_video_tasks"), patch.object(main, "recover_ecommerce_active_tasks") as ensure, patch.object(main, "load_ecommerce_tasks_from_disk") as reload_tasks:
         asyncio.run(main.run_deferred_task_recovery())
     ensure.assert_called_once()
     reload_tasks.assert_not_called()

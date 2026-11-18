@@ -21,7 +21,8 @@ MAINTENANCE = MaintenanceManager(ADMIN_DATA_LAYOUT)
 MAINTENANCE_REPORT = MAINTENANCE.latest_report()
 MAINTENANCE.start()
 
-ADMIN_DATABASE = CanvasDatabase(ADMIN_DATA_LAYOUT.database_file)
+SQLITE_CONNECTION_REUSE_ENABLED = True
+ADMIN_DATABASE = CanvasDatabase(ADMIN_DATA_LAYOUT.database_file, reuse_connections=SQLITE_CONNECTION_REUSE_ENABLED)
 ADMIN_DATABASE.initialize()
 
 MIGRATION_REPORT = LegacyMigrator(APP_PATHS, ADMIN_DATA_LAYOUT, ADMIN_DATABASE).run()
@@ -66,6 +67,6 @@ CUTOUT_RUNTIME_MANAGER = PersonDepthComponentManager(
     lan_path="cutout-runtime",
     smoke_runner=lambda _command, _root: None,
 )
-ACCOUNT_STORAGE = AccountStorageRegistry(ACCOUNT_STORE, ADMIN_DATA_LAYOUT, ADMIN_DATABASE)
+ACCOUNT_STORAGE = AccountStorageRegistry(ACCOUNT_STORE, ADMIN_DATA_LAYOUT, ADMIN_DATABASE, reuse_connections=SQLITE_CONNECTION_REUSE_ENABLED)
 DATA_LAYOUT = ScopedDataLayoutProxy(ACCOUNT_STORAGE)
 DATABASE = ScopedDatabaseProxy(ACCOUNT_STORAGE)

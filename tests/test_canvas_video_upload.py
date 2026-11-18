@@ -55,7 +55,7 @@ class CanvasVideoUploadTests(unittest.TestCase):
             with patch.object(main, "output_path_for", side_effect=path_for), \
                  patch.object(main, "output_url_for", side_effect=lambda name, _kind: f"/assets/input/{name}"), \
                  patch.object(main, "register_internal_media_object"), \
-                 patch.object(main, "browser_playback_proxy", return_value=False), \
+                 patch.object(main, "enqueue_uploaded_video_playback", return_value=None), \
                  patch.object(main, "prewarm_upload_media_previews") as prewarm:
                 result = asyncio.run(main.upload_ai_reference([source]))
             prewarm.assert_called_once_with(path_for(Path(result["files"][0]["url"]).name, "input"), main.UPLOAD_VIDEO_PREVIEW_WIDTHS)

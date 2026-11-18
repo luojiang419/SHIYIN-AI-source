@@ -25,6 +25,7 @@
     const RESOLUTIONS = ['auto','1k','2k','4k'];
     const QUALITIES = ['auto','low','medium','high'];
     const ECOMMERCE_TASK_MEMORY_LIMIT = 300;
+    const ECOMMERCE_TASK_SUMMARY_PAGING_ENABLED = true;
     const ECOMMERCE_CANDIDATE_INITIAL_LIMIT = 20;
     const ECOMMERCE_CANDIDATE_PAGE_SIZE = 20;
     const ECOMMERCE_CANDIDATE_MEMORY_LIMIT = ECOMMERCE_TASK_MEMORY_LIMIT * 4;
@@ -141,6 +142,10 @@
         compareValue:50,
         zoom:1,
         tasksById:new Map(),
+        taskNextCursor:'',
+        taskListLoading:null,
+        taskSummarySupported:null,
+        taskDetailsLoading:new Map(),
         activeTaskIds:new Set(),
         taskPollTimer:null,
         taskPollInflight:false,
@@ -3127,7 +3132,8 @@
         try { body = await response.json(); } catch(error) {}
         if(!response.ok) {
             const message = body?.detail || body?.message || `HTTP ${response.status}`;
-            throw new Error(Array.isArray(message) ? message.map(item => item.msg || item).join('; ') : String(message));
+            const error=new Error(Array.isArray(message) ? message.map(item => item.msg || item).join('; ') : String(message));
+            error.status=response.status;throw error;
         }
         return body || {};
     }
@@ -4359,7 +4365,12 @@
         const id = taskIdOf(task);
         if(!id) return null;
         const previous = state.tasksById.get(id) || {};
-        const normalized = {...previous, ...task, id, task_id:id};
+        if(task._summary_only && Number(task.updated_at||0)<Number(previous.updated_at||0))return previous;
+        let normalized = {...previous, ...task, id, task_id:id};
+        if(task._summary_only && previous.id && !previous._summary_only){
+            normalized={...normalized,inputs:previous.inputs||task.inputs,options:{...(previous.options||{}),...(task.options||{})},
+                parameters:{...(previous.parameters||{}),...(task.parameters||{})},result:{...(previous.result||{}),...(task.result||{})},_summary_only:false};
+        }else if(previous._summary_only && task._summary_only===undefined){normalized._summary_only=true;}
         state.tasksById.set(id, normalized);
         if(isTaskActive(normalized)) state.activeTaskIds.add(id);
         else state.activeTaskIds.delete(id);
@@ -4379,6 +4390,7 @@
     function renderTaskResult(task){
         task = storeTask(task) || task;
         state.currentTask = task;
+        if(task?._summary_only)void loadTaskDetails(task);
         const workspace = activeWorkspace();
         workspace.currentTask = task;
         workspace.taskId = taskIdOf(task);
@@ -4552,7 +4564,7 @@
         const scrollLeft = el.candidateList.scrollLeft;
         const items = candidateRailItems();
         const visibleItems = items.slice(0, Math.max(ECOMMERCE_CANDIDATE_INITIAL_LIMIT, state.candidateVisibleCount));
-        const hasMore = visibleItems.length < items.length;
+        const hasMore = visibleItems.length < items.length || Boolean(state.taskNextCursor);
         const entries = visibleItems.map(item => {
             const selected = item.id === taskIdOf(state.currentTask) && (item.index < 0 || item.index === state.selectedOutput);
             const status = String(item.status || 'queued');
@@ -4752,6 +4764,7 @@
         try {
             const task = await fetchJson(`/api/ecommerce/tasks/${encodeURIComponent(taskId)}`);
             if(!valid()) return;
+            task._summary_only=false;
             storeTask(task);
             captureWorkspace();
             if(OPERATION_CONFIG[task.operation]) state.operation = task.operation;
@@ -4906,28 +4919,57 @@
         }
     }
 
-    async function loadTasks(){
-        try {
-            const response = await fetchJsonWithTimeout('/api/ecommerce/tasks?limit=500');
-            (response.tasks || []).filter(taskMatchesWorkspace).forEach(storeTask);
-            renderTaskList();
-            renderCandidateRail();
-            pageSession?.checkpoint();
-            scheduleTaskPolling(100);
+    function loadTasks({append=false}={}){
+        if(state.taskListLoading)return state.taskListLoading;
+        if(append&&!state.taskNextCursor)return Promise.resolve(state.tasks);
+        const valid=pageSession?.guard()||(()=>true),cursor=append?state.taskNextCursor:'';
+        const request=(async()=>{
+            let response;
+            if(ECOMMERCE_TASK_SUMMARY_PAGING_ENABLED&&state.taskSummarySupported!==false){
+                try{
+                    response=await fetchJsonWithTimeout('/api/ecommerce/task-summaries?limit=60&workspace='+
+                        (IS_FREE_CREATION?'free':'standard')+'&cursor='+encodeURIComponent(cursor));
+                    state.taskSummarySupported=true;
+                }catch(error){
+                    if(error.status!==404)throw error;
+                    state.taskSummarySupported=false;
+                }
+            }
+            if(!response)response=await fetchJsonWithTimeout('/api/ecommerce/tasks?limit=500');
+            if(!valid())return state.tasks;
+            (response.tasks||[]).filter(taskMatchesWorkspace).forEach(storeTask);
+            state.taskNextCursor=state.tasks.length<ECOMMERCE_TASK_MEMORY_LIMIT?String(response.next_cursor||''):'';
+            renderTaskList();renderCandidateRail();pageSession?.checkpoint();scheduleTaskPolling(100);
             return state.tasks;
-        } catch(error) {
-            el.taskList.innerHTML = `<div class="ec-task-empty">${escapeHtml(error.message)}</div>`;
+        })().catch(error=>{
+            if(valid()){
+                if(append)showToast(error.message,true);
+                else el.taskList.innerHTML=`<div class="ec-task-empty">${escapeHtml(error.message)}</div>`;
+            }
             return [];
-        }
+        }).finally(()=>{if(state.taskListLoading===request)state.taskListLoading=null;});
+        state.taskListLoading=request;return request;
     }
-
+    function loadTaskDetails(task){
+        const id=taskIdOf(task);
+        if(!task?._summary_only||!id)return Promise.resolve(task);
+        if(state.taskDetailsLoading.has(id))return state.taskDetailsLoading.get(id);
+        const valid=pageSession?.guard()||(()=>true);
+        const request=fetchJsonWithTimeout('/api/ecommerce/tasks/'+encodeURIComponent(id)).then(detail=>{
+            if(!valid())return task;
+            detail._summary_only=false;const full=storeTask(detail);
+            if(taskIdOf(state.currentTask)===id)renderTaskResult(full);
+            return full;
+        }).catch(error=>{if(valid())showToast(error.message,true);return task;}).finally(()=>{state.taskDetailsLoading.delete(id);});
+        state.taskDetailsLoading.set(id,request);return request;
+    }
     function renderTaskList(){
         const visibleTasks = state.tasks.filter(taskMatchesWorkspace);
         if(!visibleTasks.length) {
             el.taskList.innerHTML = `<div class="ec-task-empty">${escapeHtml(t(IS_FREE_CREATION ? 'freeCreation.noTasks' : 'ecommerce.noTasks'))}</div>`;
             return;
         }
-        const entries = visibleTasks.slice(0,200).map(task => {
+        const entries = visibleTasks.slice(0,ECOMMERCE_TASK_MEMORY_LIMIT).map(task => {
             const image = task.result?.images?.[0] || sourceUrlForTask(task);
             const operation = OPERATION_CONFIG[task.operation];
             const canRetry = !['queued','running'].includes(task.status);
@@ -5308,6 +5350,7 @@
             if(removeButton) { event.stopPropagation(); removeCandidateOutput(removeButton); return; }
             const moreButton = event.target.closest('[data-candidate-more]');
             if(moreButton){
+                if(state.candidateVisibleCount>=candidateRailItems().length&&state.taskNextCursor)void loadTasks({append:true});
                 state.candidateVisibleCount += ECOMMERCE_CANDIDATE_PAGE_SIZE;
                 renderCandidateRail();
                 return;
@@ -5337,6 +5380,10 @@
         el.resultErrorClear?.addEventListener('click', () => clearTask(el.resultErrorClear.dataset.clearTask || ''));
         el.clearAbnormalCandidates?.addEventListener('click', clearAbnormalCandidates);
         el.historyToggle.addEventListener('click', () => state.operation === 'creative_design' ? window.EcommerceCreative?.showHistory?.() : setHistoryOpen(true));
+        el.taskList.addEventListener('scroll',()=>{
+            const list=el.taskList;
+            if(state.routeActive&&!document.hidden&&list.clientHeight>0&&list.scrollHeight-list.scrollTop-list.clientHeight<260)void loadTasks({append:true});
+        });
         el.closeHistory.addEventListener('click', () => setHistoryOpen(false));
         el.drawerBackdrop.addEventListener('click', () => setHistoryOpen(false));
         el.qualityForm.addEventListener('submit', approveSelectedCandidate);

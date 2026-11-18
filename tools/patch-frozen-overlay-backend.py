@@ -15,6 +15,7 @@ python tools/patch-frozen-overlay-backend.py <当前 exe> <输出 exe> --base-re
 from __future__ import annotations
 import argparse
 import ast
+import dis
 import hashlib
 import importlib.util
 import io
@@ -34,6 +35,42 @@ ROOT = Path(__file__).resolve().parents[1]
 def shape(code):
     consts = tuple(shape(c) if isinstance(c, types.CodeType) else c for c in code.co_consts)
     return (code.co_name, code.co_code, consts, code.co_names, code.co_varnames)
+
+
+def equivalent_call_conventions(left, right):
+    """兼容3.12编译器对已知stdlib模块调用的两种NULL放置方式。
+
+    仅接受LOAD_GLOBAL(NULL)+LOAD_ATTR与LOAD_GLOBAL+LOAD_ATTR(method)成对差异；
+    常量、控制流、异常表、签名和其他字节仍必须一致，不放宽未知全局或星号调用。
+    """
+    attributes = ("co_name", "co_qualname", "co_argcount", "co_posonlyargcount", "co_kwonlyargcount",
+                  "co_flags", "co_stacksize", "co_names", "co_varnames", "co_freevars", "co_cellvars", "co_exceptiontable")
+    if any(getattr(left, name) != getattr(right, name) for name in attributes):
+        return False
+    if len(left.co_consts) != len(right.co_consts):
+        return False
+    for first, second in zip(left.co_consts, right.co_consts):
+        if isinstance(first, types.CodeType) and isinstance(second, types.CodeType):
+            if not equivalent_call_conventions(first, second):
+                return False
+        elif type(first) is not type(second) or first != second:
+            return False
+    if left.co_code == right.co_code:
+        return True
+
+    def normalized(code):
+        instructions = list(dis.get_instructions(code))
+        if any(item.opname == "CALL_FUNCTION_EX" for item in instructions):
+            return None
+        content = bytearray(code.co_code)
+        for first, second in zip(instructions, instructions[1:]):
+            if (first.opname == "LOAD_GLOBAL" and first.argval in {"asyncio", "os", "uuid", "mimetypes"}
+                    and second.opname == "LOAD_ATTR" and (first.arg & 1, second.arg & 1) in {(1, 0), (0, 1)}):
+                content[first.offset + 1] &= 254
+                content[second.offset + 1] |= 1
+        return bytes(content)
+    first, second = normalized(left), normalized(right)
+    return first is not None and second is not None and first == second
 
 
 def nested_codes(code):
@@ -126,11 +163,16 @@ def patch_pyz(data, base_rev, modules, marker):
     base_source = git_source(base_rev, "main.py")
     overlay_tree, changed_functions, added, changed_values = main_overlay_plan(base_source, (ROOT / "main.py").read_text(encoding="utf-8"))
     base_main = compile_source(base_source, old_main.co_filename)
+    equivalent_calls = []
     for name in changed_functions:
         frozen_fns, base_fns = top_level_functions(old_main, name), top_level_functions(base_main, name)
         # 历次覆盖层按执行顺序排列，最后一份定义才是当前生效版本。
-        if not frozen_fns or len(base_fns) != 1 or shape(frozen_fns[-1]) != shape(base_fns[0]):
+        if not frozen_fns or len(base_fns) != 1:
             raise ValueError(f"安装版 main.{name} 与基线不一致")
+        if not equivalent_call_conventions(frozen_fns[-1], base_fns[0]):
+            raise ValueError(f"安装版 main.{name} 与基线不一致")
+        if shape(frozen_fns[-1]) != shape(base_fns[0]):
+            equivalent_calls.append(name)
     for name in added:
         if top_level_functions(old_main, name):
             raise ValueError(f"安装版 main 已存在 {name}")
@@ -152,7 +194,8 @@ def patch_pyz(data, base_rev, modules, marker):
         chunk = replacements.get(name, data[position:position + size])
         toc.append((name, (kind, output.tell(), len(chunk)))); output.write(chunk)
     offset = output.tell(); output.write(marshal.dumps(toc)); output.seek(8); output.write(struct.pack("!i", offset))
-    return output.getvalue(), {"changed_functions": changed_functions, "added": added, "changed_values": changed_values}
+    return output.getvalue(), {"changed_functions": changed_functions, "added": added, "changed_values": changed_values,
+                               "equivalent_module_calls": equivalent_calls}
 
 
 def main():

@@ -44,6 +44,7 @@ class AccountStorageRegistry:
         account_store: AccountStore,
         admin_layout: DataLayout,
         admin_database: CanvasDatabase,
+        reuse_connections: bool = False,
     ) -> None:
         self.account_store = account_store
         self.admin_layout = admin_layout
@@ -51,6 +52,8 @@ class AccountStorageRegistry:
         self._layouts: dict[str, DataLayout] = {ADMIN_ACCOUNT_ID: admin_layout}
         self._databases: dict[str, CanvasDatabase] = {ADMIN_ACCOUNT_ID: admin_database}
         self._lock = threading.RLock()
+        self._database_init_locks: dict[str, threading.Lock] = {}
+        self._reuse_connections = bool(reuse_connections)
 
     def layout_for(self, account_id: str) -> DataLayout:
         clean_id = str(account_id or ADMIN_ACCOUNT_ID)
@@ -69,9 +72,21 @@ class AccountStorageRegistry:
             cached = self._databases.get(clean_id)
             if cached:
                 return cached
-            database = CanvasDatabase(self.layout_for(clean_id).database_file)
-            database.initialize()
-            self._databases[clean_id] = database
+            init_lock = self._database_init_locks.setdefault(clean_id, threading.Lock())
+        # 数据库建表不能持有整个注册表的锁，否则其他账号的路径/健康请求也会被阻塞。
+        with init_lock:
+            with self._lock:
+                cached = self._databases.get(clean_id)
+                if cached:
+                    return cached
+            database = CanvasDatabase(self.layout_for(clean_id).database_file, reuse_connections=self._reuse_connections)
+            try:
+                database.initialize()
+            except Exception:
+                database.close_connections()
+                raise
+            with self._lock:
+                self._databases[clean_id] = database
             return database
 
     def current_layout(self) -> DataLayout:
@@ -85,8 +100,13 @@ class AccountStorageRegistry:
         if not clean_id or clean_id == ADMIN_ACCOUNT_ID:
             return
         with self._lock:
-            self._layouts.pop(clean_id, None)
-            self._databases.pop(clean_id, None)
+            init_lock = self._database_init_locks.setdefault(clean_id, threading.Lock())
+        with init_lock:
+            with self._lock:
+                self._layouts.pop(clean_id, None)
+                database = self._databases.pop(clean_id, None)
+            if database:
+                database.close_connections()
 
 
 class ScopedDatabaseProxy:

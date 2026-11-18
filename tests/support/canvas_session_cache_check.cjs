@@ -17,7 +17,13 @@ async function waitUntil(predicate){
     const results = [];
     try {
         for(const mode of ['standalone', 'studio']){
-            const page = await browser.newPage({viewport:{width:1440,height:1000}});
+            const page = await browser.newPage({viewport:{width:1440,height:1000},serviceWorkers:'block'});
+            // 本组验证三文档设备上的安全淘汰；高内存五文档复用由canvas-resident-capacity覆盖。
+            await page.addInitScript(()=>Object.defineProperty(navigator,'deviceMemory',{get:()=>4}));
+            const credentials={account:'sessioncache333',password:'session-cache-fixture'};
+            if((await page.request.post(base+'/api/account/register',{data:credentials})).status()!==201){
+                assert.equal((await page.request.post(base+'/api/account/login',{data:credentials})).status(),200);
+            }
             if(process.env.CANVAS_TEST_SCRIPT) await page.route('**/static/js/canvas.js?*',r=>r.fulfill({contentType:'application/javascript',body:fs.readFileSync(process.env.CANVAS_TEST_SCRIPT)}));
             const errors = [];
             page.on('pageerror', error => errors.push(error.message));
@@ -67,6 +73,10 @@ async function waitUntil(predicate){
                 mediaUrls.push(route.request().url());
                 await route.fulfill({contentType:'image/png',body:fs.readFileSync('static/assets/camera-reference/angle-eye-front.png')});
             });
+            await page.route('**/api/media-metadata?*', route=>route.fulfill({json:{width:512,height:512,
+                file_size:1024,media_revision:'fixture-v1',asset_state:'ready'}}));
+            await page.route('**/api/canvas-assets/check', route=>route.fulfill({json:{exists:Object.fromEntries(
+                (route.request().postDataJSON().urls||[]).map(url=>[url,true]))}}));
             await page.route('**/api/account/me', route => route.fulfill({json:{account:{id:'fixture',account:'fixture',is_admin:false}}}));
             await page.addInitScript(() => localStorage.setItem('studio_active_page','canvas'));
             await page.goto(`${base}/static/${mode==='studio'?'index':'canvas-list'}.html`);
@@ -90,7 +100,14 @@ async function waitUntil(predicate){
                 return loaded;
             };
             const a = await open('a');
-            await a.waitForFunction(() => document.querySelector('[data-id="image-0"] img')?.naturalWidth>0);
+            try {
+                await a.waitForFunction(() => document.querySelector('[data-id="image-0"] img')?.naturalWidth>0, null, {timeout:10000});
+            } catch(error) {
+                console.error(JSON.stringify({mode,errors,debug:await a.evaluate(()=>({viewport,
+                    images:[...document.querySelectorAll('#nodes img')].slice(0,3).map(img=>({id:img.closest('.node')?.dataset.id,src:img.getAttribute('src'),width:img.naturalWidth})),
+                    sample:document.querySelector('[data-id="image-0"]')?.outerHTML.slice(0,500)}))}));
+                throw error;
+            }
             await a.waitForFunction(() => !window.canvasEntryOverlay);
             // 首开只准备视口，低清预热后台执行；恢复不能重复下载已加载资源。
             await sleep(5000);

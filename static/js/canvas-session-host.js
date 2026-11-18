@@ -1,7 +1,8 @@
 // 保留完整编辑器文档；不能移除/重新挂载 iframe，否则浏览器会重新导航。
 (() => {
     'use strict';
-    const MAX_RESIDENT_EDITORS = 3;
+    const ADAPTIVE_RESIDENT_EDITORS_ENABLED = true;
+    const MAX_RESIDENT_EDITORS = ADAPTIVE_RESIDENT_EDITORS_ENABLED && Number(navigator.deviceMemory || 0) >= 8 ? 5 : 3;
     const editors = [];
     let sequence = 0;
     let current = null;
@@ -77,6 +78,7 @@
         for(const entry of [...editors].sort((a,b) => a.used - b.used)){
             if(editors.length <= MAX_RESIDENT_EDITORS) break;
             if(entry === current || editorState(entry)?.evictable !== true) continue;
+            try { entry.frame.contentWindow?.CanvasSessionLifecycle?.checkpointViewport?.(); } catch(e) {}
             entry.frame.remove();
             editors.splice(editors.indexOf(entry), 1);
         }

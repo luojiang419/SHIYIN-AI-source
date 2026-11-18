@@ -26740,6 +26740,7 @@ function escapeAttr(str){ return escapeHtml(str); }
 
 window.CanvasSessionLifecycle = {
     setActive:setCanvasRouteActive,
+    checkpointViewport:saveLocalViewport,
     async openProject(id, url){
         const targetId=String(id || '');
         if(!targetId) return false;

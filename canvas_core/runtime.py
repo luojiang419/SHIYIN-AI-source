@@ -8,6 +8,7 @@ import threading
 import time
 import logging
 from dataclasses import dataclass
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -111,6 +112,39 @@ def request_shutdown() -> bool:
     return True
 
 
+@contextmanager
+def _runtime_state_lock(root):
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / 'backend-state.lock').open('a+b') as handle:
+        if handle.tell() == 0:
+            handle.write(b'0')
+            handle.flush()
+        deadline = time.monotonic() + 2
+        locked = False
+        while not locked:
+            try:
+                handle.seek(0)
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError('运行状态文件锁超时')
+                time.sleep(0.02)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if os.name == 'nt':
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _write_runtime_state(status: str, port: Optional[int] = None) -> None:
     root = Path(RUNTIME_OPTIONS.data_dir or os.getenv("CANVAS_DATA_DIR", "data")) / "run"
     root.mkdir(parents=True, exist_ok=True)
@@ -123,10 +157,11 @@ def _write_runtime_state(status: str, port: Optional[int] = None) -> None:
         "status": status,
         "updated_at": int(time.time() * 1000),
     }
-    temp = root / ".backend.json.tmp"
-    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, root / "backend.json")
-    (root / "backend.pid").write_text(str(os.getpid()) + "\n", encoding="ascii")
+    with _runtime_state_lock(root):
+        temp = root / f'.backend.{os.getpid()}.json.tmp'
+        temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp, root / "backend.json")
+        (root / "backend.pid").write_text(str(os.getpid()) + "\n", encoding="ascii")
 
 
 def _parent_alive(parent_pid: int) -> bool:
@@ -155,12 +190,24 @@ PARENT_EXIT_GRACE_SECONDS = 8.0
 
 
 def _clear_runtime_files() -> None:
-    _write_runtime_state("stopped")
-    pid_file = Path(RUNTIME_OPTIONS.data_dir or os.getenv("CANVAS_DATA_DIR", "data")) / "run" / "backend.pid"
-    try:
-        pid_file.unlink()
-    except FileNotFoundError:
-        pass
+    root = Path(RUNTIME_OPTIONS.data_dir or os.getenv('CANVAS_DATA_DIR', 'data')) / 'run'
+    with _runtime_state_lock(root):
+        try:
+            payload = json.loads((root / 'backend.json').read_text(encoding='utf-8'))
+        except (FileNotFoundError, ValueError):
+            return
+        if payload.get('pid') != os.getpid():
+            return
+        payload.update(status='stopped', updated_at=int(time.time() * 1000))
+        temporary = root / f'.backend.{os.getpid()}.json.tmp'
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        os.replace(temporary, root / 'backend.json')
+        pid_file = root / 'backend.pid'
+        try:
+            if pid_file.read_text(encoding='ascii').strip() == str(os.getpid()):
+                pid_file.unlink()
+        except FileNotFoundError:
+            pass
 
 
 def _force_exit_after_grace(grace: float, exit_func=os._exit) -> None:

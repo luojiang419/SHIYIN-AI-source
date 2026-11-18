@@ -179,8 +179,8 @@ class CanvasInteractionPerformanceTests(unittest.TestCase):
         output_create = body(CANVAS_JS, "function createMediaCardFromOutput", "function createImageCardFromOutput")
         link = body(CANVAS_JS, "function startLink(e, originId", "function nearestPort")
         self.assertIn("patchCanvasNodeCreates([node])", output_create)
-        self.assertIn("patchCanvasNodeCreates([], [toId])", link)
-        self.assertIn("patchCanvasNodeCreates([out])", link)
+        self.assertIn("patchCanvasNodeCreates([], [fromId,toId])", link)
+        self.assertIn("patchCanvasNodeCreates([out],[source.id])", link)
         self.assertNotIn("render();", output_create)
 
     def test_smart_output_drop_does_not_render_empty_node_before_appending_media(self):
@@ -270,7 +270,7 @@ class CanvasInteractionPerformanceTests(unittest.TestCase):
 
     def test_remote_sync_does_not_cancel_local_text_save(self):
         handler = body(CANVAS_JS, "function handleCanvasUpdatedMessage", "async function returnToCanvasManager")
-        self.assertIn("if(localCanvasDirty || saveTimer || savingCanvasNow || saveCanvasAgain)", handler)
+        self.assertIn("if(localCanvasDirty || saveTimer || savingCanvasNow || saveCanvasAgain || isCanvasInteractionActive())", handler)
         self.assertNotIn("localCanvasDirty = false;", handler)
         smart_reload = body(SMART_CANVAS_JS, "async function mergeReloadCanvasNow", "function scheduleCanvasMergeReload")
         self.assertIn("smartCanvasTextInputActive()", smart_reload)

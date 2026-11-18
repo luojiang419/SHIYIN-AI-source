@@ -35,10 +35,11 @@ const base=process.env.CANVAS_BENCHMARK_TEST_URL||'http://127.0.0.1:8993';
         const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
         let layers=0;cdp.on('LayerTree.layerTreeDidChange',e=>{layers=e.layers?.length||layers;});await cdp.send('LayerTree.enable');
         const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
-        const report={fixture,scenarios:{}};
+        const report={fixture,scenarios:{}};const traceEvents=[];cdp.on('Tracing.dataCollected',e=>traceEvents.push(...e.value));
         for(const kind of ['pan','zoom','drag']){
             await page.evaluate(()=>{viewport.x=30;viewport.y=30;viewport.scale=.45;applyViewport();});
             await page.waitForTimeout(300);const before=await metrics();
+            if(kind==='zoom'&&process.env.CANVAS_BENCHMARK_TRACE)await cdp.send('Tracing.start',{categories:'devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.stack',transferMode:'ReportEvents'});
             const timings=await page.evaluate(async kind=>{
                 const times=[];let last=performance.now();const count=kind==='zoom'?30:60;
                 const rect=board.getBoundingClientRect();const x=rect.left+120,y=rect.top+120;
@@ -65,6 +66,7 @@ const base=process.env.CANVAS_BENCHMARK_TEST_URL||'http://127.0.0.1:8993';
             assert.ok(timings.changed,kind+'手势未改变画布状态');
             const after=await metrics();report.scenarios[kind]={...timings,layers};
             for(const key of ['TaskDuration','LayoutCount','RecalcStyleCount'])report.scenarios[kind][key]=after[key]-before[key];
+            if(kind==='zoom'&&process.env.CANVAS_BENCHMARK_TRACE){const complete=new Promise(resolve=>cdp.once('Tracing.tracingComplete',resolve));await cdp.send('Tracing.end');await complete;fs.writeFileSync(process.env.CANVAS_BENCHMARK_TRACE,JSON.stringify({traceEvents}));}
         }
         assert.deepEqual(errors,[]);
         if(process.env.CANVAS_BENCHMARK_ENFORCE==='1')for(const value of Object.values(report.scenarios))assert.ok(value.p95<33,JSON.stringify(report));

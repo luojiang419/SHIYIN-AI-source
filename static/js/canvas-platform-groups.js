@@ -280,7 +280,8 @@ window.installCanvasPlatformGroups = function () {
             if (node?.type !== 'output') return false;
             // 沿用画布的更新队列；任务写入字段保持旧协议。
             prepare();
-            window.CanvasEngine.invalidate([node.id,...(node.items || [])]);
+            // 引擎自身的逐节点revision检测变化子项；只强制刷新输出容器。
+            window.CanvasEngine.invalidate([node.id]);
             scheduleClassicRender();
             return true;
         }

@@ -62,6 +62,7 @@ const frames=(page,n)=>page.evaluate(n=>new Promise(resolve=>{let left=n;const s
         await page.waitForTimeout(300);
         const setup=await page.evaluate(()=>{
             const out=nodes.find(n=>n.id==='out-g');
+            window.__outFirstChild=out.items[0];
             window.__imgIds=[...document.querySelectorAll('#nodes .image-node')].map(el=>el.dataset.id);
             window.__originalImages=new Map(window.__imgIds.map(id=>[id,canvasNodeDomIndex.get(id).querySelector('img')]));
             return {members:(out.items||[]).length,images:window.__imgIds.length};
@@ -73,6 +74,7 @@ const frames=(page,n)=>page.evaluate(n=>new Promise(resolve=>{let left=n;const s
             refreshNodes:'refreshNodes(全部图片与输出组)',
             invalidate:'CanvasEngine.invalidate + render',
             refreshOutput:'CanvasPlatformGroups.refreshOutput(输出组)',
+            refreshOutputOne:'输出组单个子项变化',
             config:'canvasConfigRevision++ 后全部 revision 变化',
             offscreen:'离屏卸载后失效再回到视口'
         };
@@ -86,6 +88,7 @@ const frames=(page,n)=>page.evaluate(n=>new Promise(resolve=>{let left=n;const s
                 else if(kind==='refreshNodes') refreshNodes(ids);
                 else if(kind==='invalidate'){ CanvasEngine.invalidate(ids); render(); }
                 else if(kind==='refreshOutput') CanvasPlatformGroups.refreshOutput(nodes.find(n=>n.id==='out-g'));
+                else if(kind==='refreshOutputOne'){const out=nodes.find(n=>n.id==='out-g');out.images[0].name='单项名称变化';CanvasPlatformGroups.refreshOutput(out);}
                 else if(kind==='config'){ canvasConfigRevision++; render(); }
                 else {
                     viewport.x=-200000;applyViewport();await frames(3);
@@ -105,9 +108,12 @@ const frames=(page,n)=>page.evaluate(n=>new Promise(resolve=>{let left=n;const s
             assert.ok(list.every(item=>item.sameImg&&item.connected&&item.ready),`${scenarios[kind]} 未复用已解码图片: ${JSON.stringify(list)}`);
         }
         // 失效类场景必须真的重建了节点外壳，才能证明复用来自重建路径。
-        for(const kind of ['refreshNodes','invalidate','config','offscreen']) assert.ok(results[kind].every(item=>item.rebuilt),`${scenarios[kind]} 未重建节点，测试无效`);
+        for(const kind of ['refreshNodes','invalidate','offscreen']) assert.ok(results[kind].every(item=>item.rebuilt),`${scenarios[kind]} 未重建节点，测试无效`);
         // refreshOutput 只失效输出组及其成员，独立图片节点保持原样。
-        assert.ok(results.refreshOutput.every(item=>item.rebuilt===(item.id!=='img-a')),`${scenarios.refreshOutput} 重建范围不符: ${JSON.stringify(results.refreshOutput)}`);
+        assert.ok(results.refreshOutput.every(item=>!item.rebuilt),`${scenarios.refreshOutput} 重建范围不符: ${JSON.stringify(results.refreshOutput)}`);
+        assert.ok(results.config.every(item=>!item.rebuilt),'配置版本不应重建素材图片');
+        const first=await page.evaluate(()=>__outFirstChild);
+        assert.ok(results.refreshOutputOne.every(item=>item.rebuilt===(item.id===first)),'仅变化的输出子项应重建');
         await page.waitForTimeout(400);
         const redrawRequests=previews.length-before;
         assert.equal(redrawRequests,0,`未变化的缩略图被重新请求: ${previews.slice(before).join(', ')}`);

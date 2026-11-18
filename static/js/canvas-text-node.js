@@ -43,7 +43,22 @@
         ctx.commit(session.transaction,{replacedNodes:[{id:session.node.id,before:session.before,after}]});
         ctx.save();
     }
+    const CLASSIC_TEXT_BATCH_MEASURE_ENABLED = true;
+    const renderSignatures=new WeakMap(),pendingMeasures=new Map();let measureFrame=0;
+    function scheduleMeasure(node,el,ctx){
+        if(!CLASSIC_TEXT_BATCH_MEASURE_ENABLED){measure(node,el,ctx);return;}
+        pendingMeasures.set(el,{node,ctx});
+        if(measureFrame)return;
+        measureFrame=requestAnimationFrame(()=>{
+            measureFrame=0;
+            const readings=[];
+            for(const [element,{node,ctx}] of pendingMeasures)if(element.isConnected)readings.push({node,ctx,w:Math.ceil(element.offsetWidth),h:Math.ceil(element.offsetHeight)});
+            pendingMeasures.clear();
+            for(const {node,ctx,w,h} of readings)if(node.w!==w||node.h!==h){node.w=w;node.h=h;ctx?.geometry(node.id);}
+        });
+    }
     function measure(node,el,ctx){
+        pendingMeasures.delete(el);
         if(!el.isConnected) return;
         const w = Math.ceil(el.offsetWidth), h = Math.ceil(el.offsetHeight);
         if(node.w === w && node.h === h) return;
@@ -52,6 +67,9 @@
     }
     function sync(node,el){
         normalize(node);
+        const signature=JSON.stringify([node.text,node.textWrapWidth,node.textStyle]);
+        if(CLASSIC_TEXT_BATCH_MEASURE_ENABLED&&renderSignatures.get(el)===signature)return;
+        renderSignatures.set(el,signature);
         const s=node.textStyle, text=el.querySelector('.canvas-text-content');
         el.style.width='max-content';
         el.style.maxWidth=Math.max(node.textWrapWidth,s.padding*2+s.size)+'px';
@@ -62,7 +80,7 @@
         Object.assign(text.style,{fontFamily:s.font==='sans-serif'?'Inter,"Microsoft YaHei",sans-serif':s.font,fontSize:s.size+'px',fontWeight:s.weight,lineHeight:s.lineHeight,letterSpacing:s.letterSpacing+'px',textAlign:s.align,color:s.color || 'var(--text)',opacity:s.opacity/100,textShadow:s.shadow?`${s.shadowX}px ${s.shadowY}px ${s.shadowBlur}px ${s.shadowColor}99`:'none'});
         if(!text.isContentEditable && text.textContent!==node.text) text.textContent=node.text;
         el.querySelector('.canvas-text-label').textContent=`文字 · ${Math.round(s.size)} px`;
-        measure(node,el,contexts.get(el));
+        scheduleMeasure(node,el,contexts.get(el));
     }
     function edit(node,el,ctx,selectAll=false){
         const text=el?.querySelector('.canvas-text-content');
@@ -128,7 +146,7 @@
         return el;
     }
     function mounted(node,el,ctx){
-        measure(node,el,ctx);
+        scheduleMeasure(node,el,ctx);
         if(!pendingEdits.delete(node.id))return;
         requestAnimationFrame(()=>{if(el.isConnected && ctx.isSelected(node.id))edit(node,el,ctx,true);});
     }
@@ -207,5 +225,11 @@
         if(changed)panel.hidden=false;
         syncPanelValues(node);
     }
+    document.fonts?.addEventListener('loadingdone',()=>{
+        for(const el of document.querySelectorAll('.text-node[data-id]')){
+            const ctx=contexts.get(el),node=ctx?.find?.(el.dataset.id);
+            if(node)scheduleMeasure(node,el,ctx);
+        }
+    });
     window.CanvasTextNode={create,normalize,size,render,sync,mounted,selection,requestEdit:id=>pendingEdits.add(id),isResizing:id=>activeResizes.has(id)};
 })();

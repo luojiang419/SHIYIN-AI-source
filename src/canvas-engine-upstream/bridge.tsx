@@ -26,6 +26,7 @@ declare global {
         CanvasEngine?: {
             active: boolean;
             render: (nodes: CanvasNode[], viewport: ViewportTransform) => void;
+            patchNodes: (nodes: CanvasNode[], ids: string[], viewport: ViewportTransform) => void;
             updateViewport: (viewport: ViewportTransform) => void;
             refreshVisibility: () => void;
             updateTool: (tool: "select" | "pan") => void;
@@ -200,6 +201,16 @@ if (mount && !mount.hidden) {
             const ids = new Set(nodes.map(node => node.id));
             for (const id of nodeVersions.keys()) if (!ids.has(id)) nodeVersions.delete(id);
             for (const id of invalidated) if (!ids.has(id)) invalidated.delete(id);
+            scene = { ...scene, nodes: nodes.slice(), viewport: { ...viewport }, epoch: scene.epoch + 1 };
+            syncInverseScale(scene.viewport);
+            draw();
+        },
+        patchNodes(nodes, ids, viewport) {
+            const dirty = new Set([...ids, ...invalidated]);
+            const byId = new Map(nodes.map(node => [node.id, node]));
+            for (const id of dirty) {
+                if (byId.has(id)) nodeVersions.set(id, (nodeVersions.get(id) || 0) + 1);
+            }
             scene = { ...scene, nodes: nodes.slice(), viewport: { ...viewport }, epoch: scene.epoch + 1 };
             syncInverseScale(scene.viewport);
             draw();

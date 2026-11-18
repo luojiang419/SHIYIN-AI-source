@@ -634,6 +634,18 @@ const canvasNodeRectIndex = new Map();
 // 否则自动高度节点会退化为默认高度并在放大浏览时被提前裁剪。
 const classicEngineNodeSizeIndex = new Map();
 const canvasPortGeometryIndex = new Map();
+const canvasPortGeometryKeysByNode = new Map();
+const CLASSIC_GEOMETRY_INDEX_ENABLED = true;
+function storeCanvasPortGeometry(nodeId,key,point){
+    canvasPortGeometryIndex.set(key,point);
+    let keys=canvasPortGeometryKeysByNode.get(nodeId);
+    if(!keys){keys=new Set();canvasPortGeometryKeysByNode.set(nodeId,keys);}
+    keys.add(key);
+}
+function clearCanvasPortGeometryForNode(id){
+    for(const key of canvasPortGeometryKeysByNode.get(id)||[])canvasPortGeometryIndex.delete(key);
+    canvasPortGeometryKeysByNode.delete(id);
+}
 let canvasGeometryEpoch = 0;
 let videoClipEditor = null;
 let videoClipHandleDrag = '';
@@ -2521,13 +2533,12 @@ function invalidateCanvasGeometry(ids=[]){
         canvasGeometryEpoch += 1;
         canvasNodeRectIndex.clear();
         canvasPortGeometryIndex.clear();
+        canvasPortGeometryKeysByNode.clear();
         return;
     }
-    const affected = new Set(list);
     list.forEach(id => canvasNodeRectIndex.delete(id));
-    [...canvasPortGeometryIndex.keys()].forEach(key => {
-        if(affected.has(String(key).split(':', 1)[0])) canvasPortGeometryIndex.delete(key);
-    });
+    if(CLASSIC_GEOMETRY_INDEX_ENABLED)list.forEach(clearCanvasPortGeometryForNode);
+    else for(const key of canvasPortGeometryIndex.keys())if(list.some(id=>String(key).startsWith(id+':')))canvasPortGeometryIndex.delete(key);
 }
 function removeClassicNodeDomIndex(id){
     if(!id) return;
@@ -2537,9 +2548,7 @@ function removeClassicNodeDomIndex(id){
     [...canvasPortDomIndex.keys()].forEach(key => {
         if(String(key).startsWith(prefix)) canvasPortDomIndex.delete(key);
     });
-    [...canvasPortGeometryIndex.keys()].forEach(key => {
-        if(String(key).startsWith(prefix)) canvasPortGeometryIndex.delete(key);
-    });
+    clearCanvasPortGeometryForNode(id);
 }
 function indexClassicNodeDom(el, node=null, options={}){
     const id = el?.dataset?.id || node?.id || '';
@@ -2616,6 +2625,7 @@ function rebuildCanvasDomIndexes(){
     canvasPortDomIndex.clear();
     canvasNodeRectIndex.clear();
     canvasPortGeometryIndex.clear();
+    canvasPortGeometryKeysByNode.clear();
     canvasGeometryEpoch += 1;
     nodesEl?.querySelectorAll?.('.node[data-id]').forEach(el => {
         const id = el.dataset.id || '';
@@ -2705,9 +2715,10 @@ function scheduleMinimapNodeUpdate(ids=[]){
 function markClassicConnectionsDirtyForNodes(ids=[]){
     const affected = new Set((ids || []).filter(Boolean));
     if(!affected.size) return;
-    (connections || []).forEach(connection => {
-        if(affected.has(connection.from) || affected.has(connection.to)) classicConnectionDirtyIds.add(connection.id);
-    });
+    if(classicClipboardConnectionSource!==connections || classicClipboardConnectionCount!==connections.length)rebuildClassicConnectionModelIndexes();
+    if(classicConnectionModelIndex.size===connections.length){
+        for(const id of affected)for(const connectionId of classicConnectionSelectionIndex.get(id)||[])classicConnectionDirtyIds.add(connectionId);
+    }else for(const connection of connections)if(affected.has(connection.from)||affected.has(connection.to))classicConnectionDirtyIds.add(connection.id);
 }
 function scheduleClassicMinimapSelectionUpdate(ids=[]){
     const affected = [...new Set((ids || []).filter(Boolean))];
@@ -2719,6 +2730,7 @@ function scheduleClassicMinimapSelectionUpdate(ids=[]){
 }
 function markClassicConnectionStructureDirty(){
     classicConnectionStructureDirty = true;
+    classicClipboardConnectionSource=null;
 }
 function renderClassicTempLink(){
     const setPathGeometry = (path, x1, y1, x2, y2) => {
@@ -3335,6 +3347,13 @@ async function fetchCanvasJson(url, options={}, timeoutMs=5000){
         parentSignal?.removeEventListener('abort',abort);
     }
 }
+const CLASSIC_CONFIG_SCOPED_REVISION_ENABLED = true;
+let canvasRuntimeConfigSignature = '';
+const CLASSIC_CONFIG_INDEPENDENT_TYPES = new Set(['text','image','output','group','board','audio']);
+function classicStableSignature(value){
+    return JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.keys(item).sort().map(key => [key,item[key]])) : item);
+}
 function applyCanvasRuntimeConfig(cfg){
     loadLocalModelLists();
     imageModels = cfg.image_models?.length ? cfg.image_models : imageModels;
@@ -3348,8 +3367,12 @@ function applyCanvasRuntimeConfig(cfg){
         || managedProviderId;
     models.nano = imageModels.find(m => m.toLowerCase().includes('nano')) || 'nano-banana-pro';
     models.gpt = imageModels.find(m => !m.toLowerCase().includes('nano')) || cfg.image_model || 'gpt-image-2';
-    runningHubWorkflowCache = {};
-    canvasConfigRevision++;
+    const signature=classicStableSignature({imageModels,chatModels,videoModels,msChatModels,apiProviders,apiDefaultProviderIds,managedProviderId,models});
+    if(!CLASSIC_CONFIG_SCOPED_REVISION_ENABLED || signature!==canvasRuntimeConfigSignature){
+        canvasRuntimeConfigSignature=signature;
+        runningHubWorkflowCache = {};
+        canvasConfigRevision++;
+    }
 }
 async function loadCanvasConfigCapabilities({isCurrent=() => true, refresh=true, visibleOnly=false, backgroundOnly=false}={}){
     const revision = canvasConfigRevision;
@@ -3938,7 +3961,9 @@ async function openCanvas(id){
         rememberCanvasListProject(canvas.project || 'default');
         clearClassicHistory();
         const legacyMigration = migrateLegacySmartCanvasNodes(canvas.nodes || []);
-        nodes = legacyMigration.nodes;
+        resetTransientRunState(legacyMigration.nodes);
+        nodes = mergeRemoteCanvasNodes(legacyMigration.nodes);
+        canvas.nodes=nodes;
         if(legacyMigration.changed) canvas.kind = 'classic';
         connections = canvas.connections || [];
         const prunedRuntimeCollections = pruneCanvasRuntimeCollections({dropOrphanPending:true});
@@ -4043,11 +4068,24 @@ function classicCanvasRenderFingerprint(value={}){
 function classicCanvasTextInputActive(){
     return Boolean(window.StudioFocusGuard?.isTextEditable?.(document.activeElement));
 }
+const CLASSIC_REMOTE_MERGE_ENABLED = true;
+function isCanvasInteractionActive(){
+    return Boolean(dragNode || resizeNode || tempLink || dragBoard || selectDrag || minimapDrag || llmPaneDrag
+        || nodes.some(node => window.CanvasTextNode?.isResizing(node.id)) || classicCanvasTextInputActive());
+}
+function mergeRemoteCanvasNodes(incoming){
+    if(!CLASSIC_REMOTE_MERGE_ENABLED)return incoming;
+    const previous=new Map(nodes.map(node => [node.id,node]));
+    return incoming.map(node=>{
+        const old=previous.get(node.id);
+        return old && classicStableSignature(serializableCanvasNode(old))===classicStableSignature(serializableCanvasNode(node)) ? old : node;
+    });
+}
 function applyRemoteCanvasData(remote){
     if(!remote || !canvas || remote.id !== canvas.id) return;
     if(Number(remote.updated_at || 0) < Number(lastCanvasUpdatedAt || 0)
         || (remote.revision && Number(remote.revision) < Number(canvas.revision || 0))) return;
-    if(localCanvasDirty || saveTimer || savingCanvasNow || saveCanvasAgain){
+    if(localCanvasDirty || saveTimer || savingCanvasNow || saveCanvasAgain || isCanvasInteractionActive()){
         clearTimeout(remoteSyncTimer);
         remoteSyncTimer = setTimeout(syncRemoteCanvasNow, 1000);
         return;
@@ -4060,7 +4098,9 @@ function applyRemoteCanvasData(remote){
         const localSelectedIds = new Set(selected);
         canvas = remote;
         const legacyMigration = migrateLegacySmartCanvasNodes(canvas.nodes || []);
-        nodes = legacyMigration.nodes;
+        resetTransientRunState(legacyMigration.nodes);
+        nodes = mergeRemoteCanvasNodes(legacyMigration.nodes);
+        canvas.nodes=nodes;
         if(legacyMigration.changed) canvas.kind = 'classic';
         connections = canvas.connections || [];
         pruneCanvasRuntimeCollections();
@@ -4230,7 +4270,7 @@ function handleCanvasUpdatedMessage(data){
     if(remoteCanvasId !== canvas.id && remoteCanvasId !== 'global') return;
     const remoteUpdatedAt = Number(data.updated_at || 0);
     if(remoteUpdatedAt && remoteUpdatedAt <= Number(lastCanvasUpdatedAt || 0)) return;
-    if(localCanvasDirty || saveTimer || savingCanvasNow || saveCanvasAgain){
+    if(localCanvasDirty || saveTimer || savingCanvasNow || saveCanvasAgain || isCanvasInteractionActive()){
         clearTimeout(remoteSyncTimer);
         remoteSyncTimer = setTimeout(syncRemoteCanvasNow, 1000);
         return;
@@ -10137,7 +10177,7 @@ function prepareEngineNodeRevisions(){
 window.CanvasEngineBridge = {
     renderNode,
     cacheDetached(node){ return node.type !== 'panorama'; },
-    nodeRevision(node){ return engineNodeContentRevision(node) + JSON.stringify(engineNodeDependencies.get(node.id) || []) + ':' + canvasConfigRevision; },
+    nodeRevision(node){ return engineNodeContentRevision(node) + JSON.stringify(engineNodeDependencies.get(node.id) || []) + ':' + (CLASSIC_CONFIG_SCOPED_REVISION_ENABLED && CLASSIC_CONFIG_INDEPENDENT_TYPES.has(node.type) ? 0 : canvasConfigRevision); },
     syncNode(node, element){
         element.style.left = `${node.x}px`;
         element.style.top = `${node.y}px`;
@@ -10256,9 +10296,29 @@ function registerClassicCanvasPerfFixture(){
     });
 }
 registerClassicCanvasPerfFixture();
+const CLASSIC_NODE_CREATE_PATCH_ENABLED = true;
 function patchCanvasNodeCreates(createdNodes=[], refreshIds=[]){
-    window.CanvasEngine.invalidate(refreshIds);
-    render();
+    if(!CLASSIC_NODE_CREATE_PATCH_ENABLED || !window.CanvasEngine.patchNodes){window.CanvasEngine.invalidate(refreshIds);render();return true;}
+    if(window.StudioFocusGuard?.shouldDeferDomUpdate?.(nodesEl)){
+        window.StudioFocusGuard.deferDomUpdate('canvas-create-patch',()=>patchCanvasNodeCreates(createdNodes,refreshIds));return true;
+    }
+    const affected=new Set([...createdNodes.filter(Boolean).map(node=>node.id),...refreshIds]);
+    const oldConnections=new Map(classicConnectionModelIndex);
+    CanvasPlatformGroups.prepare();
+    canvasNodeIndex=new Map(nodes.map(node=>[node.id,node]));
+    prepareEngineNodeRevisions();
+    invalidateCanvasGeometry([...affected]);
+    window.CanvasEngine.patchNodes(nodes,[...affected],{x:viewport.x,y:viewport.y,k:viewport.scale});
+    const dirtyLinks=new Set(classicConnectionDirtyIds);
+    rebuildClassicConnectionModelIndexes();
+    for(const [id,old] of oldConnections)if(classicConnectionModelIndex.get(id)!==old)dirtyLinks.add(id);
+    for(const [id,current] of classicConnectionModelIndex)if(oldConnections.get(id)!==current)dirtyLinks.add(id);
+    for(const id of affected)for(const link of classicConnectionSelectionIndex.get(id)||[])dirtyLinks.add(link);
+    classicConnectionStructureDirty=false;
+    renderClassicConnectionPatch([...dirtyLinks]);
+    classicConnectionDirtyIds.clear();
+    updateCanvasStats();refreshSelectionVisuals({syncResolution:false});
+    scheduleMinimapRender();refreshOutputTimer();CanvasPlatformGroups.badges();
     return true;
 }
 function refreshNodes(ids=[]){
@@ -24632,7 +24692,7 @@ function startLink(e, originId, originKind, originRole=''){
                 }
                 syncGeneratorInputs();
                 scheduleSave();
-                patchCanvasNodeCreates([], [toId]);
+                patchCanvasNodeCreates([], [fromId,toId]);
             }
         } else if(originKind === 'out'){
             if(source && CANVAS_GENERATOR_TYPES.includes(source.type) && !['generator','video'].includes(source.type)){
@@ -24645,7 +24705,7 @@ function startLink(e, originId, originKind, originRole=''){
                 syncLatestGeneratedOutputToConnection(source.id, out.id);
                 syncGeneratorInputs();
                 scheduleSave();
-                patchCanvasNodeCreates([out]);
+                patchCanvasNodeCreates([out],[source.id]);
             } else {
                 openLinkCreateMenu(originId, originKind, e2.clientX, e2.clientY, originRole);
             }
@@ -25357,7 +25417,7 @@ function portPoint(id, kind, inputRole='', layout=null){
     if(port){
         const r = port.getBoundingClientRect();
         const point = screenToWorld(r.left + r.width / 2, r.top + r.height / 2, layout?.boardRect);
-        canvasPortGeometryIndex.set(cacheKey, {...point, epoch:canvasGeometryEpoch});
+        storeCanvasPortGeometry(id,cacheKey, {...point, epoch:canvasGeometryEpoch});
         cache?.set(cacheKey, point);
         return point;
     }
@@ -25366,7 +25426,7 @@ function portPoint(id, kind, inputRole='', layout=null){
     const w = (el?.offsetWidth) || n.w || 260, h = (el?.offsetHeight) || n.h || 160;
     const nx = Number(n.x) || 0, ny = Number(n.y) || 0;
     const point = kind === 'out' ? {x:nx + w, y:ny + h / 2} : {x:nx, y:ny + h / 2};
-    canvasPortGeometryIndex.set(cacheKey, {...point, epoch:canvasGeometryEpoch});
+    storeCanvasPortGeometry(id,cacheKey, {...point, epoch:canvasGeometryEpoch});
     cache?.set(cacheKey, point);
     return point;
 }

@@ -4,29 +4,58 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
+const webRoot = process.env.CANVAS_LIST_WEB_ROOT || path.join(root, 'static');
 
 (async () => {
     const browser = await chromium.launch({channel:'msedge', headless:true});
     try {
         const page = await browser.newPage({viewport:{width:1440,height:960}});
+        const output = path.join(root,'.codex-tmp/canvas-list-pan');
+        fs.mkdirSync(output,{recursive:true});
         await page.addInitScript(() => localStorage.setItem('studio_theme','dark'));
-        const errors = [], writes = [];
+        const errors = [], writes = [], deletes = [];
         const fixture = {id:'pan-fixture',title:'手势验证工程',project:'default',node_count:4,board_x:0,board_y:0};
+        const records = [fixture];
+        const trash = [];
+        let failSecondDelete = true;
         page.on('pageerror', e => errors.push(e.message));
         await page.route('http://canvas-list.test/**', async route => {
             const pathname = new URL(route.request().url()).pathname;
-            if(pathname === '/api/projects') return route.fulfill({json:{projects:[{id:'default',name:'默认项目'}]}});
-            if(pathname === '/api/canvases') return route.fulfill({json:{canvases:[fixture]}});
+            if(pathname === '/api/account/me') return route.fulfill({json:{account:{id:'board-test'}}});
+            if(pathname === '/api/projects') return route.fulfill({json:{projects:[{id:'default',name:'默认项目'},{id:'other',name:'其他项目'}]}});
+            if(pathname === '/api/canvases') return route.fulfill({json:{canvases:records}});
+            if(pathname === '/api/canvases/trash') return route.fulfill({json:{canvases:trash}});
             if(pathname.endsWith('/meta')) {
-                writes.push(route.request().postDataJSON());
-                return route.fulfill({json:{}});
+                const id = pathname.split('/')[3];
+                const patch = route.request().postDataJSON();
+                writes.push({id, ...patch});
+                const record = records.find(canvas => canvas.id === id);
+                Object.assign(record, patch);
+                return route.fulfill({json:{canvas:record}});
+            }
+            if(route.request().method() === 'DELETE') {
+                const id = pathname.split('/')[3];
+                if(id === 'second' && failSecondDelete){
+                    failSecondDelete = false;
+                    return route.fulfill({status:503,json:{detail:'fixture failure'}});
+                }
+                deletes.push(id);
+                const [record] = records.splice(records.findIndex(canvas => canvas.id === id), 1);
+                trash.push(record);
+                return route.fulfill({json:{ok:true}});
+            }
+            if(pathname.endsWith('/restore')){
+                const id = pathname.split('/')[3];
+                const [record] = trash.splice(trash.findIndex(canvas => canvas.id === id), 1);
+                records.push(record);
+                return route.fulfill({json:{ok:true}});
             }
             if(pathname.startsWith('/api/')) return route.fulfill({json:{}});
             if(pathname === '/static/js/canvas-session-host.js') return route.fulfill({contentType:'text/javascript',body:
                 'window.__opened=[];window.CanvasSessionHost={prewarm(){},open(url){window.__opened.push(url);return true;}};'});
             if(pathname === '/static/js/runtime-sync.js') return route.fulfill({contentType:'text/javascript',body:''});
-            const file = path.resolve(root, '.' + pathname);
-            if(!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.fulfill({status:404,body:''});
+            const file = path.resolve(webRoot, '.' + pathname.slice('/static'.length));
+            if(!file.startsWith(webRoot + path.sep) || !fs.existsSync(file)) return route.fulfill({status:404,body:''});
             const type = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml'}[path.extname(file)] || 'application/octet-stream';
             return route.fulfill({contentType:type,body:fs.readFileSync(file)});
         });
@@ -68,7 +97,6 @@ const root = path.resolve(__dirname, '../..');
         await checkPan(blank,'left',true);
         await checkPan(await center(card),'middle',false);
         await checkPan(await center(card),'left',true);
-        await checkPan(blank,'left',false); // 兼容原有空白区域左键平移。
 
         // Ctrl 按下但没有移动，也不能打开工程；双击不能创建新画布。
         await card.click({modifiers:['Control']});
@@ -121,7 +149,7 @@ const root = path.resolve(__dirname, '../..');
         await metaSaved;
         assert.equal(writes.length,1);
         await card.click();
-        assert.equal(await page.evaluate(()=>window.__opened.length),1);
+        assert.match((await page.evaluate(()=>window.__opened))[0],/^\/static\/canvas\.html\?id=pan-fixture&project=default&/);
         await card.locator('.ws-card-menu').click();
         assert.equal(await page.locator('.ws-card-pop').count(),1);
         assert.equal(await page.evaluate(()=>window.__opened.length),1);
@@ -131,12 +159,106 @@ const root = path.resolve(__dirname, '../..');
         await page.mouse.wheel(0,-100);
         await page.waitForFunction(scale=>viewport.scale>scale,zoomBefore.scale);
         await page.locator('#boardResetView').click();
-        fs.mkdirSync(path.join(root,'.codex-tmp/canvas-list-pan'),{recursive:true});
-        await page.screenshot({path:path.join(root,'.codex-tmp/canvas-list-pan/desktop.png')});
+        await page.keyboard.press('Escape');
+
+        // 使用服务器记录验证刷新后的坐标，新增的旧版无坐标工程自动避开已摆放的卡片。
+        records.push(
+            {id:'second',title:'第二个工程',project:'default',board_x:360,board_y:80},
+            {id:'untouched',title:'不在选区',project:'default',board_x:850,board_y:380},
+            {id:'legacy',title:'旧工程',project:'default',board_x:null,board_y:null},
+            {id:'another',title:'另一项目',project:'other',board_x:100,board_y:200}
+        );
+        await page.locator('#boardRefresh').click();
+        const second = page.locator('[data-canvas-id="second"]');
+        await second.waitFor();
+        await page.waitForFunction(() => !pendingMeta.size);
+        const legacy = records.find(c => c.id === 'legacy');
+        assert.ok(legacy.board_x >= 0 && legacy.board_y >= 0);
+        const origin = await card.boundingBox();
+        const end = await second.boundingBox();
+        const viewportBeforeSelection = await view();
+        await page.mouse.move(origin.x-12,origin.y-12);
+        await page.mouse.down();
+        await page.mouse.move(end.x+end.width+12,Math.max(origin.y+origin.height,end.y+end.height)+10,{steps:8});
+        assert.equal(await page.locator('#boardMarquee').isVisible(),true);
+        await page.mouse.up();
+        assert.deepEqual(await view(),viewportBeforeSelection);
+        const selected = () => page.locator('.ws-card.selected').evaluateAll(els => els.map(el => el.dataset.canvasId).sort());
+        assert.deepEqual(await selected(),['pan-fixture','second']);
+        const untouched = page.locator('[data-canvas-id="untouched"]');
+        await untouched.click({modifiers:['Shift']});
+        assert.deepEqual(await selected(),['pan-fixture','second','untouched']);
+        await untouched.click({modifiers:['Shift']});
+        assert.deepEqual(await selected(),['pan-fixture','second']);
+        assert.equal(await page.evaluate(()=>window.__opened.length),1);
+
+        const actions = action => page.locator(`[data-selection-action="${action}"]`);
+        await actions('group').click();
+        const group = page.locator('.ws-group-handle');
+        await group.waitFor();
+        await actions('arrange').click();
+        await page.waitForFunction(() => !pendingMeta.size);
+        await page.mouse.move(blank.x,blank.y);
+        await page.screenshot({path:path.join(output,'selection.png')});
+        assert.equal(records.find(c => c.id === 'untouched').board_x,850);
+        assert.equal(records.find(c => c.id === 'untouched').board_y,380);
+        const cardPositions = () => records.slice(0,2).map(c => ({x:c.board_x,y:c.board_y}));
+        const beforeGroupDrag = cardPositions();
+        const groupPoint = await center(group);
+        const scale = (await view()).scale;
+        await page.mouse.move(groupPoint.x,groupPoint.y);
+        await page.mouse.down();
+        await page.mouse.move(groupPoint.x+48,groupPoint.y+32,{steps:4});
+        await page.mouse.up();
+        await page.waitForFunction(() => !pendingMeta.size);
+        const afterGroupDrag = cardPositions();
+        for(let i=0;i<2;i++){
+            assert.ok(Math.abs(afterGroupDrag[i].x-beforeGroupDrag[i].x-48/scale)<=1);
+            assert.ok(Math.abs(afterGroupDrag[i].y-beforeGroupDrag[i].y-32/scale)<=1);
+        }
+        assert.equal(await page.evaluate(()=>window.__opened.length),1);
+        await page.reload();
+        await group.waitFor();
+        assert.deepEqual(await position(),afterGroupDrag[0]);
+        await page.locator('.ws-project-row[data-project-id="other"]').click();
+        assert.equal(await group.count(),0);
+        assert.deepEqual(await selected(),[]);
+        await page.locator('.ws-project-row[data-project-id="default"]').click();
+        await group.click();
+        assert.deepEqual(await selected(),['pan-fixture','second']);
+        await actions('ungroup').click();
+        assert.equal(await group.count(),0);
+        await actions('group').click();
+        await page.keyboard.press('Delete');
+        const dialog = page.locator('#boardDeleteDialog');
+        await dialog.waitFor();
+        await dialog.locator('[value="cancel"]').click();
+        assert.deepEqual(deletes,[]);
+        await actions('delete').click();
+        await dialog.locator('[value="delete"]').click();
+        await card.waitFor({state:'detached'});
+        assert.deepEqual(deletes,['pan-fixture']);
+        assert.deepEqual(await selected(),['second']);
+        await actions('delete').click();
+        await dialog.locator('[value="delete"]').click();
+        await second.waitFor({state:'detached'});
+        assert.deepEqual(deletes.sort(),['pan-fixture','second']);
+        assert.equal(await group.count(),0);
+        assert.equal(await untouched.count(),1);
+        await page.locator('#trashEntry').click();
+        for(const id of ['pan-fixture','second']){
+            await page.locator(`.ws-trash-card[data-canvas-id="${id}"] .restore`).click();
+            await page.locator(`.ws-trash-card[data-canvas-id="${id}"]`).waitFor({state:'detached'});
+        }
+        await page.locator('#trashClose').click();
+        await group.click();
+        assert.deepEqual(await selected(),['pan-fixture','second']);
         await page.setViewportSize({width:390,height:844});
+        await page.locator('#boardResetView').click();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-        await page.screenshot({path:path.join(root,'.codex-tmp/canvas-list-pan/mobile.png')});
+        assert.equal(await page.locator('#boardProjectName').isVisible(),true);
+        await page.screenshot({path:path.join(output,'mobile.png')});
         assert.deepEqual(errors,[]);
-        console.log('PASS: 空白/卡片中键与 Ctrl+左键平移、误点击隔离、失焦/失键恢复、卡片拖动/打开/菜单、滚轮缩放、窄屏布局');
+        console.log('PASS: 平移缩放、单击进入、单卡和整组拖放、框选与 Shift 多选、选区整理、分组/解组与刷新、项目隔离、批量回收、窄屏布局');
     } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

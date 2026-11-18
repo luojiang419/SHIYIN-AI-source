@@ -21,8 +21,9 @@ def test_canvas_list_supports_modal_creation_and_project_grid_arrangement():
     page = (ROOT / "static/canvas-list.html").read_text(encoding="utf-8")
     styles = (ROOT / "static/css/canvas-list.css").read_text(encoding="utf-8")
     assert 'id="arrangeCanvasesBtn"' in page
-    assert "async function arrangeCanvasesInProject()" in CANVAS_LIST
-    assert "await Promise.all(ordered.map(canvas => persistMeta" in CANVAS_LIST
+    assert "arrangeCanvasesInProject()" in CANVAS_LIST
+    assert "arrangeCanvasesInProject(true)" in CANVAS_LIST
+    assert "saveBoardPositions(positions)" in CANVAS_LIST
     assert "className = 'ws-create-modal-backdrop'" in CANVAS_LIST
     assert "Press Enter after naming it to open the canvas" in CANVAS_LIST
     assert "openCanvas(nc);" in CANVAS_LIST

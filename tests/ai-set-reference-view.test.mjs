@@ -41,8 +41,11 @@ test('视角预演、参考名称、实时改色/白模及自由俯仰',{timeout
  assert.equal(await allActorNames.isChecked(),true);
  assert.deepEqual(await page.evaluate(()=>[...AISet.viewport.nameLabels.items.keys()]),['a','b']);
  const hideActors=page.getByRole('checkbox',{name:'隐藏角色',exact:true});
- await page.locator('[data-field="visible"]').uncheck();
  await page.locator('[data-select="a"]').click();
+ const visibility=id=>page.locator(`[data-object-visibility="${id}"]`);
+ await page.getByRole('button',{name:'隐藏 配角乙',exact:true}).click();
+ assert.equal(await visibility('b').innerText(),'显示');
+ assert.equal(await page.locator('[data-field="name"]').inputValue(),'主角 <甲>','单个显隐不改变选中对象');
  const sceneState=()=>page.evaluate(()=>{
    const view=AISet.viewport;
    return {
@@ -68,7 +71,14 @@ test('视角预演、参考名称、实时改色/白模及自由俯仰',{timeout
  assert.deepEqual(await snapshot(),withActor,'关闭清场后恢复原构图和角色显隐');
  await page.locator('[data-select="b"]').click();
  await page.locator('[data-field="visible"]').check();
+ assert.equal(await visibility('b').innerText(),'隐藏','属性面板和列表同步显隐状态');
  await page.locator('[data-field="locked"]').check();
+ await visibility('b').click();
+ assert.equal(await page.locator('[data-field="visible"]').isChecked(),false);
+ assert.equal(await page.locator('[data-field="locked"]').isChecked(),true);
+ await visibility('b').press('Space');
+ assert.equal(await page.locator('[data-field="visible"]').isChecked(),true);
+ assert.equal(await page.evaluate(()=>AISet.viewport.playing),false,'空格操作显隐按钮不播放时间轴');
  await allActorNames.uncheck();
  assert.deepEqual(await page.evaluate(()=>[...AISet.viewport.nameLabels.items.keys()]),[]);
  await allActorNames.check();
@@ -83,7 +93,15 @@ test('视角预演、参考名称、实时改色/白模及自由俯仰',{timeout
  const rotations=[];for(const distance of [.2,8,6000])for(const dy of [-220,220]){const initial={position:[0,2,distance],target:[0,2,0],fov:45};await page.evaluate(v=>AISet.viewport.setView(v),initial);const r=await canvas.boundingBox(),x=r.x+r.width*.5,y=r.y+r.height*.5;await page.mouse.move(x,y);await page.mouse.down({button:'right'});await page.mouse.move(x+35,y+dy,{steps:12});await page.mouse.up({button:'right'});const current=await view();assert.deepEqual(current.position,initial.position);const pitch=Math.asin((current.target[1]-current.position[1])/Math.hypot(...current.target.map((v,i)=>v-current.position[i])));assert.ok(dy<0?pitch>1:pitch< -1);rotations.push({distance,dy,pitch});}
  await page.evaluate(()=>AISet.viewport.setView({position:[0,2,8],target:[0,1002,8],fov:45}));let r=await canvas.boundingBox();await page.mouse.move(r.x+r.width*.5,r.y+r.height*.25);await page.mouse.down({button:'right'});await page.mouse.move(r.x+r.width*.5,r.y+r.height*.25+400,{steps:16});await page.mouse.up({button:'right'});assert.ok((await view()).target[1]<2,'极点仍可转回地面');
  await page.evaluate(()=>AISet.viewport.setView({position:[0,3,8],target:[0,1,0],fov:45}));const orbitBefore=await view();await page.keyboard.down('Alt');await page.mouse.move(r.x+r.width*.5,r.y+r.height*.5);await page.mouse.down();await page.mouse.move(r.x+r.width*.6,r.y+r.height*.6,{steps:10});await page.mouse.up();await page.keyboard.up('Alt');assert.notDeepEqual((await view()).position,orbitBefore.position);assert.deepEqual((await view()).target,orbitBefore.target,'Alt拖动保留环绕');
- await page.locator('[data-select="m1"]').click();await page.locator('[data-field="showName"]').check();await page.waitForFunction(()=>document.querySelector('#saved').textContent==='已保存到本机');const saved=await page.evaluate(()=>structuredClone(AISet.project));await page.reload();await page.waitForFunction(()=>window.AISet?.viewport.assetCache.size===1);assert.deepEqual(await page.evaluate(()=>AISet.project.objects),saved.objects);assert.deepEqual(await colors('m1'),['c340ad']);assert.equal(await page.evaluate(()=>AISet.viewport.nameLabels.items.size),3);
+ await page.locator('[data-select="m1"]').click();await page.locator('[data-field="showName"]').check();
+ await visibility('m2').click();
+ assert.equal(await page.evaluate(()=>AISet.viewport.meshes.get('m2').visible),false);
+ await page.locator('[data-action="undo"]').click();
+ assert.equal(await visibility('m2').innerText(),'隐藏');
+ await page.locator('[data-action="redo"]').click();
+ assert.equal(await visibility('m2').innerText(),'显示');
+ await page.waitForFunction(()=>document.querySelector('#saved').textContent==='已保存到本机');const saved=await page.evaluate(()=>structuredClone(AISet.project));await page.reload();await page.waitForFunction(()=>window.AISet?.viewport.assetCache.size===1);assert.deepEqual(await page.evaluate(()=>AISet.project.objects),saved.objects);assert.deepEqual(await colors('m1'),['c340ad']);assert.equal(await page.evaluate(()=>AISet.viewport.nameLabels.items.size),3);
+ assert.equal(await visibility('m2').innerText(),'显示');
  await page.getByRole('button',{name:'角色',exact:true}).click();
  assert.equal(await allActorNames.isChecked(),true);
  assert.equal(await hideActors.isChecked(),false);

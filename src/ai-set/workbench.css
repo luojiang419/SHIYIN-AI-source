@@ -64,8 +64,14 @@ main{height:calc(100vh - 119px - var(--timeline-height))}#camera-track{height:va
 .scene-object-switches{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
 .scene-object-heading .check{margin:0;gap:4px;letter-spacing:normal;white-space:nowrap;cursor:pointer}
 .scene-object-heading input{margin:0}
+.object-row{display:flex;align-items:center;gap:2px;border-radius:8px;background:var(--input)}
+.object-row [data-select]{flex:1;min-width:0;background:transparent;gap:4px}
+.object-row [data-select]:is(:hover,.active){background:#b7d1a521}
+.object-row [data-select] small{flex:none}
+.object-row [data-object-visibility]{flex:none;margin-right:3px;padding:4px 6px;font-size:10px;color:var(--muted);background:transparent}
+.object-row [data-object-visibility]:is(:hover,:focus-visible){color:var(--ink);background:#b7d1a521}
 [data-actor-name]{cursor:text;user-select:none}
-.actor-name-editor{width:100%;padding:7px 9px;font-size:11px}
+.actor-name-editor{flex:1;width:100%;padding:7px 9px;font-size:11px}
 
 /* 监视器状态是跨画布的界面偏好，收纳后为右上角低干扰入口。 */
 .monitor-heading{display:flex;align-items:flex-start;gap:6px}.monitor-label{flex:1;min-width:0}.monitor-label>small{display:block;max-width:100%;margin-top:3px}

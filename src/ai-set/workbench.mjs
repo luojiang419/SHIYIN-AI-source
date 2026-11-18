@@ -105,7 +105,15 @@ function renderSceneObjects(objects){
   const heading=actors
     ? `<div class="section-label scene-object-heading"><span>场景对象</span><div class="scene-object-switches"><label class="check"><input id="show-actor-names" type="checkbox" ${objects.length?'data-edit':'disabled'}>显示名称</label><label class="check"><input id="hide-actors" data-edit type="checkbox" ${viewport.hideActors?'checked':''}>隐藏角色</label></div></div>`
     : '<div class="section-label">场景对象</div>';
-  return heading+`<div class="object-list">${objects.map((o,i)=>`<button data-select="${esc(o.id)}" class="${selected===o.id?'active':''}"><span>${i+1}. <span${actors&&!o.locked?' data-actor-name title="双击修改名称"':''}>${esc(o.name)}</span></span><small>${o.locked?'锁定':o.visible?'':'隐藏'}</small></button>`).join('')}</div>`;
+  const rows=objects.map((o,i)=>{
+    const nameId=`scene-object-name-${i}`,actionId=`scene-object-visibility-${i}`,id=esc(o.id);
+    const rename=actors&&!o.locked?' data-actor-name title="双击修改名称"':'';
+    return `<div class="object-row">
+      <button type="button" data-select="${id}" class="${selected===o.id?'active':''}"><span>${i+1}. <span id="${nameId}"${rename}>${esc(o.name)}</span></span>${o.locked?'<small>锁定</small>':''}</button>
+      <button type="button" data-object-visibility="${id}" data-edit aria-labelledby="${actionId} ${nameId}"><span id="${actionId}">${o.visible?'隐藏':'显示'}</span></button>
+    </div>`;
+  });
+  return heading+`<div class="object-list">${rows.join('')}</div>`;
 }
 function renderLibrary(){const body=$('#library-content');$('#panel-title').textContent={scene:'搭建场景',environment:'环境与时间',actor:'角色与走位',scenes:'场次与剧本',shoot:'镜头与剪辑',assets:'片场素材',timeline:'多轨时间轴',collaboration:'版本与分享'}[mode];document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
   if(['scene','actor','environment'].includes(mode)){
@@ -183,6 +191,12 @@ function editActorName(button){
 function setActorNames(visible){
   const next=clone(project);
   for(const actor of next.objects)if(actor.kind==='person')actor.showName=visible;
+  commit(next);
+}
+function setObjectVisibility(id,visible){
+  const next=clone(project),object=next.objects.find(o=>o.id===id);
+  if(!object)return;
+  object.visible=visible??!object.visible;
   commit(next);
 }
 function syncAssistantSelection(){
@@ -372,6 +386,12 @@ document.addEventListener('click',async event=>{const button=event.target.closes
   if(button.dataset.cameraTrackKey!==undefined){const s=currentCameraShot();if(s){const t=cameraKeys(s.shot)[Number(button.dataset.cameraTrackKey)].time;seekCamera(s.start+t,s.shot.id,{edit:true});cameraEditor?.selectKey(s.shot.id,t);}return;}
   if(button.dataset.mode){mode=button.dataset.mode;if(mode==='shoot'||cameraViewLocked)cameraSelected=true;else{cameraSelected=false;cameraEditor?.disarm();}renderLibrary();renderInspector();setBusy(busy);return;}
   assertEditable();if(button.dataset.place){if(button.dataset.place==='model'){extensions?.importModel();return;}setPlacement(button.dataset.place);return;}
+  if(button.dataset.objectVisibility){
+    const id=button.dataset.objectVisibility;
+    setObjectVisibility(id);
+    $(`[data-object-visibility="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
+    return;
+  }
   if(button.dataset.select){
     setObjectSelection(button.dataset.select,{additive:event.ctrlKey||event.metaKey});
     setPlacement('select',{preserveLibrary:mode==='actor'});
@@ -387,6 +407,9 @@ $('#library-content').addEventListener('dblclick',event=>{
   const label=event.target.closest('[data-actor-name]');
   if(label)editActorName(label.closest('button'));
 });
+$('#library-content').addEventListener('keydown',event=>{
+  if(event.code==='Space'&&event.target.matches('[data-object-visibility]'))event.stopPropagation();
+});
 document.addEventListener('change',event=>{const el=event.target;try{
   if(el.id==='assistant-dock'||el.id==='assistant-history')return;if(el.id==='camera-shot'){const s=project.shots.find(s=>s.id===el.value);if(s)seekCamera(cameraSlots(project).find(v=>v.shot.id===s.id).start,s.id,{edit:true});return;}if(el.id==='camera-time'){const s=currentCameraShot(),v=Number(el.value);if(!Number.isFinite(v))throw new Error('镜头时间无效');seekCamera((s?.start||0)+Math.max(0,Math.min(s&&!parallelCameras(project)&&s.index<project.shots.length-1?s.shot.duration:project.duration-(s?.start||0),v)),s?.shot.id,{edit:true});return;}if(el.id==='camera-interpolation')return;
   if(el.id==='monitor-camera'){if(busy||draft)return;cameraEditor?.flushAuto();monitorId=el.value;lastMonitorDraw=-Infinity;if(previewCamera){cameraShotId=monitorId;cameraLive=false;syncCameraView();viewport.render(time,{shot:true});renderInspector();}updateClock();return;}
@@ -396,6 +419,7 @@ document.addEventListener('change',event=>{const el=event.target;try{
   if(el.id==='hide-actors'){viewport.hideActors=el.checked;viewport.render();return;}
   if(el.dataset.env){edit([{type:'environment',changes:{[el.dataset.env]:el.type==='checkbox'?el.checked:el.type==='range'?Number(el.value):el.value}}]);return;}
   if(el.dataset.field==='color'){applyLiveColor(el);return;}
+  if(el.dataset.field==='visible'){setObjectVisibility(selected,el.checked);return;}
   if(el.dataset.field){const o=project.objects.find(x=>x.id===selected);if(!o)return;const keys=el.dataset.field.split('.'),value=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value,changes={};if(keys.length===1)changes[keys[0]]=value;else{changes[keys[0]]=clone(o[keys[0]]??(keys[0]==='motion'?defaultMotion():{}));changes[keys[0]][keys[1]]=value;}if(o.locked&&el.dataset.field==='locked'&&!el.checked){const p=clone(project);p.objects.find(x=>x.id===o.id).locked=false;commit(p);}else if(changes.motion?.loop&&changes.motion.path.length&&['loop','start','speed'].includes(keys[1]))saveMotionEdit(o.id,changes.motion);else edit([{type:'update',id:o.id,changes}]);return;}
   for(const [key,field]of [['shotName','name'],['shotDuration','duration'],['shotFollow','follow'],['shotPrompt','prompt']])if(el.dataset[key]!==undefined){const p=clone(project);const shot=p.shots[Number(el.dataset[key])];if(field==='duration'&&shot.keys)shot.keys=shot.keys.map(k=>({...k,time:k.time/shot.duration*Number(el.value)}));shot[field]=field==='duration'?Number(el.value):el.value;commit(p);return;}
 }catch(e){status(e.message,true);}});

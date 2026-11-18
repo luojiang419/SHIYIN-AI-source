@@ -41,6 +41,7 @@ test('流式请求兼容旧宿主，断线/上游错误不自动重发以免重�
 
 test('真实流式回复：等待时增量摘要、同一气泡完成、进度折叠恢复及取消断线',{timeout:90000},async t=>{
   const folder=resolve(out,'stream');await mkdir(folder,{recursive:true});const project=freshProject();project.objects=[object('person')];project.world.enabled=false;project.events=[];project.script=[];
+  const longToken='CameraTrackingTarget'.repeat(20);
   let release,first=true,disconnected=false;
   const server=createServer(async(req,res)=>{try{
     const path=new URL(req.url,'http://localhost').pathname;
@@ -48,26 +49,40 @@ test('真实流式回复：等待时增量摘要、同一气泡完成、进度�
       let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw),instruction=JSON.parse(body.message).instruction||'',cancel=instruction.includes('取消');
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});
       const event=value=>res.write('data: '+JSON.stringify(value)+'\n\n');
-      const summary='正在检查主角位置，随后调整颜色。<img src=x onerror=alert(1)>';
+      const summary='正在检查主角位置，随后调整颜色。<img src=x onerror=alert(1)>'+longToken;
       event({type:'delta',delta:'{"progress":"正在检查主角'});
       if(first||cancel){first=false;await new Promise(resolve=>{release=resolve;res.once('close',()=>{disconnected=true;resolve();});});if(res.destroyed)return;}
       event({type:'delta',delta:summary.slice('正在检查主角'.length)+'","tool":"finish","arguments":{}}'});
-      event({type:'done',result:{text:JSON.stringify({progress:summary,tool:'finish',arguments:{summary:'已检查当前主角，可以继续讨论。'}})}});res.end();return;
+      event({type:'done',result:{text:JSON.stringify({progress:summary,tool:'finish',arguments:{summary:'已检查当前主角，可以继续讨论。\n'+longToken}})}});res.end();return;
     }
     if(path.startsWith('/api/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(path.includes('providers')?{providers:[{id:'fixture',enabled:true,name:'测试助手',chat_models:['fixture-model']}],default_provider_ids:{chat:'fixture'}}:{versions:false,control:false}));return;}
     const file=resolve(web,path.replace(/^\/static\//,''));assert.ok(path.startsWith('/static/')&&(file.startsWith(web+'\\')||file.startsWith(web+'/')));res.setHeader('Content-Type',{'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css;charset=utf-8'}[extname(file)]||'application/octet-stream');res.end(await readFile(file));
   }catch(error){res.writeHead(500);res.end(error.message);}});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>{release?.();server.closeAllConnections();server.close();});
   const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});t.after(()=>browser.close());const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.addInitScript(project=>{localStorage.setItem('shiyin.ai-set.standalone.v1',JSON.stringify(project));localStorage.setItem('shiyin.ai-set.assistant-dock.v1','right');},project);
+  await page.addInitScript(project=>{localStorage.setItem('shiyin.ai-set.standalone.v1',JSON.stringify(project));localStorage.setItem('shiyin.ai-set.assistant-dock.v1','right');localStorage.setItem('shiyin.ai-set.panel-widths.v1','{"inspector":240}');},project);
   await page.goto(`http://127.0.0.1:${server.address().port}/static/ai-set/index.html`);await page.waitForFunction(()=>window.AISet?.viewport&&document.querySelector('#provider').value==='fixture');await page.locator('#ai-assistant-launcher').click();
-  await page.locator('#instruction').fill('先讨论主角如何安排');await page.locator('[data-action=run-ai]').click();
+  await page.locator('#instruction').fill('先讨论主角如何安排。'.repeat(10)+'\n'+longToken);await page.locator('[data-action=run-ai]').click();
   await page.waitForFunction(()=>document.querySelector('.assistant-live-status')?.textContent.includes('正在检查主角'));
   assert.equal(await page.evaluate(()=>AISet.busy),true);assert.equal(await page.locator('#instruction').inputValue(),'');assert.equal(await page.locator('#status').isVisible(),false);assert.equal(await page.locator('.assistant-message.assistant').count(),1);
   const id=await page.locator('.assistant-message.assistant').getAttribute('data-chat-message');await page.waitForFunction(()=>parseInt(document.querySelector('[data-progress-elapsed]').textContent)>=1);assert.match(await page.locator('.assistant-progress').innerText(),/AI正在编排 · 第 1 轮/);
   await page.screenshot({path:resolve(folder,'流式等待中的回复气泡.png')});release();await page.waitForFunction(()=>!AISet.busy);
   assert.equal(await page.locator('.assistant-message.assistant').count(),1);assert.equal(await page.locator('.assistant-message.assistant').getAttribute('data-chat-message'),id);assert.match(await page.locator('.assistant-message.assistant').innerText(),/已检查当前主角/);assert.equal(await page.locator('.assistant-progress').getAttribute('open'),null);assert.equal(await page.locator('#assistant-chat img').count(),0);
-  await page.locator('.assistant-progress>summary').click();assert.match(await page.locator('.assistant-progress').innerText(),/随后调整颜色/);await page.screenshot({path:resolve(folder,'完成后保留处理记录.png')});await page.reload();await page.waitForFunction(()=>window.AISet?.viewport);await page.locator('#ai-assistant-launcher').click();assert.equal(await page.locator('.assistant-message.assistant').getAttribute('data-chat-message'),id);assert.match(await page.locator('.assistant-progress ol').textContent(),/随后调整颜色/);
+  await page.locator('.assistant-progress>summary').click();assert.match(await page.locator('.assistant-progress').innerText(),/随后调整颜色/);
+  await page.locator('#instruction').fill(longToken);
+  await page.locator('#status').evaluate((status,text)=>{status.hidden=false;status.textContent=text;},longToken);
+  const wrapping=await page.evaluate(()=>{
+    const panel=document.querySelector('.inspector').getBoundingClientRect();
+    return {width:panel.width,elements:['.assistant-history','#assistant-chat','.assistant-message.user p','.assistant-message.assistant > p','.assistant-progress ol','#instruction','#status'].map(selector=>{
+      const element=document.querySelector(selector),bounds=element.getBoundingClientRect();
+      return {selector,width:element.clientWidth,scrollWidth:element.scrollWidth,right:bounds.right};
+    }),right:panel.right-12};
+  });
+  assert.equal(wrapping.width,240);
+  for(const {selector,width,scrollWidth,right} of wrapping.elements){
+    assert.ok(width>0&&scrollWidth<=width+1&&right<=wrapping.right,`${selector} 应在窄面板内换行：${JSON.stringify(wrapping)}`);
+  }
+  await page.screenshot({path:resolve(folder,'完成后保留处理记录.png')});await page.reload();await page.waitForFunction(()=>window.AISet?.viewport);await page.locator('#ai-assistant-launcher').click();assert.equal(await page.locator('.assistant-message.assistant').getAttribute('data-chat-message'),id);assert.match(await page.locator('.assistant-progress ol').textContent(),/随后调整颜色/);
   disconnected=false;await page.locator('#instruction').fill('讨论取消测试');await page.locator('[data-action=run-ai]').click();await page.waitForFunction(()=>document.querySelectorAll('.assistant-live-status:not([hidden])').length===1);await page.locator('[data-action=cancel]').click();await page.waitForFunction(()=>!AISet.busy);assert.match(await page.locator('.assistant-message.assistant').last().innerText(),/已取消/);await page.waitForFunction(()=>!document.querySelector('.assistant-live-status:not([hidden])'));assert.equal(await page.locator('.assistant-message.assistant').count(),2);
   await new Promise(r=>setTimeout(r,100));assert.equal(disconnected,true);assert.deepEqual(errors,[]);await writeFile(resolve(folder,process.env.AI_SET_WEB_ROOT?'安装版流式验收.json':'源码流式验收.json'),JSON.stringify({web,summaryBeforeCompletion:true,sameBubble:true,elapsedWhileWaiting:true,footerHidden:true,historyRestored:true,escapedSummary:true,cancelDisconnected:true,errors},null,2));
 });

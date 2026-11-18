@@ -126,7 +126,8 @@ def test_batch_outfit_supports_multi_garment_stack_and_independent_grid_ratio():
     assert "const results = await Promise.allSettled(accepted.map(uploadFile));" in BATCH_JS
     assert "preview_url:URL.createObjectURL(file)" in BATCH_JS
     assert "inputs:persistedInputs(group.inputs)" in BATCH_JS
-    assert "if(!(await waitForImage(uploaded.preview_url))) delete uploaded.preview_url;" in BATCH_JS
+    assert "const previewsReady = await Promise.all(results.map(result => result.status === 'fulfilled' ? waitForImage(result.value.preview_url) : false));" in BATCH_JS
+    assert "if(!previewsReady[index]) delete uploaded.preview_url;" in BATCH_JS
     assert "targetImages.map(async (targetImage, index)" in BATCH_JS
     assert "Promise.allSettled(submissions)" in BATCH_JS
     assert "data-batch-input-step" in BATCH_JS

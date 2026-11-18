@@ -508,11 +508,15 @@
         const replacing=replaceId&&state.project.materials.some(item=>item.id===replaceId);
         if(replacing&&images.length!==1)throw new Error('替换参考图时请只选择一张图片');
         if(state.project.materials.length+images.length-Number(Boolean(replacing))>8)throw new Error('最多 8 张参考图，请先移除不需要的素材');
-        for(const file of images){
-            message(`正在上传 ${file.name}…`);
+        message(images.length>1?`正在上传 ${images.length} 张图片…`:`正在上传 ${images[0].name}…`);
+        // 压缩与上传并行进行，完成后仍按选择顺序加入素材。
+        const uploads=await Promise.all(images.map(async file=>{
             const input=await compressed(file);const form=new FormData();form.append('files',input,input.name);
             const response=await json('/api/ai/upload',{method:'POST',body:form});const item=response.files?.[0];
             if(!item?.url)throw new Error('上传未返回图片地址');
+            return {file,item};
+        }));
+        for(const {file,item} of uploads){
             const material={id:replacing?replaceId:uid(),url:item.url,name:item.name||file.name,category};
             if(replacing)state.project.materials[state.project.materials.findIndex(entry=>entry.id===replaceId)]=material;
             else state.project.materials.push(material);

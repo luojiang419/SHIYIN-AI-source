@@ -17,8 +17,9 @@ def test_both_canvases_use_stable_numeric_filename_sorting():
 def test_normal_canvas_sorts_files_before_upload_and_uploaded_results_afterward():
     assert "return sortCanvasMediaByFilename(raw.filter(isSupportedUploadFile));" in CANVAS_JS
     assert "const supported = sortCanvasMediaByFilename([...files].filter(file =>" in CANVAS_JS
-    assert "const uploaded = sortCanvasMediaByFilename((data.files || []).map" in CANVAS_JS
-    assert "entry => entry.source?.name || entry.file?.name || ''" in CANVAS_JS
+    # 节点在上传前按已排序文件立即创建，结果按同一顺序写回。
+    assert "const created = supported.map((source, i) => {" in CANVAS_JS
+    assert "const file = uploadedFiles[index];" in CANVAS_JS
 
 
 def test_smart_canvas_sorts_files_before_upload_and_uploaded_results_afterward():

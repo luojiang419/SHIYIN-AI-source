@@ -32,5 +32,27 @@ class ImageOrientationTests(unittest.TestCase):
         self.assertEqual((width, height), (40, 20))
 
 
+    def png_bytes(self, orientation=None):
+        image = Image.new("RGB", (40, 20), (40, 120, 200))
+        output = BytesIO()
+        options = {}
+        if orientation is not None:
+            exif = image.getexif()
+            exif[274] = orientation
+            options["exif"] = exif.tobytes()
+        image.save(output, format="PNG", **options)
+        return output.getvalue()
+    def test_upright_png_skips_pixel_decode(self):
+        from unittest.mock import patch
+        source = self.png_bytes()
+        with patch("PIL.PngImagePlugin.PngImageFile.load", side_effect=AssertionError("不应完整解码")):
+            normalized, width, height, changed = normalize_image_orientation(source)
+        self.assertFalse(changed)
+        self.assertEqual(normalized, source)
+        self.assertEqual((width, height), (40, 20))
+    def test_png_with_exif_orientation_is_still_rotated(self):
+        normalized, width, height, changed = normalize_image_orientation(self.png_bytes(6))
+        self.assertTrue(changed)
+        self.assertEqual((width, height), (20, 40))
 if __name__ == "__main__":
     unittest.main()

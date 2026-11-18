@@ -71,24 +71,24 @@ def patch_pyz(data):
     replacements = {}
     for name, path in MODULES.items():
         frozen = load(name)
-        if shape(compile(git_source(BASE_REV, path), frozen.co_filename, "exec")) != shape(frozen):
+        if shape(compile(git_source(BASE_REV, path), frozen.co_filename, "exec", dont_inherit=True)) != shape(frozen):
             raise ValueError(f"安装版 {name} 与基线 {BASE_REV} 不一致，拒绝整模块替换")
         source = (ROOT / path).read_text(encoding="utf-8")
-        replacements[name] = zlib.compress(marshal.dumps(compile(source, frozen.co_filename, "exec")), 6)
+        replacements[name] = zlib.compress(marshal.dumps(compile(source, frozen.co_filename, "exec", dont_inherit=True)), 6)
     old_main = load("main")
     if MARKER in old_main.co_names:
         raise ValueError("安装版 main 已包含本补丁")
-    base_main = compile(git_source(BASE_REV, "main.py"), old_main.co_filename, "exec")
+    base_main = compile(git_source(BASE_REV, "main.py"), old_main.co_filename, "exec", dont_inherit=True)
     for name in ("list_generated_works_sync", "all_works_with_canvas"):
         frozen_fn, base_fn = find_function(old_main, name), find_function(base_main, name)
         if not frozen_fn or not base_fn or shape(frozen_fn) != shape(base_fn):
             raise ValueError(f"安装版 main.{name} 与基线不一致")
-    overlay = compile(overlay_source(), old_main.co_filename, "exec")
+    overlay = compile(overlay_source(), old_main.co_filename, "exec", dont_inherit=True)
     wrapper = ("import marshal as _perf_m, zlib as _perf_z\n"
                f"{MARKER} = True\n"
                f"exec(_perf_m.loads(_perf_z.decompress({zlib.compress(marshal.dumps(old_main), 9)!r})))\n"
                f"exec(_perf_m.loads(_perf_z.decompress({zlib.compress(marshal.dumps(overlay), 9)!r})))\n")
-    replacements["main"] = zlib.compress(marshal.dumps(compile(wrapper, old_main.co_filename, "exec")), 6)
+    replacements["main"] = zlib.compress(marshal.dumps(compile(wrapper, old_main.co_filename, "exec", dont_inherit=True)), 6)
     output = io.BytesIO(data[:16]); output.seek(16)
     toc = []
     for name, (kind, position, size) in entries.items():

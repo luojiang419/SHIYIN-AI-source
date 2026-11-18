@@ -9326,9 +9326,23 @@ def build_media_preview(path: str, width: int, webp_path: str, png_path: str):
         img = generate_video_preview_image(path, width)
     else:
         with Image.open(path) as source:
+            draft_media_preview_source(source, width)
             img = ImageOps.exif_transpose(source)
             img.thumbnail((width, width), Image.LANCZOS)
             img = img.convert("RGBA" if image_has_alpha(img) else "RGB")
+    return save_media_preview_image(img, webp_path, png_path)
+
+
+def draft_media_preview_source(source: Image.Image, width: int) -> None:
+    """JPEG 按 DCT 缩放解码到不小于目标尺寸，避免为缩略图完整解码数千万像素原图。"""
+    if str(source.format or "").upper() == "JPEG":
+        try:
+            source.draft(None, (width, width))
+        except Exception:
+            pass
+
+
+def save_media_preview_image(img: Image.Image, webp_path: str, png_path: str):
     try:
         buffer = BytesIO()
         img.save(buffer, format="WEBP", quality=80, method=1)
@@ -9341,10 +9355,91 @@ def build_media_preview(path: str, width: int, webp_path: str, png_path: str):
         return png_path, "image/png"
 
 
+def build_media_preview_set(path: str, targets: List[Tuple[int, str, str]]) -> Dict[str, Tuple[str, str]]:
+    """一次解码生成多个宽度的预览，返回按 webp 缓存路径索引的结果。"""
+    results: Dict[str, Tuple[str, str]] = {}
+    pending = []
+    for width, webp_path, png_path in targets:
+        if os.path.exists(webp_path):
+            results[os.path.abspath(webp_path)] = (webp_path, "image/webp")
+        elif os.path.exists(png_path):
+            results[os.path.abspath(webp_path)] = (png_path, "image/png")
+        else:
+            pending.append((width, webp_path, png_path))
+    if not pending:
+        return results
+    for _width, webp_path, _png_path in pending:
+        os.makedirs(os.path.dirname(webp_path), exist_ok=True)
+    if is_video_preview_file(path):
+        for width, webp_path, png_path in pending:
+            results[os.path.abspath(webp_path)] = save_media_preview_image(generate_video_preview_image(path, width), webp_path, png_path)
+        return results
+    largest = max(width for width, _webp, _png in pending)
+    with Image.open(path) as source:
+        draft_media_preview_source(source, largest)
+        base = ImageOps.exif_transpose(source)
+        base.load()
+    for width, webp_path, png_path in sorted(pending, reverse=True):
+        img = base.copy()
+        img.thumbnail((width, width), Image.LANCZOS)
+        img = img.convert("RGBA" if image_has_alpha(img) else "RGB")
+        results[os.path.abspath(webp_path)] = save_media_preview_image(img, webp_path, png_path)
+    return results
+
+
+# 上传后的缩略图是用户正在等待的内容，独立线程池保证它不排在进入画布时的缩略图风暴之后。
+UPLOAD_PREVIEW_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="upload-preview")
+UPLOAD_IMAGE_PREVIEW_WIDTHS = (384, 512)
+UPLOAD_VIDEO_PREVIEW_WIDTHS = (512,)
+
+
+def write_upload_bytes(path: str, content: bytes) -> None:
+    with open(path, "wb") as handle:
+        handle.write(content)
+
+
+def prewarm_upload_media_previews(path: str, widths) -> Optional[Future]:
+    """立即在后台生成上传文件的预览；前端随后请求同一预览时复用这个 Future。"""
+    try:
+        targets = [(int(width), *media_preview_cache_paths(path, int(width))) for width in widths]
+    except OSError:
+        return None
+    keys = [os.path.abspath(webp_path) for _width, webp_path, _png_path in targets]
+    with MEDIA_PREVIEW_INFLIGHT_LOCK:
+        targets = [target for target, key in zip(targets, keys) if key not in MEDIA_PREVIEW_INFLIGHT
+                   and not os.path.exists(target[1]) and not os.path.exists(target[2])]
+        if not targets:
+            return None
+        keys = [os.path.abspath(webp_path) for _width, webp_path, _png_path in targets]
+        future = UPLOAD_PREVIEW_EXECUTOR.submit(copy_context().run, build_media_preview_set, path, targets)
+        future.shiyin_upload_preview = True
+        for key in keys:
+            MEDIA_PREVIEW_INFLIGHT[key] = future
+
+    def forget(done: Future, cache_keys=tuple(keys)):
+        with MEDIA_PREVIEW_INFLIGHT_LOCK:
+            for cache_key in cache_keys:
+                if MEDIA_PREVIEW_INFLIGHT.get(cache_key) is done:
+                    MEDIA_PREVIEW_INFLIGHT.pop(cache_key, None)
+
+    future.add_done_callback(forget)
+    return future
+
+
 async def get_or_build_media_preview(path: str, width: int, webp_path: str, png_path: str):
     """返回预览文件路径，并合并相同预览键的并发生成任务。"""
     # 磁盘检查阶段已按路径、mtime_ns、大小、宽度生成缓存键；这里不再同步访问源文件。
     key = os.path.abspath(webp_path)
+    with MEDIA_PREVIEW_INFLIGHT_LOCK:
+        shared = MEDIA_PREVIEW_INFLIGHT.get(key)
+    if getattr(shared, "shiyin_upload_preview", False):
+        # 上传预热任务一次生成多个宽度；失败时退回普通单宽度生成，不把预热错误直接返回给页面。
+        try:
+            result = await asyncio.shield(asyncio.wrap_future(shared))
+            if key in result:
+                return result[key]
+        except Exception:
+            pass
     forget = None
     with MEDIA_PREVIEW_INFLIGHT_LOCK:
         failure = MEDIA_PREVIEW_FAILURES.get(key)
@@ -9354,6 +9449,8 @@ async def get_or_build_media_preview(path: str, width: int, webp_path: str, png_
                 raise RuntimeError(message)
             MEDIA_PREVIEW_FAILURES.pop(key, None)
         future = MEDIA_PREVIEW_INFLIGHT.get(key)
+        if getattr(future, "shiyin_upload_preview", False):
+            future = None
         if future is None:
             executor = VIDEO_PREVIEW_EXECUTOR if is_video_preview_file(path) else MEDIA_PREVIEW_EXECUTOR
             future = executor.submit(copy_context().run, build_media_preview, path, width, webp_path, png_path)
@@ -14685,10 +14782,14 @@ async def upload_ai_reference(files: List[UploadFile] = File(...)):
         if kind == "video":
             size = 0
             try:
-                with open(path, "wb") as target:
+                # 写盘放到线程池：大视频逐块写机械盘时不能占住整个后端事件循环。
+                target = await asyncio.to_thread(open, path, "wb")
+                try:
                     while chunk := await file.read(1024 * 1024):
-                        target.write(chunk)
+                        await asyncio.to_thread(target.write, chunk)
                         size += len(chunk)
+                finally:
+                    await asyncio.to_thread(target.close)
                 if not size:
                     os.remove(path)
                     continue
@@ -14700,11 +14801,13 @@ async def upload_ai_reference(files: List[UploadFile] = File(...)):
                     os.remove(path)
                 raise HTTPException(status_code=422, detail=f"{file.filename or '视频'} 无法导入：{exc}") from exc
             url = output_url_for(filename, "input")
-            register_internal_media_object(url, "input", "video", "ai-upload")
+            await asyncio.to_thread(register_internal_media_object, url, "input", "video", "ai-upload")
             item = {"url": url, "name": file.filename or filename, "kind": "video", "mime": content_type}
             if has_proxy:
                 item["preview_url"] = output_url_for(proxy_name, "input")
-                register_internal_media_object(item["preview_url"], "input", "video", "ai-upload-preview")
+                await asyncio.to_thread(register_internal_media_object, item["preview_url"], "input", "video", "ai-upload-preview")
+            # 画布视频节点用 512 宽首帧作封面；上传完成即在独立线程池抽帧，不排在画布缩略图队列后。
+            prewarm_upload_media_previews(path, UPLOAD_VIDEO_PREVIEW_WIDTHS)
             uploaded.append(item)
             continue
         content = await file.read()
@@ -14716,16 +14819,21 @@ async def upload_ai_reference(files: List[UploadFile] = File(...)):
         image_height = 0
         orientation_normalized = False
         if kind == "image":
+            def normalize_upload_image(content=content):
+                return normalize_image_orientation(content)
             try:
-                content, image_width, image_height, orientation_normalized = normalize_image_orientation(content)
+                # 方向检查需要解析图片，放到线程池避免阻塞其他页面请求。
+                content, image_width, image_height, orientation_normalized = await asyncio.to_thread(normalize_upload_image)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=f"{file.filename or '图片'} 无法读取：{exc}") from exc
             if len(content) > max_upload_bytes:
                 raise HTTPException(status_code=413, detail=f"{file.filename or '图片'} 方向校正后超过 50MB，无法上传")
-        with open(path, "wb") as f:
-            f.write(content)
+        await asyncio.to_thread(write_upload_bytes, path, content)
         url = output_url_for(filename, "input")
-        register_internal_media_object(url, "input", kind, "ai-upload")
+        await asyncio.to_thread(register_internal_media_object, url, "input", kind, "ai-upload")
+        if kind == "image":
+            # 电商槽位使用 384 宽、画布节点使用 512 宽缩略图；一次解码同时生成，前端请求时直接复用。
+            prewarm_upload_media_previews(path, UPLOAD_IMAGE_PREVIEW_WIDTHS)
         item = {"url": url, "name": file.filename or filename, "kind": kind, "mime": content_type}
         if kind == "image":
             # 卡片预览不应重新解码原始高分辨率文件；原图 URL 仍保留给生成链路使用。
@@ -23297,6 +23405,11 @@ async def create_ecommerce_task(payload: EcommerceTaskRequest):
 
 @app.get("/api/ecommerce/tasks")
 async def list_ecommerce_tasks(limit: int = 50, operation: str = ""):
+    # 首次读取可能载入数十 MB 任务记录；放到线程池，避免电商页打开时阻塞上传等其他请求。
+    return await asyncio.to_thread(list_ecommerce_tasks_sync, limit, operation)
+
+
+def list_ecommerce_tasks_sync(limit: int = 50, operation: str = ""):
     ensure_ecommerce_tasks_loaded()
     safe_limit = max(1, min(2000, int(limit or 50)))
     operation = str(operation or "").strip().lower()
@@ -23323,7 +23436,7 @@ async def ecommerce_task_status(payload: EcommerceTaskStatusRequest):
     with ECOMMERCE_TASK_LOCK:
         has_loaded_task = any(current_account_task(ECOMMERCE_TASKS, task_id) for task_id in ids)
     if not has_loaded_task:
-        ensure_ecommerce_tasks_loaded()
+        await asyncio.to_thread(ensure_ecommerce_tasks_loaded)
     tasks = []
     missing = []
     with ECOMMERCE_TASK_LOCK:

@@ -55,8 +55,10 @@ class CanvasVideoUploadTests(unittest.TestCase):
             with patch.object(main, "output_path_for", side_effect=path_for), \
                  patch.object(main, "output_url_for", side_effect=lambda name, _kind: f"/assets/input/{name}"), \
                  patch.object(main, "register_internal_media_object"), \
-                 patch.object(main, "browser_playback_proxy", return_value=False):
+                 patch.object(main, "browser_playback_proxy", return_value=False), \
+                 patch.object(main, "prewarm_upload_media_previews") as prewarm:
                 result = asyncio.run(main.upload_ai_reference([source]))
+            prewarm.assert_called_once_with(path_for(Path(result["files"][0]["url"]).name, "input"), main.UPLOAD_VIDEO_PREVIEW_WIDTHS)
             self.assertEqual(result["files"][0]["kind"], "video")
             self.assertEqual(os.path.getsize(path_for(Path(result["files"][0]["url"]).name, "input")), 99 * 1024 * 1024)
             self.assertTrue(all(size == 1024 * 1024 for size in source.reads))

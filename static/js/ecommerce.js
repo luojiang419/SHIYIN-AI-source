@@ -3421,6 +3421,8 @@
         validateForm(false);
         try {
             const results = await Promise.allSettled(activePairs.map(pair => uploadReferenceFile(pair.file)));
+            // 多张参考图并行等待服务端缩略图；下面逐张替换时直接命中已解码的缓存，不再串行等待。
+            await Promise.allSettled(results.map(result => result.status === 'fulfilled' && result.value?.preview_url ? waitForImage(result.value.preview_url) : null));
             const failures = [];
             for(let index=0; index<activePairs.length; index += 1) {
                 const result = results[index];

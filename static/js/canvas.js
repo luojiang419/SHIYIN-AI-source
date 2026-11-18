@@ -119,6 +119,8 @@ function loadCanvasOriginalImageDimensions(url){
 }
 function canvasVideoPreviewHtml(url, size=512, attrs=''){
     const original = canvasOriginalMediaUrl(url);
+    // 上传中的本机视频没有服务端封面，直接用视频元素显示首帧。
+    if(original.startsWith('blob:')) return `<video src="${escapeAttr(original)}" muted preload="metadata" playsinline disablepictureinpicture></video>`;
     const preview = canvasMediaPreviewUrl(original, size);
     const safeAttrs = canvasEagerMediaAttrs(attrs);
     const srcAttr = ` src="${escapeAttr(preview)}"`;
@@ -3163,6 +3165,9 @@ function refreshOutputTimer(skipOrphanPrune=false){
 }
 function serializableCanvasNode(node){
     const copy = {...(node || {})};
+    // 上传中的本机预览只在当前页面有效；未拿到服务端地址前按上传前内容保存。
+    if(copy._uploadPending && !copy._uploadPending.uploaded) restoreCanvasNodeUploadFields(copy, copy._uploadPending);
+    delete copy._uploadPending;
     delete copy._ltxEditor;
     delete copy.running;
     delete copy.runStatus;
@@ -7299,6 +7304,74 @@ function createGroupForUploadedNodes(created, point){
     selected.add(group.id);
     return group;
 }
+// 上传期间先用本机文件预览占位；服务端地址返回后立即写回节点，缩略图解码完成再替换显示，
+// 避免等待上传、方向校正和缩略图生成时节点一直不出现或闪空白。
+function beginCanvasNodeUpload(node, file, kind){
+    let local = '';
+    try { local = URL.createObjectURL(file); } catch(error) { local = ''; }
+    node._uploadPending = {
+        local,
+        uploaded:false,
+        previous:{url:node.url || '', previewUrl:node.previewUrl || '', name:node.name || '', mediaKind:node.mediaKind || '', natural_w:node.natural_w, natural_h:node.natural_h}
+    };
+    node.name = file?.name || node.name || '';
+    node.mediaKind = kind;
+    return node;
+}
+function canvasNodeUploadDisplayUrl(node){
+    return node?._uploadPending?.local || '';
+}
+function restoreCanvasNodeUploadFields(target, pending){
+    const previous = pending?.previous || {};
+    target.url = previous.url || '';
+    target.previewUrl = previous.previewUrl || '';
+    target.name = previous.name || '';
+    if(previous.mediaKind) target.mediaKind = previous.mediaKind; else delete target.mediaKind;
+    if(previous.natural_w) target.natural_w = previous.natural_w; else delete target.natural_w;
+    if(previous.natural_h) target.natural_h = previous.natural_h; else delete target.natural_h;
+    return target;
+}
+function failCanvasNodeUpload(node){
+    const pending = node?._uploadPending;
+    if(!pending) return;
+    restoreCanvasNodeUploadFields(node, pending);
+    delete node._uploadPending;
+    if(pending.local) URL.revokeObjectURL(pending.local);
+}
+function canvasUploadedDisplayTarget(file, kind){
+    if(kind === 'image') return canvasMediaPreviewUrl(file.url, 512);
+    if(kind === 'video') return canvasMediaPreviewUrl(file.preview_url || file.url, 512);
+    return '';
+}
+function preloadCanvasUploadDisplay(url, timeout=20000){
+    return new Promise(resolve => {
+        if(!url) return resolve(false);
+        const img = new Image();
+        const timer = setTimeout(() => resolve(false), timeout);
+        img.onload = () => { clearTimeout(timer); resolve(true); };
+        img.onerror = () => { clearTimeout(timer); resolve(false); };
+        img.decoding = 'async';
+        img.src = url;
+    });
+}
+function settleCanvasNodeUpload(node, file, kind){
+    const pending = node._uploadPending;
+    node.url = file.url;
+    node.previewUrl = file.preview_url || '';
+    node.name = file.name || node.name;
+    node.mediaKind = file.kind || kind;
+    node.natural_w = Number(file.natural_w || file.width || 0);
+    node.natural_h = Number(file.natural_h || file.height || 0);
+    if(!pending) return;
+    pending.uploaded = true;
+    void preloadCanvasUploadDisplay(canvasUploadedDisplayTarget(file, node.mediaKind)).then(() => {
+        if(node._uploadPending !== pending) return;
+        delete node._uploadPending;
+        if(nodes.includes(node)) refreshNodes([node.id]);
+        // 新缩略图替换后再释放本机预览，避免旧元素仍在绘制时失效。
+        if(pending.local) setTimeout(() => URL.revokeObjectURL(pending.local), 2000);
+    });
+}
 async function uploadMediaFiles(files, point, onlyImages=false, opts={}){
     if(!ensureCanvas()) return;
     const supported = sortCanvasMediaByFilename([...files].filter(file => {
@@ -7306,38 +7379,65 @@ async function uploadMediaFiles(files, point, onlyImages=false, opts={}){
         return onlyImages ? kind === 'image' : ['image','video','audio'].includes(kind);
     }));
     if(!supported.length) return [];
-    const form = new FormData();
-    supported.forEach(file => form.append('files', file));
-    const response = await fetch('/api/ai/upload', {method:'POST', body:form});
-    if(!response.ok) throw new Error(await responseErrorMessage(response, '媒体上传失败'));
-    const data = await response.json();
     const base = point || screenToWorld(window.innerWidth / 2, window.innerHeight / 2);
-    const created = [];
-    const uploaded = sortCanvasMediaByFilename((data.files || []).map((file, index) => ({file, source:supported[index]})), entry => entry.source?.name || entry.file?.name || '');
-    uploaded.forEach(({file, source}, i) => {
-        const kind = file.kind || mediaKindForUpload(source);
+    const created = supported.map((source, i) => {
+        const kind = mediaKindForUpload(source);
         const node = {
             id:uid('img'),
             type:'image',
             x:base.x + i * 36,
             y:base.y + i * 36,
-            url:file.url,
-            previewUrl:file.preview_url || '',
-            name:file.name,
-            mediaKind:kind,
-            natural_w:Number(file.natural_w || file.width || 0),
-            natural_h:Number(file.natural_h || file.height || 0)
+            url:'',
+            previewUrl:'',
+            name:source.name,
+            mediaKind:kind
         };
+        beginCanvasNodeUpload(node, source, kind);
         nodes.push(node);
-        created.push(node);
+        return node;
     });
     if(opts.group && created.length > 1){
         layoutUploadedMediaNodes(created, base);
         created.group = createGroupForUploadedNodes(created, base);
     }
     render();
+    let data;
+    try {
+        const form = new FormData();
+        supported.forEach(file => form.append('files', file));
+        const response = await fetch('/api/ai/upload', {method:'POST', body:form});
+        if(!response.ok) throw new Error(await responseErrorMessage(response, '媒体上传失败'));
+        data = await response.json();
+    } catch(error) {
+        removePendingCanvasUploadNodes(created.group ? [...created, created.group] : created);
+        throw error;
+    }
+    const uploadedFiles = data.files || [];
+    const settled = [];
+    created.forEach((node, index) => {
+        const file = uploadedFiles[index];
+        if(!file?.url){ failCanvasNodeUpload(node); return; }
+        // 远程同步可能在上传期间替换节点数组；上传结果仍要回到画布。
+        if(!nodes.includes(node)) nodes.push(node);
+        settleCanvasNodeUpload(node, file, file.kind || mediaKindForUpload(supported[index]));
+        settled.push(node);
+    });
+    const failed = created.filter(node => !settled.includes(node));
+    if(failed.length) removePendingCanvasUploadNodes(failed, false);
+    render();
     scheduleSave();
-    return created;
+    const result = settled;
+    if(created.group) result.group = created.group;
+    return result;
+}
+function removePendingCanvasUploadNodes(list, rerender=true){
+    const ids = new Set(list.map(node => node.id));
+    list.forEach(failCanvasNodeUpload);
+    nodes = nodes.filter(node => !ids.has(node.id));
+    nodes.forEach(node => { if(Array.isArray(node.items)) node.items = node.items.filter(id => !ids.has(id)); });
+    connections = connections.filter(connection => !ids.has(connection.from) && !ids.has(connection.to));
+    ids.forEach(id => selected.delete(id));
+    if(rerender) render();
 }
 async function uploadImages(files, point){
     return uploadMediaFiles(files, point, false);
@@ -7583,22 +7683,37 @@ async function fillImageNode(nodeId, files, opts={}){
         }
         return;
     }
-    const form = new FormData();
-    form.append('files', imgs[0]);
-    const response = await fetch('/api/ai/upload', {method:'POST', body:form});
-    if(!response.ok) throw new Error(await responseErrorMessage(response, '媒体上传失败'));
-    const data = await response.json();
+    const kind = mediaKindForUpload(imgs[0]);
+    const target = nodes.find(n => n.id === nodeId);
+    // 上传节点立即显示本机预览，服务端返回后再无缝替换。
+    if(target?.type === 'image'){
+        beginCanvasNodeUpload(target, imgs[0], kind);
+        refreshNodes([target.id]);
+    }
+    let data;
+    try {
+        const form = new FormData();
+        form.append('files', imgs[0]);
+        const response = await fetch('/api/ai/upload', {method:'POST', body:form});
+        if(!response.ok) throw new Error(await responseErrorMessage(response, '媒体上传失败'));
+        data = await response.json();
+    } catch(error) {
+        if(target?._uploadPending){
+            failCanvasNodeUpload(target);
+            if(nodes.includes(target)) refreshNodes([target.id]);
+        }
+        throw error;
+    }
     const file = data.files?.[0];
-    const node = nodes.find(n => n.id === nodeId);
+    const node = nodes.find(n => n.id === nodeId) || (target && nodes.includes(target) ? target : null);
     if(file && node){
-        node.url = file.url;
-        node.previewUrl = file.preview_url || '';
-        node.name = file.name;
-        node.mediaKind = file.kind || mediaKindForUpload(imgs[0]);
-        node.natural_w = Number(file.natural_w || file.width || 0);
-        node.natural_h = Number(file.natural_h || file.height || 0);
+        if(node !== target && target?._uploadPending) node._uploadPending = target._uploadPending;
+        settleCanvasNodeUpload(node, file, file.kind || kind);
         render();
         scheduleSave();
+    } else if(target?._uploadPending){
+        failCanvasNodeUpload(target);
+        if(nodes.includes(target)) refreshNodes([target.id]);
     }
 }
 function setImageNodeFromOutput(nodeId, url){
@@ -12767,15 +12882,18 @@ function renderNode(node){
     const body = document.createElement('div');
     body.className = 'node-body';
     if(node.type === 'image') {
-        if(node.url) {
-            const missing = isMissingAssetUrl(node.url);
+        const uploadPreview = canvasNodeUploadDisplayUrl(node);
+        el.classList.toggle('canvas-upload-pending', Boolean(node._uploadPending));
+        if(node.url || uploadPreview) {
+            const displayUrl = uploadPreview || node.url;
+            const missing = !uploadPreview && isMissingAssetUrl(node.url);
             const mediaKind = mediaKindForNode(node);
             const isEditableImage = mediaKind === 'image' && !missing;
-            body.innerHTML = `<div class="image-preview-wrap">${missing ? missingAssetHtml(node.url) : canvasPreviewImgHtml(node.url, 512, 'draggable="false"')}</div><div class="image-caption text-[11px] text-gray-400 truncate">${escapeHtml(node.name || 'image')}${missing ? ` · ${langIsEn() ? 'missing' : '文件缺失'}` : ''}</div>`;
+            body.innerHTML = `<div class="image-preview-wrap">${missing ? missingAssetHtml(node.url) : canvasPreviewImgHtml(displayUrl, 512, 'draggable="false"')}</div><div class="image-caption text-[11px] text-gray-400 truncate">${escapeHtml(node.name || 'image')}${missing ? ` · ${langIsEn() ? 'missing' : '文件缺失'}` : ''}</div>`;
             if(!missing && mediaKind !== 'image'){
                 const mediaHtml = mediaKind === 'video'
-                    ? `<div class="media-card video-card">${canvasVideoPreviewHtml(node.previewUrl || node.url, 512, 'draggable="false" data-video-fallback-attrs="controls"')}<button class="canvas-video-play" type="button" title="播放"><i data-lucide="play"></i></button></div>`
-                    : `<div class="media-card audio-card"><i data-lucide="file-audio" class="w-8 h-8"></i><div class="audio-title">${escapeHtml(node.name || 'Audio')}</div><div class="audio-sub">AUDIO</div><audio src="${escapeAttr(node.url)}" data-url="${escapeAttr(node.url)}" controls preload="metadata"></audio></div>`;
+                    ? `<div class="media-card video-card">${canvasVideoPreviewHtml(uploadPreview || node.previewUrl || node.url, 512, 'draggable="false" data-video-fallback-attrs="controls"')}<button class="canvas-video-play" type="button" title="播放"><i data-lucide="play"></i></button></div>`
+                    : `<div class="media-card audio-card"><i data-lucide="file-audio" class="w-8 h-8"></i><div class="audio-title">${escapeHtml(node.name || 'Audio')}</div><div class="audio-sub">AUDIO</div><audio src="${escapeAttr(displayUrl)}" data-url="${escapeAttr(node.url || displayUrl)}" controls preload="metadata"></audio></div>`;
                 body.innerHTML = `<div class="image-preview-wrap">${mediaHtml}</div><div class="image-caption text-[11px] text-gray-400 truncate">${escapeHtml(node.name || nodeTitleForMedia(node))}</div>`;
             }
             reuseCanvasNodeImages(previous, body);

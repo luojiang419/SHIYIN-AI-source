@@ -773,13 +773,15 @@
         group.error = '';
         render();
         const results = await Promise.allSettled(accepted.map(uploadFile));
+        // 多张图并行等待服务端缩略图，避免逐张串行解码拉长“上传中”。
+        const previewsReady = await Promise.all(results.map(result => result.status === 'fulfilled' ? waitForImage(result.value.preview_url) : false));
         const failures = [];
         for(let index = 0; index < pendingImages.length; index += 1) {
             const pending = pendingImages[index];
             const result = results[index];
             if(result.status === 'fulfilled') {
                 const uploaded = result.value;
-                if(!(await waitForImage(uploaded.preview_url))) delete uploaded.preview_url;
+                if(!previewsReady[index]) delete uploaded.preview_url;
                 revokePreview(pending);
                 if(target.role === 'target_image') {
                     const images = group.inputs.target_image || [];

@@ -1,6 +1,7 @@
 """从当前安装后端增补AI片场服务，只更新对应模块与一次性注册入口。"""
 from __future__ import annotations
 import argparse
+import ast
 import hashlib
 import importlib.util
 import io
@@ -9,10 +10,38 @@ import marshal
 from pathlib import Path
 import struct
 import zlib
+import types
 from PyInstaller.archive.readers import CArchiveReader
 from PyInstaller.archive.writers import CArchiveWriter
 
 MODULE = "canvas_core.ai_set_service"
+
+
+def patch_main_function(code, replacement):
+    """保留已部署main及历次包装，仅替换同签名的canvas_llm函数体。"""
+    values, count = [], 0
+    for value in code.co_consts:
+        if isinstance(value, types.CodeType) and value.co_name == replacement.co_name:
+            assert (value.co_argcount, value.co_kwonlyargcount, value.co_freevars) == (
+                replacement.co_argcount, replacement.co_kwonlyargcount, replacement.co_freevars)
+            value, changed = replacement, 1
+        elif isinstance(value, types.CodeType):
+            value, changed = patch_main_function(value, replacement)
+        elif isinstance(value, bytes):
+            changed = 0
+            try:
+                nested = marshal.loads(zlib.decompress(value))
+            except (ValueError, TypeError, EOFError, zlib.error):
+                nested = None
+            if isinstance(nested, types.CodeType):
+                nested, changed = patch_main_function(nested, replacement)
+                if changed:
+                    value = zlib.compress(marshal.dumps(nested), 9)
+        else:
+            changed = 0
+        values.append(value)
+        count += changed
+    return (code.replace(co_consts=tuple(values)) if count else code), count
 
 
 def patch_pyz(data, source):
@@ -22,18 +51,27 @@ def patch_pyz(data, source):
     output = io.BytesIO(data[:16]); output.seek(16)
     toc = []
     present = MODULE in entries
+    root = Path(__file__).resolve().parents[1]
+    function = next(node for node in ast.parse((root / "main.py").read_text(encoding="utf-8")).body
+                    if isinstance(node, ast.AsyncFunctionDef) and node.name == "canvas_llm")
+    module = compile(ast.Module(body=[function], type_ignores=[]), "main.py", "exec", optimize=1)
+    replacement = next(value for value in module.co_consts if isinstance(value, types.CodeType))
     for name, (kind, position, size) in entries.items():
         chunk = data[position:position + size]
         if name == MODULE:
             chunk = zlib.compress(marshal.dumps(compile(source, "canvas_core/ai_set_service.py", "exec", optimize=1)), 6)
-        elif name == "main" and not present:
+        elif name == "main":
             old = marshal.loads(zlib.decompress(chunk))
+            old, count = patch_main_function(old, replacement)
+            if count != 1:
+                raise ValueError(f"冻结main中canvas_llm函数数量异常：{count}")
             wrapper = ("import marshal as _ais_m, zlib as _ais_z\n"
                        "_ai_set_overlay_v1=True\n"
                        f"exec(_ais_m.loads(_ais_z.decompress({zlib.compress(marshal.dumps(old), 9)!r})))\n"
                        "from canvas_core.ai_set_service import install_ai_set\n"
                        "install_ai_set(app, globals())\n")
-            chunk = zlib.compress(marshal.dumps(compile(wrapper, "main.py", "exec", optimize=1)), 6)
+            changed = old if present else compile(wrapper, "main.py", "exec", optimize=1)
+            chunk = zlib.compress(marshal.dumps(changed), 6)
         toc.append((name, (kind, output.tell(), len(chunk)))); output.write(chunk)
     if not present:
         chunk = zlib.compress(marshal.dumps(compile(source, "canvas_core/ai_set_service.py", "exec", optimize=1)), 6)

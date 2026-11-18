@@ -27818,6 +27818,9 @@ async def canvas_llm(payload: CanvasLLMRequest, progress_callback=None):
                 await result
 
     _llm_transport = resolve_chat_transport(payload.provider, payload.model, payload.ms_model)
+    # 片场公开摘要需要立即向前端转发；保持当前选定模型，避免故障切换缓冲整轮文字。
+    if getattr(progress_callback, "live", False):
+        _llm_transport.pop("_assistant_candidates", None)
     _llm_transport["web_search"] = bool(payload.web_search) and provider_supports_builtin_web_search(
         _llm_transport.get("provider")
     )

@@ -24,7 +24,7 @@
 - `program-sdk.mjs` / `spatial-math.mjs`：可编程场景SDK、数学布局、接触约束与程序结果。
 - `scene-shapes.mjs` / `scripted-geometry.mjs`：自定义几何树校验与实际Three.js构造。
 - `pose-rig.mjs`：渲染和测量共享现有人物关节姿势。
-- `assistant.mjs`：助手停靠、历史任务与持续对话、选中对象名称/ID上下文、纯聊天及草稿状态；历史按账号+片场节点保存在本机，不嵌入场景快照。
+- `assistant.mjs`：助手停靠、历史任务与持续对话、回复气泡内实时轮次/工具状态/等待计时与公开摘要、选中对象名称/ID上下文、纯聊天及草稿状态；历史按账号+片场节点保存在本机，不嵌入场景快照。
 - `panel-widths.mjs`：左右面板分隔线、键盘与Esc取消、宽度限制及跨窗口/重开偏好。
 - `dock-icons.mjs`：左侧八个入口的宝石双色 SVG，固定资源及 MIT 许可见 `third_party/phosphor-ai-set/`；随主脚本离线打包，深浅主题分别配色。
 - `motion-paths.mjs`：选中动线隔离、顺序配色、贝塞尔控制柄/锚点、箭头、微光与播放显隐；仅存在于辅助层，不进入截图、视频或GLB几何。
@@ -232,3 +232,9 @@ K/Ctrl+K、录制当前关键帧及自动K共同保存位置、朝向、焦段�
 床的支撑面取床垫而非床头板；人物可整体rotationX=-90横向躺卧，再由scene.placeOn计算位置/朝向/缩放与贴合。motion.stationary用于不参与自主生活/全局背景事件的站位，手工动作仍可明确编排。编程模型kind=custom支持group/box/sphere/cylinder/cone/torus/capsule/mesh；节点最多8层/256个，总10万顶点，尺寸/颜色/索引均校验。自定义模型同样支持选中、动线、动作和GLB导出；现有对象补齐rotationX/rotationZ，默认0保持旧工程行为。
 
 QuickJS依赖与锁文件固定版本，build-ai-set复制约507KiB WASM并生成摘要清单，Worker运行前核对SHA256，MIT许可进入NOTICE；不依赖CDN或本机Node来执行模型代码。新版资源为program-worker.js、program-runtime.wasm/json。测试tests/ai-set-program.test.mjs含真实Worker、资源限制、错误修复、躺卧贴合、自定义模型/动画和GLB；真实模型验收单独记录，不把fixture当真实调用。
+
+### 助手实时处理进度
+
+`POST /api/ai-set/assistant/stream` 继承账号鉴权，沿用当前选定平台/模型，输出SSE delta/done/error。支持流式输出的Responses模型会实时转发正文中的公开progress摘要；其他协议仍显示真实工具步骤与等待计时。模型输出须先写progress再写tool/arguments；UI只提取公开摘要，不把工具JSON、代码或推理字段显示为思考过程。
+
+等待气泡在收到请求时立即创建，最终回复原位替换；处理记录可折叠并按原账号/片场保存。取消、断线或页面关闭时取消上游，失败不自动重发；旧后端404/405/501可退回原同步接口。普通助手保持原有故障切换行为；片场live回调跳过跨平台切换缓冲，保证摘要及时送达。`tools/patch-ai-set-backend.py`保留冻结main与已有包装，只更新同签名canvas_llm函数及片场服务模块，冻结候选必须验证首delta早于done。

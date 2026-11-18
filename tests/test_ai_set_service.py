@@ -1,5 +1,6 @@
 """AI片场协作测试只使用临时数据，验证权限、回滚与控制队列。"""
 import json
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 import struct
@@ -8,6 +9,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 import pytest
+from pydantic import BaseModel
+from starlette.requests import Request
 
 from canvas_core.ai_set_service import install_ai_set
 
@@ -106,3 +109,80 @@ def test_invalid_projects_and_map_bounds_do_not_write(service):
     assert service.post("/api/ai-set/workspaces/n/versions", headers=a, json={"project": {"version": 3}}).status_code == 422
     assert service.get("/ai-set/public/guess/state").status_code == 404
     assert service.post("/api/ai-set/assets", headers=a, content=b"invalid").status_code == 422
+
+
+def stream_app(tmp_path, llm):
+    class Payload(BaseModel):
+        message: str
+
+    def identity(request):
+        if not request.headers.get("x-owner"):
+            raise HTTPException(401, "login required")
+        return SimpleNamespace(account_id=request.headers["x-owner"])
+
+    app = FastAPI()
+    install_ai_set(app, {"APP_PATHS": SimpleNamespace(data_root=tmp_path, web_root=tmp_path),
+                         "request_identity": identity, "CanvasLLMRequest": Payload, "canvas_llm": llm})
+    return app
+
+
+def test_assistant_sse_preserves_deltas_result_and_auth(tmp_path):
+    async def llm(payload, progress_callback):
+        assert payload.message == "test"
+        await progress_callback('{"progress":"正在读取')
+        await progress_callback('选中角色。","tool":"read","arguments":{}}')
+        return {"text": '{"tool":"read","arguments":{}}'}
+
+    client = TestClient(stream_app(tmp_path, llm))
+    url = "/api/ai-set/assistant/stream"
+    assert client.post(url, json={"message": "test"}).status_code == 401
+    assert client.post(url, headers={"x-owner": "a"}, json={}).status_code == 422
+    response = client.post(url, headers={"x-owner": "a"}, json={"message": "test"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+    assert [event["type"] for event in events] == ["delta", "delta", "done"]
+    assert events[-1]["result"]["text"].startswith('{"tool":"read"')
+
+
+def test_assistant_sse_carries_upstream_errors(tmp_path):
+    async def llm(payload, progress_callback):
+        await progress_callback('{"progress":"正在连接')
+        raise HTTPException(429, "平台限流，请稍后重试")
+
+    response = TestClient(stream_app(tmp_path, llm)).post(
+        "/api/ai-set/assistant/stream", headers={"x-owner": "a"}, json={"message": "test"})
+    events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+    assert events[-1] == {"type": "error", "detail": "平台限流，请稍后重试", "status": 429}
+    assert not any(event["type"] == "done" for event in events)
+
+
+def test_assistant_disconnect_cancels_upstream_before_completion(tmp_path):
+    async def check():
+        cancelled = asyncio.Event()
+
+        async def llm(payload, progress_callback):
+            try:
+                await progress_callback('{"progress":"正在读取')
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+        app = stream_app(tmp_path, llm)
+        routes = [child for route in app.routes for child in
+                  (route.original_router.routes if hasattr(route, "original_router") else [route])]
+        endpoint = next(route.endpoint for route in routes if getattr(route, "path", None) == "/api/ai-set/assistant/stream")
+
+        async def receive():
+            return {"type": "http.request", "body": b'{"message":"test"}', "more_body": False}
+
+        request = Request({"type": "http", "method": "POST", "path": "/api/ai-set/assistant/stream",
+                           "headers": [(b"x-owner", b"a")]}, receive)
+        response = await endpoint(request)
+        first = await asyncio.wait_for(anext(response.body_iterator), timeout=2)
+        assert '"type": "delta"' in first
+        assert not cancelled.is_set(), "首个delta必须在模型完成之前发出"
+        await response.body_iterator.aclose()
+        assert cancelled.is_set(), "断线时必须取消上游，不能继续后台请求"
+
+    asyncio.run(check())

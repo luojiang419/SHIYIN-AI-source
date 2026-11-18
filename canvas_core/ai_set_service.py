@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 
 LIMIT = 8_000_000
 KEY = re.compile(r"^[A-Za-z0-9_:-]{1,120}$")
@@ -85,6 +85,55 @@ def install_ai_set(app, namespace):
     def owner(request):
         return identity(request).account_id
 
+    @router.post("/assistant/stream")
+    async def assistant_stream(request: Request):
+        owner(request)
+        try:
+            payload = namespace["CanvasLLMRequest"].model_validate(await body(request))
+        except HTTPException:
+            raise
+        except (ValueError, TypeError):
+            raise HTTPException(422, "片场助手请求格式无效")
+
+        async def events():
+            queue = asyncio.Queue(maxsize=32)
+
+            async def publish(delta):
+                if delta:
+                    await queue.put({"type": "delta", "delta": str(delta)})
+
+            publish.live = True
+
+            async def generate():
+                try:
+                    result = await namespace["canvas_llm"](payload, progress_callback=publish)
+                    await queue.put({"type": "done", "result": result})
+                except HTTPException as exc:
+                    await queue.put({"type": "error", "detail": exc.detail, "status": exc.status_code})
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    await queue.put({"type": "error", "detail": "片场助手请求失败，请稍后重试"})
+
+            task = asyncio.create_task(generate())
+            try:
+                while True:
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=10)
+                    except asyncio.TimeoutError:
+                        yield ": waiting\n\n"
+                        continue
+                    yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+                    if event["type"] in {"done", "error"}:
+                        break
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+        return StreamingResponse(events(), media_type="text/event-stream", headers={
+            "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
+        })
+
     def key(value):
         if not KEY.fullmatch(value):
             raise HTTPException(422, "片场ID无效")
@@ -107,7 +156,8 @@ def install_ai_set(app, namespace):
     @router.get("/capabilities")
     def capabilities(request: Request):
         owner(request)
-        return {"versions": True, "sharing": True, "control": True, "maps": True, "assets": True}
+        return {"versions": True, "sharing": True, "control": True, "maps": True, "assets": True,
+                "assistant_stream": "canvas_llm" in namespace}
 
     @router.put("/workspaces/{workspace}")
     async def save_current(workspace: str, request: Request):

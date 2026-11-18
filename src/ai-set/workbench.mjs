@@ -1,7 +1,7 @@
 import {motionGeometry,insertMotionAnchor,removeMotionAnchor} from './motion-curves.mjs';
 import {catalog,parameterDefaults,clone,uid,freshProject,validate,transaction,template,templates,sceneSnapshot,sampleShot,defaultMotion} from './core.mjs';
 import {Viewport} from './viewport.mjs';
-import {runAgent} from './agent.mjs';
+import {runAgent,requestAgent} from './agent.mjs';
 import {createProgramExecutor} from './program-client.mjs';
 import {mountAssistant} from './assistant.mjs';
 import {recordVideo} from '../director/media.mjs';
@@ -43,7 +43,7 @@ const pathVisibilityKey='shiyin.ai-set.paths-visible.v1';
 try{viewport.motionPaths.visible=localStorage.getItem(pathVisibilityKey)!=='false';}catch{}
 function updatePathToggle(){const b=$('[data-action="toggle-paths"]');b.textContent=viewport.motionPaths.visible?'隐藏动线':'显示动线';b.setAttribute('aria-pressed',String(viewport.motionPaths.visible));}
 updatePathToggle();
-function status(text,error=false){$('#status').textContent=text;$('#status').dataset.error=String(error);}
+function status(text,error=false){if(assistant?.report(text))return;$('#status').hidden=false;$('#status').textContent=text;$('#status').dataset.error=String(error);}
 function setBusy(value){busy=value;assistant?.setState();if(value)cameraEditor?.disarm();viewport.disabled=value||!!draft;document.querySelectorAll('[data-edit],#project-name,#duration,#project-file,#timeline,#camera-shot,#camera-time,#motion-frame,#camera-current-frame,#camera-interpolation,[data-camera-range]').forEach(e=>e.disabled=value||!!draft);$('#instruction').disabled=value;document.querySelector('[data-action="run-ai"]').hidden=value;document.querySelector('[data-action="cancel"]').hidden=!value;updateMonitorControls();}
 function assertEditable(){if(busy||draft)throw new Error(draft?'请先应用或放弃当前AI方案':'请等待当前操作完成，或取消');}
 function pushUndo(){history.push(clone(project));if(history.length>30)history.shift();future=[];}
@@ -208,9 +208,9 @@ async function exportAllCameras(){assertEditable();const ids=enabledCameraSlots(
 async function generate(){
   assertEditable();const instruction=$('#instruction').value.trim();if(!instruction||!instruction.replace(/^【选中：[^\n]*】/,'').trim())throw new Error('请输入希望讨论或调整的内容');if(!$('#provider').value||!$('#model').value)throw new Error('请先在助手设置中配置AI平台与模型');playing=false;
   const providerId=$('#provider').value,modelName=$('#model').value,base=JSON.stringify(project),controller=new AbortController(),run=assistant.begin(instruction);job=controller;setBusy(true);
-  try{const result=await runAgent({project,instruction,selection:selected,selectionIds:cameraSelected?[currentCameraShot()?.shot.id].filter(Boolean):[...selectedIds],conversation:run.conversation,allowChat:true,programExecutor,references:session?.references||[],signal:AbortSignal.any([controller.signal,AbortSignal.timeout(600000)]),onProgress:status,request:async(body,signal)=>{const r=await fetch('/api/canvas-llm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,provider:providerId,model:modelName,ms_model:providerId==='modelscope'?modelName:'',retry_524:0}),signal});const value=await r.json();if(!r.ok)throw new Error(typeof value.detail==='string'?value.detail:`AI请求失败 ${r.status}`);return value;}});
+  try{const result=await runAgent({project,instruction,selection:selected,selectionIds:cameraSelected?[currentCameraShot()?.shot.id].filter(Boolean):[...selectedIds],conversation:run.conversation,allowChat:true,programExecutor,references:session?.references||[],signal:AbortSignal.any([controller.signal,AbortSignal.timeout(600000)]),onProgress:(text,detail)=>assistant.progress(run,text,detail),request:(body,signal,onSummary)=>requestAgent({...body,provider:providerId,model:modelName,ms_model:providerId==='modelscope'?modelName:'',retry_524:0},signal,onSummary)});
     if(base!==JSON.stringify(project))throw new Error('片场已变化，请重新提出本轮请求');const token=assistant.answer(run,result.summary,result.changed?'pending':result.blocked?'failed':'reply',{programs:result.programs,verification:result.verification});
-    if(result.changed){draft={...result,assistantToken:token};viewport.setProject(draft.project);time=0;updateClock();$('#draft-actions').hidden=false;}status(result.summary);
+    if(result.changed){draft={...result,assistantToken:token};viewport.setProject(draft.project);time=0;updateClock();$('#draft-actions').hidden=false;}
   }catch(error){assistant.answer(run,error.name==='AbortError'?'本轮已取消，未应用任何修改。':error.message,error.name==='AbortError'?'cancelled':'failed');throw error;}finally{job=null;setBusy(false);}
 }
 const chatChoiceKey=()=>`shiyin.ai-set.chat-model.v1:${session?.accountId||'local'}`;

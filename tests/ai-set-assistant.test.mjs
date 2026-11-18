@@ -5,7 +5,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import {chromium} from 'playwright';
 import {freshProject,object,clone} from '../src/ai-set/core.mjs';
-import {runAgent} from '../src/ai-set/agent.mjs';
+import {runAgent,requestAgent,publicProgress} from '../src/ai-set/agent.mjs';
 import {ConversationStore} from '../src/ai-set/assistant.mjs';
 const root=resolve(import.meta.dirname,'..'),web=resolve(process.env.AI_SET_WEB_ROOT||resolve(root,'static')),out=resolve(root,'本地资料/产出/验证输出/ai-set/assistant-workspace');
 
@@ -21,6 +21,55 @@ test('持续对话可纯回复，历史与多选ID传入，当前工程仍以原
 
 test('对话可精确读取并删除指定摄影机，保留其他镜头与场景',async()=>{
   const p=freshProject(),view={position:[0,3,9],target:[0,1,0],fov:45};p.shots=[{id:'camera-a',name:'摄影机1',duration:5,from:clone(view),to:clone(view)},{id:'camera-b',name:'摄影机2',duration:5,from:clone(view),to:clone(view)}];let round=0;const calls=[{tool:'read',arguments:{ids:['camera-a']}},{tool:'edit',arguments:{operations:[{type:'remove-shot',id:'camera-a'}]}},{tool:'finish',arguments:{summary:'已准备删除摄影机1的方案。'}}];const result=await runAgent({project:p,instruction:'删除选中的摄影机',selectionIds:['camera-a'],allowChat:true,request:async body=>{if(round===1){const read=JSON.parse(body.message).toolResult;assert.equal(read[0].id,'camera-a');assert.equal(read[0].kind,'camera');}return {text:JSON.stringify(calls[round++])};}});assert.equal(result.project.shots.length,1);assert.equal(result.project.shots[0].id,'camera-b');assert.equal(result.project.shots[0].start,5);assert.equal(p.shots.length,2);
+});
+
+test('公开摘要流式解码：完成前可见、跨UTF8分包且不渲染代码或推理字段',async()=>{
+  assert.equal(publicProgress('{"reasoning_content":"内部文本","progress":"不展示"}'),'');
+  assert.equal(publicProgress('{"progress":"处理中，\\u4e2d'),'处理中，中');
+  let send,settled=false,visible;const seen=new Promise(resolve=>visible=resolve),encoder=new TextEncoder(),raw=JSON.stringify({progress:'正在检查主角的位置。',tool:'program',arguments:{code:'secret-code'},reasoning_content:'private'});
+  const stream=new ReadableStream({start(controller){send=controller;}}),fetcher=async()=>new Response(stream,{headers:{'Content-Type':'text/event-stream'}});
+  const pending=requestAgent({},undefined,text=>visible(text),{fetcher}).then(value=>{settled=true;return value;});
+  const frame=encoder.encode('data: '+JSON.stringify({type:'delta',delta:raw})+'\n\n');for(let i=0;i<frame.length;i+=7)send.enqueue(frame.slice(i,i+7));
+  assert.match(await seen,/正在检查/);assert.equal(settled,false,'先收到公开摘要，整轮仍未完成');
+  send.enqueue(encoder.encode('data: '+JSON.stringify({type:'done',result:{text:raw}})+'\r\n\r\n'));send.close();assert.equal((await pending).text,raw);
+});
+
+test('流式请求兼容旧宿主，断线/上游错误不自动重发以免重复执行',async()=>{
+  const calls=[];const fallback=await requestAgent({},undefined,()=>{},{fetcher:async url=>{calls.push(url);return url.endsWith('/stream')?new Response('{}',{status:404}):Response.json({text:'旧接口回复'});}});assert.equal(fallback.text,'旧接口回复');assert.equal(calls.length,2);
+  for(const frame of ['data: {"type":"delta","delta":"部分内容"}\n\n','data: {"type":"error","detail":"平台限流"}\n\n']){let requests=0;await assert.rejects(requestAgent({},undefined,()=>{},{fetcher:async()=>{requests++;return new Response(frame,{headers:{'Content-Type':'text/event-stream'}});}}),/中断|限流/);assert.equal(requests,1);}
+});
+
+test('真实流式回复：等待时增量摘要、同一气泡完成、进度折叠恢复及取消断线',{timeout:90000},async t=>{
+  const folder=resolve(out,'stream');await mkdir(folder,{recursive:true});const project=freshProject();project.objects=[object('person')];project.world.enabled=false;project.events=[];project.script=[];
+  let release,first=true,disconnected=false;
+  const server=createServer(async(req,res)=>{try{
+    const path=new URL(req.url,'http://localhost').pathname;
+    if(path==='/api/ai-set/assistant/stream'){
+      let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw),instruction=JSON.parse(body.message).instruction||'',cancel=instruction.includes('取消');
+      res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});
+      const event=value=>res.write('data: '+JSON.stringify(value)+'\n\n');
+      const summary='正在检查主角位置，随后调整颜色。<img src=x onerror=alert(1)>';
+      event({type:'delta',delta:'{"progress":"正在检查主角'});
+      if(first||cancel){first=false;await new Promise(resolve=>{release=resolve;res.once('close',()=>{disconnected=true;resolve();});});if(res.destroyed)return;}
+      event({type:'delta',delta:summary.slice('正在检查主角'.length)+'","tool":"finish","arguments":{}}'});
+      event({type:'done',result:{text:JSON.stringify({progress:summary,tool:'finish',arguments:{summary:'已检查当前主角，可以继续讨论。'}})}});res.end();return;
+    }
+    if(path.startsWith('/api/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(path.includes('providers')?{providers:[{id:'fixture',enabled:true,name:'测试助手',chat_models:['fixture-model']}],default_provider_ids:{chat:'fixture'}}:{versions:false,control:false}));return;}
+    const file=resolve(web,path.replace(/^\/static\//,''));assert.ok(path.startsWith('/static/')&&(file.startsWith(web+'\\')||file.startsWith(web+'/')));res.setHeader('Content-Type',{'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css;charset=utf-8'}[extname(file)]||'application/octet-stream');res.end(await readFile(file));
+  }catch(error){res.writeHead(500);res.end(error.message);}});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>{release?.();server.closeAllConnections();server.close();});
+  const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});t.after(()=>browser.close());const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(project=>{localStorage.setItem('shiyin.ai-set.standalone.v1',JSON.stringify(project));localStorage.setItem('shiyin.ai-set.assistant-dock.v1','right');},project);
+  await page.goto(`http://127.0.0.1:${server.address().port}/static/ai-set/index.html`);await page.waitForFunction(()=>window.AISet?.viewport&&document.querySelector('#provider').value==='fixture');await page.locator('#ai-assistant-launcher').click();
+  await page.locator('#instruction').fill('先讨论主角如何安排');await page.locator('[data-action=run-ai]').click();
+  await page.waitForFunction(()=>document.querySelector('.assistant-live-status')?.textContent.includes('正在检查主角'));
+  assert.equal(await page.evaluate(()=>AISet.busy),true);assert.equal(await page.locator('#instruction').inputValue(),'');assert.equal(await page.locator('#status').isVisible(),false);assert.equal(await page.locator('.assistant-message.assistant').count(),1);
+  const id=await page.locator('.assistant-message.assistant').getAttribute('data-chat-message');await page.waitForFunction(()=>parseInt(document.querySelector('[data-progress-elapsed]').textContent)>=1);assert.match(await page.locator('.assistant-progress').innerText(),/AI正在编排 · 第 1 轮/);
+  await page.screenshot({path:resolve(folder,'流式等待中的回复气泡.png')});release();await page.waitForFunction(()=>!AISet.busy);
+  assert.equal(await page.locator('.assistant-message.assistant').count(),1);assert.equal(await page.locator('.assistant-message.assistant').getAttribute('data-chat-message'),id);assert.match(await page.locator('.assistant-message.assistant').innerText(),/已检查当前主角/);assert.equal(await page.locator('.assistant-progress').getAttribute('open'),null);assert.equal(await page.locator('#assistant-chat img').count(),0);
+  await page.locator('.assistant-progress>summary').click();assert.match(await page.locator('.assistant-progress').innerText(),/随后调整颜色/);await page.screenshot({path:resolve(folder,'完成后保留处理记录.png')});await page.reload();await page.waitForFunction(()=>window.AISet?.viewport);await page.locator('#ai-assistant-launcher').click();assert.equal(await page.locator('.assistant-message.assistant').getAttribute('data-chat-message'),id);assert.match(await page.locator('.assistant-progress ol').textContent(),/随后调整颜色/);
+  disconnected=false;await page.locator('#instruction').fill('讨论取消测试');await page.locator('[data-action=run-ai]').click();await page.waitForFunction(()=>document.querySelectorAll('.assistant-live-status:not([hidden])').length===1);await page.locator('[data-action=cancel]').click();await page.waitForFunction(()=>!AISet.busy);assert.match(await page.locator('.assistant-message.assistant').last().innerText(),/已取消/);await page.waitForFunction(()=>!document.querySelector('.assistant-live-status:not([hidden])'));assert.equal(await page.locator('.assistant-message.assistant').count(),2);
+  await new Promise(r=>setTimeout(r,100));assert.equal(disconnected,true);assert.deepEqual(errors,[]);await writeFile(resolve(folder,process.env.AI_SET_WEB_ROOT?'安装版流式验收.json':'源码流式验收.json'),JSON.stringify({web,summaryBeforeCompletion:true,sameBubble:true,elapsedWhileWaiting:true,footerHidden:true,historyRestored:true,escapedSummary:true,cancelDisconnected:true,errors},null,2));
 });
 
 test('真实助手工作区：双栏宽度、右侧停靠、Ctrl多选名称、聊天/连续修改/历史和重开隔离',{timeout:180000},async t=>{

@@ -24,6 +24,29 @@ def reply(text="备用成功"):
     return {"choices": [{"message": {"content": text}}]}
 
 
+def test_film_set_live_progress_reaches_callback_before_request_finishes(monkeypatch, routes):
+    observed = []
+
+    def publish(delta):
+        observed.append(delta)
+
+    publish.live = True
+
+    async def request(transport, messages, retry_524=0, on_text_delta=None):
+        assert "_assistant_candidates" not in transport
+        assert transport["model"] == "primary-model"
+        await on_text_delta("正在读取选中角色")
+        assert observed == ["正在读取选中角色"], "不能等整轮完成才转发公开进度"
+        return reply("已完成检查")
+
+    monkeypatch.setattr(main, "_request_llm_json_once", request)
+    result = asyncio.run(main.canvas_llm(main.CanvasLLMRequest(
+        message="检查片场", provider="primary", model="primary-model", retry_524=0,
+    ), progress_callback=publish))
+    assert result["text"] == "已完成检查"
+    assert result["timing"]["streamed_text_observed"]
+
+
 def test_primary_success_does_not_call_backup(monkeypatch, routes):
     request = AsyncMock(return_value=reply("首选成功"))
     monkeypatch.setattr(main, "_request_llm_json_once", request)

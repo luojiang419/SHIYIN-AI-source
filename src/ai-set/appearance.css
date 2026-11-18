@@ -30,6 +30,15 @@ html:root[data-theme] .ai-input textarea:focus{border-color:var(--studio-text);o
 #ai-assistant-panel #draft-actions{flex-wrap:wrap;border-color:var(--line)}
 #ai-assistant-panel #draft-actions span{flex-basis:100%;color:var(--muted);line-height:1.6}
 #ai-assistant-panel #draft-actions button{margin-left:0;padding:7px 10px;font-size:11px;border:1px solid var(--studio-border-strong)}
+.assistant-progress{margin-top:8px;color:var(--muted);line-height:1.7}
+.assistant-progress>summary{cursor:pointer;font-size:10px}
+.assistant-progress .assistant-live-status{color:var(--ink);font-size:11px}
+.assistant-progress ol{margin:8px 0 0;padding-left:18px;max-height:180px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.assistant-progress li{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.assistant-message:has(.assistant-live-status:not([hidden])){border-color:var(--studio-border-strong)}
+.assistant-live-status::before{content:'';display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:currentColor;animation:assistant-pulse 1.4s ease-in-out infinite}
+@keyframes assistant-pulse{50%{opacity:.3}}
+@media(prefers-reduced-motion:reduce){.assistant-live-status::before{animation:none}}
 html:root[data-theme] .ai-input textarea::placeholder{color:var(--muted)}
 html:root[data-theme] #status,html:root[data-theme] #draft-actions{border-color:var(--line)}
 html:root[data-theme] .camera-key-card,html:root[data-theme] .inspector-tip,html:root[data-theme] .catalog button,html:root[data-theme] .asset-library-grid article{background:var(--studio-panel-raised);border:1px solid var(--line);border-radius:14px;box-shadow:0 3px 10px var(--studio-shadow-color)}

@@ -4510,6 +4510,38 @@
         if(navigateCompletedResult(steps[event.key])) event.preventDefault();
     }
 
+    // 按 key 增量更新列表：签名未变的节点原样保留（<img> 不重建、不闪烁），只替换变化项并删除多余项。
+    // 轮询每 1.5 秒调用一次，原先整块 innerHTML 会让生成期间的缩略图反复重建。返回本次新建的节点。
+    function reconcileChildren(container, entries){
+        const existing = new Map();
+        [...container.children].forEach(node => {
+            const key = node.dataset?.rkey;
+            if(key === undefined) return;
+            if(!existing.has(key)) existing.set(key, []);
+            existing.get(key).push(node);
+        });
+        const template = document.createElement('template');
+        const created = [];
+        const desired = entries.map(entry => {
+            const candidates = existing.get(entry.key);
+            const index = candidates ? candidates.findIndex(node => node.dataset.rsig === entry.sig) : -1;
+            if(index >= 0) return candidates.splice(index, 1)[0];
+            template.innerHTML = entry.html.trim();
+            const node = template.content.firstElementChild;
+            node.dataset.rkey = entry.key;
+            node.dataset.rsig = entry.sig;
+            created.push(node);
+            return node;
+        });
+        const keep = new Set(desired);
+        [...container.childNodes].forEach(node => { if(!keep.has(node)) node.remove(); });
+        let cursor = container.firstChild;
+        desired.forEach(node => {
+            if(node === cursor) cursor = cursor.nextSibling;
+            else container.insertBefore(node, cursor);
+        });
+        return created;
+    }
     function renderCandidateRail(){
         if(!el.candidateList) return;
         if(el.clearAbnormalCandidates && !el.clearAbnormalCandidates.disabled) {
@@ -4520,7 +4552,7 @@
         const items = candidateRailItems();
         const visibleItems = items.slice(0, Math.max(ECOMMERCE_CANDIDATE_INITIAL_LIMIT, state.candidateVisibleCount));
         const hasMore = visibleItems.length < items.length;
-        el.candidateList.innerHTML = visibleItems.map(item => {
+        const entries = visibleItems.map(item => {
             const selected = item.id === taskIdOf(state.currentTask) && (item.index < 0 || item.index === state.selectedOutput);
             const status = String(item.status || 'queued');
             const removable = ['try_on','pose_transfer'].includes(state.operation) && Boolean(item.url) && !isTaskActive(item.task);
@@ -4530,13 +4562,17 @@
             const content = item.url
                 ? `<img src="${escapeHtml(item.url)}" alt="" loading="lazy" decoding="async"><span>${sequence}</span>`
                 : `<span class="ec-candidate-state"><i></i><b>${escapeHtml(t(`ecommerce.${status}`))}</b>${running ? `<em class="ec-candidate-time" data-task-candidate-time="${escapeHtml(item.id)}">${escapeHtml(formatTaskElapsed(item.task))}</em>` : ''}</span>`;
-            return `<div class="ec-candidate-shell">
+            const html = `<div class="ec-candidate-shell">
                 <button type="button" class="ec-candidate ${selected ? 'active':''} ${item.url ? '' : `status-${escapeHtml(status)}`}" data-task-candidate="${escapeHtml(item.id)}" data-candidate-index="${item.index}" data-candidate-sequence="${sequence}" aria-label="${escapeHtml(item.url ? t('ecommerce.generatedSequence',{count:sequence}) : t(`ecommerce.${status}`))}">${content}</button>
                 ${removable ? `<button type="button" class="ec-candidate-clear" data-remove-output="${escapeHtml(item.id)}" data-output-index="${item.index}" title="${escapeHtml(localizedFallback('ecommerce.removeImage','移除图片','Remove image'))}" aria-label="${escapeHtml(localizedFallback('ecommerce.removeImage','移除图片','Remove image'))}">×</button>` : clearable ? `<button type="button" class="ec-candidate-clear" data-clear-task="${escapeHtml(item.id)}" title="${escapeHtml(t('ecommerce.clearFailedTask'))}" aria-label="${escapeHtml(t('ecommerce.clearFailedTask'))}">×</button>` : ''}
             </div>`;
-        }).join('') + (hasMore
-            ? `<button type="button" class="ec-candidate-more" data-candidate-more>${escapeHtml(localizedFallback('ecommerce.loadMore','更多','More'))}</button>`
-            : '');
+            return {key:`${item.id}:${item.index}`, html, sig:html.replace(/(<em class="ec-candidate-time"[^>]*>)[^<]*(<\/em>)/, '$1$2')};
+        });
+        if(hasMore) {
+            const html = `<button type="button" class="ec-candidate-more" data-candidate-more>${escapeHtml(localizedFallback('ecommerce.loadMore','更多','More'))}</button>`;
+            entries.push({key:'more', html, sig:html});
+        }
+        reconcileChildren(el.candidateList, entries);
         el.candidateList.scrollTop = scrollTop;
         el.candidateList.scrollLeft = scrollLeft;
         syncCandidateTimer();
@@ -4890,12 +4926,12 @@
             el.taskList.innerHTML = `<div class="ec-task-empty">${escapeHtml(t(IS_FREE_CREATION ? 'freeCreation.noTasks' : 'ecommerce.noTasks'))}</div>`;
             return;
         }
-        el.taskList.innerHTML = visibleTasks.slice(0,200).map(task => {
+        const entries = visibleTasks.slice(0,200).map(task => {
             const image = task.result?.images?.[0] || sourceUrlForTask(task);
             const operation = OPERATION_CONFIG[task.operation];
             const canRetry = !['queued','running'].includes(task.status);
             const clearable = ['failed','interrupted'].includes(String(task.status || ''));
-            return `<article class="ec-task-item" data-task-id="${escapeHtml(task.id)}" tabindex="0">
+            const html = `<article class="ec-task-item" data-task-id="${escapeHtml(task.id)}" tabindex="0">
                 ${image ? `<img src="${escapeHtml(image)}" alt="">` : '<div class="ec-task-placeholder"></div>'}
                 <div class="ec-task-info"><b>${escapeHtml(t(IS_FREE_CREATION ? 'freeCreation.title' : (operation?.titleKey || 'ecommerce.title')))}</b>
                     <span>${escapeHtml(new Date(Number(task.created_at || 0) * 1000).toLocaleString())} · ${escapeHtml(t('ecommerce.standard'))}</span>
@@ -4903,21 +4939,27 @@
                     <div class="ec-task-actions"><button type="button" data-open-task="${escapeHtml(task.id)}">${escapeHtml(t('ecommerce.loadTask'))}</button>${canRetry ? `<button type="button" data-retry-task="${escapeHtml(task.id)}">${escapeHtml(t('ecommerce.retry'))}</button>` : ''}${clearable ? `<button type="button" data-clear-task="${escapeHtml(task.id)}">${escapeHtml(t('ecommerce.clearFailedTask'))}</button>` : ''}</div>
                 </div>
             </article>`;
-        }).join('');
-        el.taskList.querySelectorAll('[data-open-task]').forEach(button => button.addEventListener('click', event => {
+            return {key:String(task.id), html, sig:html};
+        });
+        const created = reconcileChildren(el.taskList, entries);
+        bindTaskListItems(created);
+    }
+    function bindTaskListItems(items){
+        const scope = {querySelectorAll:selector => items.flatMap(item => [...(item.matches(selector) ? [item] : []), ...item.querySelectorAll(selector)])};
+        scope.querySelectorAll('[data-open-task]').forEach(button => button.addEventListener('click', event => {
             event.stopPropagation();
             loadTask(button.dataset.openTask);
         }));
-        el.taskList.querySelectorAll('[data-retry-task]').forEach(button => button.addEventListener('click', async event => {
+        scope.querySelectorAll('[data-retry-task]').forEach(button => button.addEventListener('click', async event => {
             event.stopPropagation();
             await loadTask(button.dataset.retryTask);
             await createTask(button.dataset.retryTask);
         }));
-        el.taskList.querySelectorAll('[data-clear-task]').forEach(button => button.addEventListener('click', event => {
+        scope.querySelectorAll('[data-clear-task]').forEach(button => button.addEventListener('click', event => {
             event.stopPropagation();
             clearTask(button.dataset.clearTask || '');
         }));
-        el.taskList.querySelectorAll('.ec-task-item').forEach(item => {
+        scope.querySelectorAll('.ec-task-item').forEach(item => {
             item.addEventListener('click', () => loadTask(item.dataset.taskId));
             item.addEventListener('keydown', event => {
                 if(event.key === 'Enter') loadTask(item.dataset.taskId);

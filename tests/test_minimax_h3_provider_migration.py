@@ -142,6 +142,7 @@ def test_status_queries_are_separate(provider_id,endpoint):
 ])
 def test_youyun_status_only_reports_valid_provider_points(balance, expected_enabled, expected_points):
     async def run():
+        main.PROVIDER_STATUS_CACHE.clear()  # 状态接口带短时缓存，每组余额都要重新探测
         client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=balance)))
         with patch.object(main.httpx, 'AsyncClient', return_value=client), patch.object(main, 'get_api_provider', return_value={'id':'youyun-h3','base_url':'https://example.test'}), patch.object(main, 'provider_env_key_value', return_value='test-key'):
             return await main.youyun_h3_status()

@@ -17523,7 +17523,15 @@ async def runtime_providers():
     """返回创作所需的模型目录，不包含 API 地址、密钥或配置状态。"""
     from canvas_core.image_workflow_provider import discover
     local = [p for p in load_api_providers() if p['id'] == 'local-qwen-image' and p.get('enabled', True)]
-    await asyncio.gather(*(discover(p, provider_env_key_value(p['id'])) for p in local), return_exceptions=True)
+    # 本地模型服务不可达时，15 秒内不再重复等待 5 秒超时；生成路径与强制刷新不受影响。
+    now = time.monotonic()
+    due = [p for p in local if now - RUNTIME_DISCOVERY_FAILURES.get(p['id'], -1e9) >= RUNTIME_DISCOVERY_RETRY_SECONDS]
+    results = await asyncio.gather(*(discover(p, provider_env_key_value(p['id'])) for p in due), return_exceptions=True)
+    for provider, result in zip(due, results):
+        if isinstance(result, Exception):
+            RUNTIME_DISCOVERY_FAILURES[provider['id']] = time.monotonic()
+        else:
+            RUNTIME_DISCOVERY_FAILURES.pop(provider['id'], None)
     return {"providers": runtime_api_providers()}
 
 
@@ -26237,70 +26245,103 @@ async def cancel_canvas_video_task(task_id: str):
         return public_canvas_video_task(current_account_task(CANVAS_VIDEO_TASKS, task_id))
 
 
+PROVIDER_STATUS_CACHE: dict = {}
+PROVIDER_STATUS_LOCKS: dict = {}
+# 外部服务状态探测（含 3–5 秒超时）：成功结果复用 10 秒，失败结果只复用 5 秒（用户刚启动本地服务后应尽快恢复），并发请求合并为一次。
+PROVIDER_STATUS_OK_SECONDS = 10.0
+PROVIDER_STATUS_FAILED_SECONDS = 5.0
+RUNTIME_DISCOVERY_FAILURES: dict = {}
+RUNTIME_DISCOVERY_RETRY_SECONDS = 15.0
+def status_credentials_digest(headers) -> str:
+    """缓存键只含凭据摘要，密钥变化时立即重新探测，且不在内存里另存明文。"""
+    material = json.dumps(sorted((str(k), str(v)) for k, v in dict(headers or {}).items()), ensure_ascii=False)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
+async def cached_provider_status(key, loader):
+    now = time.monotonic()
+    cached = PROVIDER_STATUS_CACHE.get(key)
+    if cached and cached[0] > now:
+        return copy.deepcopy(cached[1])
+    lock = PROVIDER_STATUS_LOCKS.setdefault(key, asyncio.Lock())
+    async with lock:
+        cached = PROVIDER_STATUS_CACHE.get(key)
+        if cached and cached[0] > time.monotonic():
+            return copy.deepcopy(cached[1])
+        result = await loader()
+        ttl = PROVIDER_STATUS_OK_SECONDS if result.get("available") else PROVIDER_STATUS_FAILED_SECONDS
+        PROVIDER_STATUS_CACHE[key] = (time.monotonic() + ttl, copy.deepcopy(result))
+        if len(PROVIDER_STATUS_CACHE) > 64:
+            PROVIDER_STATUS_CACHE.pop(next(iter(PROVIDER_STATUS_CACHE)))
+        return result
 @app.get("/api/minimax-h3/status")
 async def minimax_h3_status(provider_id: str = "minimax-h3"):
     """Expose generation readiness without leaking the private upstream URL."""
     provider = get_api_provider_exact(provider_id)
     base_url = minimax_h3_service_base(provider)
     headers = minimax_h3_auth_headers(provider)
-    try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=3.0, read=5.0, write=5.0, pool=3.0),
-            follow_redirects=True,
-        ) as client:
-            if headers:
-                key_response = await client.get(f"{base_url}/v1/models", headers=headers)
-                key_response.raise_for_status()
-            response = await client.get(f"{base_url}/api/config")
-            response.raise_for_status()
-            config = response.json()
-    except Exception:
+    async def load():
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(connect=3.0, read=5.0, write=5.0, pool=3.0),
+                follow_redirects=True,
+            ) as client:
+                if headers:
+                    key_response = await client.get(f"{base_url}/v1/models", headers=headers)
+                    key_response.raise_for_status()
+                response = await client.get(f"{base_url}/api/config")
+                response.raise_for_status()
+                config = response.json()
+        except Exception:
+            return {
+                "available": False,
+                "generation_enabled": False,
+                "resolutions": [],
+                "defaults": {},
+                "error": "无法连接 MiniMax H3 服务或服务尚未就绪，请检查服务地址与运行状态。",
+            }
         return {
-            "available": False,
-            "generation_enabled": False,
-            "resolutions": [],
-            "defaults": {},
-            "error": "无法连接 MiniMax H3 服务或服务尚未就绪，请检查服务地址与运行状态。",
+            "available": True,
+            "generation_enabled": True,
+            "resolutions": config.get("resolutions") if isinstance(config.get("resolutions"), list) else [],
+            "defaults": config.get("defaults") if isinstance(config.get("defaults"), dict) else {},
+            "error": "",
         }
-    return {
-        "available": True,
-        "generation_enabled": True,
-        "resolutions": config.get("resolutions") if isinstance(config.get("resolutions"), list) else [],
-        "defaults": config.get("defaults") if isinstance(config.get("defaults"), dict) else {},
-        "error": "",
-    }
-
+    return await cached_provider_status(("minimax", provider_id, base_url, status_credentials_digest(headers)), load)
 @app.get("/api/youyun-h3/status")
 async def youyun_h3_status():
     """Check the CompShare H3 point balance without leaking credentials."""
     provider = get_api_provider("youyun-h3")
     base_url = str(provider.get("base_url") or YOUYUN_H3_DEFAULT_BASE_URL).rstrip("/")
-    try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=3.0, read=5.0, write=5.0, pool=3.0),
-            follow_redirects=True,
-        ) as client:
-            response = await client.get(f"{base_url}/minimax/v2/query/point_usage_summary", headers=youyun_h3_headers(provider))
-            response.raise_for_status()
-            balance = response.json()
-            if not isinstance(balance, dict) or isinstance(balance.get("available_points"), bool) or not isinstance(balance.get("available_points"), int) or balance["available_points"] < 0:
-                raise ValueError("优云智算H3 返回了无效积分余额")
-    except Exception:
+    async def load():
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(connect=3.0, read=5.0, write=5.0, pool=3.0),
+                follow_redirects=True,
+            ) as client:
+                response = await client.get(f"{base_url}/minimax/v2/query/point_usage_summary", headers=youyun_h3_headers(provider))
+                response.raise_for_status()
+                balance = response.json()
+                if not isinstance(balance, dict) or isinstance(balance.get("available_points"), bool) or not isinstance(balance.get("available_points"), int) or balance["available_points"] < 0:
+                    raise ValueError("优云智算H3 返回了无效积分余额")
+        except Exception:
+            return {
+                "available": False,
+                "generation_enabled": False,
+                "resolutions": [],
+                "defaults": {},
+                "error": "优云智算H3 积分读取失败，请检查 API Key、网络或平台响应。",
+            }
         return {
-            "available": False,
-            "generation_enabled": False,
-            "resolutions": [],
-            "defaults": {},
-            "error": "优云智算H3 积分读取失败，请检查 API Key、网络或平台响应。",
+            "available": True,
+            "generation_enabled": balance["available_points"] > 0,
+            "resolutions": ["768P", "1080P", "2K"],
+            "defaults": {"available_points": balance["available_points"]},
+            "error": "" if balance["available_points"] > 0 else "优云智算H3 可用积分为 0",
         }
-    return {
-        "available": True,
-        "generation_enabled": balance["available_points"] > 0,
-        "resolutions": ["768P", "1080P", "2K"],
-        "defaults": {"available_points": balance["available_points"]},
-        "error": "" if balance["available_points"] > 0 else "优云智算H3 可用积分为 0",
-    }
-
+    try:
+        credentials = youyun_h3_headers(provider)
+    except Exception:
+        credentials = {}  # 未配置密钥时仍走 load()，由它返回“读取失败”负载，与原行为一致。
+    return await cached_provider_status(("youyun", base_url, status_credentials_digest(credentials)), load)
 def can_manage_kling_cli(request: Request) -> bool:
     identity = request_identity(request)
     return bool(identity.is_admin and is_loopback_address(request_remote_address(request)))

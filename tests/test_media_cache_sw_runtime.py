@@ -18,3 +18,7 @@ def test_service_worker_cache_faults_never_hold_responses():
 
 def test_service_worker_lru_trim_and_persisted_byte_index():
     run_node_test("media_cache_lru.test.cjs")
+
+
+def test_service_worker_static_cache_is_pruned():
+    run_node_test("media_cache_static_trim.test.cjs")

@@ -8,6 +8,10 @@ const STATIC_CACHE_NAME = `${STATIC_CACHE_PREFIX}v3`;
 const MAX_ENTRIES = 4000;
 const MAX_BYTES = 384 * 1024 * 1024;
 const MAX_ITEM_BYTES = 16 * 1024 * 1024;
+// 静态资源按完整地址（含 ?v=版本）缓存，每次升级都会新增一套条目。同一路径只保留最近写入的几个版本
+// （不同页面可能带不同的 feature 查询串，所以不是 1），并给总条数设上限。
+const STATIC_VERSIONS_PER_PATH = 2;
+const MAX_STATIC_ENTRIES = 1500;
 // 鉴权结果短时复用：原先每批媒体都先请求 /api/auth/status。登录/登出/注册经本 SW 时、
 // 页面主文档导航（含桌面 bootstrap 改写 Cookie）、收到 401 或账号标识不符时立即作废。
 const AUTH_CACHE_MS = 30000;
@@ -24,6 +28,8 @@ let authCache = null;
 let accountMutation = null;
 let trimPending = null;
 let lastTrim = 0;
+let staticTrimPending = null;
+let lastStaticTrim = 0;
 const touching = new Set();
 // 本 SW 生命周期内已知的条目字节数（url -> bytes），裁剪时与 cache.keys() 对账。
 const knownBytes = new Map();
@@ -69,11 +75,39 @@ function isVersionedStaticAssetRequest(request) {
         && url.pathname.startsWith('/static/') && !url.pathname.startsWith('/static/assets/')
         && ['script', 'style', 'font', 'image'].includes(request.destination) && hasContentRevision(url);
 }
+async function trimStaticCache(cache) {
+    // keys() 按写入顺序返回：同一路径靠后的是较新的版本。
+    const keys = await cache.keys();
+    const byPath = new Map();
+    for (const key of keys) {
+        const path = new URL(key.url).pathname;
+        if (!byPath.has(path)) byPath.set(path, []);
+        byPath.get(path).push(key);
+    }
+    const stale = new Set();
+    for (const group of byPath.values()) {
+        for (const key of group.slice(0, Math.max(0, group.length - STATIC_VERSIONS_PER_PATH))) stale.add(key.url);
+    }
+    const remaining = keys.filter(key => !stale.has(key.url));
+    for (const key of remaining.slice(0, Math.max(0, remaining.length - MAX_STATIC_ENTRIES))) stale.add(key.url);
+    for (const key of keys) {
+        if (stale.has(key.url)) await cache.delete(key);
+    }
+    return stale.size;
+}
+function scheduleStaticTrim(cache, event) {
+    if (staticTrimPending || Date.now() - lastStaticTrim < TRIM_INTERVAL_MS) return;
+    lastStaticTrim = Date.now();
+    staticTrimPending = trimStaticCache(cache).catch(() => {}).finally(() => { staticTrimPending = null; });
+    event.waitUntil(staticTrimPending);
+}
 async function handleStaticAssetRequest(request, event) {
     const {cache, cached} = await readCachedResponse(STATIC_CACHE_NAME, request);
     if (cached) return cached;
     const response = await fetch(request);
-    if (response.ok && cache) event.waitUntil(cache.put(request, response.clone()).catch(() => {}));
+    if (response.ok && cache) {
+        event.waitUntil(cache.put(request, response.clone()).then(() => scheduleStaticTrim(cache, event)).catch(() => {}));
+    }
     return response;
 }
 function resetAuthCache() {
@@ -250,6 +284,8 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
         && (key.startsWith('shiyin-generated-image') || key.startsWith('shiyin-media-') || key.startsWith(STATIC_CACHE_PREFIX)))
         .map(key => caches.delete(key)));
     if (self.indexedDB) self.indexedDB.deleteDatabase('shiyin-generated-image-cache');
+    // 升级后的首次激活顺带清掉旧版本留下的静态资源条目。
+    try { await trimStaticCache(await caches.open(STATIC_CACHE_NAME)); } catch (_) {}
     await self.clients.claim();
 })()));
 self.addEventListener('fetch', event => {

@@ -134,8 +134,7 @@ function resetView(){
         viewport.x = 0; viewport.y = 0; viewport.scale = 1; applyViewport();
         return;
     }
-    const size = boardCardSize();
-    const boxes = [...items.map(c => cardBounds(c, size)), ...boardGroups.map(group => group.bounds)];
+    const boxes = [...items.map(cardBounds), ...boardGroups.map(group => group.bounds)];
     const bounds = boxes.reduce((acc, box) => {
         acc.minX = Math.min(acc.minX, box.x);
         acc.minY = Math.min(acc.minY, box.y);
@@ -475,13 +474,9 @@ function updateBoardHeader(){
     boardCanvasCount.textContent = String(canvasesInProject(currentProjectId).length);
 }
 
-function boardCardSize(){
-    const card = boardWorld.querySelector('.ws-card');
-    return { width: card?.offsetWidth || 248, height: card?.offsetHeight || 150 };
-}
-
-function cardBounds(canvas, {width, height}){
-    return { x: canvas.board_x ?? 0, y: canvas.board_y ?? 0, width, height };
+function cardBounds(canvas){
+    const card = boardCards.get(canvas.id);
+    return { x:canvas.board_x ?? 0, y:canvas.board_y ?? 0, width:card?.offsetWidth || 248, height:card?.offsetHeight || 150 };
 }
 
 function overlaps(a, b){
@@ -489,11 +484,12 @@ function overlaps(a, b){
         && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
-function groupBounds(items, size){
-    const left = Math.min(...items.map(c => c.board_x));
-    const top = Math.min(...items.map(c => c.board_y));
-    const right = Math.max(...items.map(c => c.board_x + size.width));
-    const bottom = Math.max(...items.map(c => c.board_y + size.height));
+function groupBounds(items){
+    const boxes = items.map(cardBounds);
+    const left = Math.min(...boxes.map(box => box.x));
+    const top = Math.min(...boxes.map(box => box.y));
+    const right = Math.max(...boxes.map(box => box.x + box.width));
+    const bottom = Math.max(...boxes.map(box => box.y + box.height));
     return { x: left - 12, y: top - 38, width: right - left + 24, height: bottom - top + 50 };
 }
 
@@ -505,18 +501,22 @@ function placeBoardElement(element, {x, y, width, height}){
 }
 
 function autoLayoutNulls(items){
-    const size = boardCardSize();
-    const occupied = items.filter(c => c.board_x != null && c.board_y != null).map(c => cardBounds(c, size));
+    const unplaced = items.filter(c => c.board_x == null || c.board_y == null);
+    if(!unplaced.length) return;
+    const strideX = cardBounds(items[0]).width + 28;
+    const strideY = Math.max(...items.map(c => cardBounds(c).height)) + 26;
+    const occupied = items.filter(c => c.board_x != null && c.board_y != null).map(cardBounds);
     let slot = 0;
-    for(const canvas of items){
-        if(canvas.board_x != null && canvas.board_y != null) continue;
+    for(const canvas of unplaced){
+        const size = cardBounds(canvas);
         let box;
         do {
-            box = { ...size, x: 40 + (slot % 4) * (size.width + 28), y: 40 + Math.floor(slot / 4) * (size.height + 26) };
+            box = { ...size, x: 40 + (slot % 4) * strideX, y: 40 + Math.floor(slot / 4) * strideY };
             slot++;
         } while(occupied.some(other => overlaps(box, other)));
         canvas.board_x = box.x;
         canvas.board_y = box.y;
+        placeBoardElement(boardCards.get(canvas.id), {x:box.x, y:box.y});
         occupied.push(box);
         void persistMeta(canvas.id, {board_x:box.x, board_y:box.y});
     }
@@ -529,7 +529,7 @@ async function arrangeCanvasesInProject(selectedOnly = false){
         setStatus(L('当前项目暂无画布','No canvases in this project'));
         return;
     }
-    const size = boardCardSize();
+    const size = { width:cardBounds(items[0]).width, height:Math.max(...items.map(c => cardBounds(c).height)) };
     const strideX = size.width + 48, strideY = size.height + 60;
     const columns = Math.max(1, Math.min(6, Math.floor((board.clientWidth / viewport.scale - 48) / strideX)));
     const ordered = [...items].sort((a, b) =>
@@ -537,7 +537,7 @@ async function arrangeCanvasesInProject(selectedOnly = false){
         || String(a.title || '').localeCompare(String(b.title || ''), langIsEn() ? 'en' : 'zh-CN'));
     const originX = selectedOnly ? Math.min(...items.map(c => c.board_x)) : 48;
     const originY = selectedOnly ? Math.min(...items.map(c => c.board_y)) : 48;
-    const occupied = selectedOnly ? all.filter(c => !selection.has(c.id)).map(c => cardBounds(c, size)) : [];
+    const occupied = selectedOnly ? all.filter(c => !selection.has(c.id)).map(cardBounds) : [];
     if(selectedOnly) occupied.push(...boardGroups.filter(g => !g.cards.some(c => selection.has(c.id))).map(g => g.bounds));
     const blocks = new Map();
     for(const canvas of ordered){
@@ -594,12 +594,11 @@ function renderBoardGroups(items){
     const byId = new Map(items.map(c => [c.id, c]));
     groupForCard = new Map();
     boardGroups = [];
-    const size = boardCardSize();
     for(const ids of readBoardGroups(boardGroupKey())){
         const cards = [...new Set(ids)].map(id => byId.get(id)).filter(c => c && !groupForCard.has(c.id));
         if(!cards.length) continue;
         const el = document.createElement('div');
-        const bounds = groupBounds(cards, size);
+        const bounds = groupBounds(cards);
         const group = {cards, el, bounds};
         el.className = 'ws-board-group';
         placeBoardElement(el, bounds);
@@ -633,20 +632,24 @@ function setBoardSelection(ids){
     selectionButtons.delete.disabled = deletingCanvases;
 }
 
+const cardResizeObserver = new ResizeObserver(updateGroupBounds);
+
 function renderBoard(){
     finishBoardGesture(true);
     if(renderedProjectId !== currentProjectId) selection.clear();
     renderedProjectId = currentProjectId;
     updateBoardHeader();
     const items = canvasesInProject(currentProjectId);
-    autoLayoutNulls(items);
+    cardResizeObserver.disconnect();
     boardWorld.innerHTML = '';
     boardCards.clear();
     for(const canvas of items){
         const card = buildCard(canvas);
         boardCards.set(canvas.id, card);
         boardWorld.appendChild(card);
+        cardResizeObserver.observe(card);
     }
+    autoLayoutNulls(items);
     renderBoardGroups(items);
     setBoardSelection(selection);
     boardEmptyHint.classList.toggle('hidden', items.length > 0);
@@ -660,7 +663,7 @@ function buildCard(c){
         + (String(c.color || '').trim() ? ' cc-marked' : '')
         + (clipboardCanvasId === c.id ? ' cut' : '');
     card.dataset.canvasId = c.id;
-    placeBoardElement(card, {x:c.board_x, y:c.board_y});
+    placeBoardElement(card, {x:c.board_x ?? 0, y:c.board_y ?? 0});
     // 卡片布局：顶部=类型标签+更多按钮；中部=标题；底部=节点数·时间。已移除图标。
     card.innerHTML = `
         <div class="ws-card-top">
@@ -713,7 +716,7 @@ function onBoardGestureStart(e){
     const ids = idsForTarget(e.target);
     boardGesture = {
         ids, startX:e.clientX, startY:e.clientY, original:new Set(selection), additive:e.shiftKey,
-        items:canvasesInProject(currentProjectId), world:screenToWorld(e.clientX, e.clientY), size:boardCardSize(), moved:false
+        items:canvasesInProject(currentProjectId), world:screenToWorld(e.clientX, e.clientY), moved:false
     };
 }
 
@@ -735,6 +738,7 @@ function onBoardGestureMove(e){
         } else {
             board.classList.add('selecting');
             boardMarquee.hidden = false;
+            gesture.boxes = gesture.items.map(c => ({id:c.id, ...cardBounds(c)}));
         }
     }
     e.preventDefault();
@@ -755,7 +759,7 @@ function onBoardGestureMove(e){
         x:gesture.world.x + Math.min(0, gesture.dx), y:gesture.world.y + Math.min(0, gesture.dy),
         width:Math.abs(gesture.dx), height:Math.abs(gesture.dy)
     };
-    const hits = gesture.items.filter(c => overlaps(area, cardBounds(c, gesture.size))).map(c => c.id);
+    const hits = gesture.boxes.filter(box => overlaps(area, box)).map(box => box.id);
     setBoardSelection(gesture.additive ? [...gesture.original, ...hits] : hits);
 }
 
@@ -800,10 +804,8 @@ async function saveBoardPositions(positions){
 }
 
 function updateGroupBounds(){
-    if(!boardGroups.length) return;
-    const size = boardCardSize();
     boardGroups.forEach(group => {
-        group.bounds = groupBounds(group.cards, size);
+        group.bounds = groupBounds(group.cards);
         placeBoardElement(group.el, group.bounds);
     });
 }
@@ -1364,7 +1366,6 @@ document.addEventListener('mousemove', onBoardGestureMove);
 document.addEventListener('mouseup', onBoardPanEnd);
 document.addEventListener('mouseup', e => { if(e.button === 0) finishBoardGesture(); });
 window.addEventListener('blur', () => { onBoardPanEnd(); finishBoardGesture(true); });
-window.addEventListener('resize', updateGroupBounds);
 window.addEventListener('storage', e => { if(e.key && e.key === boardGroupKey()) renderBoard(); });
 board.addEventListener('wheel', onBoardWheel, { passive: false });
 board.addEventListener('dblclick', e => {

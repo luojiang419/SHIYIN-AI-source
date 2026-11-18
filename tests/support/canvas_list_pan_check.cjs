@@ -162,8 +162,9 @@ const webRoot = process.env.CANVAS_LIST_WEB_ROOT || path.join(root, 'static');
         await page.keyboard.press('Escape');
 
         // 使用服务器记录验证刷新后的坐标，新增的旧版无坐标工程自动避开已摆放的卡片。
+        const longTitle = '优云H3真实生成双主角广场参考与换装动作验证 20261118 Take01_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
         records.push(
-            {id:'second',title:'第二个工程',project:'default',board_x:360,board_y:80},
+            {id:'second',title:longTitle,project:'default',board_x:360,board_y:80},
             {id:'untouched',title:'不在选区',project:'default',board_x:850,board_y:380},
             {id:'legacy',title:'旧工程',project:'default',board_x:null,board_y:null},
             {id:'another',title:'另一项目',project:'other',board_x:100,board_y:200}
@@ -177,13 +178,32 @@ const webRoot = process.env.CANVAS_LIST_WEB_ROOT || path.join(root, 'static');
         const origin = await card.boundingBox();
         const end = await second.boundingBox();
         const viewportBeforeSelection = await view();
+        const checkTitle = () => second.evaluate((el, expected) => {
+            const title = el.querySelector('.ws-card-title');
+            const range = document.createRange();
+            range.selectNodeContents(title);
+            const lines = [...range.getClientRects()];
+            const titleBox = title.getBoundingClientRect();
+            const metaTop = el.querySelector('.ws-card-meta').getBoundingClientRect().top;
+            return title.textContent === expected && lines.length >= 3
+                && lines.every(line => line.left >= titleBox.left-1 && line.right <= titleBox.right+1
+                    && line.bottom <= titleBox.bottom+1 && line.bottom <= metaTop);
+        },longTitle);
+        assert.equal(await checkTitle(),true,'长名称的每一行都应完整放在信息栏上方');
+        const selected = () => page.locator('.ws-card.selected').evaluateAll(els => els.map(el => el.dataset.canvasId).sort());
+        const lowerBand = end.y + 150 * viewportBeforeSelection.scale + 2;
+        assert.ok(lowerBand < end.y+end.height);
+        await page.mouse.move(end.x-8,lowerBand);
+        await page.mouse.down();
+        await page.mouse.move(end.x+end.width/2,end.y+end.height-2,{steps:5});
+        await page.mouse.up();
+        assert.deepEqual(await selected(),['second'],'只框住加高部分时也应选中卡片');
         await page.mouse.move(origin.x-12,origin.y-12);
         await page.mouse.down();
         await page.mouse.move(end.x+end.width+12,Math.max(origin.y+origin.height,end.y+end.height)+10,{steps:8});
         assert.equal(await page.locator('#boardMarquee').isVisible(),true);
         await page.mouse.up();
         assert.deepEqual(await view(),viewportBeforeSelection);
-        const selected = () => page.locator('.ws-card.selected').evaluateAll(els => els.map(el => el.dataset.canvasId).sort());
         assert.deepEqual(await selected(),['pan-fixture','second']);
         const untouched = page.locator('[data-canvas-id="untouched"]');
         await untouched.click({modifiers:['Shift']});
@@ -196,6 +216,12 @@ const webRoot = process.env.CANVAS_LIST_WEB_ROOT || path.join(root, 'static');
         await actions('group').click();
         const group = page.locator('.ws-group-handle');
         await group.waitFor();
+        const checkGroupContainsTitle = async () => {
+            const frame = await group.locator('..').boundingBox();
+            const tallCard = await second.boundingBox();
+            assert.ok(frame.y + frame.height > tallCard.y + tallCard.height,'分组边框应包住加高的卡片');
+        };
+        await checkGroupContainsTitle();
         await actions('arrange').click();
         await page.waitForFunction(() => !pendingMeta.size);
         await page.mouse.move(blank.x,blank.y);
@@ -257,6 +283,15 @@ const webRoot = process.env.CANVAS_LIST_WEB_ROOT || path.join(root, 'static');
         await page.locator('#boardResetView').click();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
         assert.equal(await page.locator('#boardProjectName').isVisible(),true);
+        assert.equal(await checkTitle(),true,'窄屏长名称也应完整显示');
+        await checkGroupContainsTitle();
+        await page.locator('#arrangeCanvasesBtn').click();
+        await page.waitForFunction(() => !pendingMeta.size);
+        assert.equal(await page.locator('#boardWorld .ws-card').evaluateAll(cards => {
+            const boxes = cards.map(card => card.getBoundingClientRect());
+            return boxes.every((a, i) => boxes.slice(i+1).every(b =>
+                a.right <= b.left+1 || b.right <= a.left+1 || a.bottom <= b.top+1 || b.bottom <= a.top+1));
+        }),true,'整理后长卡片与其他卡片不能重叠');
         await page.screenshot({path:path.join(output,'mobile.png')});
         assert.deepEqual(errors,[]);
         console.log('PASS: 平移缩放、单击进入、单卡和整组拖放、框选与 Shift 多选、选区整理、分组/解组与刷新、项目隔离、批量回收、窄屏布局');

@@ -2152,6 +2152,9 @@ class EcommerceBackendTests(unittest.TestCase):
             def prepend_history(self, record, limit=5000):
                 self.record = record
 
+            def get_work_item(self, work_id):
+                return None
+
         with tempfile.TemporaryDirectory() as root:
             root_path = Path(root)
             source = root_path / "generated.png"

@@ -2,7 +2,7 @@
     'use strict';
     if(window.ShiyinMediaMetadata)return;
     const MEDIA_METADATA_REQUESTS_ENABLED = true;
-    const MAX_AGE_MS=1500,MAX_ENTRIES=2048;
+    const MAX_AGE_MS=1500,MAX_ENTRIES=4096;
     const entries=new Map(),inflight=new Map();let generation=0;
     function key(url){
         try{
@@ -12,11 +12,12 @@
         }catch(error){}
         return '';
     }
-    function register(url,metadata,{fetched=false}={}){
+    function register(url,metadata,{fetched=false,authoritative=false}={}){
         const id=key(url);if(!id||!metadata)return;
         const previous=entries.get(id);
-        if(!fetched&&previous?.fetchedAt)return;
-        entries.delete(id);entries.set(id,{...metadata,fetchedAt:fetched?Date.now():0});
+        if(!fetched&&previous?.fetchedAt&&(!metadata.media_revision||metadata.media_revision===previous.media_revision))return;
+        if(!fetched&&!authoritative&&previous?.authoritative)return;
+        entries.delete(id);entries.set(id,{...metadata,authoritative:authoritative||fetched,fetchedAt:fetched?Date.now():0});
         if(entries.size>MAX_ENTRIES)entries.delete(entries.keys().next().value);
     }
     function invalidate(url){
@@ -42,5 +43,6 @@
     window.addEventListener('message',event=>{
         if(event.origin===location.origin&&event.data?.type==='entity.changed'&&event.data.topic==='asset')invalidate();
     });
-    window.ShiyinMediaMetadata={get,register,invalidate,isLocal:url=>Boolean(key(url)),revision:url=>entries.get(key(url))?.media_revision||''};
+    function registerBatch(values){for(const [url,value] of Object.entries(values||{}))register(url,typeof value==='string'?{media_revision:value}:value,{authoritative:true});}
+    window.ShiyinMediaMetadata={get,register,registerBatch,invalidate,isLocal:url=>Boolean(key(url)),revision:url=>entries.get(key(url))?.media_revision||''};
 })();

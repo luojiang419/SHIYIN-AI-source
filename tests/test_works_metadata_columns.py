@@ -80,3 +80,17 @@ def test_remote_work_thumbnail_downloads_once_and_keeps_original(tmp_path, monke
     with Image.open(first) as image:
         assert image.size == (512, 341)
     assert db.query_work_list()['items'][0]['url'] == original
+
+
+def test_background_metadata_backfills_all_accounts_and_restores_context(monkeypatch):
+    import main
+    from canvas_core.account_storage import account_scope, current_account_id
+    monkeypatch.setattr(main.ACCOUNT_STORE,'list_accounts',lambda:[{'id':'admin-id','role':'admin'},
+        {'id':'ordinary-a','role':'user'},{'id':'ordinary-b','role':'user'}])
+    seen=[]
+    def backfill():seen.append(current_account_id());return 1
+    monkeypatch.setattr(main,'backfill_work_media_metadata',backfill)
+    with account_scope('caller'):
+        assert main.backfill_all_work_media_metadata()==3
+        assert current_account_id()=='caller'
+    assert seen==['admin','ordinary-a','ordinary-b']

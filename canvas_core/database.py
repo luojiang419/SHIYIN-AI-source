@@ -180,6 +180,11 @@ class RevisionConflict(RuntimeError):
         self.value = value
 
 
+class WorkListSnapshot(list):
+    """可弱引用的作品快照，让SQL索引不会延长有界内存缓存的生命周期。"""
+    __slots__ = ('__weakref__',)
+
+
 class ClosingSqliteConnection(sqlite3.Connection):
     """Make ``with connection`` close the file handle after commit/rollback."""
 
@@ -1461,7 +1466,8 @@ class CanvasDatabase:
 
     def sync_work_list(self, works):
         """物化合并后的历史/画布/Atlas索引，只更新实际变化的行。"""
-        if getattr(self, '_work_list_snapshot', None) is works:
+        previous = getattr(self, '_work_list_snapshot', None)
+        if previous is not None and previous() is works:
             return
         with self.transaction(immediate=True) as connection:
             existing = {r['id']: r['payload_json'] for r in connection.execute('SELECT id,payload_json FROM work_list_entries')}
@@ -1484,7 +1490,10 @@ class CanvasDatabase:
                                     search,_json(display),encoded))
             for work_id in existing.keys() - seen:
                 connection.execute('DELETE FROM work_list_entries WHERE id=?', (work_id,))
-        self._work_list_snapshot = works
+        try:
+            self._work_list_snapshot = weakref.ref(works)
+        except TypeError:
+            self._work_list_snapshot = None
 
     def query_work_list(self, favorite=None, kind='', search='', limit=500, cursor='', include_trashed=False,
                         sort_order='desc', media_type='all', trashed_only=False):

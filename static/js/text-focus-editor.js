@@ -57,7 +57,8 @@
         const button = document.createElement('button'); button.type = 'button'; button.className = 'studio-editor-expand';
         button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></svg>';
         button.title = words().expand;
-        button.setAttribute('aria-label', words().expand + (labelFor(el) ? ' · ' + labelFor(el) : ''));
+        const label = labelFor(el);
+        button.setAttribute('aria-label', button.title + (label ? ' · ' + label : ''));
         if(!button.hidden)button.hidden = true;
         // 防止点击入口先触发源控件 blur 保存、父级表单提交或画布拖动。
         button.addEventListener('pointerdown', event => {event.preventDefault(); event.stopPropagation();});

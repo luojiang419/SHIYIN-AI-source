@@ -190,6 +190,7 @@ async function apiJson(url, options={}){
     const res = await fetch(url, options);
     const data = await res.json().catch(() => ({}));
     if(!res.ok) throw new Error(data.detail || data.message || '操作失败');
+    window.ShiyinMediaMetadata?.registerBatch(data.media_revisions);
     return data;
 }
 function formatDate(value){
@@ -497,8 +498,10 @@ function assetPreviewUrl(url, w=256){
     }
     if(!(path.startsWith('/output/') || path.startsWith('/assets/'))) return raw;
     if(!/\.(png|jpe?g|webp|gif|bmp|avif|tiff?|mp4|webm|mov|m4v|mkv)(\?|#|$)/i.test(path)) return raw;
-    const width = Math.max(64, Math.min(2048, Math.round(Number(w) || 256)));
-    return `/api/media-preview?w=${width}&url=${encodeURIComponent(path)}`;
+    const requested = Math.max(64, Math.min(1024, Math.round(Number(w) || 256)));
+    const width = requested <= 256 ? 256 : requested <= 512 ? 512 : 1024;
+    const revision = window.ShiyinMediaMetadata?.revision(path) || '';
+    return `/api/media-preview?w=${width}&rev=${encodeURIComponent(revision)}&url=${encodeURIComponent(path)}`;
 }
 // 视频播放统一走本地流式代理，避免远程 CDN 缺少 CORS/Range 响应导致 WebView 无法播放。
 function assetMediaPlaybackUrl(url, name='video.mp4'){

@@ -55,19 +55,15 @@ function canvasDisplayMediaUrl(url, name=''){
 function canvasMediaCacheRevision(url){
     const value = String(url || '');
     const contentRevision=window.ShiyinMediaMetadata?.revision(value);if(contentRevision)return contentRevision;
-    let hash = 2166136261;
-    for(let index=0;index<value.length;index++){
-        hash ^= value.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(36);
+    return '';
 }
 function canvasMediaPreviewUrl(url, size=512){
     const raw = canvasOriginalMediaUrl(url);
     if(!raw || raw.startsWith('data:') || raw.startsWith('blob:')) return raw;
     if(!raw.startsWith('/output/') && !raw.startsWith('/assets/')) return canvasDisplayMediaUrl(raw);
     if(!/\.(png|jpe?g|webp|gif|bmp|avif|tiff?|mp4|webm|mov|m4v|avi|mkv|flv)(\?|#|$)/i.test(raw)) return raw;
-    const width = Math.max(64, Math.min(2048, Math.round(Number(size) || 512)));
+    const requested = Math.max(64, Math.min(2048, Math.round(Number(size) || 512)));
+    const width = requested <= 256 ? 256 : requested <= 512 ? 512 : requested <= 1024 ? 1024 : 2048;
     return `/api/media-preview?w=${width}&rev=${canvasMediaCacheRevision(raw)}&url=${encodeURIComponent(raw)}`;
 }
 // 过滤调用方传入的 loading/decoding，预览由显式视口队列统一调度。
@@ -3997,6 +3993,7 @@ async function openCanvas(id){
         // 已在设置广播中应用的新配置优先于启动时发出的旧请求。
         if(configRevision === canvasConfigRevision) applyCanvasRuntimeConfig(result.config);
         const data = result.data;
+        window.ShiyinMediaMetadata?.registerBatch(data.media_revisions);
         const timings = session.timings;
         window.CanvasPerformance?.record?.('classic.initial-data-ready', timings.dataReadyAt);
         window.CanvasPerformance?.record?.('classic.initial-config-ready', timings.configReadyAt);
@@ -9971,7 +9968,8 @@ function applyImageEdit(){
 }
 
 function nodeHasLiveMedia(node){
-    return node?.type === 'image' && node.url && ['video','audio'].includes(mediaKindForNode(node));
+    return (node?.type === 'image' && node.url && ['video','audio'].includes(mediaKindForNode(node)))
+        || (node?.type === 'output' && (node.images || []).some(item => ['video','audio'].includes(mediaKindForOutputItem(item))));
 }
 // 在新节点绑定交互前迁移图片，保留解码像素、低清缓存和正在运行的媒体队列任务。
 // 匹配预览版本而非仅原始 URL，避免资源更新后显示旧图。
@@ -10035,16 +10033,23 @@ function mediaSignatureFromElement(el){
     return url ? `${tag}:${url}` : '';
 }
 function transplantNodeMediaElement(oldNodeEl, newNodeEl){
-    const oldMedia = oldNodeEl?.querySelector?.('video,audio');
-    const newMedia = newNodeEl?.querySelector?.('video,audio');
-    if(!oldMedia || !newMedia) return;
-    const oldSignature = mediaSignatureFromElement(oldNodeEl);
-    const newSignature = mediaSignatureFromElement(newNodeEl);
-    if(!oldSignature || oldSignature !== newSignature) return;
-    const state = captureMediaPlaybackState(oldMedia);
-    newMedia.replaceWith(oldMedia);
-    restoreMediaPlaybackState(oldMedia, state);
-    requestAnimationFrame(() => restoreMediaPlaybackState(oldMedia, state));
+    const previous = [...(oldNodeEl?.querySelectorAll?.('video,audio') || [])];
+    if(!previous.length || !newNodeEl) return;
+    const signature = media => `${media.tagName==='IMG'?'video':media.tagName.toLowerCase()}:${media.dataset.originalSrc || media.dataset.url || media.getAttribute('src') || ''}`;
+    const candidates = new Map();
+    for(const media of newNodeEl.querySelectorAll('video,audio,img[data-preview-kind="video"]')){
+        const key=signature(media),values=candidates.get(key)||[];values.push(media);candidates.set(key,values);
+    }
+    for(const media of previous){
+        // 点击播放后原节点为video，新模板仍是poster；按地址迁移同一播放器。
+        const fresh = candidates.get(signature(media))?.shift();
+        if(!fresh) continue;
+        const state = captureMediaPlaybackState(media);
+        fresh.replaceWith(media);
+        media.parentElement?.querySelector('.canvas-video-play')?.style.setProperty('display','none');
+        restoreMediaPlaybackState(media, state);
+        requestAnimationFrame(() => restoreMediaPlaybackState(media, state));
+    }
 }
 function measureCanvasOriginalImageNodesNow(root=nodesEl){
     root.querySelectorAll?.('.image-node img[data-original-src]').forEach(imgEl => {
@@ -10337,6 +10342,8 @@ window.CanvasEngineBridge = {
     onNodeMount(node, element){
         detachedClassicNodeElements.delete(node.id);
         indexClassicNodeDom(element, node, {measure:false});
+        // React替换先调用unmount清掉播放集合；已播放元素迁移后不一定再发play事件。
+        if(nodeHasLiveMedia(node) && [...element.querySelectorAll('video,audio')].some(media=>!media.paused))classicPlayingNodeIds.add(node.id);
         refreshIcons(element);
         bindCanvasPreviewImageFallbacks(element);
         activateEngineMedia(element);

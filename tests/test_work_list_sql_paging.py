@@ -39,3 +39,17 @@ def test_deep_page_decodes_full_payload_only_for_current_page(tmp_path, monkeypa
     monkeypatch.setattr(module, '_payload', counted)
     result = db.query_work_list(limit=5, cursor='works#100')
     assert len(result['items']) == 5 and len(full) == 5
+
+
+def test_sql_index_does_not_keep_evicted_account_snapshot_alive(tmp_path):
+    import gc
+    import weakref
+    from canvas_core.database import WorkListSnapshot
+    db=CanvasDatabase(tmp_path/'canvas.db');db.initialize()
+    snapshot=WorkListSnapshot([work(i) for i in range(125)])
+    reference=weakref.ref(snapshot)
+    db.sync_work_list(snapshot)
+    del snapshot
+    gc.collect()
+    assert reference() is None
+    assert db.query_work_list(limit=5)['total']==125

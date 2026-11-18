@@ -61,7 +61,7 @@ from canvas_core.api_config_backup import (
     seal_api_backup,
 )
 from canvas_core.universal_photography import MATERIAL_IN_SCENE, build_universal_photography_contract
-from canvas_core.runtime import RUNTIME_OPTIONS, active_port, request_shutdown, run_uvicorn
+from canvas_core.runtime import RUNTIME_OPTIONS, active_port, request_shutdown, run_uvicorn, configure_http_optimizations
 from canvas_core.qwen_image_prompt import (
     is_qwen21, align_reference_canvas as qwen_align_reference_canvas,
     lookbook_prompt as qwen_lookbook_prompt, compile_optimizer_prompt as qwen_compile_optimizer_prompt,
@@ -132,7 +132,7 @@ from canvas_core.pose_replicate_prompts import (
     reference_order as pose_replicate_reference_order,
 )
 from canvas_core.prompt_mentions import active_mentions, compile_mentions
-from canvas_core.database import RevisionConflict, _history_images
+from canvas_core.database import RevisionConflict, WorkListSnapshot, _history_images
 from canvas_core.events import entity_changed
 from canvas_core.app_config import read_app_config, update_app_settings
 from canvas_core.generated_output import export_generated_files
@@ -794,7 +794,7 @@ async def run_deferred_startup_maintenance():
         ("image_extension_migration", migrate_mislabeled_image_extensions),
         ("work_items_fts_verify", lambda: DATABASE.verify_work_items_fts()),
         ("work_index", lambda: DATABASE.ensure_work_items_indexed(work_metadata())),
-        ("work_media_metadata", backfill_work_media_metadata),
+        ("work_media_metadata", backfill_all_work_media_metadata),
         ("local_upload_index", ensure_local_upload_indexed),
         ("video_clip_reconciliation", lambda: reconcile_video_clip_assets(
             os.fspath(OUTPUT_OUTPUT_DIR),
@@ -2928,6 +2928,7 @@ def read_versioned_static_html(path):
 
 
 app.mount("/static", VersionedStaticFiles(directory=STATIC_DIR), name="static")
+HTTP_RUNTIME_OPTIMIZATIONS = configure_http_optimizations(app, VersionedStaticFiles)
 
 # --- Pydantic 模型 ---
 
@@ -9636,6 +9637,49 @@ async def media_metadata(url: str):
     return await asyncio.to_thread(media_metadata_sync,url)
 
 
+def media_content_revisions(value):
+    refs, pending = set(), [value]
+    visited = 0
+    while pending and len(refs) < 3000 and visited < 100000:
+        item = pending.pop()
+        visited += 1
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str):
+            path = internal_media_request_path(item)
+            if path.startswith(('/assets/', '/output/')):
+                refs.add(path)
+    result = {}
+    for url in refs:
+        path = output_file_from_url(url)
+        if not path:
+            continue
+        try:
+            stat = os.stat(path)
+            result[url] = f'{stat.st_mtime_ns:x}-{stat.st_size:x}'
+        except OSError:
+            continue
+    return result
+
+
+def load_canvas_with_media_versions(canvas_id):
+    canvas = load_canvas(canvas_id)
+    return {'canvas':canvas,'media_revisions':media_content_revisions(canvas.get('nodes') or [])}
+
+
+def load_asset_library_with_media_versions():
+    library = load_asset_library()
+    return {'library':library,'media_revisions':media_content_revisions(library)}
+
+
+def canvas_assets_with_media_versions():
+    result = canvas_assets_index()
+    result['media_revisions'] = media_content_revisions(result.get('items') or [])
+    return result
+
+
 @app.get("/api/media-preview")
 async def media_preview(url: str, w: int = 512, request: Request = None):
     width = max(64, min(2048, int(w or 512)))
@@ -14878,7 +14922,7 @@ def download_output(request: Request, url: str, name: str = "", inline: bool = F
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise HTTPException(status_code=400, detail="无效的下载地址")
     try:
-        upstream_headers = {"User-Agent": "Canvas/1.0"}
+        upstream_headers = {"User-Agent": "Canvas/1.0", "Accept-Encoding": "identity"}
         range_header = request.headers.get("range")
         if range_header:
             upstream_headers["Range"] = range_header
@@ -14900,6 +14944,9 @@ def download_output(request: Request, url: str, name: str = "", inline: bool = F
     content_length = upstream.headers.get("content-length")
     if content_length:
         headers["Content-Length"] = content_length
+    content_encoding = str(upstream.headers.get('content-encoding') or '').strip()
+    if content_encoding and content_encoding.lower() != 'identity':
+        headers['Content-Encoding'] = content_encoding
     for key in ("content-range", "accept-ranges"):
         value = upstream.headers.get(key)
         if value:
@@ -14907,7 +14954,12 @@ def download_output(request: Request, url: str, name: str = "", inline: bool = F
 
     def stream_remote():
         try:
-            for chunk in upstream.iter_content(chunk_size=256 * 1024):
+            # iter_content会自动解压，不能搭配上游的压缩Content-Length；
+            # 即使上游忽略identity，也透传编码后的原始字节与相应响应头。
+            chunks = (upstream.raw.stream(256 * 1024, decode_content=False)
+                      if content_encoding and content_encoding.lower() != 'identity'
+                      else upstream.iter_content(chunk_size=256 * 1024))
+            for chunk in chunks:
                 if chunk:
                     yield chunk
         finally:
@@ -16253,6 +16305,7 @@ def indexed_local_upload_response(folder="", search="", limit=500, cursor=""):
         "total": int(page.get("total") or 0),
         "next_cursor": page.get("next_cursor") or "",
         "indexed": True,
+        "media_revisions": media_content_revisions(page.get('items') or []),
     }
 
 _DOUBLE_EXT_RE = re.compile(r'(\.[A-Za-z0-9]{1,5})\1$', re.IGNORECASE)
@@ -29087,7 +29140,7 @@ async def get_canvas(canvas_id: str):
     global ACTIVE_CANVAS_ID, ACTIVE_CANVAS_LAST_SEEN
     ACTIVE_CANVAS_ID = canvas_id
     ACTIVE_CANVAS_LAST_SEEN = time.time()
-    return {"canvas": await asyncio.to_thread(load_canvas, canvas_id)}
+    return await asyncio.to_thread(load_canvas_with_media_versions, canvas_id)
 
 @app.get("/api/canvases/{canvas_id}/export-package")
 async def export_canvas_package(canvas_id: str, name: str = ""):
@@ -29164,7 +29217,7 @@ def touch_canvas_sync(canvas_id: str):
 async def list_canvas_assets():
     # canvas_assets_index 会同步遍历并解析所有画布 JSON，放进线程池避免阻塞事件循环
     # （否则画布多时一次请求就会卡住整个 asyncio loop，连 WebSocket 一起掉线）。
-    return await asyncio.to_thread(canvas_assets_index)
+    return await asyncio.to_thread(canvas_assets_with_media_versions)
 
 @app.post("/api/canvas-assets/check")
 async def check_canvas_assets(payload: CanvasAssetCheckRequest):
@@ -29449,7 +29502,7 @@ def update_reference_slot_types(payload: ReferenceSlotTypesRequest):
 
 @app.get("/api/asset-library")
 async def get_asset_library():
-    return {"library": load_asset_library()}
+    return await asyncio.to_thread(load_asset_library_with_media_versions)
 
 @app.get("/api/prompt-libraries")
 async def get_prompt_libraries():
@@ -31421,6 +31474,23 @@ def backfill_work_media_metadata():
         last_id = rows[-1]['id']
 
 
+WORK_MEDIA_BACKFILL_ENABLED = True
+
+
+def backfill_all_work_media_metadata():
+    if not WORK_MEDIA_BACKFILL_ENABLED:
+        return 0
+    total = 0
+    account_ids = ['admin'] + [str(item['id']) for item in ACCOUNT_STORE.list_accounts() if item.get('role') != 'admin']
+    for account_id in account_ids:
+        context_token = set_current_account(account_id)
+        try:
+            total += backfill_work_media_metadata()
+        finally:
+            reset_current_account(context_token)
+    return total
+
+
 def compact_work_list_references(item: Dict[str, Any]) -> Dict[str, Any]:
     """列表不返回内联 base64 参考图：少数记录可达十余 MB，会拖慢快照复制、传输和前端解析。"""
     references = item.get("references")
@@ -31438,7 +31508,7 @@ def works_list_snapshot() -> List[Dict[str, Any]]:
     for item in items:
         if item.get('resource_status') == 'remote' and item['media_type'] == 'image':
             item['preview_url'] = '/api/works/remote-preview?' + urllib.parse.urlencode({'work_id':item['id']})
-    return items
+    return WorkListSnapshot(items)
 
 def works_snapshot_stamp() -> tuple:
     atlas_stamp = []

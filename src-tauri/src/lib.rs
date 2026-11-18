@@ -438,11 +438,6 @@ fn discover_portable_root() -> Result<PathBuf, String> {
             .canonicalize()
             .unwrap_or_else(|_| PathBuf::from(".")));
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        if cwd.join("backend_entry.py").is_file() {
-            return Ok(cwd);
-        }
-    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let executable_dir = exe
         .parent()
@@ -457,7 +452,20 @@ fn discover_portable_root() -> Result<PathBuf, String> {
             return Ok(resources);
         }
     }
-    Ok(executable_dir)
+    Ok(select_portable_root(&executable_dir, std::env::current_dir().ok().as_deref()))
+}
+
+fn select_portable_root(executable_dir: &Path, current_dir: Option<&Path>) -> PathBuf {
+    // 安装版必须使用自身组件与data；调用者恰好在源码目录不能改变安装版身份。
+    if executable_dir.join("app/backend").is_dir() || executable_dir.join("app/web").is_dir() {
+        return executable_dir.to_path_buf();
+    }
+    if let Some(cwd) = current_dir {
+        if cwd.join("backend_entry.py").is_file() {
+            return cwd.to_path_buf();
+        }
+    }
+    executable_dir.to_path_buf()
 }
 
 fn discover_data_root(portable_root: &Path) -> PathBuf {
@@ -1209,7 +1217,7 @@ mod tests {
     use super::{
         download_destination, download_format, download_save_dialog, fullscreen_shortcut,
         is_legacy_webview_version_dir, launch_port, port_available, prune_legacy_webview_profiles,
-        prepare_webview_profile, should_toggle_fullscreen, suggested_download_name, write_download_file,
+        prepare_webview_profile, select_portable_root, should_toggle_fullscreen, suggested_download_name, write_download_file,
     };
     use std::fs;
     use std::net::TcpListener;
@@ -1400,6 +1408,18 @@ mod tests {
         assert!(profile.join("session-restore-backups/Sessions/data").exists());
         assert_eq!(prepare_webview_profile(&root, "2.0.25").unwrap(), profile);
         assert!(!root.join("2.0.25").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn packaged_host_prefers_own_root_when_launched_from_source_directory() {
+        let root=std::env::temp_dir().join(format!("shiyin-root-{}",uuid::Uuid::new_v4()));
+        let installed=root.join("installed");let source=root.join("source");let development=root.join("target/release");
+        fs::create_dir_all(installed.join("app/backend")).unwrap();
+        fs::create_dir_all(&source).unwrap();fs::write(source.join("backend_entry.py"),b"fixture").unwrap();
+        assert_eq!(select_portable_root(&installed,Some(&source)),installed);
+        assert_eq!(select_portable_root(&development,Some(&source)),source);
+        assert_eq!(select_portable_root(&development,None),development);
         fs::remove_dir_all(root).unwrap();
     }
 

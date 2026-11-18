@@ -64,7 +64,7 @@ def verify_against(path, original_path):
     return {'checked_rows': checked, 'byte_verified_references': references}
 
 
-def migrate_database(path, vacuum=False):
+def migrate_database(path, vacuum=False, compact_only=False):
     started = time.perf_counter()
     with sqlite3.connect(path) as c:
         before = business_counts(c)
@@ -72,8 +72,8 @@ def migrate_database(path, vacuum=False):
     old_size = path.stat().st_size
     db = CanvasDatabase(path)
     db.initialize()
-    result = db.migrate_inline_images()
-    logs = db.migrate_canvas_logs()
+    result = {'rows_changed':0,'batches':0} if compact_only else db.migrate_inline_images()
+    logs = 0 if compact_only else db.migrate_canvas_logs()
     media = path.parent.parent / 'media/input/persisted-inline'
     files = []
     if media.exists():
@@ -96,6 +96,9 @@ def migrate_database(path, vacuum=False):
             required = max(old_size * 2, 64 * 1024 * 1024)
             if shutil.disk_usage(path.parent).free < required:
                 raise RuntimeError(f'VACUUM空间不足，需要至少{required}字节')
+            for table in ('work_items_fts','work_list_fts'):
+                if c.execute('SELECT 1 FROM sqlite_master WHERE name=?',(table,)).fetchone():
+                    c.execute(f"INSERT INTO {table}({table}) VALUES('optimize')")
             c.execute('VACUUM')
             c.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchall()
     db.close_connections()
@@ -109,6 +112,7 @@ def main():
     parser.add_argument('--data-root', type=Path, required=True)
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--vacuum', action='store_true')
+    parser.add_argument('--compact-only',action='store_true',help='仅核对、合并FTS并VACUUM，不再次迁移图片或日志')
     parser.add_argument('--verify-against', type=Path, help='完整备份的数据根目录，逐行比对迁移语义')
     args = parser.parse_args()
     root = args.data_root.resolve(strict=True)
@@ -119,7 +123,7 @@ def main():
         resolved = path.resolve(strict=True)
         if root not in resolved.parents or path.is_symlink() or path.parent.parent.is_junction():
             raise RuntimeError(f'数据库路径离开指定数据根目录: {path}')
-        records.append(migrate_database(path, args.vacuum))
+        records.append(migrate_database(path, args.vacuum or args.compact_only, args.compact_only))
         if args.verify_against:
             records[-1]['verification'] = verify_against(path, (args.verify_against / path.relative_to(root)).resolve(strict=True))
         args.report.parent.mkdir(parents=True, exist_ok=True)

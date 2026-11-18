@@ -5,6 +5,7 @@ window.installCanvasPlatformGroups = function () {
         let preparing = false;
         let dragSession = null;
         let migrationSave = false;
+        const CLASSIC_GROUP_CONNECTION_INDEX_ENABLED = true;
         const mediaMembers = group => (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n?.type === 'image');
         const outputColumns = group => Math.max(1, Math.ceil(Math.sqrt(mediaMembers(group).length + (group._pending || []).length)));
         const otherMembers = group => (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n && n.type !== 'image');
@@ -121,9 +122,23 @@ window.installCanvasPlatformGroups = function () {
         function synchronizeOutputs() {
             let changed = false;
             const byId = new Map(nodes.map(n => [n.id, n]));
+            const currentGroups = groups(), groupIds = new Set(currentGroups.map(group => group.id));
+            let indexedConnections = null, incomingByGroup = new Map();
+            const incomingEdges = id => {
+                if(!CLASSIC_GROUP_CONNECTION_INDEX_ENABLED)return connections.filter(edge => edge.to === id);
+                if(indexedConnections !== connections){
+                    incomingByGroup = new Map();
+                    for(const edge of connections){
+                        if(!groupIds.has(edge.to))continue;
+                        const edges=incomingByGroup.get(edge.to)||[];edges.push(edge);incomingByGroup.set(edge.to,edges);
+                    }
+                    indexedConnections = connections;
+                }
+                return incomingByGroup.get(id)||[];
+            };
             // 普通组接入生成结果后使用旧任务收集协议，界面和操作保持同一种组。
-            groups().forEach(group => {
-                const incoming = connections.filter(c => c.to === group.id).map(c => byId.get(c.from)).filter(Boolean);
+            currentGroups.forEach(group => {
+                const incoming = incomingEdges(group.id).map(c => byId.get(c.from)).filter(Boolean);
                 if (group.type === 'group' && incoming.some(source => source.type === 'image' || CANVAS_MEDIA_OUTPUT_TYPES.includes(source.type)
                     || ['relight','autoCutout','poseReplicate','colorFidelityFit','depthMap','depthVideo','angle','dwpose','panorama','storyboardMerge'].includes(source.type))) {
                     group.type = 'output'; group.images = group.images || []; changed = true;

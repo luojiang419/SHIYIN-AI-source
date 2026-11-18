@@ -7,6 +7,8 @@ import json
 import threading
 import time
 import logging
+import gzip
+import io
 from dataclasses import dataclass
 from contextlib import contextmanager
 from pathlib import Path
@@ -226,6 +228,136 @@ def _watch_parent() -> None:
     _force_exit_after_grace(PARENT_EXIT_GRACE_SECONDS)
 
 
+QUIET_ACCESS_LOGS_ENABLED = True
+LAN_TEXT_GZIP_ENABLED = True
+
+
+class QuietAccessLogFilter(logging.Filter):
+    def filter(self, record):
+        if not QUIET_ACCESS_LOGS_ENABLED or not isinstance(record.args, tuple) or len(record.args) < 5:
+            return True
+        path = str(record.args[2]).split('?', 1)[0]
+        quiet = {'/api/health','/api/app-settings','/api/media-preview','/api/media-metadata'}
+        return not (record.args[4] == 200 and path in quiet and getattr(record,'duration_ms',0) < 1000)
+
+
+class ClientDisconnectLogFilter(logging.Filter):
+    def filter(self, record):
+        error = record.exc_info[1] if record.exc_info else None
+        if getattr(error, 'winerror', None) == 10054:
+            if not logging.getLogger(record.name).isEnabledFor(logging.DEBUG):
+                return False
+            record.levelno, record.levelname = logging.DEBUG, 'DEBUG'
+        return True
+
+
+class SelectiveGZipMiddleware:
+    """只压缩LAN文本；媒体/范围响应/SSE透传，流式输出不缓存完整响应。"""
+    def __init__(self, app, minimum_size=1000):
+        self.app, self.minimum_size = app, minimum_size
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+        started = time.perf_counter()
+        request_headers = {key.lower():value for key,value in scope.get('headers', [])}
+        client = (scope.get('client') or ('',0))[0]
+        gzip_accepted = False
+        for token in request_headers.get(b'accept-encoding',b'').decode('latin1').lower().split(','):
+            pieces = [part.strip() for part in token.split(';')]
+            if pieces[0] != 'gzip':
+                continue
+            try:
+                quality = next((float(part[2:]) for part in pieces[1:] if part.startswith('q=')), 1.0)
+                gzip_accepted = quality > 0
+            except ValueError:
+                pass
+        eligible = LAN_TEXT_GZIP_ENABLED and gzip_accepted and client not in {'127.0.0.1','::1','localhost'} and b'range' not in request_headers
+        start_message, compressor, buffer = None, None, None
+        streaming = False
+
+        async def wrapped_send(message):
+            nonlocal start_message, compressor, buffer, streaming, eligible
+            if message['type'] == 'http.response.start':
+                elapsed = round((time.perf_counter()-started)*1000)
+                if elapsed >= 1000:
+                    logging.getLogger('uvicorn.error').warning('slow request %s %s status=%s elapsed_ms=%s',
+                        scope.get('method','GET'),scope.get('path',''),message['status'],elapsed)
+                headers = {key.lower():value for key,value in message.get('headers', [])}
+                ctype = headers.get(b'content-type',b'').split(b';',1)[0].lower()
+                text_type = ctype.startswith(b'text/') or ctype in {b'application/json',b'application/javascript',b'application/xml',b'application/wasm'} or ctype.endswith(b'+json')
+                eligible = eligible and text_type and ctype != b'text/event-stream' and b'content-encoding' not in headers and b'content-range' not in headers and message['status'] not in {204,206,304}
+                if not eligible:
+                    return await send(message)
+                start_message = dict(message)
+                return
+            if message['type'] != 'http.response.body' or not eligible:
+                return await send(message)
+            body, more = message.get('body',b''), message.get('more_body',False)
+            if start_message is not None:
+                if not more and len(body) < self.minimum_size:
+                    await send(start_message)
+                    start_message = None
+                    eligible = False
+                    return await send(message)
+                streaming = more
+                headers = [(k,v) for k,v in start_message.get('headers',[]) if k.lower() not in {b'content-length',b'vary'}]
+                vary = next((v for k,v in start_message.get('headers',[]) if k.lower()==b'vary'),b'')
+                if b'accept-encoding' not in vary.lower():
+                    vary = vary + (b', ' if vary else b'') + b'Accept-Encoding'
+                headers = [(k,b'W/'+v if k.lower()==b'etag' and not v.startswith(b'W/') else v) for k,v in headers]
+                headers += [(b'content-encoding',b'gzip'),(b'vary',vary)]
+                if not streaming:
+                    body = gzip.compress(body,compresslevel=5,mtime=0)
+                    headers.append((b'content-length',str(len(body)).encode()))
+                else:
+                    buffer = io.BytesIO()
+                    compressor = gzip.GzipFile(mode='wb',fileobj=buffer,compresslevel=5,mtime=0)
+                start_message['headers'] = headers
+                await send(start_message)
+                start_message = None
+            if streaming:
+                compressor.write(body)
+                if more:
+                    compressor.flush()
+                else:
+                    compressor.close()
+                body = buffer.getvalue()
+                buffer.seek(0); buffer.truncate()
+            await send({**message,'body':body})
+
+        try:
+            await self.app(scope, receive, wrapped_send)
+        finally:
+            if compressor is not None and not compressor.closed:
+                compressor.close()
+
+
+def guard_static_file_scopes(static_class):
+    if getattr(static_class, '_task333_scope_guard', False):
+        return
+    original_call, original_response = static_class.__call__, static_class.get_response
+    async def guarded_call(self, scope, receive, send):
+        if scope['type'] == 'websocket':
+            return await send({'type':'websocket.close','code':1008})
+        if scope['type'] != 'http':
+            return
+        return await original_call(self,scope,receive,send)
+    async def guarded_response(self, path, scope):
+        if scope.get('type') != 'http':
+            from starlette.responses import Response
+            return Response(status_code=404)
+        return await original_response(self,path,scope)
+    static_class.__call__, static_class.get_response = guarded_call, guarded_response
+    static_class._task333_scope_guard = True
+
+
+def configure_http_optimizations(app, static_class):
+    guard_static_file_scopes(static_class)
+    app.add_middleware(SelectiveGZipMiddleware)
+    return True
+
+
 def run_uvicorn(app) -> None:
     import uvicorn
     global _ACTIVE_PORT, _ACTIVE_SERVER
@@ -237,6 +369,13 @@ def run_uvicorn(app) -> None:
         ws_ping_timeout=None,
         workers=1,
     )
+    access_logger = logging.getLogger('uvicorn.access')
+    if not any(isinstance(item, QuietAccessLogFilter) for item in access_logger.filters):
+        access_logger.addFilter(QuietAccessLogFilter())
+    for name in ('uvicorn.error','asyncio'):
+        logger = logging.getLogger(name)
+        if not any(isinstance(item, ClientDisconnectLogFilter) for item in logger.filters):
+            logger.addFilter(ClientDisconnectLogFilter())
     server = uvicorn.Server(config)
     _ACTIVE_SERVER = server
     _write_runtime_state("starting")

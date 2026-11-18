@@ -54,7 +54,7 @@ def test_canvas_database_read_does_not_block_event_loop_and_keeps_account_contex
             await asyncio.sleep(.005)
             assert not task.done()
             return await task
-    assert asyncio.run(run()) == {'canvas':{'id':'fixture'}}
+    assert asyncio.run(run()) == {'canvas':{'id':'fixture'},'media_revisions':{}}
 
 
 def test_preview_reuses_disk_cache_after_memory_cache_reset(tmp_path):

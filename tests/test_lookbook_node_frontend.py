@@ -28,10 +28,10 @@ global.localStorage = {getItem:()=>null,setItem:()=>{}};
 require('./static/js/canvas-lookbook-node.js');
 const currentVersion = JSON.parse(process.argv[1]);
 function apply(story, fromRequest=false){
-    const node={lookbookActiveRunId:'run',ecomTaskId:'task',lookbookPrompt:'原始需求',lookbookInputRevision:0};
+    const node={lookbookActiveRunId:'run',ecomTaskId:'task',lookbookPrompt:'原始需求',lookbookInputRevision:0,count:2};
     const pending={lookbookGroupId:'run',lookbookPromptAtStart:'原始需求',lookbookInputRevision:0};
     const options={instruction:'原始需求',lookbook_story:story};
-    const task=fromRequest?{request:{options}}:{options};
+    const task=fromRequest?{request:{count:9,options}}:{request:{count:9},options};
     return {applied:window.CanvasLookbookNode.applyStoryResult(node,'task',task,pending),node};
 }
 const valid={ad_brief:'生成的故事与摄影立意',source_signature:'source-signature'};
@@ -41,6 +41,7 @@ for(const version of ['lookbook-wardrobe-story-v1','lookbook-editorial-story-v2'
         assert.equal(result.applied,true,version);
         assert.equal(result.node.lookbookPrompt,valid.ad_brief);
         assert.equal(result.node.lookbookStoryInput,'原始需求');
+        assert.equal(result.node.count,2);
     }
 }
 for(const story of [
@@ -140,11 +141,12 @@ if(node.lookbookPlan!=='') process.exit(6);
         self.assertIn("generationSummary(node)", self.lookbook)
         self.assertIn("node.lookbookGenerationExpanded=!node.lookbookGenerationExpanded", self.lookbook)
 
-    def test_layout_selection_and_cell_ratio_are_submitted_and_restored(self):
+    def test_layout_selection_and_cell_ratio_are_submitted(self):
         self.assertIn("lookbook_layout_selection:node.lookbookLayoutSelection || {}", self.canvas)
         self.assertIn("lookbook_cell_aspect_ratio:String(node.aspectRatio || '16:9')", self.canvas)
         self.assertIn("window.CanvasLookbookNode?.outputAspectRatio?.(node)", self.canvas)
-        self.assertIn("node.lookbookLayoutSelection = task.options?.lookbook_layout_selection", self.canvas)
+        self.assertNotIn("node.lookbookLayoutSelection = task.options?.lookbook_layout_selection", self.canvas)
+        self.assertNotIn("node.lookbookLayoutSelection = created.options.lookbook_layout_selection", self.canvas)
         self.assertIn("created.options?.lookbook_cell_aspect_ratio", self.canvas)
 
     def test_layout_output_ratio_runtime_maps_row_and_column_without_changing_cell_ratio(self):

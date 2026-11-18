@@ -68,7 +68,7 @@ class LookbookStoryContractTests(unittest.TestCase):
         self.assertEqual(manual["values"]["count"], 20)
         self.assertEqual(manual["sources"]["count"], "brief")
 
-    def test_ai_settings_fill_implicit_requirements_but_never_override_explicit_text(self):
+    def test_ai_settings_fill_visual_parameters_without_changing_delivery_count(self):
         ai = normalize_ai_lookbook_settings({
             "settings": {"count": 8, "aspect_ratio": "横版", "resolution": "高清", "quality": "premium"},
             "rationale": "完整故事需要足够镜头",
@@ -78,8 +78,8 @@ class LookbookStoryContractTests(unittest.TestCase):
         self.assertEqual(ai["resolution"], "2k")
         self.assertEqual(ai["quality"], "high")
         resolved = resolve_lookbook_settings("做一套完整的时装故事大片", ai_settings=ai)
-        self.assertEqual(resolved["values"]["count"], 8)
-        self.assertEqual(resolved["sources"]["count"], "ai")
+        self.assertEqual(resolved["values"]["count"], 4)
+        self.assertEqual(resolved["sources"]["count"], "node")
         explicit = resolve_lookbook_settings("生成20张9:16的4K故事图", ai_settings=ai)
         self.assertEqual(explicit["values"]["count"], 20)
         self.assertEqual(explicit["values"]["aspect_ratio"], "9:16")
@@ -402,7 +402,7 @@ class LookbookStoryContractTests(unittest.TestCase):
         async def fake_canvas_llm(_request):
             return {"text": json.dumps({
                 "settings": {
-                    "count": 8,
+                    "count": 9,
                     "aspect_ratio": "社媒竖版",
                     "resolution": "超清",
                     "quality": "高质量",
@@ -431,10 +431,10 @@ class LookbookStoryContractTests(unittest.TestCase):
         with patch.object(main, "configured_ecommerce_vision_route", return_value={"provider_id": "vision", "model": "vision-model"}), patch.object(main, "canvas_llm", new=fake_canvas_llm):
             enriched, meta = asyncio.run(main.enrich_lookbook_brief_settings(snapshot))
         self.assertEqual(meta["status"], "succeeded")
-        self.assertEqual(enriched["count"], 8)
+        self.assertEqual(enriched["count"], 4)
         self.assertEqual(enriched["aspect_ratio"], "9:16")
         self.assertEqual(enriched["resolution"], "4k")
-        self.assertEqual(enriched["options"]["lookbook_brief_parse"]["sources"]["count"], "ai")
+        self.assertEqual(enriched["options"]["lookbook_brief_parse"]["sources"]["count"], "node")
 
     def test_ai_brief_parser_cannot_override_explicit_user_parameters(self):
         async def fake_canvas_llm(_request):

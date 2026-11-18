@@ -73,6 +73,8 @@ _LOOKBOOK_LAYOUT_PATTERN = re.compile(
 )
 _LOOKBOOK_LAYOUT_NEGATION = re.compile(r"(?:不要|禁止|避免|无需|不需要|拒绝|不能|不得|严禁|no|without)", re.IGNORECASE)
 _LOOKBOOK_LAYOUT_POSITIVE = re.compile(r"(?:生成|制作|创作|需要|采用|使用|请|做成|呈现|要求|make|create|use)", re.IGNORECASE)
+_LOOKBOOK_REFERENCE_COUNT_PREFIX = re.compile(r"(?:参考|基于|根据|结合|沿用|上传|连接)(?:了|的)?\s*(?:这|那|以上|上述)?\s*$")
+_LOOKBOOK_REFERENCE_COUNT_SUFFIX = re.compile(r"\s*(?:参考|样例|输入|原始)(?:图|照|素材)|\s*素材")
 
 
 def chinese_number(value: str) -> Optional[int]:
@@ -264,11 +266,18 @@ def parse_explicit_lookbook_settings(text: str, *, layout_selection: Any = None)
         )
     )
     # 成品张数优先于镜头/画面数：一张四宫格的“四个画面”不是四张成品。
-    image_counts = [match for match in count_matches if match.group("unit") in {"张", "张图", "幅", "帧"}]
+    image_counts = [
+        match for match in count_matches
+        if match.group("unit") in {"张", "张图", "幅", "帧"}
+        and not _LOOKBOOK_REFERENCE_COUNT_PREFIX.search(raw[:match.start()])
+        and not _LOOKBOOK_REFERENCE_COUNT_SUFFIX.match(raw, match.end())
+    ]
     if image_counts:
         count_matches = image_counts
     elif resolve_lookbook_layout_intent(raw, layout_selection).get("explicit"):
         count_matches = []
+    else:
+        count_matches = [match for match in count_matches if match.group("unit") in {"个镜头", "个画面", "镜头", "画面"}]
     if count_matches:
         match = count_matches[-1]
         count = chinese_number(match.group("value"))
@@ -384,7 +393,8 @@ def resolve_lookbook_settings(
     """合并 Lookbook 设置。
 
     数量是故事交付的硬约束：只要用户在文本中明确写出数量，就优先于节点
-    当前数量（包括旧版保存下来的 ``lookbook_manual_overrides.count``）。其余
+    当前数量（包括旧版保存下来的 ``lookbook_manual_overrides.count``）。没有
+    明确数量时使用控件值，故事模型的镜头建议不能改变成品数量。其余
     字段仍保持“手动控件 > 文本明确值 > AI 理解值 > 节点默认值”的兼容规则。
     """
     parsed = parse_explicit_lookbook_settings(text, layout_selection=layout_selection)
@@ -403,6 +413,8 @@ def resolve_lookbook_settings(
             value, source = parsed["values"][key], "brief"
         elif key in manual and manual[key] not in (None, ""):
             value, source = manual[key], "manual"
+        elif key == "count":
+            value, source = node.get(key, default), "node"
         elif key in parsed["values"]:
             value, source = parsed["values"][key], "brief"
         elif key in ai_values:

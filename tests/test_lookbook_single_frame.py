@@ -138,6 +138,9 @@ def test_delivery_rule_distinguishes_one_grid_from_one_photograph():
     ("四宫格，四个画面在同一场景", None, 1),
     ("生成4个镜头的独立照片", {"preset_id": "single-frame"}, 4),
     ("生成2张，改成3张，每张四个画面", {"preset_id": "grid-2x2"}, 3),
+    ("生成2张，服装参考这9张图", None, 2),
+    ("生成3张，使用9张参考图", None, 3),
+    ("根据这9张图创作服装大片", None, 1),
 ])
 def test_delivered_image_count_is_separate_from_internal_panel_count(text, selection, count):
     settings = resolve_lookbook_settings(text, node_settings={"count": 1}, manual_overrides={"count": 1}, layout_selection=selection)
@@ -148,15 +151,17 @@ def test_delivered_image_count_is_separate_from_internal_panel_count(text, selec
 async def test_one_four_panel_image_stays_one_output_in_both_stages():
     snapshot = single_source()
     snapshot["options"].pop("lookbook_story")
-    snapshot["options"].update(instruction="生成1张四宫格，四个画面都在同一场景", lookbook_layout_selection={"preset_id": "grid-2x2"})
+    snapshot["options"].update(instruction="生成1张四宫格，四个画面都在同一场景", lookbook_layout_selection={"preset_id": "auto"})
+    snapshot["options"]["lookbook_manual_overrides"] = {}
     data = compact_plan()
     data["shot_cards"][0]["panel_cards"] = data["shot_cards"][0]["panel_cards"][:4]
-    llm = AsyncMock(side_effect=[{"text": json.dumps(story_response(count=1))}, {"text": json.dumps(data)}])
+    llm = AsyncMock(side_effect=[{"text": json.dumps(story_response(count=9))}, {"text": json.dumps(data)}])
     with patch.object(main, "configured_ecommerce_vision_route", return_value={"provider_id": "test", "model": "test"}), patch.object(main, "canvas_llm", llm):
         result, story = await main.enrich_lookbook_story_brief(snapshot)
         result, plan = await main.enrich_fashion_director_storyboard(result)
     assert story["status"] == plan["status"] == "succeeded"
     assert result["count"] == 1
+    assert result["options"]["lookbook_layout_selection"] == {"preset_id": "auto"}
     assert len(result["options"]["lookbook_shot_cards"]) == 1
     assert len(result["options"]["lookbook_shot_cards"][0]["panel_cards"]) == 4
     assert "1张成品，每张4个画面，共4个可见瞬间" in llm.call_args_list[0].args[0].system_prompt

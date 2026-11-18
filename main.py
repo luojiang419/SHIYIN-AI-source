@@ -20021,7 +20021,7 @@ def prepare_ecommerce_request(payload: EcommerceTaskRequest) -> Dict[str, Any]:
                 str(options.get("instruction") or ""),
                 layout_selection=options.get("lookbook_layout_selection"),
                 node_settings={
-                    "count": payload.count or 4,
+                    "count": options.get("lookbook_count") or payload.count or 4,
                     "aspect_ratio": (
                         str(options.get("lookbook_cell_aspect_ratio") or payload.aspect_ratio)
                         if str(options.get("lookbook_cell_aspect_ratio") or payload.aspect_ratio) in {"1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9"}
@@ -20048,7 +20048,6 @@ def prepare_ecommerce_request(payload: EcommerceTaskRequest) -> Dict[str, Any]:
         # 联网研究是可选增强项；故事模式不再覆盖用户显式的关闭选择。
         options["lookbook_search"] = bool(options.get("lookbook_search", False))
         options["lookbook_cell_aspect_ratio"] = values["aspect_ratio"]
-        options["lookbook_layout_selection"] = layout_intent.get("selection") or {}
         options["lookbook_layout_intent"] = layout_intent
         options["lookbook_brief_parse"] = {
             "raw": brief_settings["parsed"]["raw"],
@@ -21520,7 +21519,7 @@ async def enrich_lookbook_story_brief(snapshot: Dict[str, Any]) -> Tuple[Dict[st
         story = normalize_lookbook_story(data, len(references))
         # 复用成熟的参数合并逻辑；填入本轮建议后该函数不再调用API。
         settings = normalize_ai_lookbook_settings(data.get("settings"))
-        options["lookbook_ai_settings"] = settings or {"count": int(snapshot.get("count") or 4)}
+        options["lookbook_ai_settings"] = {**settings, "count": story_settings["count"]}
         options["lookbook_reference_analysis"] = json.dumps(story["reference_facts"], ensure_ascii=False)
         if (options.get("lookbook_style") or {}).get("id") == "auto":
             options["lookbook_auto_decision"] = normalize_lookbook_auto_decision(data.get("auto_decision") or {})
@@ -21539,7 +21538,7 @@ async def enrich_lookbook_story_brief(snapshot: Dict[str, Any]) -> Tuple[Dict[st
 
 
 async def enrich_lookbook_brief_settings(snapshot: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
-    """故事模式：让 AI 理解未按固定句式表达的数量和生成参数。"""
+    """故事模式：以既定成品数量合并 AI 对画幅、分辨率和质量的建议。"""
     options = dict(snapshot.get("options") or {})
     if (
         snapshot.get("operation") != "universal"
@@ -21558,13 +21557,13 @@ async def enrich_lookbook_brief_settings(snapshot: Dict[str, Any]) -> Tuple[Dict
         request = CanvasLLMRequest(
             message=(
                 "请理解下面这段任意形式的时装广告/故事创作需求，并自动决定最合适的 Lookbook 生成参数。"
-                "用户可能使用口语、隐喻或只描述交付效果，不一定写出‘生成几张、什么比例、什么分辨率’。"
+                "成品数量已经确定。用户可能使用口语、隐喻或只描述交付效果。"
                 "请根据故事复杂度、镜头节奏、发布场景、构图需求和细节要求合理选择："
-                "count（1 到 20 的整数）、aspect_ratio（1:1/2:3/3:2/3:4/4:3/4:5/5:4/9:16/16:9）、"
+                "aspect_ratio（1:1/2:3/3:2/3:4/4:3/4:5/5:4/9:16/16:9）、"
                 "resolution（1k/2k/4k）、quality（auto/medium/high）。"
-                "例如完整的多段广告故事应比单张海报选择更多镜头；手机社媒倾向 9:16，电影感横向故事倾向 16:9，"
+                "例如手机社媒倾向 9:16，电影感横向故事倾向 16:9，"
                 "但必须以用户语义为准，不要机械套用例子。只输出 JSON，不要 Markdown："
-                '{"settings":{"count":8,"aspect_ratio":"16:9","resolution":"2k","quality":"high",'
+                '{"settings":{"aspect_ratio":"16:9","resolution":"2k","quality":"high",'
                 '"delivery_type":"fashion-storyboard"},"rationale":"","confidence":0.0}\n'
                 f"用户需求：{brief or '依据连接参考图创作一组连续高级时装故事大片'}"
             ),
@@ -21622,7 +21621,6 @@ async def enrich_lookbook_brief_settings(snapshot: Dict[str, Any]) -> Tuple[Dict
     options["lookbook_ai_settings"] = ai_settings
     options["lookbook_count"] = generation["count"]
     options["lookbook_cell_aspect_ratio"] = values["aspect_ratio"]
-    options["lookbook_layout_selection"] = layout_intent.get("selection") or {}
     options["lookbook_layout_intent"] = layout_intent
     brief_parse = dict(options.get("lookbook_brief_parse") or {})
     brief_parse.update({

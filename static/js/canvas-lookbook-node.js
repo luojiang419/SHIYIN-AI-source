@@ -212,7 +212,6 @@
         node.lookbookStoryAppliedTaskId=taskId;
         node.lookbookStoryNotice='';
         const request=task.request||{};
-        if(Number(request.count)>0)node.count=Number(request.count);
         if(options.lookbook_cell_aspect_ratio||request.aspect_ratio)node.aspectRatio=String(options.lookbook_cell_aspect_ratio||request.aspect_ratio);
         if(request.resolution)node.resolution=String(request.resolution);
         if(request.quality)node.quality=String(request.quality);

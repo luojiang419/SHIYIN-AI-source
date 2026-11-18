@@ -11748,7 +11748,6 @@ function completeEcommerceLookbookTask(taskId, task){
         if(unchangedInput){
         if(task.agent_stage) node.lookbookAgentStage = String(task.progress_status || task.agent_stage);
         const taskRequest = task.request || task.result?.params || {};
-        if(Number(taskRequest.count || task.count) > 0) node.count = Math.max(1, Math.min(20, Number(taskRequest.count || task.count)));
         const cellAspectRatio = task.options?.lookbook_cell_aspect_ratio || taskRequest.options?.lookbook_cell_aspect_ratio;
         if(cellAspectRatio || taskRequest.aspect_ratio) node.aspectRatio = String(cellAspectRatio || taskRequest.aspect_ratio);
         if(taskRequest.resolution) node.resolution = String(taskRequest.resolution);
@@ -11768,7 +11767,6 @@ function completeEcommerceLookbookTask(taskId, task){
         node.lookbookStoryCasePatterns = Array.isArray(task.options?.lookbook_story_case_patterns) ? task.options.lookbook_story_case_patterns : [];
         node.lookbookNarrativeMethods = Array.isArray(task.options?.lookbook_narrative_methods) ? task.options.lookbook_narrative_methods : [];
         node.lookbookLayoutIntent = task.options?.lookbook_layout_intent && typeof task.options.lookbook_layout_intent === 'object' ? task.options.lookbook_layout_intent : {};
-        node.lookbookLayoutSelection = task.options?.lookbook_layout_selection && typeof task.options.lookbook_layout_selection === 'object' ? task.options.lookbook_layout_selection : (node.lookbookLayoutSelection || {});
         node.lookbookResearchEvidenceStatus = String(task.options?.lookbook_research_evidence_status || '');
         if(task.lookbook_research?.status) node.lookbookResearchStatus = String(task.lookbook_research.status);
         const plan = task.lookbook_plan?.summary || task.options?.lookbook_plan || task.result?.lookbook_plan?.summary;
@@ -11992,10 +11990,8 @@ async function runLookbookNode(nodeId, opts={}){
         const created = await response.json();
         const taskId = created.id || created.task_id;
         if(!taskId) throw new Error('Lookbook 任务没有返回任务 ID');
-        if(Number(created.count) > 0) node.count = Math.max(1, Math.min(20, Number(created.count)));
         const createdCellAspectRatio = created.options?.lookbook_cell_aspect_ratio;
         if(createdCellAspectRatio || created.aspect_ratio) node.aspectRatio = String(createdCellAspectRatio || created.aspect_ratio);
-        if(created.options?.lookbook_layout_selection && typeof created.options.lookbook_layout_selection === 'object') node.lookbookLayoutSelection = created.options.lookbook_layout_selection;
         if(created.resolution) node.resolution = String(created.resolution);
         if(created.quality) node.quality = String(created.quality);
         const pending = pendingById(out,pendingIds[0]);

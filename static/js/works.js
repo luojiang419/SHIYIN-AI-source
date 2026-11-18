@@ -810,9 +810,7 @@
             if(event.origin && event.origin !== location.origin) return;
             if(event.data?.type === 'studio-route-active' && event.data.active) refreshOnForeground(true);
         });
-        setInterval(()=>{
-            if(!document.hidden && (!window.frameElement || window.frameElement.getClientRects().length)) refreshOnForeground();
-        },15000);
+        window.StudioRouteActivity.poll(()=>refreshOnForeground(),60000,{immediate:false});
     }
     document.addEventListener('DOMContentLoaded',async ()=>{
         cache();bind();

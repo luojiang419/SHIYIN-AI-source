@@ -27,7 +27,7 @@
   async function load(){
     const before=revision;
     try{
-      const response=await fetch('/api/app-settings',{cache:'no-store'});
+      const response=await window.ShiyinAppSettings.get();
       if(!response.ok)return;
       const data=await response.json();if(before===revision)apply(data.shortcut_bindings||{});
     }catch{}

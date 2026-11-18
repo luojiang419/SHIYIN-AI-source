@@ -128,7 +128,7 @@
     async function loadSettings(){
         const valid=pageSession?.guard() || (()=>true);
         try {
-            const data=await requestJson('/api/app-settings',{cache:'no-store'});
+            const data=await window.ShiyinAppSettings.get().then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.detail||'设置读取失败');return data;});
             if(!valid()) return;
             state.mode=data.depth_map_mode==='person'?'person':'professional';
             if(!pageSession?.restored) state.controls=normalizeControls(data.depth_map_controls||DEFAULTS);

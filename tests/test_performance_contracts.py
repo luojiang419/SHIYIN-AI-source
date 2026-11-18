@@ -86,7 +86,9 @@ class RuntimeGrowthContractTests(unittest.TestCase):
         self.assertIn("function setCanvasRouteActive(active)", self.canvas_source)
         self.assertIn("stopCanvasRemotePolling();", self.canvas_source)
         self.assertIn("function setEcommerceRouteActive(active)", self.ecommerce_source)
-        self.assertIn("if(!state.routeActive || document.hidden || !state.activeTaskIds.size) return", self.ecommerce_source)
+        poll = self.ecommerce_source.split('function scheduleTaskPolling(', 1)[1].split('async function fetchActiveTaskStatuses', 1)[0]
+        self.assertIn('if(!state.activeTaskIds.size) return', poll)
+        self.assertIn('!state.routeActive || document.hidden ? 15000', poll)
         self.assertIn("function resumeJimengLoginPolling()", self.api_settings_source)
         self.assertIn("apiSettingsRouteActive = Boolean(event.data.active)", self.api_settings_source)
 

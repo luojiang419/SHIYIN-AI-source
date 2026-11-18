@@ -15,16 +15,17 @@
         const historyButton=document.getElementById('outputPromptHistoryBtn');if(historyButton){historyButton.disabled=!provenanceAvailable;historyButton.title=provenanceAvailable?'提交提示词记录':'重启软件后启用提示词追溯';}
         document.querySelectorAll('[name="fullscreenViewMode"]').forEach(input=>input.checked=input.value===mode);
     }
-    let modeLoad=null;
+    let modeLoad=null, modeLoadedAt=0;
     function loadMode(){
+        if(Date.now()-modeLoadedAt<1500)return Promise.resolve();
         if(modeLoad&&modeLoad.ticket===settingsVersion)return modeLoad.promise;
         const promise=loadModeNow().finally(()=>{if(modeLoad&&modeLoad.promise===promise)modeLoad=null;});
         modeLoad={ticket:settingsVersion,promise};
         return promise;
     }
-    async function loadModeNow(){const ticket=settingsVersion;try{const data=await request('settings');if(ticket===settingsVersion){if(accountScope&&data.account_scope&&accountScope!==data.account_scope){settingsVersion++;favoritesVersion++;recoveryCache.clear();backfills.clear();favorites=[];loadedFavorites=false;context=null;}accountScope=data.account_scope||accountScope;const previous=provenanceAvailable;provenanceAvailable=data.prompt_records===true;mode=data.mode==='compact'?'compact':'detailed';applyMode();if(previous!==provenanceAvailable&&context)update(context);}}catch{applyMode();}return mode;}
-    async function saveMode(value){settingsVersion++;const data=await request('settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:value})});mode=data.mode;applyMode();channel?.postMessage({changed:true});return mode;}
-    if(channel)channel.onmessage=()=>void loadMode();
+    async function loadModeNow(){const ticket=settingsVersion;try{const data=await request('settings');if(ticket===settingsVersion){modeLoadedAt=Date.now();if(accountScope&&data.account_scope&&accountScope!==data.account_scope){settingsVersion++;favoritesVersion++;recoveryCache.clear();backfills.clear();favorites=[];loadedFavorites=false;context=null;}accountScope=data.account_scope||accountScope;const previous=provenanceAvailable;provenanceAvailable=data.prompt_records===true;mode=data.mode==='compact'?'compact':'detailed';applyMode();if(previous!==provenanceAvailable&&context)update(context);}}catch{applyMode();}return mode;}
+    async function saveMode(value){settingsVersion++;modeLoadedAt=0;const data=await request('settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:value})});mode=data.mode;applyMode();channel?.postMessage({changed:true});return mode;}
+    if(channel)channel.onmessage=()=>{settingsVersion++;modeLoadedAt=0;void loadMode();};
     window.addEventListener('focus',()=>void loadMode());
     const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const icon=name=>`<i data-lucide="${name}" aria-hidden="true"></i>`;

@@ -29,7 +29,19 @@
         return state;
     }
 
-    async function loadSettings(){
+    let settingsLoad = null, settingsLoadedAt = 0, settingsRevision = 0;
+    function loadSettings(){
+        if(settingsLoad) return settingsLoad;
+        if(state.loaded && Date.now() - settingsLoadedAt < 1500) return Promise.resolve(state);
+        const revision = settingsRevision;
+        const request = loadSettingsNow(revision).finally(() => { if(settingsLoad === request) settingsLoad = null; });
+        settingsLoad = request;
+        return request;
+    }
+    function acceptSettings(value){
+        settingsRevision++;settingsLoad=null;settingsLoadedAt=Date.now();return applySettings(value);
+    }
+    async function loadSettingsNow(revision){
         if(!isDesktop()) return applySettings({mode:'manual', directory:''});
         try {
             let response = await fetch(API_URL, {cache:'no-store'});
@@ -38,7 +50,10 @@
                 response = await fetch(API_URL, {cache:'no-store'});
             }
             if(!response.ok) return applySettings({mode:'manual', directory:''});
-            return applySettings(await response.json());
+            const value = await response.json();
+            if(revision !== settingsRevision) return state;
+            settingsLoadedAt = Date.now();
+            return applySettings(value);
         } catch(error) {
             return applySettings({mode:'manual', directory:''});
         }
@@ -336,11 +351,11 @@
 
     try {
         const channel = new BroadcastChannel(CHANNEL_NAME);
-        channel.addEventListener('message', event => applySettings(event.data));
+        channel.addEventListener('message', event => acceptSettings(event.data));
     } catch(error) {}
     window.addEventListener('message', event => {
         if(event.origin && event.origin !== location.origin) return;
-        if(event.data?.type === 'quick-save-settings:changed') applySettings(event.data);
+        if(event.data?.type === 'quick-save-settings:changed') acceptSettings(event.data);
     });
 
     window.ShiyinQuickSave = {

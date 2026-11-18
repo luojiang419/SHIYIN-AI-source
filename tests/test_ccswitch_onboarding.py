@@ -389,7 +389,8 @@ class StartupOnboardingSourceTests(unittest.TestCase):
         self.assertIn("fetch('/api/onboarding/ai-assistant/import-ccswitch'", self.source)
         self.assertIn("fetch('/api/onboarding/save-mode'", self.source)
         self.assertIn("fetch('/api/app-settings/select-quick-save-directory'", self.source)
-        self.assertIn("await ensureShiyingApiKeyOnboarding();", self.source)
+        boot = self.source.split('async function restoreActivePage()', 1)[1]
+        self.assertLess(boot.index('finishStudioBoot();'), boot.index('void ensureShiyingApiKeyOnboarding();'))
 
 
 if __name__ == "__main__":

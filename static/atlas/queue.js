@@ -148,6 +148,7 @@
   }
   const publish=()=>document.dispatchEvent(new Event('atlas-queue-updated'));
   function render() {
+    if(!window.StudioRouteActivity.isActive()) return;
     const visible = visibleJobs();
     clearButton.disabled=mutating||!libraryReady||!visible.some(job=>!job.preparing);
     undoButton.hidden=!library.can_undo; undoButton.disabled=mutating||!libraryReady;
@@ -192,6 +193,7 @@
     publish();
   }
   function updateTimes() {
+    if(!window.StudioRouteActivity.isActive()) return;
     for (const button of list.querySelectorAll('.atlas-queue-job')) {
       const job = lookup(button.dataset.jobId);
       if (job && isRunning(job)) button.querySelector('small').textContent = status(job);
@@ -285,8 +287,7 @@
   };
   render();
   document.addEventListener('atlas-document-changed',()=>{libraryEpoch++;libraryReady=false;library={hidden:[],can_undo:false,undo_count:0};hiddenIds.clear();selectedId=null;preview.classList.remove('show');render();void refresh();});
-  refresh();
-  setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 5000);
-  setInterval(updateTimes, 1000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+  const stopRefresh = window.StudioRouteActivity.poll(refresh, () => [...jobs.values(), ...localJobs.values()].some(isRunning) ? 5000 : 60000);
+  const stopTimes = window.StudioRouteActivity.poll(updateTimes, 1000);
+  window.addEventListener('pagehide', () => { stopRefresh(); stopTimes(); }, {once:true});
 })();

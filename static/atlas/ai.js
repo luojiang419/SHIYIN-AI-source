@@ -574,7 +574,7 @@
       document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{documentId:batchDocumentId,running:true,phase:'submitted'}}));
       let started=Date.now(),phase='生成中';
       const tick=()=>{const elapsed=Math.max(0,Math.floor((Date.now()-started)/1000));notice(`${phase} · ${Math.floor(elapsed/60)}分${String(elapsed%60).padStart(2,'0')}秒 · 可添加或切换设计图继续编辑`);};
-      tick();const timer=setInterval(tick,1000);
+      const stopTick=window.StudioRouteActivity.poll(tick,1000);
       try{
         for(;;){
           const job=await api('/jobs/'+identifier);
@@ -590,10 +590,10 @@
             else if(active()){const detail=job.groups?.map(g=>g.error).filter(Boolean).join('；')||job.error||statusNames[job.status];notice('生成未完成：'+detail);showJob(job,'dialog');}
             break;
           }
-          tick();await new Promise(r=>setTimeout(r,2000));
+          tick();await new Promise(r=>setTimeout(r,window.StudioRouteActivity.isActive()?2000:15000));
         }
       }catch(error){notice('暂时无法获取进度，请到生成版本查看任务；请勿重复提交。');}
-      finally{clearInterval(timer);if(documentBatches.get(batchDocumentId)===identifier)documentBatches.delete(batchDocumentId);document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{documentId:batchDocumentId,running:false,phase:'finished'}}));refreshControls();}
+      finally{stopTick();if(documentBatches.get(batchDocumentId)===identifier)documentBatches.delete(batchDocumentId);document.dispatchEvent(new CustomEvent('atlas-batch-status',{detail:{documentId:batchDocumentId,running:false,phase:'finished'}}));refreshControls();}
     })();
     monitors.set(identifier,promise);
     try{await promise;}finally{monitors.delete(identifier);}

@@ -80,6 +80,16 @@ const base=process.env.CANVAS_SETTINGS_TEST_URL||'http://127.0.0.1:8994';
         assert.ok(raced);
         assert.equal(settingsGets.length,2,'进行中失效后应发起新请求');
 
+        for(const path of ['ecommerce.html','atlas/index.html','depth-map-tuner.html']){
+            const child=await context.newPage();counter(child);settingsGets.length=0;
+            await child.goto(base+'/static/'+path);
+            await child.waitForFunction(()=>window.ShiyinAppSettings);
+            await child.waitForTimeout(2000);
+            const requests=settingsGets.length;
+            assert.ok(requests<=1,`${path}加载重复读取app-settings: ${requests}`);
+            console.log(path+' GET app-settings:',requests);
+            await child.close();
+        }
         assert.deepEqual(errors,[],'页面异常: '+errors.join('; '));
         console.log('PASS app-settings request sharing');
     } finally { await browser.close(); }

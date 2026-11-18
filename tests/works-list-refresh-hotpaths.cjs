@@ -1,4 +1,4 @@
-// 任务331第二批作品管理回归：15 秒刷新无变化时不拉列表、滚动复用卡片 <img>、页面状态不含作品数组、变化后仍会刷新。
+// 任务331第二批作品管理回归：60 秒刷新无变化时不拉列表、滚动复用卡片 <img>、页面状态不含作品数组、变化后仍会刷新。
 // 用法：按避坑指南以独立 CANVAS_DATA_DIR 启动后端（端口 8995–8998），再设置 CANVAS_WORKS_TEST_URL 运行：
 //   $env:CANVAS_WORKS_TEST_URL='http://127.0.0.1:8995'; node tests/works-list-refresh-hotpaths.cjs
 // 脚本会注册/登录测试账号，上传若干小图并建一个画布，使作品列表至少有 CANVAS_WORKS_TEST_COUNT 张可滚动卡片。
@@ -66,12 +66,12 @@ async function seed(request){
         await page.waitForLoadState('networkidle');
         await sleep(400);
 
-        // 1. 15 秒定时刷新：没有变化时只请求修订号，不重新拉列表。
+        // 1. 60 秒定时刷新：没有变化时只请求修订号，不重新拉列表。
         requests.length=0;
-        await sleep(15600);
+        await sleep(60600);
         results.idleRefresh={revision:count('/api/works/revision'),list:count('/api/works')};
-        assert.ok(results.idleRefresh.revision>=1,'15 秒定时刷新没有请求修订号');
-        assert.equal(results.idleRefresh.list,0,'作品无变化时 15 秒刷新仍在重新拉取列表');
+        assert.ok(results.idleRefresh.revision>=1,'60 秒定时刷新没有请求修订号');
+        assert.equal(results.idleRefresh.list,0,'作品无变化时 60 秒刷新仍在重新拉取列表');
 
         // 2. 滚动一行：仍在渲染范围内的卡片保留原 <img> 元素；缓冲行懒加载。
         const scroll=await page.evaluate(async()=>{

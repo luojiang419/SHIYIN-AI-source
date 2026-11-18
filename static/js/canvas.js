@@ -315,6 +315,7 @@ function setCanvasRouteActive(active){
     canvasRouteActive = Boolean(active);
     if(!canvasRouteActive && document.getElementById('imageEditModal')?.classList.contains('open'))closeImageEditor();
     canvasSessionSuspended = !canvasRouteActive || document.hidden;
+    window.StudioRouteActivity.refresh();
     window.CanvasStartup?.setVisible(canvasRouteActive && !document.hidden);
     document.documentElement.classList.toggle('studio-route-inactive', !canvasRouteActive);
     syncClassicParentShortcutListeners();
@@ -335,6 +336,8 @@ function setCanvasRouteActive(active){
         }
         return;
     }
+    startCanvasStatsLoop();
+    if(canvasRouteRenderDirty)render();
     resumeCanvasRouteMedia();
     if(wasSuspended && canvas && !canvasEntryPreparing){
         if(canvasSessionConfigDirty){
@@ -729,9 +732,15 @@ function updateCanvasStats(){
     if(canvasFpsValue) canvasFpsValue.textContent = canvasFrameSample.fps ? String(Math.round(canvasFrameSample.fps)) : '--';
 }
 function startCanvasStatsLoop(){
+    if(canvasSessionSuspended || !window.StudioRouteActivity.isActive()) return;
     if(startCanvasStatsLoop.started) return;
     startCanvasStatsLoop.started = true;
     const tick = timestamp => {
+        if(canvasSessionSuspended || !window.StudioRouteActivity.isActive()){
+            startCanvasStatsLoop.started = false;
+            canvasFrameSample.last = 0;
+            return;
+        }
         if(canvasFrameSample.last){
             canvasFrameSample.frames += 1;
             const elapsed = timestamp - canvasFrameSample.last;
@@ -875,6 +884,7 @@ let remoteSyncInterval = null;
 let remoteSyncBusy = false;
 let canvasRouteActive = window.top === window;
 let canvasSessionSuspended = false;
+let canvasRouteRenderDirty = false;
 let canvasSessionConfigDirty = false;
 let classicParentShortcutWindow = null;
 let lastCanvasUpdatedAt = 0;
@@ -4203,7 +4213,7 @@ async function checkRemoteCanvasVersion(){
 function startCanvasRemotePolling(){
     stopCanvasRemotePolling();
     if(!canvasRouteActive || document.hidden) return;
-    remoteSyncInterval = setInterval(checkRemoteCanvasVersion, 2500);
+    remoteSyncInterval = setInterval(checkRemoteCanvasVersion, 60000);
 }
 function stopCanvasRemotePolling(){
     if(remoteSyncInterval){
@@ -10047,6 +10057,8 @@ async function runClassicLocalWorkflowShot({node,shot,assets,parameters,depth,vi
     return typeof result==='string'?{url:result}:result;
 }
 function render(){
+    if(canvasSessionSuspended && !canvasEntryPreparing){canvasRouteRenderDirty=true;return;}
+    canvasRouteRenderDirty=false;
     syncClassicFilmWorkflow();
     CanvasPlatformGroups.prepare();
     if(window.StudioFocusGuard?.shouldDeferDomUpdate?.(nodesEl)) {
@@ -11826,7 +11838,7 @@ async function waitEcommerceTask(taskId, options={}){
         const task = await response.json();
         if(task.status === 'succeeded') return task;
         if(['failed','interrupted'].includes(task.status)) throw new Error(task.error || '电商任务执行失败');
-        await sleep(1800);
+        await sleep(canvasSessionSuspended ? 15000 : 1800);
     }
 }
 function alignClassicMultiViewPorts(root=nodesEl){
@@ -11964,7 +11976,7 @@ async function pollEcommerceLookbookTask(taskId, options={}){
             if(task.status === 'succeeded'){ completeEcommerceLookbookTask(taskId,task); return 'succeeded'; }
             if(['failed','interrupted'].includes(task.status)) throw new Error(task.error || 'Lookbook 任务执行失败');
             if(Date.now() >= deadline) throw new Error(`Lookbook 智能体等待超时（超过 ${timeoutMinutes} 分钟）`);
-            await sleep(1800);
+            await sleep(canvasSessionSuspended ? 15000 : 1800);
         }
     } catch(error){
         const found = findPendingTask(taskId);
@@ -17504,7 +17516,7 @@ async function runRhNode(nodeId, opts={}){
         let result = null;
         for(let i = 0; i < 720; i++){
             if(cascadeTargetId) ensureCascadeActive(cascadeTargetId);
-            await sleep(2500);
+            await sleep(canvasSessionSuspended ? 15000 : 2500);
             const data = await cascadeFetch(`/api/runninghub/query?taskId=${encodeURIComponent(taskId)}`, {}, {cascadeTargetId}).then(async r => {
                 const json = await r.json();
                 if(!r.ok || json.success === false) throw new Error(json.detail || json.error || tr('canvas.rhFailed'));
@@ -20576,7 +20588,7 @@ async function pollCanvasImageTask(taskId, options={}){
                 failCanvasImageTask(taskId, data.error || tr('canvas.generationFailed'), data);
                 return 'failed';
             }
-            await sleep(1800);
+            await sleep(canvasSessionSuspended ? 15000 : 1800);
         }
     } catch(err) {
         const message = normalizeCanvasTaskError(err, tr('canvas.generationFailed'));
@@ -20600,7 +20612,7 @@ async function waitCanvasImageTaskResult(taskId, options={}){
         const data = await res.json();
         if(data.status === 'succeeded') return data.result || {};
         if(data.status === 'failed') throw new Error(data.error || tr('canvas.generationFailed'));
-        await sleep(1800);
+        await sleep(canvasSessionSuspended ? 15000 : 1800);
     }
 }
 function completeCanvasImageTask(taskId, result){
@@ -20817,7 +20829,7 @@ async function pollCanvasVideoTask(taskId, options={}){
                 const pending = findPendingTask(taskId)?.pending;
                 if(pending) pending.lastQueryError = err.message || String(err);
             }
-            await sleep(2200);
+            await sleep(canvasSessionSuspended ? 15000 : 2200);
         }
     } finally {
         activeCanvasVideoTaskPolls.delete(taskId);

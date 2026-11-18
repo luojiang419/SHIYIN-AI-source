@@ -26,7 +26,7 @@
     const value=await response.json();if(!response.ok)throw Error(value.detail||'任务历史读取失败');return value;
   }
   async function heartbeat(){
-    if(pending)return;pending=true;
+    if(pending || !host.getDocuments().length)return;pending=true;
     try{await api('/lease',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_id:client,document_ids:host.getDocuments().map(item=>item.id)})});}
     catch(error){if(dialog.open)note.textContent=error.message;}finally{pending=false;}
   }

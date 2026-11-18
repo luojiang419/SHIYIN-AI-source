@@ -8,6 +8,13 @@
     let manager = null;
     let entryWait = null;
     let warmEditor = null;
+    let prewarmHandle = 0, prewarmTimer = 0, lastInputAt = Date.now(), editorOpened = false;
+    const PREWARM_ENABLED = true;
+    function cancelPrewarm(){
+        if(prewarmHandle) window.cancelIdleCallback?.(prewarmHandle);
+        clearTimeout(prewarmTimer);prewarmHandle=0;prewarmTimer=0;
+    }
+    for(const event of ['pointerdown','keydown','wheel']) window.addEventListener(event, () => {lastInputAt=Date.now();}, {capture:true,passive:true});
     function frameRuntimeReady(frame){
         try {
             const url = new URL(frame.src, location.href);
@@ -170,15 +177,24 @@
         return entry.frame;
     }
     function schedulePrewarm(){
-        const run = () => prewarm();
-        if(window.requestIdleCallback) window.requestIdleCallback(run, {timeout:800});
-        else window.setTimeout(run, 0);
+        cancelPrewarm();
+        if(!PREWARM_ENABLED || editorOpened || warmEditor?.frame?.isConnected) return;
+        const run = () => {
+            prewarmHandle=0;
+            if(editorOpened || (studio() && !document.getElementById('frame-canvas')?.classList.contains('active'))) return;
+            const remaining=1000-(Date.now()-lastInputAt);
+            if(remaining>0){prewarmTimer=setTimeout(schedulePrewarm,remaining);return;}
+            prewarm();
+        };
+        if(window.requestIdleCallback) prewarmHandle=window.requestIdleCallback(run,{timeout:5000});
+        else prewarmTimer=window.setTimeout(run,1000);
     }
     function open(rawUrl){
         const url = editorUrl(rawUrl);
         if(!url) return false;
         const id = url.searchParams.get('id');
         if(!id) return false;
+        editorOpened=true;cancelPrewarm();
         if(!manager && studio()){
             manager = document.getElementById('frame-canvas');
             manager.dataset.canvasSessionSlot = 'frame-canvas-manager';
@@ -222,6 +238,7 @@
         return true;
     }
     function clear(){
+        cancelPrewarm();editorOpened=false;
         waitForEntry(null);
         if(current && manager) activate(manager);
         current = null;
@@ -243,9 +260,9 @@
     window.addEventListener('message', event => {
         if(event.origin !== location.origin || event.data?.type !== 'canvas-manager-ready') return;
         const sourceFrame = manager || document.getElementById('frame-canvas');
-        if((sourceFrame?.contentWindow === event.source && sourceFrame.classList.contains('active')) || window === event.source) prewarm();
+        if((sourceFrame?.contentWindow === event.source && sourceFrame.classList.contains('active')) || window === event.source) schedulePrewarm();
     });
-    window.CanvasSessionHost = {open, back, prune, clear, invalidate, waitForEntry, prewarm};
+    window.CanvasSessionHost = {open, back, prune, clear, invalidate, waitForEntry, prewarm:schedulePrewarm, schedulePrewarm};
     // 未保存/运行中会话暂时越过上限，完成后自动收敛。
     window.setInterval(prune, 30000);
 })();

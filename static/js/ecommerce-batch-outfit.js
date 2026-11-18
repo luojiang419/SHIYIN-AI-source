@@ -876,7 +876,7 @@
     }
 
     async function currentDepthSettings(){
-        const settings = await fetchJson('/api/app-settings', {cache:'no-store'});
+        const settings = await window.ShiyinAppSettings.get().then(async response => { const data=await response.json(); if(!response.ok) throw new Error(data.detail || '设置读取失败'); return data; });
         const mode = settings.depth_map_mode === 'person' ? 'person' : 'professional';
         const controls = normalizeDepthControls(settings.depth_map_controls || DEFAULT_DEPTH_CONTROLS);
         const preference = ['quality','lite'].includes(settings.depth_model_preference) ? settings.depth_model_preference : 'auto';

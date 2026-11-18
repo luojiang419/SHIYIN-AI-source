@@ -2107,7 +2107,7 @@
             const message = String(status?.message || '正在准备 DWPose 模型');
             const nextLabel = `${message}${progressText}，完成后将自动提取骨架`;
             if(node.posePreparing !== nextLabel){ node.posePreparing = nextLabel; notify(options, node, true); }
-            await sleep(1500);
+            await sleep(window.StudioRouteActivity?.isActive() === false ? 15000 : 1500);
         }
         throw new Error('DWPose 模型准备超时，请检查网络后重新提取');
     }

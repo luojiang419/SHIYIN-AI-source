@@ -1078,8 +1078,8 @@
             document.querySelectorAll('main,.settings-content').forEach((el,index)=>{el.scrollTop=saved.scroll?.[index] || 0;});
         });
         if(pageSettingsPending) void saveSettings(pageSettings).catch(error=>showStatus(error.message,true));
-        void loadSettings().finally(refreshPersonDepthLanStatus);void checkTopazCapabilities();void loadUpdateSettings();void loadStorageSummary();
-        setInterval(refreshPersonDepthLanStatus, 3000);
-        document.addEventListener('visibilitychange', () => { if(!document.hidden) void refreshPersonDepthLanStatus(); });
+        void loadSettings();void checkTopazCapabilities();void loadUpdateSettings();void loadStorageSummary();
+        const stopLanStatus = window.StudioRouteActivity.poll(refreshPersonDepthLanStatus, 60000);
+        window.addEventListener('pagehide', stopLanStatus, {once:true});
     }, {once:true});
 })();

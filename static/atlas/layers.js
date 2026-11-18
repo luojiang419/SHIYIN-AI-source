@@ -128,7 +128,7 @@
   document.addEventListener('atlas-batch-status',e=>{const d=e.detail;if(d.documentId){if(d.phase==='preparing')preparations.set(d.documentId,{slotIds:d.slotIds,startedAt:d.startedAt,status:'running',revisions:Object.fromEntries(Object.entries(editor.getState(d.documentId)?.drafts||{}).map(([sid,draft])=>[sid,draft.revision]))});else if(['failed','unknown'].includes(d.phase)){const p=preparations.get(d.documentId);if(p)p.status=d.phase;}else if(d.phase==='submitted'||d.phase==='finished')preparations.delete(d.documentId);}batchRunning=d.documentId===documentId&&!!d.running;if(d.documentId===documentId)note(['failed','unknown'].includes(d.phase)?d.message||'生成失败':'');sync();});
   document.addEventListener('atlas-queue-updated',sync);
   document.addEventListener('atlas-slot-created',sync);
-  setInterval(()=>{for(const time of q('#atlasLayers').querySelectorAll('time[data-start]'))time.textContent=duration(Number(time.dataset.start));},1000);
-  const ready=setInterval(()=>{if(editor.getState()){clearInterval(ready);sync();}},100);
+  window.StudioRouteActivity.poll(()=>{for(const time of q('#atlasLayers').querySelectorAll('time[data-start]'))time.textContent=duration(Number(time.dataset.start));},1000);
+  const ready=window.StudioRouteActivity.poll(()=>{if(editor.getState()){ready();sync();}},100,{immediate:false});
   window.AtlasLayers={isPainting:()=>masks.isPainting(),maskTools:masks,flush:async()=>{await selectionAction;finishSlider();await masks.flush();await chain;},snapshot:()=>({documentId,configs:structuredClone(configs),pending,revision:local?.revision,preview:preview?.snapshot()})};
 })();

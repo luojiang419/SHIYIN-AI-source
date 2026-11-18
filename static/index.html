@@ -525,11 +525,14 @@
             visibility: hidden;
             transform: none;
             filter: none;
-            transition: opacity 0.18s var(--fluid-ease), visibility 0.18s var(--fluid-ease);
+            transition: opacity 0.18s var(--fluid-ease);
             pointer-events: none;
         }
 
+        iframe.route-exiting { opacity:1; visibility:visible; transition:none; z-index:0; }
+        @media (prefers-reduced-motion: reduce) { iframe { transition:none; } }
         iframe.active {
+            z-index:1;
             opacity: 1;
             visibility: visible;
             pointer-events: auto;
@@ -3250,7 +3253,7 @@
         const IFRAME_PROTECTED_PAGES = new Set(PAGE_IDS);
         // 同源 iframe 共用渲染主线程；隐藏页面的初始化同样阻塞画布输入。
         // 只初始化用户访问的页面，已访问文档继续驻留以保留切换状态。
-        const STUDIO_FRAME_READY_TIMEOUT_MS = 1800;
+        const STUDIO_FRAME_READY_TIMEOUT_MS = 1500;
         const STUDIO_KEEP_VISITED_FRAMES = true;
         const studioFrameReadyState = Object.create(null);
         let canvasManagerRetryTimer = 0;
@@ -3315,6 +3318,7 @@
 
         function waitForStudioFrame(frame, timeout = STUDIO_FRAME_READY_TIMEOUT_MS) {
             if(!frame) return Promise.resolve(false);
+            if(frame.dataset.interactiveReady === '1') return Promise.resolve(true);
             ensureStudioFrameSource(frame);
             const currentState = studioFrameDocumentState(frame);
             if(currentState === 'ready') { setStudioFrameReady(frame, 'ready'); return Promise.resolve(true); }
@@ -3327,6 +3331,7 @@
                     window.clearTimeout(timer);
                     frame.removeEventListener('load', onLoad);
                     frame.removeEventListener('error', onError);
+                    window.removeEventListener('message', onInteractive);
                     resolve(ready);
                 };
                 const onLoad = () => {
@@ -3335,6 +3340,11 @@
                     setStudioFrameReady(frame, state);
                     done(state === 'ready');
                 };
+                const onInteractive = event => {
+                    if(event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.type !== 'studio-frame-interactive') return;
+                    frame.dataset.interactiveReady = '1';done(true);
+                };
+                window.addEventListener('message', onInteractive);
                 const onError = () => done(false);
                 const timer = window.setTimeout(() => done(false), timeout);
                 frame.addEventListener('load', onLoad);
@@ -3380,6 +3390,13 @@
             if(ADMIN_PAGE_IDS.has(id) && !currentStudioAccount?.is_admin) id = DEFAULT_PAGE_ID;
             document.querySelectorAll('.nav-item,.side-pill').forEach(n => n.classList.remove('active'));
             if(el) el.classList.add('active');
+            document.querySelectorAll('iframe.route-exiting').forEach(f => f.classList.remove('route-exiting'));
+            const outgoing = document.querySelector('iframe.active');
+            if(outgoing && outgoing.id !== 'frame-' + id){
+                outgoing.classList.add('route-exiting');
+                clearTimeout(outgoing._exitTimer);
+                outgoing._exitTimer = setTimeout(() => outgoing.classList.remove('route-exiting'), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200);
+            }
             document.querySelectorAll('iframe').forEach(f => f.classList.remove('active'));
             const target = document.getElementById('frame-' + id);
             target.classList.add('active');
@@ -3396,7 +3413,7 @@
             if (id === 'canvas' && target.src) {
                 try { target.contentWindow?.postMessage({ type: 'canvas-focus' }, '*'); } catch(e) {}
                 if(target.src.includes('/static/canvas-list.html')){
-                    const prewarmCanvasEditor = () => window.CanvasSessionHost?.prewarm();
+                    const prewarmCanvasEditor = () => window.CanvasSessionHost?.schedulePrewarm();
                     if(target.contentDocument?.readyState === 'complete'){
                         if(window.requestIdleCallback) requestIdleCallback(prewarmCanvasEditor, {timeout:800});
                         else setTimeout(prewarmCanvasEditor, 0);
@@ -3582,8 +3599,8 @@
                 // 只为当前入口页等待一次就绪，超时后仍解除遮罩。
                 const activeFrame = document.getElementById('frame-' + id);
                 await waitForStudioFrame(activeFrame);
-                if(currentStudioAccount.is_admin) await ensureShiyingApiKeyOnboarding();
                 finishStudioBoot();
+                if(currentStudioAccount.is_admin) void ensureShiyingApiKeyOnboarding();
                 if(currentStudioAccount.is_admin) {
                     checkForUpdates();
                 }

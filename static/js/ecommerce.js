@@ -4305,6 +4305,7 @@
             clearInterval(state.candidateTimer);
             state.candidateTimer = null;
             pauseEcommerceRouteMedia();
+            scheduleTaskPolling();
             return;
         }
         resumeEcommerceRouteMedia();
@@ -4680,8 +4681,8 @@
     function scheduleTaskPolling(delay=1500){
         clearTimeout(state.taskPollTimer);
         state.taskPollTimer = null;
-        if(!state.routeActive || document.hidden || !state.activeTaskIds.size) return;
-        state.taskPollTimer = setTimeout(pollActiveTasks, Math.max(50, Number(delay) || 1500));
+        if(!state.activeTaskIds.size) return;
+        state.taskPollTimer = setTimeout(pollActiveTasks, !state.routeActive || document.hidden ? 15000 : Math.max(50, Number(delay) || 1500));
     }
 
     async function fetchActiveTaskStatuses(ids){

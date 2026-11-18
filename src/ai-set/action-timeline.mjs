@@ -9,7 +9,8 @@ const epsilon = 1e-7;
 export function motionEnd(object,duration){
   const motion = object.motion;
   if(!motion?.path?.length)return 0;
-  return motion.loop ? Math.max(duration,motion.start) : motion.start+motionGeometry(object).total/motion.speed;
+  const end=motion.loop ? Math.max(duration,motion.start) : motion.start+motionGeometry(object).total/motion.speed;
+  return Math.min(end,motion.end??Infinity);
 }
 
 export function storyEnd(project){
@@ -131,6 +132,16 @@ export function appendAction(project,object,options){
   if(actionEnd(object)>options.start+epsilon)throw new Error('续写动作与该对象的上一段重叠');
   const clip=makeActionClip(object,options,storyObjectState(project,object,options.start,{atCut:true}));
   object.actionClips=[...(object.actionClips||[]),clip];
+  extend(project,clip.end);
+}
+
+export function insertAction(project,object,options){
+  const {start,duration}=options;
+  if(!Number.isFinite(start)||!Number.isFinite(duration))throw new Error('插入动作需要开始时间和时长');
+  const end=start+duration,clips=object.actionClips||[];
+  if([...clips,...(object.actionEdits||[])].some(clip=>start<clip.end-epsilon&&end>clip.start+epsilon))throw new Error('插入动作与已有片段重叠，请先移动旧片段或执行局部替换');
+  const clip=makeActionClip(object,options,storyObjectState(project,object,start,{atCut:true}));
+  object.actionClips=[...clips,clip].sort((a,b)=>a.start-b.start);
   extend(project,clip.end);
 }
 

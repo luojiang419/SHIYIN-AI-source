@@ -71,7 +71,7 @@ export function separateCrowd(samples,objects,terrain,fixed=new Set()){
 }
 export function sampleTrack(keys,time,{smooth=true}={}){
   if(!keys?.length)return null;if(time<=keys[0].time)return structuredClone(keys[0].value);if(time>=keys.at(-1).time)return structuredClone(keys.at(-1).value);
-  const i=keys.findIndex((k,i)=>keys[i+1]&&time>=k.time&&time<keys[i+1].time),a=keys[i],b=keys[i+1];let t=(time-a.time)/(b.time-a.time);if(a.interpolation==='hold')t=0;else if(a.interpolation==='smooth'||smooth&&a.interpolation!=='linear')t=t*t*(3-2*t);
+  const i=keys.findIndex((k,i)=>keys[i+1]&&time>=k.time&&time<keys[i+1].time),a=keys[i],b=keys[i+1];let t=(time-a.time)/(b.time-a.time);if(a.interpolation==='hold')t=0;else if(a.interpolation==='smooth'||smooth&&a.interpolation!=='linear'){const span=a.easeSpan??1;t=t*t*(3-2*t*span)/(3-2*span);}
   if(a.value?.target&&b.value?.target)return interpolateCamera(a.value,b.value,t);
   const mix=(a,b)=>Array.isArray(a)?a.map((v,k)=>mix(v,b[k])):typeof a==='object'?Object.fromEntries(Object.keys(a).map(k=>[k,mix(a[k],b[k])])):a+(b-a)*t;return mix(a.value,b.value);
 }
@@ -90,6 +90,7 @@ function validateObjectKeys(keys,duration,ensure,num,vec){
     ensure(Object.keys(value).every(k=>['position','scale','rotation','rotationX','rotationZ','pose'].includes(k)),'未知关键帧属性');
     const current=JSON.stringify(schema(value));ensure(!shape||shape===current,'各关键帧需要相同的属性/关节结构');shape=current;
     num(key.time,0,duration,'动作帧时间');ensure(key.time>previous,'关键帧时间需递增');previous=key.time;
+    if(key.easeSpan!==undefined)num(key.easeSpan,0,1,'关键帧缓动跨度');
     if(value.position!==undefined)vec(value.position,-2000,2000,'动作关键帧');
     if(value.scale!==undefined)vec(value.scale,.05,100,'动作关键帧');
     for(const axis of ['rotation','rotationX','rotationZ'])if(value[axis]!==undefined)num(value[axis],-3600,3600,'动作旋转');
@@ -119,6 +120,7 @@ export function validateExtended(p,ensure,num,vec,text){
   if(p.world){if(p.world.lifeDuration!==undefined)num(p.world.lifeDuration,.1,300,'世界生活原始时长');ensure(typeof p.world.enabled==='boolean','世界生活开关无效');num(p.world.seed,0,4294967295,'随机种子');num(p.world.speed,.1,10,'世界速度');ensure(Array.isArray(p.world.places)&&p.world.places.length<=100,'生活地点过多');p.world.places.forEach(x=>{vec(x.position,-2000,2000,'生活地点');text(x.name,'地点名称');});}
   if(p.events){ensure(Array.isArray(p.events)&&p.events.length<=200,'事件过多');for(const e of p.events){text(e.id,'事件ID',100);num(e.time,0,p.duration,'事件时间');num(e.duration,.1,300,'事件时长');text(e.name,'事件名称');ensure(['walk','run','wave','sit','look','gather','scatter','talk','idle'].includes(e.action),'未知事件动作');if(e.actorId)ensure(p.objects.some(o=>o.id===e.actorId&&o.kind==='person'),'事件角色不存在');if(e.target)vec(e.target,-2000,2000,'事件目标');}}
   for(const o of p.objects){if(o.outline){ensure(Array.isArray(o.outline)&&o.outline.length>=3&&o.outline.length<=1000,'建筑轮廓需3～1000点');o.outline.forEach(v=>{ensure(Array.isArray(v)&&v.length===2,'轮廓坐标无效');v.forEach(n=>num(n,-100,100,'轮廓坐标'));});}if(o.path){ensure(['road','wall','fence','river'].includes(o.kind),'该构件不能绘线');ensure(Array.isArray(o.path)&&o.path.length>=2&&o.path.length<=200,'道路/墙线需要2～200点');o.path.forEach(v=>vec(v,-2000,2000,'构件路径'));}
+    if(o.motion?.end!==undefined)num(o.motion.end,o.motion.start,300,'动线结束时间');
     if(o.groupId)text(o.groupId,'分组ID',100);if(o.assetUrl)ensure(o.kind==='model'&&typeof o.assetUrl==='string'&&(/^\/(?:assets|output|api\/(?:download-output|ai-set\/assets))[^\s]*$/.test(o.assetUrl)||/^data:application\/(?:octet-stream|gltf-buffer|gltf-binary);base64,[A-Za-z0-9+/=]+$/.test(o.assetUrl)),'模型地址需要本地素材或嵌入GLB');
     if(o.openings){ensure(Array.isArray(o.openings)&&o.openings.length<=40,'开洞过多');for(const a of o.openings){ensure(['front','back','left','right'].includes(a.side),'开洞墙面无效');for(const k of ['x','y','width','height'])num(a[k],k==='x'?-100:0,k==='x'?100:50,'开洞尺寸');ensure(a.width>.1&&a.height>.1,'开洞尺寸过小');}}
     if(o.keyframes)validateObjectKeys(o.keyframes,p.duration,ensure,num,vec);
@@ -132,5 +134,5 @@ export function validateExtended(p,ensure,num,vec,text){
       }
     }
   }
-  for(const s of p.shots){for(const v of [s.from,s.to,...(s.keys||[]).map(k=>k.value)])validateOptics(v,ensure,num,text);if(s.keys){ensure(Array.isArray(s.keys)&&s.keys.length>=1&&s.keys.length<=9001,'运镜需要1～9001关键帧');let prev=-1;for(const k of s.keys){num(k.time,0,s.duration,'机位帧时间');ensure(k.time>prev,'运镜帧时间需递增');prev=k.time;vec(k.value.position,-1000000,1000000,'运镜位置');vec(k.value.target,-1000000,1000000,'运镜目标');num(k.value.fov,1,140,'镜头视野');}}if(s.handheld!==undefined)num(s.handheld,0,2,'手持强度');}
+  for(const s of p.shots){for(const v of [s.from,s.to,...(s.keys||[]).map(k=>k.value)])validateOptics(v,ensure,num,text);if(s.keys){ensure(Array.isArray(s.keys)&&s.keys.length>=1&&s.keys.length<=9001,'运镜需要1～9001关键帧');let prev=-1;for(const k of s.keys){num(k.time,0,s.duration,'机位帧时间');ensure(k.time>prev,'运镜帧时间需递增');prev=k.time;if(k.easeSpan!==undefined)num(k.easeSpan,0,1,'运镜缓动跨度');vec(k.value.position,-1000000,1000000,'运镜位置');vec(k.value.target,-1000000,1000000,'运镜目标');num(k.value.fov,1,140,'镜头视野');}}if(s.handheld!==undefined)num(s.handheld,0,2,'手持强度');}
 }

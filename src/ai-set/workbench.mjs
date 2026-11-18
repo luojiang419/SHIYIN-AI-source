@@ -4,6 +4,7 @@ import {Viewport} from './viewport.mjs';
 import {runAgent,requestAgent} from './agent.mjs';
 import {createProgramExecutor} from './program-client.mjs';
 import {mountAssistant} from './assistant.mjs';
+import {sameSetSetting} from './set-settings.mjs';
 import {recordVideo} from '../director/media.mjs';
 import './workbench.css';
 import {mountAppearance} from './appearance.mjs';
@@ -43,6 +44,51 @@ const pathVisibilityKey='shiyin.ai-set.paths-visible.v1';
 try{viewport.motionPaths.visible=localStorage.getItem(pathVisibilityKey)!=='false';}catch{}
 function updatePathToggle(){const b=$('[data-action="toggle-paths"]');b.textContent=viewport.motionPaths.visible?'隐藏动线':'显示动线';b.setAttribute('aria-pressed',String(viewport.motionPaths.visible));}
 updatePathToggle();
+const readControl=id=>$(id).value;
+const writeControl=(id,value)=>{$(id).value=value;};
+const layoutOptions={save:false};
+const currentAssistantChoice=()=>({provider:readControl('#provider'),model:readControl('#model')});
+function selectAssistantChoice(choice){
+  if(!choice||!providers.some(provider=>provider.id===choice.provider&&provider.chat_models.includes(choice.model)))return;
+  writeControl('#provider',choice.provider);
+  models(choice.model);
+}
+const collapseControl=name=>[
+  ()=>document.documentElement.dataset[name+'Collapsed']==='true',
+  value=>appearance.setCollapsed(name,value,layoutOptions)
+];
+const workbenchControls={
+  resolution:[()=>readControl('#resolution'),value=>writeControl('#resolution',value)],
+  burnSubtitles:[()=>$('#burn-subtitles').checked,value=>{$('#burn-subtitles').checked=value;}],
+  navigation:[()=>readControl('#navigation-mode'),value=>{writeControl('#navigation-mode',value);viewport.setNavigation(value);if(previewCamera)cameraLive=true;}],
+  viewportFov:[()=>viewport.camera.fov,value=>{viewport.setView({...viewport.view(),fov:value});if(worldView)worldView={...worldView,fov:value};}],
+  cameraInterpolation:[()=>readControl('#camera-interpolation'),value=>writeControl('#camera-interpolation',value)],
+  pathsVisible:[()=>viewport.motionPaths.visible,value=>{viewport.motionPaths.visible=value;updatePathToggle();}],
+  assistantDock:[()=>readControl('#assistant-dock'),value=>assistant.setDock(value,{persist:false})],
+  assistantChoice:[currentAssistantChoice,selectAssistantChoice],
+  monitorCamera:[()=>monitorId,value=>{monitorId=value;lastMonitorDraw=-Infinity;if(previewCamera){cameraShotId=value;cameraLive=false;}}],
+  timelineCollapsed:collapseControl('timeline'),
+  inspectorCollapsed:collapseControl('inspector'),
+  assistantCollapsed:collapseControl('assistant'),
+  toolsCollapsed:[()=>document.documentElement.dataset.toolsCollapsed==='true',value=>appearance.setTools(value,layoutOptions)],
+  monitorCollapsed:[()=>document.documentElement.dataset.monitorCollapsed==='true',value=>appearance.setMonitor(value,layoutOptions)],
+  timelineHeight:[()=>Number($('#timeline-resizer').getAttribute('aria-valuenow')),value=>appearance.setTimelineHeight(value,layoutOptions)],
+  libraryWidth:[()=>Math.max(160,Math.round($('.library').getBoundingClientRect().width)),value=>appearance.setPanelWidth('library',value,{persist:false})],
+  inspectorWidth:[()=>Math.max(240,Math.round($('.inspector').getBoundingClientRect().width)),value=>appearance.setPanelWidth('inspector',value,{persist:false})]
+};
+const readWorkbenchSettings=()=>Object.fromEntries(Object.entries(workbenchControls).map(([key,[read]])=>[key,read()]));
+const previousWorkbenchValues={};
+let appliedWorkbenchSettings={};
+function syncWorkbenchSettings(settings={}){
+  if(Object.keys(workbenchControls).every(key=>sameSetSetting(settings[key],appliedWorkbenchSettings[key])))return;
+  const current=readWorkbenchSettings();
+  for(const [key,[,write]] of Object.entries(workbenchControls)){
+    if(sameSetSetting(settings[key],appliedWorkbenchSettings[key]))continue;
+    if(!Object.hasOwn(appliedWorkbenchSettings,key))previousWorkbenchValues[key]=current[key];
+    write(settings[key]??previousWorkbenchValues[key]);
+  }
+  appliedWorkbenchSettings=settings;
+}
 function status(text,error=false){if(assistant?.report(text))return;$('#status').hidden=false;$('#status').textContent=text;$('#status').dataset.error=String(error);}
 function setBusy(value){busy=value;assistant?.setState();if(value)cameraEditor?.disarm();viewport.disabled=value||!!draft;document.querySelectorAll('[data-edit],#project-name,#duration,#project-file,#camera-shot,#camera-time,#motion-frame,#camera-current-frame,#camera-interpolation,[data-camera-range]').forEach(e=>e.disabled=value||!!draft);$('#timeline').disabled=value;$('#instruction').disabled=value;document.querySelector('[data-action="run-ai"]').hidden=value;document.querySelector('[data-action="cancel"]').hidden=!value;updateMonitorControls();}
 function assertEditable(){if(busy||draft)throw new Error(draft?'请先应用或放弃当前AI方案':'请等待当前操作完成，或取消');}
@@ -51,7 +97,7 @@ function flushProject(){if(session){parent.postMessage({type:'storyai:ai-set-pro
 function persist(){saveCurrentScene(project);changed=true;$('#saved').textContent='正在保存…';clearTimeout(saveTimer);saveTimer=setTimeout(flushProject,180);}
 function commit(p){colorGesture=null;validate(p);pushUndo();project=p;playing=false;update();persist();}
 function edit(ops){try{assertEditable();commit(transaction(project,ops));}catch(e){status(e.message,true);viewport.setProject(project);}}
-function update(){viewport.setProject(project);viewport.select(selected,{preserveAnchor:true});syncAssistantSelection();$('#project-name').value=project.name;$('#duration').value=project.duration;$('#timeline').max=project.duration;time=Math.min(time,project.duration);$('#object-count').textContent=`${project.objects.length} 件`;$('#world-time').textContent=`${String(Math.floor(project.environment.hour)).padStart(2,'0')}:${String(Math.round(project.environment.hour%1*60)).padStart(2,'0')}`;renderLibrary();renderInspector();updateClock();setBusy(busy);}
+function update(){viewport.setProject(project);syncWorkbenchSettings(project.settings);viewport.select(selected,{preserveAnchor:true});syncAssistantSelection();$('#project-name').value=project.name;$('#duration').value=project.duration;$('#timeline').max=project.duration;time=Math.min(time,project.duration);$('#object-count').textContent=`${project.objects.length} 件`;$('#world-time').textContent=`${String(Math.floor(project.environment.hour)).padStart(2,'0')}:${String(Math.round(project.environment.hour%1*60)).padStart(2,'0')}`;renderLibrary();renderInspector();updateClock();setBusy(busy);}
 function option(k,v,n){return `<option value="${esc(k)}" ${k===v?'selected':''}>${esc(n||k)}</option>`;}
 function input(label,key,value,type='number',attrs=''){return `<label class="field">${label}<input data-edit data-field="${key}" type="${type}" value="${esc(value)}" ${attrs}></label>`;}
 function renderLibrary(){const body=$('#library-content');$('#panel-title').textContent={scene:'搭建场景',environment:'环境与时间',actor:'角色与走位',scenes:'场次与剧本',shoot:'镜头与剪辑',assets:'片场素材',timeline:'多轨时间轴',collaboration:'版本与分享'}[mode];document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
@@ -106,7 +152,7 @@ function setCameraImmersive(value){
 function exitCameraPreview(){
   if(!cameraPreviewImmersive)return false;playing=false;setPreviewCamera(false);status('已返回世界视角。');return true;
 }
-function currentCameraShot(){const id=cameraShotId||(previewCamera?monitorId:'');return cameraSlots(project).find(s=>s.shot.id===id)||cameraShotAt(project,time);}
+function currentCameraShot(){const active=draft?.project||project,id=cameraShotId||(previewCamera?monitorId:'');return cameraSlots(active).find(s=>s.shot.id===id)||cameraShotAt(active,time);}
 function cameraPropertyView(){return cameraInspectorOnly&&cameraSelected&&!cameraLive?(viewport.cameraSample(time,cameraShotId)?.view||viewport.view()):viewport.view();}
 function selectCameraProperties(id){
   if(busy||draft||!cameraEnabled(project,id))return;cameraEditor?.flushAuto();cameraEditor?.disarm();cameraEditor?.clearSelection();playing=false;viewport.playing=false;cameraShotId=id;monitorId=id;cameraSelected=true;cameraInspectorOnly=true;cameraLive=false;selected='';viewport.select('');lastMonitorDraw=-Infinity;
@@ -140,16 +186,16 @@ function recordCameraKey(interpolation=$('#camera-interpolation').value,provided
   else{cameraShotId=current.shot.id;commit(transaction(project,[{type:'shot',shot:putCameraKey(current.shot,time-current.start,view,interpolation)}]));}
   current=currentCameraShot();cameraEditor?.selectKey(current.shot.id,time-current.start);status(`已记录「${current.shot.name}」${(time-current.start).toFixed(2)}s 关键帧；移动时间后调整取景，再按 K。`);
 }
-function monitoredSlot(){return enabledCameraSlots(project).find(s=>s.shot.id===monitorId)||(previewCamera&&enabledCameraSlots(project).find(s=>s.shot.id===cameraShotId))||cameraShotAt(project,time);}
-function syncCameraView(){viewport.showCameras=!previewCamera;viewport.cameraId=previewCamera&&cameraEnabled(project,monitorId||cameraShotId)?(monitorId||cameraShotId):'';viewport.monitorId=monitoredSlot()?.shot.id||'';viewport.outputAspect=dimensions()[0]/dimensions()[1];}
+function monitoredSlot(){const active=draft?.project||project,slots=enabledCameraSlots(active);return slots.find(s=>s.shot.id===monitorId)||(previewCamera&&slots.find(s=>s.shot.id===cameraShotId))||cameraShotAt(active,time);}
+function syncCameraView(){viewport.showCameras=!previewCamera;viewport.cameraId=previewCamera&&cameraEnabled(draft?.project||project,monitorId||cameraShotId)?(monitorId||cameraShotId):'';viewport.monitorId=monitoredSlot()?.shot.id||'';viewport.outputAspect=dimensions()[0]/dimensions()[1];}
 function updateMonitorControls(){
-  if(monitorId&&!cameraEnabled(project,monitorId))monitorId='';const enabled=enabledCameraSlots(project),signature=JSON.stringify(enabled.map(({shot:s})=>[s.id,s.name,s.start,s.duration]));
+  if(!draft&&monitorId&&!cameraEnabled(project,monitorId))monitorId='';const enabled=enabledCameraSlots(draft?.project||project),signature=JSON.stringify(enabled.map(({shot:s})=>[s.id,s.name,s.start,s.duration]));
   if(signature!==monitorSignature){monitorSignature=signature;$('#monitor-camera').innerHTML=option('',monitorId,'自动切镜')+enabled.map(({shot:s})=>option(s.id,monitorId,s.name)).join('');lastMonitorDraw=-Infinity;}
   const slot=monitoredSlot();if(document.activeElement!==$('#monitor-camera'))$('#monitor-camera').value=monitorId;
   $('#monitor-canvas').hidden=!slot;$('#monitor-empty').hidden=!!slot;$('#monitor-state').textContent=slot?`${slot.shot.name} · ${time<slot.start?'待开始':time<slot.end?'运动中':'已结束'}`:'未添加机位';
   document.querySelector('[data-action=monitor-view]').disabled=!slot||busy||!!draft;$('#monitor-camera').disabled=busy||!!draft;document.querySelector('[data-action=export-monitor]').disabled=!slot||busy||!!draft;document.querySelector('[data-action=export-cameras]').disabled=enabled.length<2||busy||!!draft;
 }
-function drawMonitor(now){if(document.documentElement.dataset.monitorCollapsed==='true'||cameraPreviewImmersive||busy||draft||now-lastMonitorDraw<(playing?1000/60-1:125))return;const slot=monitoredSlot();if(!slot)return;lastMonitorDraw=now;const live=previewCamera&&cameraLive&&currentCameraShot()?.shot.id===slot.shot.id?viewport.view():undefined;viewport.renderMonitor($('#monitor-canvas'),slot.shot.id,time,live);}
+function drawMonitor(now){if(document.documentElement.dataset.monitorCollapsed==='true'||cameraPreviewImmersive||busy||now-lastMonitorDraw<(playing?1000/60-1:125))return;const slot=monitoredSlot();if(!slot)return;lastMonitorDraw=now;const live=previewCamera&&cameraLive&&currentCameraShot()?.shot.id===slot.shot.id?viewport.view():undefined;viewport.renderMonitor($('#monitor-canvas'),slot.shot.id,time,live);}
 function watchCamera(id=monitoredSlot()?.shot.id,{explicit=true}={}){
   viewAction(()=>{cameraInspectorOnly=false;const slot=enabledCameraSlots(project).find(s=>s.shot.id===id);if(!slot)return;cameraEditor?.flushAuto();if(!previewCamera)worldView=viewport.view();monitorId=explicit?id:'';cameraShotId=explicit?id:'';previewCamera=true;cameraLive=false;cameraSelected=true;setCameraImmersive(true);syncCameraView();viewport.render(time,{shot:true});renderInspector();updateClock();});
 }
@@ -173,9 +219,9 @@ function removeCamera(id=currentCameraShot()?.shot.id){
 function changeCameraInterval(id,start,end){assertEditable();cameraEditor?.flushAuto();const view=viewport.view();cameraShotId=id;monitorId=id;cameraLive=false;commit(retimeCameraInterval(project,id,start,end));if(previewCamera)seekCamera(time,id,{edit:true});else{viewport.setView(view);viewport.render(time);renderInspector();updateClock();}}
 function updateCameraTrack(){
   const current=currentCameraShot(),shot=current?.shot,keys=shot?cameraKeys(shot):[];
-  const signature=JSON.stringify([project.shots.map(s=>[s.id,s.name,s.duration,s.start]),shot?.id,keys.map(k=>[k.time,k.interpolation])]);
-  if(signature!==cameraTrackSignature){cameraTrackSignature=signature;$('#camera-shot').innerHTML=project.shots.length?project.shots.map(s=>option(s.id,shot?.id,s.name)).join(''):'<option value="">按 K 创建首个运镜</option>';$('#camera-key-strip').innerHTML=keys.map((k,i)=>`<button data-camera-track-key="${i}" title="跳到关键帧并编辑">◆ ${k.time.toFixed(2)}s</button>`).join('');}
-  $('#camera-time').max=current?cameraClipLimit(project,current.shot.id)-current.start:project.duration;if(document.activeElement!==$('#camera-time'))$('#camera-time').value=Math.max(0,time-(current?.start||0)).toFixed(2);
+  const active=draft?.project||project,signature=JSON.stringify([active.shots.map(s=>[s.id,s.name,s.duration,s.start]),shot?.id,keys.map(k=>[k.time,k.interpolation])]);
+  if(signature!==cameraTrackSignature){cameraTrackSignature=signature;$('#camera-shot').innerHTML=active.shots.length?active.shots.map(s=>option(s.id,shot?.id,s.name)).join(''):'<option value="">按 K 创建首个运镜</option>';$('#camera-key-strip').innerHTML=keys.map((k,i)=>`<button data-camera-track-key="${i}" title="跳到关键帧并编辑">◆ ${k.time.toFixed(2)}s</button>`).join('');}
+  $('#camera-time').max=current?cameraClipLimit(active,current.shot.id)-current.start:active.duration;if(document.activeElement!==$('#camera-time'))$('#camera-time').value=Math.max(0,time-(current?.start||0)).toFixed(2);
   $('#camera-state').textContent=playing?'运镜预演':previewCamera?'摄影机预览':'自由取景 · K录帧';
   const lockButton=document.querySelector('[data-action="camera-view-lock"]');lockButton.hidden=!previewCamera;lockButton.setAttribute('aria-pressed',String(cameraViewLocked));lockButton.setAttribute('aria-label',cameraViewLocked?'解除摄影机视角锁定':'锁定摄影机视角');lockButton.title=cameraViewLocked?'已锁定摄影机视角 · 自由移动后在右侧更新关键帧 · Esc返回世界':'锁定摄影机视角，专注设计镜头';if(lockButton.dataset.locked!==String(cameraViewLocked)){lockButton.dataset.locked=String(cameraViewLocked);lockButton.innerHTML=cameraViewLocked?cameraLockIcon:cameraUnlockIcon;lockButton.querySelector('svg').setAttribute('aria-hidden','true');lockButton.querySelector('svg').setAttribute('focusable','false');}
   const viewButton=document.querySelector('[data-action="camera"]');viewButton.textContent=previewCamera?'摄影机视角':'世界视角';viewButton.setAttribute('aria-pressed',String(previewCamera));viewButton.title=previewCamera?'预演按摄影机轨道取景':'预演保持世界视角，仅播放场景动作';
@@ -208,7 +254,7 @@ async function exportAllCameras(){assertEditable();const ids=enabledCameraSlots(
 async function generate(){
   assertEditable();const instruction=$('#instruction').value.trim();if(!instruction||!instruction.replace(/^【选中：[^\n]*】/,'').trim())throw new Error('请输入希望讨论或调整的内容');if(!$('#provider').value||!$('#model').value)throw new Error('请先在助手设置中配置AI平台与模型');playing=false;
   const providerId=$('#provider').value,modelName=$('#model').value,base=JSON.stringify(project),controller=new AbortController(),run=assistant.begin(instruction);job=controller;setBusy(true);
-  try{const result=await runAgent({project,instruction,selection:selected,selectionIds:cameraSelected?[currentCameraShot()?.shot.id].filter(Boolean):[...selectedIds],conversation:run.conversation,allowChat:true,programExecutor,references:session?.references||[],signal:AbortSignal.any([controller.signal,AbortSignal.timeout(600000)]),onProgress:(text,detail)=>assistant.progress(run,text,detail),request:(body,signal,onSummary)=>requestAgent({...body,provider:providerId,model:modelName,ms_model:providerId==='modelscope'?modelName:'',retry_524:0},signal,onSummary)});
+  try{const result=await runAgent({project,instruction,selection:selected,selectionIds:cameraSelected?[currentCameraShot()?.shot.id].filter(Boolean):[...selectedIds],workbenchSettings:readWorkbenchSettings(),assistantChoices:providers.map(p=>({id:p.id,name:p.name,models:p.chat_models})),conversation:run.conversation,allowChat:true,programExecutor,references:session?.references||[],signal:AbortSignal.any([controller.signal,AbortSignal.timeout(600000)]),onProgress:(text,detail)=>assistant.progress(run,text,detail),request:(body,signal,onSummary)=>requestAgent({...body,provider:providerId,model:modelName,ms_model:providerId==='modelscope'?modelName:'',retry_524:0},signal,onSummary)});
     if(base!==JSON.stringify(project))throw new Error('片场已变化，请重新提出本轮请求');const token=assistant.answer(run,result.summary,result.changed?'pending':result.blocked?'failed':'reply',{programs:result.programs,verification:result.verification});
     if(result.changed){draft={...result,assistantToken:token};viewport.setProject(draft.project);time=0;updateClock();$('#draft-actions').hidden=false;}
   }catch(error){assistant.answer(run,error.name==='AbortError'?'本轮已取消，未应用任何修改。':error.message,error.name==='AbortError'?'cancelled':'failed');throw error;}finally{job=null;setBusy(false);}
@@ -216,7 +262,7 @@ async function generate(){
 const chatChoiceKey=()=>`shiyin.ai-set.chat-model.v1:${session?.accountId||'local'}`;
 function savedChatChoice(){try{return JSON.parse(localStorage.getItem(chatChoiceKey())||'{}');}catch{return {};}}
 function saveChatChoice(){try{localStorage.setItem(chatChoiceKey(),JSON.stringify({provider:$('#provider').value,model:$('#model').value}));}catch{}}
-async function loadProviders(){try{const r=await fetch('/api/runtime/providers');if(!r.ok)throw new Error();const data=await r.json();providers=(data.providers||[]).filter(p=>p.enabled!==false&&p.chat_models?.length);const saved=savedChatChoice(),preferred=providers.find(p=>p.id===saved.provider)||providers.find(p=>p.id===data.default_provider_ids?.chat)||providers.find(p=>/codex|编程|代码/i.test(p.name||''))||providers.find(p=>p.chat_models.some(m=>/gpt-[56]|claude.*(?:sonnet|opus)|coder/i.test(m)))||providers[0];$('#provider').innerHTML=providers.map(p=>option(p.id,preferred?.id,p.name||p.id)).join('');models(preferred?.id===saved.provider?saved.model:'');}catch{$('#provider').innerHTML='<option value="">未配置AI助手</option>';}}
+async function loadProviders(){try{const r=await fetch('/api/runtime/providers');if(!r.ok)throw new Error();const data=await r.json();providers=(data.providers||[]).filter(p=>p.enabled!==false&&p.chat_models?.length);const saved=savedChatChoice(),preferred=providers.find(p=>p.id===saved.provider)||providers.find(p=>p.id===data.default_provider_ids?.chat)||providers.find(p=>/codex|编程|代码/i.test(p.name||''))||providers.find(p=>p.chat_models.some(m=>/gpt-[56]|claude.*(?:sonnet|opus)|coder/i.test(m)))||providers[0];$('#provider').innerHTML=providers.map(p=>option(p.id,preferred?.id,p.name||p.id)).join('');models(preferred?.id===saved.provider?saved.model:'');if(project.settings?.assistantChoice&&!previousWorkbenchValues.assistantChoice?.provider)previousWorkbenchValues.assistantChoice=currentAssistantChoice();selectAssistantChoice(project.settings?.assistantChoice);}catch{$('#provider').innerHTML='<option value="">未配置AI助手</option>';}}
 function models(preferred=''){const p=providers.find(p=>p.id===$('#provider').value);$('#model').innerHTML=(p?.chat_models||[]).map(m=>option(m,preferred,m)).join('');}
 
 function scriptReport(){return `# ${project.name}\n\n片长 ${project.duration} 秒，世界时间 ${project.environment.hour} 点。\n\n`+project.shots.map((s,i)=>`${i+1}. ${s.name} · ${s.duration}s\n   ${s.prompt||'白模预演'}\n   相机 ${JSON.stringify(s.from)} → ${JSON.stringify(s.to)}\n`).join('\n')+'\n## 对白\n\n'+project.script.map(l=>`${l.time}s | ${l.who} | ${l.text}`).join('\n');}
@@ -244,8 +290,8 @@ const actions={
   async snapshot(){assertEditable();playing=false;setBusy(true);try{const [width,height]=dimensions();const blob=await viewport.capture({width,height,time,shot:previewCamera&&!cameraLive});await sendMedia(blob,`${project.name}-画面.png`,{width,height});status('画面已保存');}finally{setBusy(false);}},
   storyboard:()=>exportFrames(false),'generation-nodes':()=>exportFrames(true),'export-video':()=>exportVideo(false),'export-all-scenes':()=>exportVideo(true),'run-ai':generate,
   cancel(){job?.abort();status('正在取消，请稍候…');},
-  'apply-draft'(){if(!draft)return;const result=draft;draft=null;assistant.resolve(result.assistantToken,'applied');$('#draft-actions').hidden=true;commit(result.project);status('AI方案已应用，可撤销');},
-  'discard-draft'(){assistant.resolve(draft?.assistantToken,'discarded');draft=null;playing=false;time=Math.min(time,project.duration);$('#draft-actions').hidden=true;viewport.setProject(project);viewport.select(selected,{preserveAnchor:true});syncAssistantSelection();setBusy(false);status('已放弃AI方案，原场景保留');},
+  'apply-draft'(){if(!draft)return;const result=draft;draft=null;commit(result.project);assistant.resolve(result.assistantToken,'applied');$('#draft-actions').hidden=true;status('AI方案已应用，可撤销');},
+  'discard-draft'(){assistant.resolve(draft?.assistantToken,'discarded');draft=null;playing=false;time=Math.min(time,project.duration);$('#draft-actions').hidden=true;viewport.setProject(project);viewport.select(selected,{preserveAnchor:true});syncAssistantSelection();updateClock();setBusy(false);status('已放弃AI方案，原场景保留');},
   'ai-settings'(){$('#ai-settings').hidden=!$('#ai-settings').hidden;},
   'save-scene'(){assertEditable();if(project.scenes.length>=12)throw new Error('最多12个场次');const p=clone(project);saveCurrentScene(p);const s={id:uid(),name:`第 ${p.scenes.length+1} 场 · ${p.name}`,snapshot:sceneSnapshot(p)};p.scenes.push(s);currentScene=s.id;commit(p);},
   'save-script'(){const lines=$('#script-input').value.split('\n').filter(x=>x.trim()).map(line=>{const parts=line.split('|');if(parts.length<3)throw new Error('对白格式：秒 | 人名 | 台词');return {time:Number(parts.shift()),who:parts.shift().trim(),text:parts.join('|').trim(),duration:4};});edit([{type:'script',lines}]);},
@@ -269,7 +315,7 @@ document.addEventListener('click',async event=>{const button=event.target.closes
 document.addEventListener('change',event=>{const el=event.target;try{
   if(el.id==='assistant-dock'||el.id==='assistant-history')return;if(el.id==='camera-shot'){const s=project.shots.find(s=>s.id===el.value);if(s)seekCamera(cameraSlots(project).find(v=>v.shot.id===s.id).start,s.id,{edit:true});return;}if(el.id==='camera-time'){const s=currentCameraShot(),v=Number(el.value);if(!Number.isFinite(v))throw new Error('镜头时间无效');seekCamera((s?.start||0)+Math.max(0,Math.min(s&&!parallelCameras(project)&&s.index<project.shots.length-1?s.shot.duration:project.duration-(s?.start||0),v)),s?.shot.id,{edit:true});return;}if(el.id==='camera-interpolation')return;
   if(el.id==='monitor-camera'){if(busy||draft)return;cameraEditor?.flushAuto();monitorId=el.value;lastMonitorDraw=-Infinity;if(previewCamera){cameraShotId=monitorId;cameraLive=false;syncCameraView();viewport.render(time,{shot:true});renderInspector();}updateClock();return;}
-  if(el.id==='navigation-mode'){editCameraView();viewport.setNavigation(el.value);status(el.value==='orbit'?'已返回环绕取景':'WASD移动，右键自由转向，Shift加速；飞行模式Q/E升降');return;}if(el.id==='fov'){const fov=Number(el.value);editCameraView();if(!Number.isFinite(fov)||fov<1||fov>140)throw new Error('视角范围1～140度');const v=viewport.view();v.fov=fov;viewport.setView(v);viewport.render();cameraEditor?.manual(viewport.view());return;}if(el.id==='provider'){models();saveChatChoice();return;}if(el.id==='model'){saveChatChoice();return;}if(el.id==='project-file')return;if(el.id==='timeline'||el.id==='resolution')return;
+  if(el.id==='navigation-mode'){editCameraView();viewport.setNavigation(el.value);status(el.value==='orbit'?'已返回环绕取景':'WASD移动，右键自由转向，Shift加速；飞行模式Q/E升降');return;}if(el.id==='fov'){const fov=Number(el.value);editCameraView();if(!Number.isFinite(fov)||fov<1||fov>140)throw new Error('视角范围1～140度');const v=viewport.view();v.fov=fov;viewport.setView(v);viewport.render();cameraEditor?.manual(viewport.view());return;}if(el.id==='provider'||el.id==='model'){if(el.id==='provider')models();saveChatChoice();if(project.settings?.assistantChoice&&!busy&&!draft)edit([{type:'settings',changes:{assistantChoice:currentAssistantChoice()}}]);return;}if(el.id==='project-file')return;if(el.id==='timeline')return;if(el.id==='resolution'||el.id==='burn-subtitles'){const key=el.id==='resolution'?'resolution':'burnSubtitles';if(Object.hasOwn(project.settings||{},key))edit([{type:'settings',changes:{[key]:el.id==='resolution'?el.value:el.checked}}]);return;}
   assertEditable();if(el.id==='project-name'){const p=clone(project);p.name=el.value;commit(p);return;}if(el.id==='duration'){edit([{type:'duration',value:Number(el.value)}]);return;}
   if(el.dataset.env){edit([{type:'environment',changes:{[el.dataset.env]:el.type==='checkbox'?el.checked:el.type==='range'?Number(el.value):el.value}}]);return;}
   if(el.dataset.field==='color'){applyLiveColor(el);return;}

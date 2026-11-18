@@ -29,7 +29,8 @@ export function mountAppearance({resize=()=>{},monitorChanged=()=>{},assistantCh
   const toolsKey='shiyin.ai-set.tools-collapsed.v1',toolsButton=document.querySelector('[data-action="toggle-tools"]');let toolsCollapsed=false;
   function updateTools(){root.dataset.toolsCollapsed=String(toolsCollapsed);document.querySelector('#ai-set-stage-tools').hidden=toolsCollapsed;document.querySelector('#placement-hint').hidden=toolsCollapsed;const label=toolsCollapsed?'展开片场工具':'收起片场工具';toolsButton.setAttribute('aria-expanded',String(!toolsCollapsed));toolsButton.setAttribute('aria-label',label);toolsButton.title=label;}
   function readTools(){try{toolsCollapsed=localStorage.getItem(toolsKey)==='true';}catch{}updateTools();}
-  function toggleTools(){toolsCollapsed=!toolsCollapsed;try{localStorage.setItem(toolsKey,String(toolsCollapsed));}catch{}updateTools();}
+  function setTools(value,{save=true}={}){toolsCollapsed=value;if(save)try{localStorage.setItem(toolsKey,String(toolsCollapsed));}catch{}updateTools();}
+  function toggleTools(){setTools(!toolsCollapsed);}
   function toolsKeydown(event){if(event.code==='Space'){event.preventDefault();event.stopPropagation();if(!event.repeat)toolsButton.click();}}
   toolsButton.addEventListener('keydown',toolsKeydown);readTools();
   function updateMonitor(){
@@ -39,10 +40,13 @@ export function mountAppearance({resize=()=>{},monitorChanged=()=>{},assistantCh
     document.querySelectorAll('[data-action="toggle-monitor"]').forEach(e=>e.setAttribute('aria-expanded',String(!monitorCollapsed)));
     monitorChanged(monitorCollapsed);
   }
-  function toggleMonitor(){
-    monitorCollapsed=!monitorCollapsed;
-    try{localStorage.setItem(monitorKey,String(monitorCollapsed));}catch{}
+  function setMonitor(value,{save=true}={}){
+    monitorCollapsed=value;
+    if(save)try{localStorage.setItem(monitorKey,String(monitorCollapsed));}catch{}
     updateMonitor();
+  }
+  function toggleMonitor(){
+    setMonitor(!monitorCollapsed);
     document.querySelector(monitorCollapsed?'#ai-set-monitor-launcher':'.monitor-minimize').focus({preventScroll:true});
   }
   function updateLayout(){
@@ -50,10 +54,11 @@ export function mountAppearance({resize=()=>{},monitorChanged=()=>{},assistantCh
     document.querySelector('#ai-assistant-panel').hidden=layout.assistant;document.querySelector('#ai-assistant-launcher').hidden=!layout.assistant;panelWidths.apply();assistantChanged();
     requestAnimationFrame(resize);
   }
-  function toggle(name){if(!Object.hasOwn(layout,name))return;layout[name]=!layout[name];try{localStorage.setItem(key,JSON.stringify(layout));}catch{}updateLayout();if(name==='assistant'){const input=document.querySelector('#instruction');(layout.assistant?document.querySelector('#ai-assistant-launcher'):input.disabled?document.querySelector('[data-action=ai-settings]'):input).focus({preventScroll:true});}}
+  function setCollapsed(name,value,{save=true}={}){if(!Object.hasOwn(layout,name))return;layout[name]=value;if(save)try{localStorage.setItem(key,JSON.stringify(layout));}catch{}updateLayout();}
+  function toggle(name){setCollapsed(name,!layout[name]);if(name==='assistant'){const input=document.querySelector('#instruction');(layout.assistant?document.querySelector('#ai-assistant-launcher'):input.disabled?document.querySelector('[data-action=ai-settings]'):input).focus({preventScroll:true});}}
   function systemChanged(){if(!followHost&&mode==='system')applyTheme({mode});}
   function storage(e){if(e.storageArea===localStorage&&(e.key===toolsKey||e.key===null))readTools();if(e.storageArea===localStorage&&(e.key===heightKey||e.key===null))readHeight();if(e.storageArea===localStorage&&(e.key===monitorKey||e.key===null)){try{monitorCollapsed=localStorage.getItem(monitorKey)==='true';}catch{}updateMonitor();}if(!followHost&&(e.key==='studio_theme'||e.key==='canvas_theme'))applyTheme({mode:e.newValue||'system'});}
   let savedMode='system';try{savedMode=localStorage.getItem('studio_theme')||localStorage.getItem('canvas_theme')||'system';}catch{}
   applyTheme({mode:savedMode});updateLayout();updateMonitor();media.addEventListener('change',systemChanged);window.addEventListener('storage',storage);
-  return {applyTheme,toggle,toggleMonitor,toggleTools,setTimelineHeight,updateLayout,setCameraDesign(value){cameraDesign=value;updateLayout();},dispose(){toolsButton.removeEventListener('keydown',toolsKeydown);panelWidths.dispose();cancelHeight();resizer.remove();window.removeEventListener('pointermove',heightMove);window.removeEventListener('pointerup',heightUp);window.removeEventListener('blur',cancelHeight);window.removeEventListener('resize',applyHeight);document.removeEventListener('keydown',heightKeydown);media.removeEventListener('change',systemChanged);window.removeEventListener('storage',storage);}};
+  return {applyTheme,toggle,toggleMonitor,toggleTools,setCollapsed,setMonitor,setTools,setTimelineHeight,setPanelWidth:panelWidths.set,updateLayout,setCameraDesign(value){cameraDesign=value;updateLayout();},dispose(){toolsButton.removeEventListener('keydown',toolsKeydown);panelWidths.dispose();cancelHeight();resizer.remove();window.removeEventListener('pointermove',heightMove);window.removeEventListener('pointerup',heightUp);window.removeEventListener('blur',cancelHeight);window.removeEventListener('resize',applyHeight);document.removeEventListener('keydown',heightKeydown);media.removeEventListener('change',systemChanged);window.removeEventListener('storage',storage);}};
 }

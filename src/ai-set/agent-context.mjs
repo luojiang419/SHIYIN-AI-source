@@ -1,17 +1,19 @@
 import {storyEnd,storyObjectState,storySamplingContext} from './action-timeline.mjs';
+import {cameraSlots,cameraTracks} from './camera-track.mjs';
 
 // 完整工程留在本地；模型先读目录，再按ID/字段/数组页取得所需数据。
 const length=value=>JSON.stringify(value??null).length;
 const integer=(value,fallback,max)=>Number.isInteger(value)&&value>=0?Math.min(value,max):fallback;
 function summary(value){
-  const out={};for(const key of ['id','name','kind','position','rotation','rotationX','rotationZ','scale','color','visible','locked','start','duration','trackId','follow','followAnchor','followDistance'])if(value[key]!==undefined)out[key]=value[key];
+  const out={};for(const key of ['id','name','kind','position','rotation','rotationX','rotationZ','scale','color','visible','locked','start','duration','trackId','follow','followAnchor','followDistance','time','who','text','actorId','action'])if(value[key]!==undefined)out[key]=value[key];
   if(value.keyframes)out.keyframeCount=value.keyframes.length;if(value.keys)out.cameraKeyCount=value.keys.length;
   if(value.motion)out.motion={...value.motion,path:undefined,curves:undefined,pathPoints:value.motion.path?.length||0};
-  if(value.actionClips?.length)out.actionClips=value.actionClips.map(({name,start,end,pose})=>({name,start,end,pose}));
-  if(value.actionEdits?.length)out.actionEdits=value.actionEdits.map(({start,end,resume,clips})=>({start,end,resume,actions:clips.map(({name,start,end})=>({name,start,end}))}));
+  const clips=items=>items.map(({name,start,end,pose},index)=>({index,name,start,end,pose}));
+  if(value.actionClips?.length)out.actionClips=clips(value.actionClips);
+  if(value.actionEdits?.length)out.actionEdits=value.actionEdits.map(({start,end,resume,clips:items},rangeIndex)=>({rangeIndex,start,end,resume,actions:clips(items)}));
   if(value.shape)out.shapeType=value.shape.type;return out;
 }
-export function readScene(project,args={},selectionIds=[]){
+export function readScene(project,args={},selectionIds=[],workbenchSettings={}){
   const offset=integer(args.offset,0,600),limit=Math.max(1,integer(args.limit,40,100));
   if(args.ids){
     if(!Array.isArray(args.ids)||args.ids.length>100)throw new Error('read.ids需要不超过100个对象或机位ID');
@@ -30,14 +32,16 @@ export function readScene(project,args={},selectionIds=[]){
     });
   }
   if(args.section){
+    if(args.section==='settings')return {...project.settings,...workbenchSettings};
+    if(args.section==='cameraTracks')return cameraTracks(project).map(({id,name,enabled,slots})=>({id,name,enabled,shots:slots.map(({shot,start,end})=>({id:shot.id,start,end}))}));
     if(!['objects','shots','events','script','scenes','world','environment','terrain'].includes(args.section))throw new Error('未知read.section');
     const value=project[args.section];if(!Array.isArray(value))return value;
-    return {section:args.section,total:value.length,offset,items:value.slice(offset,offset+limit).map(item=>args.detail?item:summary(item)),nextOffset:offset+limit<value.length?offset+limit:null};
+    return {section:args.section,total:value.length,offset,items:value.slice(offset,offset+limit).map((item,index)=>({...(args.detail?item:summary(item)),index:offset+index})),nextOffset:offset+limit<value.length?offset+limit:null};
   }
   const selected=new Set(selectionIds),objects=[...project.objects.filter(o=>selected.has(o.id)),...project.objects.filter(o=>!selected.has(o.id))];
   return {version:project.version,name:project.name,duration:project.duration,environment:project.environment,
     objects:objects.slice(offset,offset+limit).map(summary),objectPage:{total:objects.length,offset,nextOffset:offset+limit<objects.length?offset+limit:null},
-    shots:project.shots.map(s=>({kind:'camera',...summary(s)})),
+    shots:cameraSlots(project).map(({shot,start,end})=>({kind:'camera',...summary(shot),start,end})),
     storyEnd:Math.min(300,storyEnd(project)),events:(project.events||[]).map(e=>({id:e.id,name:e.name,time:e.time,duration:e.duration,actorId:e.actorId,action:e.action})),
     scenes:project.scenes.map(s=>({id:s.id,name:s.name})),scriptLines:project.script.length,
     terrain:project.terrain?{size:project.terrain.size,segments:project.terrain.segments,waterLevel:project.terrain.waterLevel}:null,

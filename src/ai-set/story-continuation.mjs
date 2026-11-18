@@ -5,21 +5,23 @@ import {transaction} from './core.mjs';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const later=/接下来|接着|继续|续写|延续|随后|之后|以后的|后(?:来|再|走|坐|去|转身|休息|进入)|\b(?:continue|next|then|afterwards)\b/i;
 const rewrite=/重来|重排|重做|重写|重编|覆盖|从头|清空|新建.{0,12}(?:世界|场景|片场)|重新(?:排|编排|搭建|剪辑)|(?:改|删|替换|移除|去掉).{0,12}(?:原有|之前|前面|已有|现有|先前|旧的|第.{1,3}段)|(?:原有|之前|前面|已有|现有|先前|旧的|第.{1,3}段).{0,12}(?:改为|改成|删掉|替换|移除|去掉)|\b(?:replace|rewrite|start over|retime)\b/i;
-const editCamera=/(?:删除|移除|去掉).{0,12}(?:摄影机|机位|镜头)|(?:调整|修改|改一下)(?:选中|当前|原有|指定|第).{0,10}(?:摄影机|机位|镜头)/;
-const removeObject=/^(?:请|帮我|把)?(?:删除|移除|去掉|删掉).{0,20}(?:主角|角色|演员|人物|对象|道具)/;
+const editExisting=/删除|删掉|删去|移除|去掉|剪掉|剪短|裁掉|裁剪|缩短|压缩|拉长|延长|挪到|往前|往后|提前|推迟|加快|减慢|改快|改慢|调换|对调|重定时|重设|清除|解锁|锁定|关闭|开启|隐藏|显示|收起|展开|关掉|打开.{0,8}(?:面板|字幕|设置|阴影)|调整|修改|改一下|设置|设为|改为|改成|调到|调成|改到|改短|改长|换成|替换|\b(?:delete|remove|shorten|lengthen|trim|adjust|edit|move|change|settings)\b/i;
 const rangeText=/(\d+(?:\.\d+)?)\s*(?:秒)?\s*(?:到|至|[-–—~～])\s*(\d+(?:\.\d+)?)\s*秒/;
-const rangeChange=/(?:动作|走位|表演|剧情|进门|书桌|沙发|坐下|休息|躺|转身).{0,50}(?:改为|改成|换成|替换为|替换成)|(?:改为|改成|换成|替换为|替换成).{0,40}(?:走到|来到|沙发|书桌|坐下|休息|躺|转身)/;
+const replacePerformance=/(?:改为|改成|换成|替换(?:为|成)).{0,40}(?:走(?:到|向|路)|来到|跑(?:到|向|步)|坐(?:下|着)|躺|起身|休息|挥手|跳舞|下蹲|蹲下|跪下|转身|站立)|(?:动作|走位|表演|姿势).{0,18}(?:重写|重做|替换)/;
+const namedPerformance=/(?:进(?:门|屋)|书桌|沙发|坐下|休息|躺|转身|表演|动作|走位).{0,50}(?:改为|改成|换成|替换)/;
+const broaderEdit=/镜头|机位|摄影机|时长|片长|变速|节奏|延长|缩短|删除|移除|剪掉|清空|对白|字幕|环境|设置|灯光|分辨率|同时|并且|并把|另外|顺便|再把|还要|也把|[；;\n]/;
 const animatedFields=['position','scale','rotation','rotationX','rotationZ','keyframes','visible'];
 
 export function continuationPolicy(project,instruction,{cameraCorrection=false}={}){
-  const requested=instruction.replace(/(?:不要|不能|不可|不许|禁止|别)(?:再)?(?:覆盖|替换|重做|重排|删除|改动|修改)(?:原有|之前|前面|已有|现有|先前|旧的|第.{1,3}段)?/g,'');
+  const requested=instruction.replace(/(?:不要|不能|不可|不许|禁止|别)(?:再)?(?:覆盖|替换|重做|重排|删除|删掉|改动|修改|调整|缩短|延长|改变)(?:原有|之前|前面|已有|现有|先前|旧的|第.{1,3}段)?/g,'');
   const start=Math.min(300,storyEnd(project)),intent=later.test(instruction);
   const times=requested.match(rangeText);
-  if(start>0&&(times&&/(改|换|替|调整|重排|重做)/.test(requested)||rangeChange.test(requested))){
+  if(start>0&&!broaderEdit.test(requested)&&replacePerformance.test(requested)&&(times||namedPerformance.test(requested))){
     return {mode:'range',start,intent,window:times?{start:Number(times[1]),end:Number(times[2])}:null};
   }
-  const replacing=rewrite.test(requested)||!intent&&removeObject.test(requested.trim());
-  return {mode:!replacing&&start>0?'append':'edit',start,intent,cameraCorrection:!intent&&(cameraCorrection||editCamera.test(requested))};
+  const editing=cameraCorrection||rewrite.test(requested)||editExisting.test(requested)||
+    /(?:片长|总长|总时长|(?:镜头|动作|片段)(?:的)?时长).{0,12}\d+(?:\.\d+)?\s*秒/.test(requested);
+  return {mode:intent&&!editing&&start>0?'append':'edit',start,intent,editsExisting:editing};
 }
 
 function assertPrefix(previous,next,label){
@@ -28,7 +30,7 @@ function assertPrefix(previous,next,label){
 
 function assertContinuation(previous,next,policy){
   if(policy.mode!=='append')return;
-  const {start,intent,cameraCorrection}=policy;
+  const {start,intent}=policy;
   const afterStart=(time,label)=>{if(time<start-1e-7)throw new Error(`新增${label}需要从 ${start.toFixed(2)} 秒或之后开始。`);};
   for(const [field,label] of [['events','事件'],['script','对白']]){
     const prior=previous[field]||[];
@@ -38,7 +40,8 @@ function assertContinuation(previous,next,policy){
       if(entry.time+entry.duration>300)throw new Error(`新增${label}的结束时间超过300秒。`);
     }
   }
-  if(!cameraCorrection)assertPrefix(previous.shots,next.shots,'镜头及机位');
+  if(next.duration<previous.duration)throw new Error('续写需要保留原片长');
+  assertPrefix(previous.shots,next.shots,'镜头及机位');
   const ids=new Set(previous.shots.map(shot=>shot.id));
   for(const slot of cameraSlots(next))if(!ids.has(slot.shot.id))afterStart(slot.start,'镜头');
   const objects=new Map(next.objects.map(o=>[o.id,o]));
@@ -75,6 +78,9 @@ export function storyTransaction(project,operations,policy){
   const shotIds=new Set(project.shots.map(s=>s.id));
   let shotEnd=cameraTimelineEnd(project);
   const prepared=operations.map(op=>{
+    if(policy?.mode==='edit'&&op.type==='duration')return {...op,type:'timeline-duration'};
+    if(append&&op.type==='insert-action')throw new Error('续写请使用 append-action 在已有剧情末尾开始');
+    if(append&&['duration','timeline-duration'].includes(op.type)&&op.value<project.duration)throw new Error('续写需要保留原片长');
     if(append&&['actionClips','actionEdits'].some(field=>op.type==='update'&&Object.hasOwn(op.changes||{},field)||op.type==='add'&&op[field]!==undefined))
       throw new Error('续写片段需使用 append-action，以实际上一段画面作为起点。');
     if(range){

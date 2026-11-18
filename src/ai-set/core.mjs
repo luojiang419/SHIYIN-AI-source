@@ -1,13 +1,15 @@
 import {validateShape} from './scene-shapes.mjs';
 import {transformPoint} from './spatial-math.mjs';
-import {cameraSlots,cameraShotAt,cameraTracks,materializeCameraStarts} from './camera-track.mjs';
+import {cameraSlots,cameraShotAt,cameraTracks,materializeCameraStarts,setCameraTrackEnabled} from './camera-track.mjs';
 import {sampleMotion,assignMotionColors,validateMotionCurves} from './motion-curves.mjs';
 // AI片场工程、事务和确定性预演；生成代码只在隔离VM执行，核心仅接收校验后的数据。
 import {interpolateCamera} from './camera-optics.mjs';
 import {extraCatalog,extraDefaults,extendedTemplates,extendTemplate} from './library.mjs';
 import {newTerrain,validateExtended,sampleTrack} from './world.mjs';
-import {appendAction,hasActionAt,replaceActionRange,sampleSceneObject,storyEnd} from './action-timeline.mjs';
+import {appendAction,hasActionAt,insertAction,replaceActionRange,sampleSceneObject,storyEnd} from './action-timeline.mjs';
 import {planSofaRest} from './sofa-layout.mjs';
+import {editAction,editCameraClip,editTimedEntry,setTimelineDuration} from './timeline-edit.mjs';
+import {validateSetSettings} from './set-settings.mjs';
 export const clone = value => structuredClone(value);
 export const catalog = Object.freeze({
   house:['坡顶住宅','建筑'],shop:['街角商店','建筑'],tower:['高层建筑','建筑'],lighthouse:['海边灯塔','建筑'],warehouse:['仓库','建筑'],temple:['中式亭台','建筑'],
@@ -29,6 +31,7 @@ function text(v,label,max=200){if(typeof v!=='string'||v.length>max)throw new Er
 function safe(v,depth=0){if(depth>20)throw new Error('工程嵌套过深');if(v&&typeof v==='object')for(const [k,x]of Object.entries(v)){if(['__proto__','constructor','prototype'].includes(k))throw new Error('禁止原型字段');safe(x,depth+1);}else if(typeof v==='number'&&!Number.isFinite(v))throw new Error('工程包含无效数值');}
 export function validate(p,{snapshot=false}={}){
   if(!p||p.version!==1)throw new Error('不支持的AI片场工程');safe(p);text(p.name,'工程名称');num(p.duration,0.1,300,'片长');
+  if(p.settings!==undefined)validateSetSettings(p.settings);
   const e=p.environment;if(!e)throw new Error('缺少环境');num(e.hour,0,24,'时间');num(e.fog,0,0.05,'雾浓度');if(!['clear','cloudy','fog','rain','snow'].includes(e.weather))throw new Error('未知天气');
   for(const c of [e.ground,...(p.objects||[]).map(o=>o.color)])if(!/^#[0-9a-f]{6}$/i.test(c))throw new Error('颜色必须为 #RRGGBB');
   for(const k of ['whitebox','shadows'])if(typeof e[k]!=='boolean')throw new Error('环境开关无效');
@@ -49,8 +52,16 @@ export function transaction(project,operations,{extendDuration=false}={}){
   const colors=operations.some(op=>op.motion?.path?.length||op.changes?.motion?.path?.length);if(colors)assignMotionColors(p);
   for(const op of operations){
     if(op.type==='add'){const item=object(op.kind,op.position||[0,0,0],op.params||{});if(op.id)item.id=op.id;for(const key of ['name','visible','locked','rotation','rotationX','rotationZ','shape','scale','color','showName','colorOverride','motion','path','groupId','openings','assetUrl','keyframes','actionClips','actionEdits','outline'])if(op[key]!==undefined)item[key]=clone(op[key]);if(op.color!==undefined&&op.colorOverride===undefined)item.colorOverride=true;p.objects.push(item);}
-    else if(op.type==='update'){const o=p.objects.find(x=>x.id===op.id);if(!o)throw new Error('对象不存在');if(o.locked)throw new Error('对象已锁定');for(const [k,v]of Object.entries(op.changes||{})){if(!['name','position','rotation','rotationX','rotationZ','shape','scale','color','visible','locked','showName','colorOverride','params','motion','path','groupId','openings','assetUrl','keyframes','actionClips','actionEdits','outline'].includes(k))throw new Error(`不能修改 ${k}`);if(k==='position'&&o.path&&!op.changes.path){const delta=v.map((x,i)=>x-o.position[i]);o.path=o.path.map(p=>p.map((x,i)=>x+delta[i]));}o[k]=clone(v);}if(Object.hasOwn(op.changes||{},'color')&&!Object.hasOwn(op.changes||{},'colorOverride'))o.colorOverride=true;}
-    else if(op.type==='append-action'){const o=p.objects.find(x=>x.id===op.id);if(!o||o.locked)throw new Error('对象不存在或已锁定');appendAction(p,o,op);}
+    else if(op.type==='update'){const o=p.objects.find(x=>x.id===op.id);if(!o)throw new Error('对象不存在');if(o.locked&&op.changes?.locked!==false)throw new Error('对象已锁定');for(const [k,v]of Object.entries(op.changes||{})){if(!['name','position','rotation','rotationX','rotationZ','shape','scale','color','visible','locked','showName','colorOverride','params','motion','path','groupId','openings','assetUrl','keyframes','actionClips','actionEdits','outline'].includes(k))throw new Error(`不能修改 ${k}`);if(k==='position'&&o.path&&!op.changes.path){const delta=v.map((x,i)=>x-o.position[i]);o.path=o.path.map(p=>p.map((x,i)=>x+delta[i]));}o[k]=clone(v);}if(Object.hasOwn(op.changes||{},'color')&&!Object.hasOwn(op.changes||{},'colorOverride'))o.colorOverride=true;}
+    else if(op.type==='unlock'){const o=p.objects.find(x=>x.id===op.id);if(!o)throw new Error('对象不存在');o.locked=false;}
+    else if(['append-action','insert-action'].includes(op.type)){
+      const o=p.objects.find(x=>x.id===op.id);if(!o||o.locked)throw new Error('对象不存在或已锁定');
+      (op.type==='append-action'?appendAction:insertAction)(p,o,op);
+    }
+    else if(['edit-action','remove-action','remove-action-range'].includes(op.type)){
+      const o=p.objects.find(x=>x.id===op.id);if(!o||o.locked)throw new Error('对象不存在或已锁定');
+      editAction(p,o,op);
+    }
     else if(op.type==='replace-action-range'||op.type==='plan-sofa-rest'){
       const o=p.objects.find(x=>x.id===op.id);if(!o||o.locked)throw new Error('对象不存在或已锁定');
       if(op.type==='replace-action-range')replaceActionRange(p,o,op);
@@ -64,17 +75,28 @@ export function transaction(project,operations,{extendDuration=false}={}){
         }
       }
     }
-    else if(op.type==='remove'){const o=p.objects.find(x=>x.id===op.id);if(!o||o.locked)throw new Error('对象不存在或已锁定');p.objects=p.objects.filter(x=>x.id!==op.id);for(const s of p.shots)if(s.follow===op.id)s.follow='';}
+    else if(op.type==='remove'){const o=p.objects.find(x=>x.id===op.id);if(!o||o.locked)throw new Error('对象不存在或已锁定');p.objects=p.objects.filter(x=>x.id!==op.id);if(p.events)p.events=p.events.filter(e=>e.actorId!==op.id);for(const s of p.shots)if(s.follow===op.id)s.follow='';}
     else if(op.type==='environment'){for(const [k,v]of Object.entries(op.changes||{})){if(!Object.hasOwn(p.environment,k)&&!['wind','exposure'].includes(k))throw new Error('未知环境参数');p.environment[k]=v;}}
     else if(op.type==='shot'){const existing=p.shots.findIndex(x=>x.id===op.shot?.id);if(existing<0)p.shots.push(clone(op.shot));else p.shots[existing]=clone(op.shot);}
+    else if(op.type==='edit-shot')editCameraClip(p,op);
+    else if(op.type==='camera-track'){
+      if(typeof op.enabled!=='boolean')throw new Error('摄影机轨道开关无效');
+      p.shots=setCameraTrackEnabled(p,op.id,op.enabled).shots;
+    }
     else if(op.type==='remove-shot'){if(!p.shots.some(s=>s.id===op.id))throw new Error('摄影机不存在');p.shots=materializeCameraStarts(p).shots.filter(s=>s.id!==op.id);}
     else if(op.type==='name')p.name=op.value;
     else if(op.type==='scenes')p.scenes=clone(op.scenes);
     else if(op.type==='script')p.script=clone(op.lines);
     else if(op.type==='duration')p.duration=op.value;
+    else if(op.type==='timeline-duration')setTimelineDuration(p,op.value);
+    else if(op.type==='settings'){
+      validateSetSettings(op.changes);
+      p.settings={...p.settings,...clone(op.changes)};
+    }
     else if(op.type==='terrain')p.terrain=clone(op.value);
     else if(op.type==='world')p.world={...p.world,...clone(op.changes)};
     else if(op.type==='events')p.events=clone(op.events);
+    else if(op.type==='timed-entry')editTimedEntry(p,op);
     else throw new Error(`未知操作 ${op.type}`);
     if(colors)assignMotionColors(p);
   }

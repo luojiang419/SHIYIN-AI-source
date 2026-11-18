@@ -127,7 +127,52 @@ test('语义替换自动摆沙发及避障，支持已有沙发、指定位置�
   assert.throws(()=>storyTransaction(project,[{...operation,position:[30,0,30]}],policy),/没有无碰撞/);
 });
 
-test('片场助手与真实 WebGL 连续预演并重开：先开门进屋，再走去书桌坐下',{timeout:100000},async t=>{
+test('已有片场可重排时间、插入动作、删除镜头并准确裁掉尾部',()=>{
+  const base=openingScene(),actor=base.objects[0];
+  actor.keyframes=[{time:0,value:{rotationX:0}},{time:6,value:{rotationX:60},interpolation:'linear'}];
+  base.shots[0].keys=[
+    {time:0,value:view,interpolation:'smooth'},
+    {time:6,value:{...view,fov:60},interpolation:'linear'}
+  ];
+  const scheduled=storyTransaction(base,[walk,rest,{type:'shot',shot:deskShot}],continuationPolicy(base,request));
+  const instruction='第二个镜头挪到第8秒，缩到3秒，删掉坐下的动作，第5秒插入挥手，提前第一句对白，拉长开门事件';
+  const policy=continuationPolicy(scheduled,instruction);
+  assert.equal(policy.mode,'edit');
+  const edited=storyTransaction(scheduled,[
+    {type:'edit-shot',id:'desk-shot',changes:{start:8,duration:3}},
+    {type:'remove-action',id:actor.id,index:1},
+    {type:'insert-action',id:actor.id,name:'挥手',start:5,duration:1,pose:'wave'},
+    {type:'timed-entry',section:'script',index:0,changes:{time:3.5,duration:3}},
+    {type:'timed-entry',section:'events',id:'door-open',changes:{duration:4}}
+  ],policy);
+  assert.equal(edited.shots[1].start,8);
+  assert.equal(edited.shots[1].duration,3);
+  assert.deepEqual(edited.objects[0].actionClips.map(c=>[c.start,c.end,c.pose]),[[5,6,'wave'],[6,9,'walk']]);
+  assert.equal(edited.script[0].time,3.5);
+  assert.equal(edited.events[0].duration,4);
+  assert.equal(scheduled.shots[1].start,6);
+  assert.throws(()=>storyTransaction(edited,[
+    {type:'remove-shot',id:'entry-shot'},
+    {type:'insert-action',id:actor.id,start:6,duration:1,pose:'wave'}
+  ],policy),/重叠/);
+  assert.equal(edited.shots.length,2);
+  const cut=storyTransaction(edited,[{type:'duration',value:4}],policy);
+  assert.equal(cut.duration,4);
+  assert.deepEqual(cut.shots.map(s=>[s.id,s.duration,s.keys.at(-1).time]),[['entry-shot',4,4]]);
+  assert.equal(cut.objects[0].keyframes.at(-1).time,4);
+  assert.equal(cut.objects[0].actionClips.length,0);
+  assert.equal(cut.objects[0].motion.end,4);
+  assert.equal(cut.events[0].duration,3);
+  assert.equal(cut.script[0].duration,.5);
+  for(const time of [0,1.25,3,4]){
+    assert.ok(Math.abs(sampleShot(edited,time).view.fov-sampleShot(cut,time).view.fov)<1e-10);
+    assert.ok(Math.abs(storyObjectState(edited,edited.objects[0],time).rotationX-storyObjectState(cut,cut.objects[0],time).rotationX)<1e-10);
+  }
+  const extended=storyTransaction(cut,[{type:'duration',value:10}],policy);
+  assert.deepEqual(storyObjectState(extended,extended.objects[0],8).position,storyObjectState(cut,cut.objects[0],4).position);
+});
+
+test('片场助手在真实 WebGL 中续写、局部替换和重排，支持放弃、撤销与保存重开',{timeout:100000},async t=>{
   const base=openingScene(),calls=[];
   base.objects.push(object('floor',[0,0,0],{width:12,depth:10}));
   const code=`const walk=scene.appendAction('actor-a',${JSON.stringify(walk)});scene.appendAction('actor-a',${JSON.stringify(rest)});scene.shot(${JSON.stringify(deskShot)});scene.expect({type:'position',id:'actor-a',value:[3,0,-1],time:walk.end});`;
@@ -136,7 +181,18 @@ test('片场助手与真实 WebGL 连续预演并重开：先开门进屋，再�
     {tool:'program',arguments:{code}},{tool:'finish',arguments:{summary:'A 在进屋后走到书桌，坐下休息，等待应用。'}},
     {tool:'read',arguments:{ids:['actor-a'],fields:['actionClips']}},
     {tool:'program',arguments:{code:"scene.planSofaRest('actor-a',{start:6,end:11});"}},
-    {tool:'finish',arguments:{summary:'保留进门段，替换为去沙发躺下休息。'}}];
+    {tool:'finish',arguments:{summary:'保留进门段，替换为去沙发躺下休息。'}},
+    ...Array.from({length:2},()=>[
+      {tool:'read',arguments:{section:'settings'}},
+      {tool:'program',arguments:{code:`scene.editTimeline({type:'remove-action-range',id:'actor-a',rangeIndex:0});
+        scene.editTimeline({type:'remove-action',id:'actor-a',index:1});
+        scene.editTimeline({type:'edit-action',id:'actor-a',index:0,changes:{start:3,duration:2,pose:'run'}});
+        scene.editTimeline({type:'remove-shot',id:'desk-shot'});
+        scene.editTimeline({type:'duration',value:5});
+        scene.environment({weather:'rain',hour:19});
+        scene.project.settings={resolution:'720x1280',burnSubtitles:true,pathsVisible:false,monitorCollapsed:true,assistantChoice:{provider:'fixture',model:'fixture-next'}};`}},
+      {tool:'finish',arguments:{summary:'动作与镜头已重新编排，雨天竖屏方案等待应用。'}}
+    ]).flat()];
   const types={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css;charset=utf-8','.wasm':'application/wasm','.json':'application/json'};
   const server=createServer(async(req,res)=>{try{
     const path=new URL(req.url,'http://localhost').pathname;
@@ -145,7 +201,7 @@ test('片场助手与真实 WebGL 连续预演并重开：先开门进屋，再�
       calls.push(JSON.parse(body));res.setHeader('Content-Type','application/json');res.end(JSON.stringify({text:JSON.stringify(replies[calls.length-1])}));return;
     }
     if(path.startsWith('/api/')){
-      res.setHeader('Content-Type','application/json');res.end(JSON.stringify(path.includes('providers')?{providers:[{id:'fixture',name:'测试助手',enabled:true,chat_models:['fixture-model']}]}:{}));return;
+      res.setHeader('Content-Type','application/json');res.end(JSON.stringify(path.includes('providers')?{providers:[{id:'fixture',name:'测试助手',enabled:true,chat_models:['fixture-model','fixture-next']}]}:{}));return;
     }
     const file=resolve(web,decodeURIComponent(path.replace(/^\/static\//,'')));
     assert.ok(path.startsWith('/static/')&&file.startsWith(web+sep));
@@ -196,5 +252,47 @@ test('片场助手与真实 WebGL 连续预演并重开：先开门进屋，再�
   await page.waitForFunction(()=>window.AISet?.project.objects[0].actionEdits?.length===1);
   const end=await page.evaluate(()=>{const v=AISet.viewport;v.render(AISet.project.duration);return {sofas:AISet.project.objects.filter(o=>o.kind==='sofa').length,roll:v.meshes.get('actor-a').rotation.z};});
   assert.deepEqual(end,{sofas:1,roll:Math.PI/2});
+  const instruction='删掉书桌休息镜头，撤掉沙发替换和坐下，把走路改为第3秒开始跑2秒，片长缩成5秒，改成19点雨天，9:16带对白字幕，隐藏动线和监视器，助手模型换成fixture-next';
+  async function requestEditing(){
+    if(await page.locator('#ai-assistant-launcher').isVisible())await page.locator('#ai-assistant-launcher').click();
+    await page.locator('#instruction').fill(instruction);
+    await page.locator('[data-action="run-ai"]').click();
+    await page.waitForFunction(()=>AISet.hasDraft&&!AISet.busy);
+    assert.equal(await page.locator('#timeline').getAttribute('max'),'5');
+    assert.deepEqual(await page.locator('#camera-shot option').evaluateAll(options=>options.map(o=>o.value)),['entry-shot']);
+    assert.equal(await page.locator('#resolution').inputValue(),'1280x720');
+    assert.equal(await page.locator('#model').inputValue(),'fixture-model');
+  }
+  await requestEditing();
+  assert.equal(JSON.parse(calls[7].message).story.mode,'edit');
+  assert.equal(JSON.parse(calls[8].message).toolResult.resolution,'1280x720');
+  await page.locator('[data-action="discard-draft"]').click();
+  assert.equal(await page.locator('#timeline').getAttribute('max'),'12');
+  assert.equal(await page.locator('#camera-shot option').count(),2);
+  await requestEditing();
+  await page.locator('[data-action="apply-draft"]').click();
+  const readApplied=()=>page.evaluate(()=>({
+    duration:AISet.project.duration,
+    actions:AISet.project.objects[0].actionClips.map(({start,end,pose})=>[start,end,pose]),
+    shots:AISet.project.shots.map(({id,duration})=>[id,duration]),
+    weather:AISet.project.environment.weather,
+    resolution:document.querySelector('#resolution').value,
+    subtitles:document.querySelector('#burn-subtitles').checked,
+    paths:AISet.viewport.motionPaths.visible,
+    monitor:document.querySelector('#ai-set-camera-monitor').hidden,
+    model:document.querySelector('#model').value
+  }));
+  const edited={duration:5,actions:[[3,5,'run']],shots:[['entry-shot',5]],weather:'rain',resolution:'720x1280',subtitles:true,paths:false,monitor:true,model:'fixture-next'};
+  assert.deepEqual(await readApplied(),edited);
+  await page.locator('[data-action="undo"]').click();
+  assert.equal(await page.locator('#timeline').getAttribute('max'),'12');
+  assert.equal(await page.locator('#resolution').inputValue(),'1280x720');
+  assert.equal(await page.locator('#model').inputValue(),'fixture-model');
+  assert.equal(await page.locator('#ai-set-camera-monitor').isVisible(),true);
+  await page.locator('[data-action="redo"]').click();
+  await page.waitForFunction(()=>document.querySelector('#saved').textContent==='已保存到本机');
+  await page.reload();
+  await page.waitForFunction(()=>window.AISet?.project.duration===5&&document.querySelector('#model').value==='fixture-next');
+  assert.deepEqual(await readApplied(),edited);
   assert.deepEqual(errors,[]);
 });

@@ -677,6 +677,7 @@ let classicTempLinkDom = null;
 let classicKnifeTrailDom = null;
 let selectionHubAnchor = null;
 let selectionHubPositionQueued = false;
+let dismissedVideoHubNodeId = '';
 let zoomPreviewState = null;
 let resizeNode = null;
 let llmPaneDrag = null;
@@ -1939,6 +1940,7 @@ async function fillKlingWebDraft(nodeId, autoSubmit=true){
             node.modelParameters={};
             scheduleSave();
         }
+        await syncCanvasVideoReferenceDuration(node,refs);
         const references=(refs || []).filter(ref=>['image','video'].includes(mediaKindForRef(ref))).map(ref=>({url:ref.url,kind:mediaKindForRef(ref),name:ref.name || ''}));
         let draft;
         if(node.klingWebDraftId){
@@ -6824,6 +6826,116 @@ function applyUploadedUrlToRefs(refs, node){
 }
 function manualVideoUrlForNode(node){
     return (node?.manualVideoUrls || []).find(Boolean) || '';
+}
+const videoReferenceDurationProbes = new Map();
+const videoReferenceDurationSync = new WeakMap();
+async function probeVideoReferenceDuration(url){
+    if(url.startsWith('/assets/') || url.startsWith('/output/')){
+        try {
+            const response = await fetch('/api/canvas-tools/video-clip/probe', {
+                method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({url}),
+                signal:AbortSignal.timeout(4000)
+            });
+            if(response.ok){
+                const seconds = Number((await response.json()).duration);
+                if(Number.isFinite(seconds) && seconds > 0) return seconds;
+            }
+        } catch {}
+    }
+    if(!/^(?:https?:\/\/|\/|blob:|data:video\/)/i.test(url)) return 0;
+    return new Promise(resolve => {
+        const video = document.createElement('video');
+        video.preload = 'metadata';
+        const timer = setTimeout(() => finish(0), 4500);
+        function finish(seconds){
+            clearTimeout(timer);
+            video.onloadedmetadata = video.onerror = null;
+            video.removeAttribute('src');
+            video.load();
+            resolve(Number.isFinite(seconds) && seconds > 0 ? seconds : 0);
+        }
+        video.onloadedmetadata = () => finish(video.duration);
+        video.onerror = () => finish(0);
+        video.src = url;
+    });
+}
+function cachedVideoReferenceDuration(url){
+    const cached = videoReferenceDurationProbes.get(url);
+    if(cached && cached.expires > Date.now()) return cached.duration;
+    if(videoReferenceDurationProbes.size >= 128)
+        videoReferenceDurationProbes.delete(videoReferenceDurationProbes.keys().next().value);
+    const entry = {expires:Infinity};
+    entry.duration = probeVideoReferenceDuration(url).catch(() => 0).then(seconds => {
+        if(!seconds) entry.expires=Date.now()+15000;
+        return seconds;
+    });
+    videoReferenceDurationProbes.set(url,entry);
+    return entry.duration;
+}
+function matchVideoReferenceDuration(node, seconds){
+    if(node.apiProvider === 'linkfox')
+        return window.CanvasLinkfoxVideo.normalizeUnified({...node,duration:seconds}).duration;
+    let min=1, max=60;
+    if(isYouyunH3VideoNode(node)) { min=4; max=30; }
+    else if(isMiniMaxH3VideoNode(node)) max=15;
+    else if(isKlingVideoNode(node)){
+        const bridge = shouldUseKlingWebBridge(node);
+        const values = bridge ? [] : (klingModelSpec(node)?.arguments || [])
+            .find(argument => argument.name === 'duration')?.allowed_values || [];
+        const choices = values.map(Number).filter(value => Number.isFinite(value) && value > 0);
+        if(choices.length) return choices.reduce((best,value) => Math.abs(value-seconds) < Math.abs(best-seconds) ? value : best);
+        min=3; max=!bridge && node.model === 'kling-video-v4_0_flash' ? 20 : 15;
+    } else if(node.apiProvider === 'jimeng'){
+        const model=String(node.model || '').toLowerCase();
+        if(model.includes('3.0') && !model.includes('seedance2.0')) { min=3; max=10; }
+        else { min=4; max=/3\.5_?pro/.test(model) ? 12 : 15; }
+    } else {
+        const provider=apiProviders.find(item => item.id === node.apiProvider);
+        if(provider?.protocol === 'apimart' || String(provider?.base_url || '').toLowerCase().includes('apimart.ai')){
+            min=4;
+            max=/^veo3\.1/i.test(node.model || '') ? 8 : 15;
+        }
+    }
+    return Math.min(max,Math.max(min,Math.round(seconds)));
+}
+function syncCanvasVideoReferenceDuration(node, refs){
+    const first = videoRefsOnly(refs)[0];
+    const manual = node.type !== 'film-video' && !isMiniMaxH3VideoNode(node) && !shouldUseKlingWebBridge(node)
+        ? manualVideoUrlForNode(node) : '';
+    const url = canvasOriginalMediaUrl(manual || first?.originalLocalUrl || first?.url || '');
+    if(!url){
+        videoReferenceDurationSync.delete(node);
+        if(node.videoDurationReference){
+            delete node.videoDurationReference;
+            scheduleSave();
+        }
+        return;
+    }
+    const key = JSON.stringify([url,node.apiProvider || '',node.model || '',
+        node.apiProvider === 'linkfox' ? [node.resolution,node.linkfoxMode] : null]);
+    if(node.videoDurationReference === key){
+        videoReferenceDurationSync.delete(node);
+        return;
+    }
+    const active = videoReferenceDurationSync.get(node);
+    if(active?.key === key) return active.promise;
+    const before = node.duration;
+    const state = {key,promise:cachedVideoReferenceDuration(url).then(seconds => {
+        if(videoReferenceDurationSync.get(node) !== state) return;
+        videoReferenceDurationSync.delete(node);
+        if(!seconds || !nodes.includes(node)) return;
+        node.videoDurationReference = key;
+        if(node.duration === before){
+            node.duration = matchVideoReferenceDuration(node,seconds);
+            if(isKlingVideoNode(node)) (node.modelParameters ||= {}).duration=String(node.duration);
+            const element = nodesEl.querySelector(`.node[data-id="${CSS.escape(node.id)}"]`);
+            element?.querySelectorAll('.video-duration,[data-film-field="duration"],[data-linkfox-unified="duration"],[data-kling-parameter="duration"]')
+                .forEach(input => { input.value=String(node.duration); });
+        }
+        scheduleSave();
+    })};
+    videoReferenceDurationSync.set(node,state);
+    return state.promise;
 }
 function currentCanvasMediaLinks(node){
     const refs = orderedSources(node, generatorSources(node)).flatMap(src => src.refs || [])
@@ -12116,6 +12228,8 @@ function bindClassicFilmNode(el,node){
         },
     });
     syncClassicStoryboardReferenceDepth(node);
+    if(node.type === 'film-video')
+        void syncCanvasVideoReferenceDuration(node,api.assetList(node,classicFilmAssets(node)));
 }
 function classicFilmHasActiveRun(node, out){
     if(!node || !out) return false;
@@ -12385,6 +12499,7 @@ async function runFilmNode(nodeId, opts={}){
     if(!built.prompt && !built.refs.length){ showErrorModal('请先输入生成需求或连接影视参考资产','影视制作'); return; }
     const refs=imageRefsOnly(built.refs).map((ref,index)=>({...ref,name:ref.name || `图${index+1}`}));
     if(isKlingVideoNode(node) && !ensureKlingReferencesAvailable(node,built.refs,opts)) return;
+    await syncCanvasVideoReferenceDuration(node,built.refs);
     const out=outputForNode(node,560,true);
     const run=runSnapshot(node,built.prompt,refs);
     const pendingIds = [uid('p')];
@@ -12601,6 +12716,7 @@ function renderNode(node){
     el.onclick = (e) => {
         e.stopPropagation();
         if(isNodeControl(e.target)) return;
+        if(dismissedVideoHubNodeId === node.id) dismissedVideoHubNodeId = '';
         selectedOutputMedia = null;
         if(e.ctrlKey || e.metaKey) selected.has(node.id) ? selected.delete(node.id) : selected.add(node.id);
         else if(!selected.has(node.id)) { selected.clear(); selected.add(node.id); }
@@ -16193,6 +16309,7 @@ function renderVideoBody(node){
     });
     const list = wrap.querySelector('.video-img-list');
     renderVideoImageInputs(list, node, mediaInputs);
+    void syncCanvasVideoReferenceDuration(node,ordered.flatMap(source => source.refs || []));
     renderPromptPreview(wrap.querySelector('.prompt-list'), promptInputs);
     bindGeneratorInlinePrompt(wrap, node);
     const searchToggle=wrap.querySelector('[data-video-prompt-search]');
@@ -17867,6 +17984,7 @@ function refreshGeneratorInputViews(){
         if(gen.type === 'video' || gen.type === 'ecom-video'){
             const mediaInputs = sources.filter(src => src.refs?.some(ref => ['image','video','audio'].includes(mediaKindForRef(ref))));
             renderVideoImageInputs(el.querySelector('.video-img-list'), gen, mediaInputs);
+            void syncCanvasVideoReferenceDuration(gen,mediaInputs.flatMap(source => source.refs || []));
         }
         if(gen.type === 'topazVideo') renderTopazVideoInputPreview(el.querySelector('.topaz-input-list'), gen);
         if(gen.type === 'rh'){
@@ -18165,6 +18283,7 @@ async function runVideoNode(nodeId, opts={}){
     const videoRefs = videoRefsOnly(mediaRefs);
     const audioRefs = audioRefsOnly(mediaRefs);
     if(isKling && !ensureKlingReferencesAvailable(node,mediaRefs,opts)) return;
+    await syncCanvasVideoReferenceDuration(node,rawMediaRefs);
     const persistentVideoTask = isH3 || isKling;
     let out = outputForNode(node, 460);
     // 显式首尾帧模式保持独立；全能参考模式按素材原顺序提交。
@@ -22258,6 +22377,7 @@ function videoToolSource(node){
 async function openVideoClipEditorMode(nodeId, mode='clip'){
     const node = videoToolSource(nodes.find(item => item.id === nodeId));
     if(!node) return;
+    hideSelectionHubForLightbox();
     const sequence = ++videoClipOpenSequence;
     const screenshot = mode === 'screenshot';
     videoClipEditor = {nodeId:node.id, sourceUrl:node.url, duration:0, width:0, height:0, fps:0, audio:false, start:0, end:0, busy:false, mode:screenshot ? 'screenshot' : 'clip'};
@@ -22764,6 +22884,7 @@ function closeVideoFrameExtractor(force=false){
 async function openVideoFrameExtractor(nodeId){
     const node = videoToolSource(nodes.find(item => item.id === nodeId));
     if(!node || !canvas?.id) return;
+    hideSelectionHubForLightbox();
     closeVideoClipEditor();
     videoFrameOpenSequence += 1;
     const sequence = videoFrameOpenSequence;
@@ -22918,12 +23039,13 @@ function renderSelectionHub(options={}){
     selectionHub.classList.remove('open','image-prompt-hub');
     selectionHubAnchor = null;
     nodesEl.querySelectorAll('.output-img-wrap.quick-selected').forEach(element => element.classList.remove('quick-selected'));
-    if(outputLightbox?.classList.contains('open')){
+    if(outputLightbox?.classList.contains('open') || videoClipModal?.classList.contains('open') || videoFrameModal?.classList.contains('open')){
         selectedOutputMedia = null;
         return;
     }
-    if(!canvas || selected.size !== 1) return;
-    const selectedId = [...selected][0];
+    const selectedId = selected.size === 1 ? selected.values().next().value : '';
+    if(dismissedVideoHubNodeId !== selectedId) dismissedVideoHubNodeId = '';
+    if(!canvas || !selectedId || dismissedVideoHubNodeId === selectedId) return;
     const node = nodes.find(item => item.id === selectedId);
     if(!node) return;
     let target = null;
@@ -23474,6 +23596,10 @@ function addQuickActionNode(source, type){
 }
 function runMediaQuickAction(action, target){
     const sourceNode = nodes.find(item => item.id === target?.nodeId);
+    if(target?.mediaKind === 'video'){
+        dismissedVideoHubNodeId = target.nodeId;
+        hideSelectionHubForLightbox();
+    }
     if(action === 'resultCompare' && sourceNode?.type === 'image'){
         createResultCompareFromImage(sourceNode);
         return;
@@ -25520,7 +25646,7 @@ canvasDownloadSelectedMenuBtn?.addEventListener('click', e => {
     downloadSelectedCanvasNodes();
 });
 function isZoomPreviewIgnoredTarget(target){
-    return !!target?.closest?.('#createMenu, #linkCreateMenu, #nodeInputMenu, #nodeOutputMenu, #imageNodeMenu, #connectionContextMenu, .minimap, #canvasAssetPanel, #canvasAssetSaveModal, #assetManagerModal, #workflowTransferModal, #logModal, #classicShortcutModal, #promptTemplateModal, #imageEditModal, #outputLightbox, #canvasCompareOverlay');
+    return !!target?.closest?.('#createMenu, #linkCreateMenu, #nodeInputMenu, #nodeOutputMenu, #imageNodeMenu, #connectionContextMenu, .minimap, #canvasAssetPanel, #canvasAssetSaveModal, #assetManagerModal, #workflowTransferModal, #logModal, #classicShortcutModal, #promptTemplateModal, #imageEditModal, #outputLightbox, #canvasCompareOverlay, #videoClipModal, #videoFrameModal');
 }
 board.addEventListener('mousedown', e => {
     if(!zoomPreviewState || e.button !== 0) return;

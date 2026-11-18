@@ -1,4 +1,5 @@
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -12,6 +13,49 @@ class CanvasVideoClipEditorTests(unittest.TestCase):
         cls.html = (ROOT / "static" / "canvas.html").read_text(encoding="utf-8")
         cls.javascript = (ROOT / "static" / "js" / "canvas.js").read_text(encoding="utf-8")
         cls.styles = (ROOT / "static" / "css" / "canvas.css").read_text(encoding="utf-8")
+
+    def test_reference_duration_uses_current_source_and_preserves_manual_override(self):
+        script = r"""
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const source = fs.readFileSync('static/js/canvas.js','utf8');
+const start = source.indexOf('const videoReferenceDurationProbes');
+const end = source.indexOf('function currentCanvasMediaLinks',start);
+const requests = new Map();
+const node = {id:'target',type:'video',apiProvider:'youyun-h3',model:'MiniMax-H3',duration:5};
+const context = {
+    AbortSignal,nodes:[node],CSS:{escape:x=>x},nodesEl:{querySelector:()=>null},
+    scheduleSave:()=>{},videoRefsOnly:refs=>refs,canvasOriginalMediaUrl:url=>url,
+    isMiniMaxH3VideoNode:()=>true,isYouyunH3VideoNode:()=>true,isKlingVideoNode:()=>false,
+    fetch:(_,options)=>new Promise(resolve=>requests.set(JSON.parse(options.body).url,resolve)),
+};
+vm.runInNewContext(source.slice(start,end),context);
+const sync = (url,target=node)=>context.syncCanvasVideoReferenceDuration(target,url ? [{url}] : []);
+const reply=(url,duration)=>requests.get(url)({ok:true,json:async()=>({duration})});
+(async()=>{
+    const previous=sync('/assets/old.mp4');
+    const current=sync('/assets/new.mp4');
+    assert.equal(sync('/assets/new.mp4'),current);
+    reply('/assets/new.mp4',7.6);
+    await current;
+    assert.equal(node.duration,8);
+    reply('/assets/old.mp4',18);
+    await previous;
+    assert.equal(node.duration,8);
+    assert.equal(context.matchVideoReferenceDuration(node,33.8),30);
+    assert.equal(context.matchVideoReferenceDuration(node,2.1),4);
+    const pending=sync('/assets/manual.mp4');
+    node.duration=11;
+    reply('/assets/manual.mp4',15);
+    await pending;
+    assert.equal(node.duration,11);
+    assert.equal(sync('/assets/manual.mp4',{...node}),undefined);
+    sync('');
+    assert.equal(node.videoDurationReference,undefined);
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+        subprocess.run(["node", "-e", script], cwd=ROOT, check=True, capture_output=True, text=True)
 
     def test_video_selection_toolbar_offers_trim_action(self):
         render = re.search(r"function renderSelectionHub\((?:options=\{\})?\)\{(?P<body>.*?)\n\}", self.javascript, re.DOTALL)

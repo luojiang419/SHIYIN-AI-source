@@ -51,6 +51,12 @@ class UpdateHistoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);(root/'static').mkdir();(root/'.build').mkdir()
             (root/'static/index.html').write_text('<html></html>')
+            (root/'static/canvas.html').write_text("<button onclick=\"menuAdd('aiSet')\"></button>"
+                                                  '<script src="/static/js/ai-set-node.js"></script>')
+            (root/'static/js').mkdir()
+            (root/'static/js/ai-set-node.js').write_text('// test node')
+            (root/'static/ai-set').mkdir()
+            (root/'static/ai-set/workbench.js').write_text('const tools = ["append-action", "replace-action-range"];')
             write_history(root/'static/update-history.json',{'history':[{'version':'1.0.0','items':[]}]})
             def run_staging(command):
                 if command[1].endswith('stage-optional-assets.py'):

@@ -320,10 +320,13 @@ def main():
             roots.append('app/backend/canvas-backend')
     if not args.bootstrap and not args.updater_only:
         web = files/'app/web'
-        canvas = (web/'canvas.html').read_text('utf-8')
+        page = web/'canvas.html'
+        canvas = page.read_text('utf-8') if page.is_file() else ''
         ai_set = web/'ai-set/workbench.js'
         bundle = ai_set.read_text('utf-8') if ai_set.is_file() else ''
-        if "menuAdd('aiSet')" not in canvas or not all(marker in bundle for marker in ('append-action', 'replace-action-range')):
+        if ("menuAdd('aiSet')" not in canvas or '/static/js/ai-set-node.js' not in canvas
+                or not (web/'js/ai-set-node.js').is_file()
+                or not all(marker in bundle for marker in ('append-action', 'replace-action-range'))):
             raise ValueError('热更新缺少 AI 片场入口或续写工具，不能使用旧版前端底包')
         audit = audit_web_source(ROOT/'static', files/'app/web')
         audit['allowed_reason'] = (args.allow_web_source_drift or '').strip()

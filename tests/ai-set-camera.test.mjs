@@ -29,9 +29,37 @@ test('真实WebGL：K录帧、编辑不回弹、末帧定位、撤销、持久�
   await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>{server.closeAllConnections();server.close();});
   const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1600,height:1000},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.emulateMedia({colorScheme:'dark'});
   const p=template('plaza');p.duration=1;p.shots=[];p.script=[];p.events=[];p.mapAttribution={origin:[31.2,121.4],text:'© OpenStreetMap contributors · ODbL',license:'https://www.openstreetmap.org/copyright'};
   await page.addInitScript(p=>{if(!localStorage.getItem('shiyin.ai-set.standalone.v1'))localStorage.setItem('shiyin.ai-set.standalone.v1',JSON.stringify(p));},p);
   const url=`http://127.0.0.1:${server.address().port}/static/ai-set/index.html`;await page.goto(url);await page.waitForFunction(()=>window.AISet?.project.objects.length);
+  for(const width of [1600,993,720]){
+    await page.setViewportSize({width,height:900});
+    const toolbar=await page.locator('.camera-track-controls').evaluate(row=>{
+      const canvas=document.createElement('canvas').getContext('2d');
+      const controls=[...row.querySelectorAll('select')].map(select=>{
+        const style=getComputedStyle(select),rect=select.getBoundingClientRect();
+        canvas.font=`${style.fontSize} ${style.fontFamily}`;
+        return {
+          id:select.id,
+          height:rect.height-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)-parseFloat(style.borderTopWidth)-parseFloat(style.borderBottomWidth),
+          lineHeight:parseFloat(style.lineHeight)||Math.ceil(parseFloat(style.fontSize)*1.4),
+          availableWidth:rect.width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-20,
+          textWidth:Math.max(...[...select.options].map(option=>canvas.measureText(option.textContent).width))
+        };
+      });
+      const state=row.querySelector('#camera-state'),track=row.getBoundingClientRect(),collapse=row.querySelector('.timeline-collapse').getBoundingClientRect();
+      return {controls,right:track.right,collapseRight:collapse.right,stateVisible:state.getClientRects().length>0,stateCenter:state.getBoundingClientRect().top+state.offsetHeight/2,rowCenter:track.top+track.height/2};
+    });
+    for(const control of toolbar.controls){
+      assert.ok(control.height>=control.lineHeight,`${width}px ${control.id} 的文字内容高度不足`);
+      assert.ok(control.availableWidth>=control.textWidth,`${width}px ${control.id} 的文字内容宽度不足`);
+    }
+    assert.ok(toolbar.collapseRight<=toolbar.right+1);
+    if(toolbar.stateVisible)assert.ok(Math.abs(toolbar.stateCenter-toolbar.rowCenter)<=1);
+    if(width===993)await page.locator('.camera-track-controls').screenshot({path:resolve(out,'运镜工具栏-993px.png')});
+  }
+  await page.setViewportSize({width:1600,height:1000});
   const canvas=page.locator('#viewport canvas');await canvas.focus();await page.keyboard.press('k');
   assert.equal(await page.evaluate(()=>AISet.project.shots.length),1);assert.deepEqual(await page.evaluate(()=>AISet.project.shots[0].keys.map(k=>k.time)),[0]);
   await page.locator('#camera-time').fill('0.5');await page.locator('#camera-time').press('Tab');

@@ -45,7 +45,8 @@
                     text: await response.text(),
                 }))
                 .then(entry => {
-                    if(entry.ok && startedVersion === version){
+                    // 4xx（如非管理员的 403）同样短时复用；5xx 与网络错误不缓存，下次调用重试。
+                    if(entry.status < 500 && startedVersion === version){
                         cached = entry;
                         cachedAt = Date.now();
                     }

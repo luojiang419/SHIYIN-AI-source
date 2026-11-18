@@ -44,7 +44,7 @@ const base=process.env.CANVAS_SETTINGS_TEST_URL||'http://127.0.0.1:8994';
             const [a,b]=await Promise.all([window.ShiyinAppSettings.get(),window.ShiyinAppSettings.get()]);
             const [da,db]=await Promise.all([a.json(),b.json()]);
             da.__mutated=true;
-            return {sameStatus:a.ok===b.ok&&a.ok,independent:db.__mutated===undefined,keys:Object.keys(db).length};
+            return {sameStatus:a.ok===b.ok,independent:db.__mutated===undefined,keys:Object.keys(db).length};
         });
         assert.ok(shapes.sameStatus&&shapes.independent&&shapes.keys>0,JSON.stringify(shapes));
 

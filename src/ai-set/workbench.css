@@ -82,15 +82,16 @@ html.panel-resizing,html.panel-resizing *{cursor:col-resize!important;user-selec
 .assistant-history{display:flex;align-items:center;gap:8px;margin:9px 0;font-size:10px}.assistant-history label{display:flex;gap:6px;align-items:center;flex:1;min-width:0;white-space:nowrap}.assistant-history select{min-width:0;flex:1;font-size:10px;padding:5px}.assistant-history button{font-size:10px;padding:6px 8px}
 .assistant-chat{max-height:175px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;display:flex;flex-direction:column;gap:8px;padding:2px 0 10px}.assistant-message{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:11px}.assistant-message.user{margin-left:24px;background:var(--studio-accent-soft)}.assistant-message.assistant{margin-right:16px}.assistant-message>div{display:flex;align-items:center;gap:8px}.assistant-message b{font-size:10px}.assistant-message small{font-size:9px;color:var(--muted);margin-left:auto}.assistant-message button{margin-left:auto;padding:1px 4px;font-size:9px;border:0;background:none;box-shadow:none}.assistant-message p{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}.assistant-selected{font-size:10px;color:var(--muted);line-height:1.7;margin:3px 0 8px;overflow-wrap:anywhere}.assistant-chat [data-assistant-action=rewrite]:disabled{opacity:.4}
 .inspector-tabs{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);flex:none}.inspector-tabs button{flex:1;font-size:11px;padding:6px}
-html:root[data-theme]:not([data-inspector-collapsed=true]) .inspector.assistant-mode{display:flex!important;flex-direction:column;overflow:hidden}.inspector.assistant-mode>.panel-title{flex-shrink:0}#inspector-assistant{min-height:0;flex:1;overflow:auto;padding:12px;scrollbar-width:thin}
-html:root[data-theme] #inspector-assistant>.ai-bar{position:static;left:auto;bottom:auto;transform:none;width:100%;min-height:100%;padding:0;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;background:transparent;display:flex;flex-direction:column;color:var(--ink)}
+html:root[data-theme]:not([data-inspector-collapsed=true]) .inspector.assistant-mode{display:flex!important;flex-direction:column;overflow:hidden}.inspector.assistant-mode>.panel-title{flex-shrink:0}#inspector-assistant{position:relative;min-height:0;flex:1;overflow:hidden}
+html:root[data-theme] #inspector-assistant>.ai-bar{position:absolute;inset:12px;transform:none;width:auto;height:auto;min-height:0;padding:0;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;background:transparent;display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto;overflow:hidden;color:var(--ink)}
+#inspector-assistant .ai-title{grid-row:1}#inspector-assistant #ai-settings{grid-row:2}#inspector-assistant .assistant-history{grid-row:3}#inspector-assistant .assistant-chat{grid-row:4}#inspector-assistant .assistant-compose{grid-row:5}
 #inspector-assistant .ai-title{flex-wrap:wrap;flex:none;gap:6px}#inspector-assistant .ai-title>span{display:none}#inspector-assistant .assistant-chat{flex:1;min-height:120px;max-height:none}#inspector-assistant .ai-input{flex-wrap:wrap;flex:none}#inspector-assistant .ai-input textarea{flex-basis:100%;min-height:88px;resize:vertical}#inspector-assistant .ai-input>button{flex:1}#inspector-assistant #draft-actions{flex-wrap:wrap}#inspector-assistant #draft-actions span{flex-basis:100%}#inspector-assistant #status{max-height:80px;flex:none}#inspector-assistant #ai-settings{flex:none}
 html:root[data-theme] .ai-bar{color:var(--ink)}html:root[data-theme] .assistant-message{color:var(--ink)}
 
-#inspector-assistant{display:flex;flex-direction:column;overflow:hidden}
-html:root[data-theme] #inspector-assistant>.ai-bar{height:100%;min-height:0;flex:1;overflow:hidden}
-#inspector-assistant .assistant-chat{flex:1 1 120px;min-height:0}
-#inspector-assistant .assistant-compose{flex:none;margin-top:auto}
+#inspector-assistant .assistant-chat{min-height:0;max-height:none}
+#inspector-assistant .assistant-message{flex-shrink:0}
+#inspector-assistant .assistant-compose{min-width:0;margin:0;padding-top:8px;background:var(--panel)}
+#inspector-assistant .ai-input textarea{max-height:clamp(88px,24vh,180px)}
 #inspector-assistant .assistant-history{flex:none}
 #inspector-assistant #ai-settings{flex:0 1 auto;min-height:0;max-height:40%;overflow:auto}
 

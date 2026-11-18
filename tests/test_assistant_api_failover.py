@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from pydantic import Field, create_model
 
 import main
 
@@ -45,6 +46,28 @@ def test_film_set_live_progress_reaches_callback_before_request_finishes(monkeyp
     ), progress_callback=publish))
     assert result["text"] == "已完成检查"
     assert result["timing"]["streamed_text_observed"]
+
+
+def test_film_set_codex_transport_preserves_scoped_large_message_schema(monkeypatch):
+    model = create_model("LargeFilmSetRequest", __base__=main.CanvasLLMRequest,
+                         message=(str, Field(min_length=1, max_length=2000000)))
+    monkeypatch.setattr(main, "resolve_chat_transport", lambda *args: {
+        "provider": {"id": "codex"}, "protocol": "codex", "model": "codex-model",
+        "_assistant_candidates": [], "_assistant_attempts": [],
+    })
+
+    async def codex(payload, history):
+        assert len(payload.message) == 90000
+        return "已收到完整场景上下文", {}
+
+    monkeypatch.setattr(main, "codex_chat_text", codex)
+
+    def progress(delta):
+        pass
+
+    progress.live = progress.large_context = True
+    result = asyncio.run(main.canvas_llm(model(message="景" * 90000, model="codex-model"), progress_callback=progress))
+    assert result["text"] == "已收到完整场景上下文"
 
 
 def test_primary_success_does_not_call_backup(monkeypatch, routes):

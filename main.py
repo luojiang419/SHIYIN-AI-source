@@ -7043,7 +7043,7 @@ async def request_llm_json(transport, messages, retry_524=2, on_text_delta=None)
             if current["protocol"] == "codex":
                 content = messages[-1].get("content", "") if messages else ""
                 parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
-                payload = CanvasLLMRequest(
+                payload = current.get("_request_type", CanvasLLMRequest)(
                     message="\n".join(str(part.get("text") or "") for part in parts if part.get("type") == "text") or "请分析参考素材",
                     model=current["model"], images=[part["image_url"]["url"] for part in parts if part.get("type") == "image_url"],
                     system_prompt="\n".join(str(msg.get("content") or "") for msg in messages if msg.get("role") == "system"),
@@ -7086,6 +7086,8 @@ async def request_llm_json(transport, messages, retry_524=2, on_text_delta=None)
                     alternate = {"provider": config, "protocol": "codex", "model": next_model}
                 else:
                     alternate = _resolve_chat_transport_once(next_provider, next_model, next_model if next_provider == "modelscope" else "")
+                if "_request_type" in transport:
+                    alternate["_request_type"] = transport["_request_type"]
                 alternate["web_search"] = bool(transport.get("web_search")) and provider_supports_builtin_web_search(alternate.get("provider"))
                 alternate["web_search_options"] = transport.get("web_search_options", {})
                 current = alternate
@@ -27819,7 +27821,9 @@ async def canvas_llm(payload: CanvasLLMRequest, progress_callback=None):
 
     _llm_transport = resolve_chat_transport(payload.provider, payload.model, payload.ms_model)
     # 片场公开摘要需要立即向前端转发；保持当前选定模型，避免故障切换缓冲整轮文字。
-    if getattr(progress_callback, "live", False):
+    if getattr(progress_callback, "large_context", False):
+        _llm_transport["_request_type"] = type(payload)
+    if getattr(progress_callback, "live", False) and _llm_transport.get("protocol") != "codex":
         _llm_transport.pop("_assistant_candidates", None)
     _llm_transport["web_search"] = bool(payload.web_search) and provider_supports_builtin_web_search(
         _llm_transport.get("provider")

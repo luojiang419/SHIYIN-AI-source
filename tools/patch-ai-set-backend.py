@@ -18,7 +18,7 @@ MODULE = "canvas_core.ai_set_service"
 
 
 def patch_main_function(code, replacement):
-    """保留已部署main及历次包装，仅替换同签名的canvas_llm函数体。"""
+    """保留已部署main及历次包装，仅替换同签名的片场请求传输函数体。"""
     values, count = [], 0
     for value in code.co_consts:
         if isinstance(value, types.CodeType) and value.co_name == replacement.co_name:
@@ -52,19 +52,22 @@ def patch_pyz(data, source):
     toc = []
     present = MODULE in entries
     root = Path(__file__).resolve().parents[1]
-    function = next(node for node in ast.parse((root / "main.py").read_text(encoding="utf-8")).body
-                    if isinstance(node, ast.AsyncFunctionDef) and node.name == "canvas_llm")
-    module = compile(ast.Module(body=[function], type_ignores=[]), "main.py", "exec", optimize=1)
-    replacement = next(value for value in module.co_consts if isinstance(value, types.CodeType))
+    functions = [node for node in ast.parse((root / "main.py").read_text(encoding="utf-8")).body
+                 if isinstance(node, ast.AsyncFunctionDef) and node.name in {"canvas_llm", "request_llm_json"}]
+    if len(functions) != 2:
+        raise ValueError("片场助手传输函数缺失")
+    module = compile(ast.Module(body=functions, type_ignores=[]), "main.py", "exec", optimize=1)
+    replacements = [value for value in module.co_consts if isinstance(value, types.CodeType)]
     for name, (kind, position, size) in entries.items():
         chunk = data[position:position + size]
         if name == MODULE:
             chunk = zlib.compress(marshal.dumps(compile(source, "canvas_core/ai_set_service.py", "exec", optimize=1)), 6)
         elif name == "main":
             old = marshal.loads(zlib.decompress(chunk))
-            old, count = patch_main_function(old, replacement)
-            if count != 1:
-                raise ValueError(f"冻结main中canvas_llm函数数量异常：{count}")
+            for replacement in replacements:
+                old, count = patch_main_function(old, replacement)
+                if count != 1:
+                    raise ValueError(f"冻结main中{replacement.co_name}函数数量异常：{count}")
             wrapper = ("import marshal as _ais_m, zlib as _ais_z\n"
                        "_ai_set_overlay_v1=True\n"
                        f"exec(_ais_m.loads(_ais_z.decompress({zlib.compress(marshal.dumps(old), 9)!r})))\n"

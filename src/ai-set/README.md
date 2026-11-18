@@ -24,6 +24,7 @@
 - `program-sdk.mjs` / `spatial-math.mjs`：可编程场景SDK、数学布局、接触约束与程序结果。
 - `scene-shapes.mjs` / `scripted-geometry.mjs`：自定义几何树校验与实际Three.js构造。
 - `pose-rig.mjs`：渲染和测量共享现有人物关节姿势。
+- `agent-context.mjs`：场景目录/字段/数组分页、完整结果本地引用、历史预算与可恢复请求分类；超大数据保留本地而非截断原工程。
 - `assistant.mjs`：助手停靠、历史任务与持续对话、回复气泡内实时轮次/工具状态/等待计时与公开摘要、选中对象名称/ID上下文、纯聊天及草稿状态；历史按账号+片场节点保存在本机，不嵌入场景快照。
 - `panel-widths.mjs`：左右面板分隔线、键盘与Esc取消、宽度限制及跨窗口/重开偏好。
 - `dock-icons.mjs`：左侧八个入口的宝石双色 SVG，固定资源及 MIT 许可见 `third_party/phosphor-ai-set/`；随主脚本离线打包，深浅主题分别配色。
@@ -237,4 +238,12 @@ QuickJS依赖与锁文件固定版本，build-ai-set复制约507KiB WASM并生�
 
 `POST /api/ai-set/assistant/stream` 继承账号鉴权，沿用当前选定平台/模型，输出SSE delta/done/error。支持流式输出的Responses模型会实时转发正文中的公开progress摘要；其他协议仍显示真实工具步骤与等待计时。模型输出须先写progress再写tool/arguments；UI只提取公开摘要，不把工具JSON、代码或推理字段显示为思考过程。
 
-等待气泡在收到请求时立即创建，最终回复原位替换；处理记录可折叠并按原账号/片场保存。取消、断线或页面关闭时取消上游，失败不自动重发；旧后端404/405/501可退回原同步接口。普通助手保持原有故障切换行为；片场live回调跳过跨平台切换缓冲，保证摘要及时送达。`tools/patch-ai-set-backend.py`保留冻结main与已有包装，只更新同签名canvas_llm函数及片场服务模块，冻结候选必须验证首delta早于done。
+等待气泡在收到请求时立即创建，最终回复原位替换；处理记录可折叠并按原账号/片场保存。取消、断线或页面关闭时取消上游，传输层不自动重发；编排层对暂时错误最多重试2次、上下文拒绝最多3次压缩，并通过气泡公开恢复状态；旧后端404/405/501可退回原同步接口。普通助手保持原有故障切换行为；片场live回调跳过跨平台切换缓冲，保证摘要及时送达。`tools/patch-ai-set-backend.py`保留冻结main与已有包装，只更新同签名canvas_llm/request_llm_json函数及片场服务模块，冻结候选必须验证首delta早于done。
+
+### 片场上下文与自动恢复
+
+片场SSE使用独立AISetLLMRequest：message上限2,000,000字符、整次请求8MB；普通节点保持原有限制。默认read先返回对象/镜头目录与关键帧数量，指定ID取详情，fields/section/offset/limit分页；超大结果保留本地resultId/path引用，最多8项/约16MB，原工程及完整关键帧不被截断。每轮携带最新目标、已完成步骤与当前结果，历史按预算保留近期消息；接口拒绝上下文时自动缩小传输与按需读取。
+
+请求中的临时连接/超时/429/5xx最多自动重试2次，413/上下文长度拒绝最多3次压缩；取消与鉴权失败立即停止。模型JSON、工具、程序与校验错误都反馈继续编排，失败程序不会写入草稿；工具层仍最多32轮和既有连续失败预算，不能承诺无条件自动修复外部服务/凭据问题。
+
+摄影机跟拍可设followAnchor:'face'、followDistance:1.4；实际三维渲染使用头部关节位置和正面朝向，角色移动、转身或躺卧时仍瞄准脸部。SDK支持camera-face结果约束；普通follow保持身体中心行为。专项tests/ai-set-agent-recovery.test.mjs覆盖大型关键帧、请求恢复、原子草稿及实际头部投影。

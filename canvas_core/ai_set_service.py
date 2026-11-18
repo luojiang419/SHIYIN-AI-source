@@ -16,10 +16,12 @@ import time
 from urllib.parse import urlsplit
 
 import httpx
+from pydantic import Field, create_model
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 
 LIMIT = 8_000_000
+AI_SET_MESSAGE_MAX_LENGTH = 2_000_000
 KEY = re.compile(r"^[A-Za-z0-9_:-]{1,120}$")
 TOKEN = re.compile(r"^[A-Za-z0-9_-]{32,64}$")
 
@@ -81,6 +83,10 @@ def install_ai_set(app, namespace):
     search_cache = {}
     search_lock = asyncio.Lock()
     last_search_at = 0.0
+    request_type = namespace.get("CanvasLLMRequest")
+    # 工程/工具结果和普通提示词的容量不同，独立校验，不改变其他节点的默认限制。
+    agent_request = create_model("AISetLLMRequest", __base__=request_type,
+                                 message=(str, Field(min_length=1, max_length=AI_SET_MESSAGE_MAX_LENGTH))) if request_type else None
 
     def owner(request):
         return identity(request).account_id
@@ -89,7 +95,9 @@ def install_ai_set(app, namespace):
     async def assistant_stream(request: Request):
         owner(request)
         try:
-            payload = namespace["CanvasLLMRequest"].model_validate(await body(request))
+            if agent_request is None:
+                raise HTTPException(503, "当前后端未加载片场智能体请求组件")
+            payload = agent_request.model_validate(await body(request))
         except HTTPException:
             raise
         except (ValueError, TypeError):
@@ -103,6 +111,7 @@ def install_ai_set(app, namespace):
                     await queue.put({"type": "delta", "delta": str(delta)})
 
             publish.live = True
+            publish.large_context = True
 
             async def generate():
                 try:
@@ -157,7 +166,8 @@ def install_ai_set(app, namespace):
     def capabilities(request: Request):
         owner(request)
         return {"versions": True, "sharing": True, "control": True, "maps": True, "assets": True,
-                "assistant_stream": "canvas_llm" in namespace}
+                "assistant_stream": "canvas_llm" in namespace,
+                "assistant_message_max_length": AI_SET_MESSAGE_MAX_LENGTH}
 
     @router.put("/workspaces/{workspace}")
     async def save_current(workspace: str, request: Request):

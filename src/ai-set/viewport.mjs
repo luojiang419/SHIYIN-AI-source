@@ -152,6 +152,10 @@ export class Viewport{
   cameraSample(time,id=''){
     const sample=sampleShot(this.project,time,id);if(!sample)return null;
     if(sample.shot.follow){const actual=this.meshes.get(sample.shot.follow),o=this.project.objects.find(o=>o.id===sample.shot.follow);if(actual&&o){const prior=sampleActor(o,time).position,delta=actual.position.toArray().map((v,i)=>v-prior[i]);sample.view.position=sample.view.position.map((v,i)=>v+delta[i]);sample.view.target=sample.view.target.map((v,i)=>v+delta[i]);}}
+    if(sample.shot.followAnchor==='face'){
+      const actual=this.meshes.get(sample.shot.follow),head=actual?.userData.joints?.head;
+      if(head){head.updateWorldMatrix(true,false);const target=head.localToWorld(new THREE.Vector3(0,.2,.08)),forward=new THREE.Vector3(0,0,1).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion())).normalize(),distance=sample.shot.followDistance??Math.max(.5,new THREE.Vector3(...sample.view.position).distanceTo(target));sample.view.target=target.toArray();sample.view.position=target.clone().addScaledVector(forward,distance).toArray();}
+    }
     return sample;
   }
   renderMonitor(canvas,id,time=this.time,view){const sample=view?{view}:this.cameraSample(time,id);if(!sample)return;this.cameraMonitor??=new CameraMonitor();const height=122,width=Math.max(48,Math.round(height*this.outputAspect));this.cameraMonitor.render(this.renderer,this.scene,this.helpers,this.meshes,sample.view,id,canvas,width,height);}

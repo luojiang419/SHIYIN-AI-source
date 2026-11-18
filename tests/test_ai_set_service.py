@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
 from starlette.requests import Request
 
 from canvas_core.ai_set_service import install_ai_set
@@ -111,9 +111,9 @@ def test_invalid_projects_and_map_bounds_do_not_write(service):
     assert service.post("/api/ai-set/assets", headers=a, content=b"invalid").status_code == 422
 
 
-def stream_app(tmp_path, llm):
+def stream_app(tmp_path, llm, request_type=None):
     class Payload(BaseModel):
-        message: str
+        message: str = Field(min_length=1, max_length=20000)
 
     def identity(request):
         if not request.headers.get("x-owner"):
@@ -122,7 +122,7 @@ def stream_app(tmp_path, llm):
 
     app = FastAPI()
     install_ai_set(app, {"APP_PATHS": SimpleNamespace(data_root=tmp_path, web_root=tmp_path),
-                         "request_identity": identity, "CanvasLLMRequest": Payload, "canvas_llm": llm})
+                         "request_identity": identity, "CanvasLLMRequest": request_type or Payload, "canvas_llm": llm})
     return app
 
 
@@ -155,6 +155,26 @@ def test_assistant_sse_carries_upstream_errors(tmp_path):
     events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
     assert events[-1] == {"type": "error", "detail": "平台限流，请稍后重试", "status": 429}
     assert not any(event["type"] == "done" for event in events)
+
+
+def test_film_set_context_accepts_large_tool_result_without_changing_general_limit(tmp_path):
+    from main import CanvasLLMRequest
+
+    async def llm(payload, progress_callback):
+        assert len(payload.message) == 180000
+        assert progress_callback.large_context is True
+        return {"text": "large scene accepted"}
+
+    client = TestClient(stream_app(tmp_path, llm, CanvasLLMRequest))
+    response = client.post("/api/ai-set/assistant/stream", headers={"x-owner": "a"}, json={"message": "景" * 180000})
+    assert response.status_code == 200
+    assert '"type": "done"' in response.text
+    assert client.post("/api/ai-set/assistant/stream", headers={"x-owner": "a"}, json={"message": "x" * 2000001}).status_code == 422
+    capabilities = client.get("/api/ai-set/capabilities", headers={"x-owner": "a"}).json()
+    assert capabilities["assistant_message_max_length"] == 2000000
+
+    with pytest.raises(ValidationError):
+        CanvasLLMRequest(message="x" * 20001)
 
 
 def test_assistant_disconnect_cancels_upstream_before_completion(tmp_path):

@@ -787,6 +787,7 @@ async def run_deferred_startup_maintenance():
         ("asset_library_migration", migrate_asset_library_into_dirs),
         ("double_extension_migration", migrate_double_extension_uploads),
         ("image_extension_migration", migrate_mislabeled_image_extensions),
+        ("work_items_fts_verify", lambda: DATABASE.verify_work_items_fts()),
         ("work_index", lambda: DATABASE.ensure_work_items_indexed(work_metadata())),
         ("local_upload_index", ensure_local_upload_indexed),
         ("video_clip_reconciliation", lambda: reconcile_video_clip_assets(
@@ -9375,7 +9376,7 @@ def hidden_subprocess_window_kwargs() -> Dict[str, Any]:
     return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)}
 
 def generate_video_preview_image(path: str, width: int) -> Image.Image:
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = resolve_video_clip_tools().ffmpeg
     if not ffmpeg:
         raise RuntimeError("未找到 ffmpeg，无法生成视频预览图")
     fd, frame_path = tempfile.mkstemp(prefix="media_preview_frame_", suffix=".jpg")
@@ -11291,7 +11292,7 @@ async def video_reference_to_frame_data_urls(value, max_frames=6, max_size=768):
         return []
     frame_dir = tempfile.mkdtemp(prefix="canvas_llm_frames_")
     try:
-        ffmpeg = shutil.which("ffmpeg")
+        ffmpeg = resolve_video_clip_tools().ffmpeg
         if not ffmpeg:
             return []
         pattern = os.path.join(frame_dir, "frame_%03d.jpg")

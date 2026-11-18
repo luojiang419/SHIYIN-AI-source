@@ -40,12 +40,34 @@ def _safe_id(value: str, label: str) -> str:
     return clean
 
 
+def _managed_runtime_tool_directory() -> Path | None:
+    """已激活的 video-depth-runtime 组件的 runtime/bin；组件未安装时返回 None。"""
+    try:
+        from .paths import APP_PATHS
+        component_root = Path(APP_PATHS.data_root) / "system" / "components" / "video-depth-runtime"
+        current = json.loads((component_root / "current.json").read_text(encoding="utf-8"))
+        name = str(current.get("installation") or "").strip()
+        if not name or Path(name).name != name:
+            return None
+        directory = component_root / "installations" / name / "runtime" / "bin"
+        return directory if directory.is_dir() else None
+    except (ImportError, OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def resolve_video_clip_tools(environ: Mapping[str, str] | None = None) -> VideoClipTools:
     env = os.environ if environ is None else environ
     configured_ffmpeg = str(env.get("SHIYIN_FFMPEG_PATH") or "").strip()
     configured_ffprobe = str(env.get("SHIYIN_FFPROBE_PATH") or "").strip()
     ffmpeg = configured_ffmpeg if configured_ffmpeg and Path(configured_ffmpeg).is_file() else (shutil.which("ffmpeg") or "")
     ffprobe = configured_ffprobe if configured_ffprobe and Path(configured_ffprobe).is_file() else (shutil.which("ffprobe") or "")
+    if environ is None and not (ffmpeg and ffprobe):
+        # 安装包不带 ffmpeg；系统 PATH 里没有时，使用已安装的深度视频运行时组件自带的工具。
+        managed = _managed_runtime_tool_directory()
+        if managed is not None:
+            suffix = ".exe" if os.name == "nt" else ""
+            ffmpeg = ffmpeg or (str(managed / f"ffmpeg{suffix}") if (managed / f"ffmpeg{suffix}").is_file() else "")
+            ffprobe = ffprobe or (str(managed / f"ffprobe{suffix}") if (managed / f"ffprobe{suffix}").is_file() else "")
     return VideoClipTools(ffmpeg=ffmpeg, ffprobe=ffprobe)
 
 

@@ -20307,7 +20307,9 @@ function loadClassicShortcutLocalFallback(){
 async function loadClassicShortcutSettings(){
     loadClassicShortcutLocalFallback();
     try {
-        const response = await fetch('/api/app-settings', {cache:'no-store'});
+        const response = window.ShiyinAppSettings
+            ? await window.ShiyinAppSettings.get()
+            : await fetch('/api/app-settings', {cache:'no-store'});
         const data = await response.json().catch(() => ({}));
         if(response.ok) applyClassicShortcutOverrides(data.shortcut_bindings || {});
     } catch(e) {}

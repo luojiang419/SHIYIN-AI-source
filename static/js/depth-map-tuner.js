@@ -141,6 +141,7 @@
         if(state.busy)return;el.depthSaveConfig.disabled=true;el.depthTunerStatus.textContent='正在保存共享配置…';
         try {
             const data=await requestJson('/api/app-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({depth_map_mode:state.mode,depth_map_controls:state.controls})});
+            window.ShiyinAppSettings?.notifyChanged();
             if(valid()){state.controls=normalizeControls(data.depth_map_controls||state.controls);syncControls();}
             pageSession?.checkpoint();
             const message={type:'depth-map-settings:changed',mode:state.mode,controls:{...state.controls},updatedAt:Date.now()};

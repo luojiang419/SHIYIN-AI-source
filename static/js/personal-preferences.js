@@ -65,6 +65,7 @@
                         const response = await fetch('/api/app-settings', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({quick_save_mode:next.quickSave.mode,quick_save_dir:next.quickSave.directory})});
                         const data = await response.json();
                         if(!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '保存目录设置失败');
+                        window.ShiyinAppSettings?.notifyChanged();
                     }
                 }
                 localStorage.setItem(key,JSON.stringify(next));

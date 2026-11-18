@@ -148,6 +148,29 @@ class StorageMigrationTests(unittest.TestCase):
             removed = database.list_work_items(search="midnight archive", limit=10)
             self.assertEqual(removed["total"], 0)
 
+    def test_work_items_fts_desync_is_repaired_on_first_search_not_on_initialize(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "canvas.db"
+            database = CanvasDatabase(path)
+            database.initialize()
+            database.prepend_history({
+                "id": "history-red", "type": "ecommerce", "timestamp": 20,
+                "prompt": "red coat campaign", "images": ["/output/red.png"],
+            })
+            with database.connect() as connection:
+                connection.execute("DELETE FROM work_items_fts")
+            reopened = CanvasDatabase(path)
+            reopened.initialize()
+            with reopened.connect() as connection:
+                count = connection.execute("SELECT COUNT(*) FROM work_items_fts").fetchone()[0]
+            self.assertEqual(count, 0, "initialize must not scan FTS rows")
+            found = reopened.list_work_items(search="red campaign", limit=10)
+            self.assertEqual(found["total"], 1)
+            with reopened.connect() as connection:
+                count = connection.execute("SELECT COUNT(*) FROM work_items_fts").fetchone()[0]
+            self.assertEqual(count, 1)
+            self.assertFalse(reopened.verify_work_items_fts())
+
 
 if __name__ == "__main__":
     unittest.main()

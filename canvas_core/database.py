@@ -189,6 +189,9 @@ class CanvasDatabase:
     def __init__(self, path: Path):
         self.path = Path(path)
         self._schema_lock = threading.Lock()
+        # work_items 与 work_items_fts 的行数核对在冷盘上要全表扫描，启动时不做，
+        # 首次搜索或后台维护时再核对一次。
+        self._fts_verified = False
 
     def connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(
@@ -536,13 +539,33 @@ class CanvasDatabase:
             )
         except sqlite3.OperationalError:
             return
-        work_count = int(connection.execute("SELECT COUNT(*) FROM work_items").fetchone()[0])
-        fts_count = int(connection.execute("SELECT COUNT(*) FROM work_items_fts").fetchone()[0])
-        if force_rebuild or work_count != fts_count:
-            connection.execute("DELETE FROM work_items_fts")
-            connection.execute(
-                "INSERT INTO work_items_fts(id, search_text) SELECT id, search_text FROM work_items"
-            )
+        if force_rebuild:
+            self._rebuild_work_items_fts(connection)
+            self._fts_verified = True
+
+    @staticmethod
+    def _rebuild_work_items_fts(connection: sqlite3.Connection) -> None:
+        connection.execute("DELETE FROM work_items_fts")
+        connection.execute(
+            "INSERT INTO work_items_fts(id, search_text) SELECT id, search_text FROM work_items"
+        )
+
+    def verify_work_items_fts(self) -> bool:
+        """核对 FTS 行数与 work_items 一致，不一致则重建；每个实例只做一次。返回是否重建。"""
+        if self._fts_verified:
+            return False
+        rebuilt = False
+        with self._schema_lock, self.connect() as connection:
+            if self._fts_verified:
+                return False
+            if self._has_work_items_fts(connection):
+                work_count = int(connection.execute("SELECT COUNT(*) FROM work_items").fetchone()[0])
+                fts_count = int(connection.execute("SELECT COUNT(*) FROM work_items_fts").fetchone()[0])
+                if work_count != fts_count:
+                    self._rebuild_work_items_fts(connection)
+                    rebuilt = True
+            self._fts_verified = True
+        return rebuilt
 
     @staticmethod
     def _work_items_fts_query(search: str) -> str:
@@ -1088,6 +1111,8 @@ class CanvasDatabase:
         if cursor_created is not None and cursor_id:
             filters.append("(work_items.created_at<? OR (work_items.created_at=? AND work_items.id<?))")
             params.extend([cursor_created, cursor_created, cursor_id])
+        if normalized_search:
+            self.verify_work_items_fts()
         with self.connect() as connection:
             fts_query = self._work_items_fts_query(normalized_search)
             use_fts = bool(fts_query and self._has_work_items_fts(connection))

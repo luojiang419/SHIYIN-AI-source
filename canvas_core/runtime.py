@@ -124,10 +124,34 @@ def _parent_alive(parent_pid: int) -> bool:
         kernel32.CloseHandle(handle)
 
 
+# 宿主退出后先请求优雅关闭；uvicorn 会等待未结束的请求、SSE 与线程池任务，
+# 实测可超过 20 秒，超过期限就直接结束进程，避免留下占用端口和数据目录的后端。
+PARENT_EXIT_GRACE_SECONDS = 8.0
+
+
+def _clear_runtime_files() -> None:
+    _write_runtime_state("stopped")
+    pid_file = Path(RUNTIME_OPTIONS.data_dir or os.getenv("CANVAS_DATA_DIR", "data")) / "run" / "backend.pid"
+    try:
+        pid_file.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def _force_exit_after_grace(grace: float, exit_func=os._exit) -> None:
+    time.sleep(grace)
+    try:
+        _clear_runtime_files()
+    except Exception:
+        pass
+    exit_func(0)
+
+
 def _watch_parent() -> None:
     while _parent_alive(RUNTIME_OPTIONS.parent_pid):
         time.sleep(1)
     request_shutdown()
+    _force_exit_after_grace(PARENT_EXIT_GRACE_SECONDS)
 
 
 def run_uvicorn(app) -> None:
@@ -164,11 +188,6 @@ def run_uvicorn(app) -> None:
         threading.Thread(target=publish_bound_port, name="canvas-port-publish", daemon=True).start()
         server.run()
     finally:
-        _write_runtime_state("stopped")
-        pid_file = Path(RUNTIME_OPTIONS.data_dir or os.getenv("CANVAS_DATA_DIR", "data")) / "run" / "backend.pid"
-        try:
-            pid_file.unlink()
-        except FileNotFoundError:
-            pass
+        _clear_runtime_files()
         _ACTIVE_PORT = RUNTIME_OPTIONS.port
         _ACTIVE_SERVER = None

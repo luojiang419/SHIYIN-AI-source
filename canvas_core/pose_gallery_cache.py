@@ -63,18 +63,10 @@ class GalleryCache:
         self.snapshot_client_factory = snapshot_client_factory
         self.client_factory = client_factory or (lambda: httpx.Client(timeout=httpx.Timeout(45, connect=15), follow_redirects=True,
             headers={'User-Agent': 'SHIYIN-AI-Pose-Gallery/1', 'Accept': 'application/vnd.github+json'}))
-        self.index, self.entry_meta, self.last_success = {}, {}, 0
-        try:
-            saved = json.loads((self.root / 'index.json').read_text(encoding='utf-8'))
-            self.index, self.entry_meta = saved.get('files', {}), saved.get('entries', {})
-            self.last_success = float(saved.get('last_success', 0))
-        except (OSError, ValueError, TypeError):
-            pass
-        try:
-            manifest = json.loads((self.baseline / 'manifest.json').read_text(encoding='utf-8'))
-            self.baseline_files = {safe_path(row['path']): row for row in manifest.get('files', [])}
-        except (OSError, ValueError, KeyError):
-            self.baseline_files = {}
+        # index.json（约 3MB）与基线 manifest（约 2MB）改为首次使用时才解析，启动阶段不读。
+        self._loaded = False
+        self._load_lock = Lock()
+        self._index, self._entry_meta, self._last_success, self._baseline_files = {}, {}, 0, {}
         self.state = {'status': 'idle', 'progress': 0, 'kind': 'all', 'downloaded_bytes': 0, 'total_bytes': 0,
                       'completed_files': 0, 'total_files': 0, 'downloaded_files': 0, 'message': '本地图库可离线使用', 'error': ''}
         self.samples = deque()
@@ -82,6 +74,68 @@ class GalleryCache:
         self.download_started = 0.0
         self.last_checkpoint = 0.0
         self.thread = None
+
+    def _ensure_loaded(self):
+        if self._loaded:
+            return
+        with self._load_lock:
+            if self._loaded:
+                return
+            index, entry_meta, last_success, baseline_files = {}, {}, 0, {}
+            try:
+                saved = json.loads((self.root / 'index.json').read_text(encoding='utf-8'))
+                index, entry_meta = saved.get('files', {}), saved.get('entries', {})
+                last_success = float(saved.get('last_success', 0))
+            except (OSError, ValueError, TypeError):
+                index, entry_meta, last_success = {}, {}, 0
+            try:
+                manifest = json.loads((self.baseline / 'manifest.json').read_text(encoding='utf-8'))
+                baseline_files = {safe_path(row['path']): row for row in manifest.get('files', [])}
+            except (OSError, ValueError, KeyError):
+                baseline_files = {}
+            self._index, self._entry_meta, self._last_success = index, entry_meta, last_success
+            self._baseline_files = baseline_files
+            self._loaded = True
+
+    @property
+    def index(self):
+        self._ensure_loaded()
+        return self._index
+
+    @index.setter
+    def index(self, value):
+        self._ensure_loaded()
+        self._index = value
+
+    @property
+    def entry_meta(self):
+        self._ensure_loaded()
+        return self._entry_meta
+
+    @entry_meta.setter
+    def entry_meta(self, value):
+        self._ensure_loaded()
+        self._entry_meta = value
+
+    @property
+    def last_success(self):
+        self._ensure_loaded()
+        return self._last_success
+
+    @last_success.setter
+    def last_success(self, value):
+        self._ensure_loaded()
+        self._last_success = value
+
+    @property
+    def baseline_files(self):
+        self._ensure_loaded()
+        return self._baseline_files
+
+    @baseline_files.setter
+    def baseline_files(self, value):
+        self._ensure_loaded()
+        self._baseline_files = value
 
     def _path(self, base, relative):
         relative = safe_path(relative)

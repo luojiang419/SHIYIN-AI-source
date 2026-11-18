@@ -1586,7 +1586,9 @@
     async function refreshDepthMapSettings(force=false){
         if(depthMapSettingsLoaded && !force) return depthMapSettings;
         if(depthMapSettingsPromise && !force) return depthMapSettingsPromise;
-        depthMapSettingsPromise = fetch('/api/app-settings', {cache:'no-store'})
+        depthMapSettingsPromise = (window.ShiyinAppSettings
+            ? window.ShiyinAppSettings.get({fresh:force})
+            : fetch('/api/app-settings', {cache:'no-store'}))
             .then(async response => {
                 if(!response.ok) throw new Error(await responseError(response, '深度图设置读取失败'));
                 const data = await response.json();

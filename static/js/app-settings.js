@@ -758,6 +758,7 @@
         const data=await requestSettings('/api/app-settings', {
             method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(values),
         });
+        window.ShiyinAppSettings?.notifyChanged();
         if(valid()){pageSettings=data;pageSettingsPending=false;}
         pageSession?.checkpoint();
         return valid()?data:pageSettings;

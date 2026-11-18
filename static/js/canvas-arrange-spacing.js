@@ -49,8 +49,12 @@
         }
 
         async function request(options){
-            const response = await fetch('/api/app-settings', options);
+            const isRead = !options || !options.method || options.method === 'GET';
+            const response = isRead && window.ShiyinAppSettings
+                ? await window.ShiyinAppSettings.get()
+                : await fetch('/api/app-settings', options);
             const data = await response.json();
+            if(!isRead && response.ok) window.ShiyinAppSettings?.notifyChanged();
             if(!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '请求失败，请重试');
             return data;
         }

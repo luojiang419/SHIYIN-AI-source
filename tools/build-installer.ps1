@@ -26,6 +26,8 @@ if ($OutputSuffix -notmatch '^(-[A-Za-z0-9-]+)?$') { throw "Invalid installer ou
 if (-not $?) { throw 'Version synchronization check failed.' }
 & npm run canvas:engine-build
 if ($LASTEXITCODE -ne 0) { throw 'Canvas engine build failed.' }
+& npm run ai-set:build
+if ($LASTEXITCODE -ne 0) { throw 'AI set build failed.' }
 
 $buildRoot = Join-Path $projectRoot '.build\installer'
 $backendDist = Join-Path $buildRoot 'backend-dist'
@@ -74,6 +76,13 @@ function Assert-StagedWebAssets([string]$Root, [string]$ExpectedVersion) {
         throw 'Staged canvas is missing the Topaz create-menu entry.'
     }
     if (-not $canvasHtml.Contains("menuAdd('depthVideo')")) { throw 'Staged canvas is missing the depth-video create-menu entry.' }
+    if (-not $canvasHtml.Contains("menuAdd('aiSet')") -or -not $canvasHtml.Contains('/static/js/ai-set-node.js')) {
+        throw 'Staged canvas is missing the AI set node.'
+    }
+    $aiSetBundle = [IO.File]::ReadAllText((Join-Path $Root 'app\web\ai-set\workbench.js'))
+    if (-not $aiSetBundle.Contains('replace-action-range') -or -not $aiSetBundle.Contains('append-action')) {
+        throw 'Staged AI set bundle is missing the story timeline tools.'
+    }
     if (-not $specialNodesJs.Contains('bindDepthVideo')) { throw 'Staged canvas special nodes are missing depth-video behavior.' }
     if (Test-Path -LiteralPath (Join-Path $Root 'app\runtime\video-depth')) {
         throw 'Staged installer must not contain the optional video-depth runtime.'

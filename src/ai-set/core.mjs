@@ -6,7 +6,8 @@ import {sampleMotion,assignMotionColors,validateMotionCurves} from './motion-cur
 import {interpolateCamera} from './camera-optics.mjs';
 import {extraCatalog,extraDefaults,extendedTemplates,extendTemplate} from './library.mjs';
 import {newTerrain,validateExtended,sampleTrack} from './world.mjs';
-import {appendAction,sampleSceneObject,storyEnd} from './action-timeline.mjs';
+import {appendAction,hasActionAt,replaceActionRange,sampleSceneObject,storyEnd} from './action-timeline.mjs';
+import {planSofaRest} from './sofa-layout.mjs';
 export const clone = value => structuredClone(value);
 export const catalog = Object.freeze({
   house:['坡顶住宅','建筑'],shop:['街角商店','建筑'],tower:['高层建筑','建筑'],lighthouse:['海边灯塔','建筑'],warehouse:['仓库','建筑'],temple:['中式亭台','建筑'],
@@ -47,9 +48,22 @@ export function transaction(project,operations,{extendDuration=false}={}){
   if(!Array.isArray(operations)||!operations.length||operations.length>120)throw new Error('一次需要1～120项操作');const p=clone(project);
   const colors=operations.some(op=>op.motion?.path?.length||op.changes?.motion?.path?.length);if(colors)assignMotionColors(p);
   for(const op of operations){
-    if(op.type==='add'){const item=object(op.kind,op.position||[0,0,0],op.params||{});if(op.id)item.id=op.id;for(const key of ['name','visible','locked','rotation','rotationX','rotationZ','shape','scale','color','showName','colorOverride','motion','path','groupId','openings','assetUrl','keyframes','actionClips','outline'])if(op[key]!==undefined)item[key]=clone(op[key]);if(op.color!==undefined&&op.colorOverride===undefined)item.colorOverride=true;p.objects.push(item);}
-    else if(op.type==='update'){const o=p.objects.find(x=>x.id===op.id);if(!o)throw new Error('对象不存在');if(o.locked)throw new Error('对象已锁定');for(const [k,v]of Object.entries(op.changes||{})){if(!['name','position','rotation','rotationX','rotationZ','shape','scale','color','visible','locked','showName','colorOverride','params','motion','path','groupId','openings','assetUrl','keyframes','actionClips','outline'].includes(k))throw new Error(`不能修改 ${k}`);if(k==='position'&&o.path&&!op.changes.path){const delta=v.map((x,i)=>x-o.position[i]);o.path=o.path.map(p=>p.map((x,i)=>x+delta[i]));}o[k]=clone(v);}if(Object.hasOwn(op.changes||{},'color')&&!Object.hasOwn(op.changes||{},'colorOverride'))o.colorOverride=true;}
+    if(op.type==='add'){const item=object(op.kind,op.position||[0,0,0],op.params||{});if(op.id)item.id=op.id;for(const key of ['name','visible','locked','rotation','rotationX','rotationZ','shape','scale','color','showName','colorOverride','motion','path','groupId','openings','assetUrl','keyframes','actionClips','actionEdits','outline'])if(op[key]!==undefined)item[key]=clone(op[key]);if(op.color!==undefined&&op.colorOverride===undefined)item.colorOverride=true;p.objects.push(item);}
+    else if(op.type==='update'){const o=p.objects.find(x=>x.id===op.id);if(!o)throw new Error('对象不存在');if(o.locked)throw new Error('对象已锁定');for(const [k,v]of Object.entries(op.changes||{})){if(!['name','position','rotation','rotationX','rotationZ','shape','scale','color','visible','locked','showName','colorOverride','params','motion','path','groupId','openings','assetUrl','keyframes','actionClips','actionEdits','outline'].includes(k))throw new Error(`不能修改 ${k}`);if(k==='position'&&o.path&&!op.changes.path){const delta=v.map((x,i)=>x-o.position[i]);o.path=o.path.map(p=>p.map((x,i)=>x+delta[i]));}o[k]=clone(v);}if(Object.hasOwn(op.changes||{},'color')&&!Object.hasOwn(op.changes||{},'colorOverride'))o.colorOverride=true;}
     else if(op.type==='append-action'){const o=p.objects.find(x=>x.id===op.id);if(!o||o.locked)throw new Error('对象不存在或已锁定');appendAction(p,o,op);}
+    else if(op.type==='replace-action-range'||op.type==='plan-sofa-rest'){
+      const o=p.objects.find(x=>x.id===op.id);if(!o||o.locked)throw new Error('对象不存在或已锁定');
+      if(op.type==='replace-action-range')replaceActionRange(p,o,op);
+      else{
+        const plan=planSofaRest(p,o,op,object);
+        if(plan.added)p.objects.push(plan.sofa);
+        if(op.end!==undefined)replaceActionRange(p,o,{...op,segments:plan.segments});
+        else{
+          let start=op.start;
+          for(const segment of plan.segments){appendAction(p,o,{...segment,start});start+=segment.duration;}
+        }
+      }
+    }
     else if(op.type==='remove'){const o=p.objects.find(x=>x.id===op.id);if(!o||o.locked)throw new Error('对象不存在或已锁定');p.objects=p.objects.filter(x=>x.id!==op.id);for(const s of p.shots)if(s.follow===op.id)s.follow='';}
     else if(op.type==='environment'){for(const [k,v]of Object.entries(op.changes||{})){if(!Object.hasOwn(p.environment,k)&&!['wind','exposure'].includes(k))throw new Error('未知环境参数');p.environment[k]=v;}}
     else if(op.type==='shot'){const existing=p.shots.findIndex(x=>x.id===op.shot?.id);if(existing<0)p.shots.push(clone(op.shot));else p.shots[existing]=clone(op.shot);}
@@ -71,12 +85,12 @@ export function transaction(project,operations,{extendDuration=false}={}){
   return validate(p);
 }
 export function sampleActor(object,time){
-  return object.actionClips?.[0]?.start<=time?sampleSceneObject({},object,time):sampleMotion(object,time);
+  return hasActionAt(object,time)?sampleSceneObject({},object,time):sampleMotion(object,time);
 }
 export function sampleShot(p,time,preferredId=''){
   const slot=(preferredId&&cameraSlots(p).find(s=>s.shot.id===preferredId))||cameraShotAt(p,time);if(!slot)return null;const s=slot.shot,local=Math.max(0,Math.min(s.duration,time-slot.start));let f=local/s.duration;f=f*f*(3-2*f);
   const view=s.keys?sampleTrack(s.keys,local):interpolateCamera(s.from,s.to,f);
-  if(s.follow){const o=p.objects.find(o=>o.id===s.follow);if(o){const actor=sampleActor(o,time),a=actor.position;view.target=a.map((v,k)=>v+(k===1?1.1:0));view.position=view.position.map((v,k)=>v+a[k]-o.position[k]);if(s.followAnchor==='face'&&o.kind==='person'){const track=o.actionClips?.[0]?.start<=time?actor:sampleTrack(o.keyframes,time),rotation=[track?.rotationX??o.rotationX??0,track?.rotation??actor.rotation,track?.rotationZ??o.rotationZ??0],target=transformPoint([0,1.8,.08],{position:a,scale:track?.scale||o.scale,rotation}),forward=transformPoint([0,0,1],{rotation}),distance=s.followDistance??Math.max(.5,Math.hypot(...view.position.map((v,i)=>v-target[i])));view.target=target;view.position=target.map((v,i)=>v+forward[i]*distance);}}}
+  if(s.follow){const o=p.objects.find(o=>o.id===s.follow);if(o){const actor=sampleActor(o,time),a=actor.position;view.target=a.map((v,k)=>v+(k===1?1.1:0));view.position=view.position.map((v,k)=>v+a[k]-o.position[k]);if(s.followAnchor==='face'&&o.kind==='person'){const track=hasActionAt(o,time)?actor:sampleTrack(o.keyframes,time),rotation=[track?.rotationX??o.rotationX??0,track?.rotation??actor.rotation,track?.rotationZ??o.rotationZ??0],target=transformPoint([0,1.8,.08],{position:a,scale:track?.scale||o.scale,rotation}),forward=transformPoint([0,0,1],{rotation}),distance=s.followDistance??Math.max(.5,Math.hypot(...view.position.map((v,i)=>v-target[i])));view.target=target;view.position=target.map((v,i)=>v+forward[i]*distance);}}}
   if(s.handheld){const n=time*7.17;view.position=view.position.map((v,k)=>v+Math.sin(n*(1+k*.31)+k)*s.handheld*.04);view.target=view.target.map((v,k)=>v+Math.sin(n*1.71+k)*s.handheld*.02);}
   return {shot:s,view,start:slot.start};
 }

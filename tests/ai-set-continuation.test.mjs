@@ -11,6 +11,7 @@ import {continuationPolicy,storyTransaction} from '../src/ai-set/story-continuat
 
 const web=resolve(process.env.AI_SET_WEB_ROOT||resolve(import.meta.dirname,'../static'));
 const request='进入家中后来到书桌休息';
+const replacement='进门来到书桌休息改为进门后来到沙发躺着';
 const view={position:[7,4,8],target:[0,1,0],fov:45};
 
 function openingScene(){
@@ -87,12 +88,55 @@ test('旧工程仅有事件走位时，续写从事件结束位置接上',()=>{
   assert.equal(next.duration,base.duration);
 });
 
+test('按秒替换中段，只在指定范围内变化，到边界恢复原走位和后续动作',()=>{
+  const base=openingScene();
+  const project=storyTransaction(base,[walk,rest],continuationPolicy(base,request));
+  const policy=continuationPolicy(project,'把 7 到 8.5 秒的走位改成挥手');
+  assert.deepEqual(policy.window,{start:7,end:8.5});
+  assert.throws(()=>storyTransaction(project,[{type:'replace-action-range',id:'actor-a',start:6,end:8.5,segments:[rest]}],policy),/指定的时间范围/);
+  const revised=storyTransaction(project,[{type:'replace-action-range',id:'actor-a',segments:[{name:'挥手',duration:.8,pose:'wave'}]}],policy);
+  const before=project.objects[0],after=revised.objects[0];
+  assert.equal(revised.duration,project.duration);
+  assert.equal(after.actionEdits[0].resume,true);
+  assert.deepEqual(after.actionClips,before.actionClips);
+  assert.equal(storyObjectState(revised,after,7.5).pose,'wave');
+  assert.ok(Math.abs(storyObjectState(revised,after,8.499999).position[0]-storyObjectState(project,before,8.5).position[0])<1e-5);
+  for(const time of [0,5.8,6.9,8.5,9.3,11])assert.deepEqual(storyObjectState(revised,after,time),storyObjectState(project,before,time));
+});
+
+test('语义替换自动摆沙发及避障，支持已有沙发、指定位置和途经点',()=>{
+  const base=openingScene();
+  base.objects.push(object('floor',[0,0,0],{width:12,depth:10}));
+  const project=storyTransaction(base,[walk,rest],continuationPolicy(base,request));
+  const policy=continuationPolicy(project,replacement);
+  assert.equal(policy.mode,'range');
+  const operation={type:'plan-sofa-rest',id:'actor-a',start:6,end:11};
+  const changed=storyTransaction(project,[operation],policy),actor=changed.objects[0];
+  const sofa=changed.objects.find(o=>o.kind==='sofa');
+  assert.ok(sofa&&Math.abs(sofa.position[0])<6&&Math.abs(sofa.position[2])<5);
+  assert.equal(actor.actionEdits[0].start,6);
+  assert.equal(storyObjectState(changed,actor,changed.duration).rotationZ,90);
+  assert.deepEqual(storyObjectState(changed,actor,4),storyObjectState(project,project.objects[0],4));
+  assert.deepEqual(changed.events,project.events);
+  const via=[-1,0,-2],placed=[-3,0,-4];
+  const specified=storyTransaction(project,[{...operation,position:placed,rotation:0,waypoints:[via]}],policy);
+  assert.deepEqual(specified.objects.find(o=>o.kind==='sofa').position,placed);
+  assert.ok(specified.objects[0].actionEdits[0].clips[0].keys.some(k=>JSON.stringify(k.value.position)===JSON.stringify(via)));
+  const reused=storyTransaction(specified,[{...operation,end:specified.duration,sofaId:specified.objects.at(-1).id}],policy);
+  assert.equal(reused.objects.filter(o=>o.kind==='sofa').length,1);
+  assert.throws(()=>storyTransaction(project,[{...operation,position:[30,0,30]}],policy),/没有无碰撞/);
+});
+
 test('片场助手与真实 WebGL 连续预演并重开：先开门进屋，再走去书桌坐下',{timeout:100000},async t=>{
   const base=openingScene(),calls=[];
+  base.objects.push(object('floor',[0,0,0],{width:12,depth:10}));
   const code=`const walk=scene.appendAction('actor-a',${JSON.stringify(walk)});scene.appendAction('actor-a',${JSON.stringify(rest)});scene.shot(${JSON.stringify(deskShot)});scene.expect({type:'position',id:'actor-a',value:[3,0,-1],time:walk.end});`;
   const replies=[{tool:'read',arguments:{ids:['actor-a','front-door','desk','desk-chair'],at:'end'}},
     {tool:'program',arguments:{code:`scene.update('actor-a',{position:[3,0,-1],motion:{path:[],pose:'sit'}});`}},
-    {tool:'program',arguments:{code}},{tool:'finish',arguments:{summary:'A 在进屋后走到书桌，坐下休息，等待应用。'}}];
+    {tool:'program',arguments:{code}},{tool:'finish',arguments:{summary:'A 在进屋后走到书桌，坐下休息，等待应用。'}},
+    {tool:'read',arguments:{ids:['actor-a'],fields:['actionClips']}},
+    {tool:'program',arguments:{code:"scene.planSofaRest('actor-a',{start:6,end:11});"}},
+    {tool:'finish',arguments:{summary:'保留进门段，替换为去沙发躺下休息。'}}];
   const types={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css;charset=utf-8','.wasm':'application/wasm','.json':'application/json'};
   const server=createServer(async(req,res)=>{try{
     const path=new URL(req.url,'http://localhost').pathname;
@@ -139,5 +183,18 @@ test('片场助手与真实 WebGL 连续预演并重开：先开门进屋，再�
   await page.waitForFunction(()=>window.AISet?.project.duration===12);
   assert.deepEqual(await rendered(earlier),before);
   assert.deepEqual((await rendered([10]))[0],sat);
+  if(await page.locator('#ai-assistant-launcher').isVisible())await page.locator('#ai-assistant-launcher').click();
+  await page.locator('#instruction').fill(replacement);
+  await page.locator('[data-action="run-ai"]').click();
+  await page.waitForFunction(()=>AISet.hasDraft&&!AISet.busy);
+  assert.equal(JSON.parse(calls[4].message).story.mode,'range');
+  assert.ok(await page.locator('[data-action-edit]').count()>=2);
+  assert.deepEqual(await rendered(earlier),before);
+  await page.locator('[data-action="apply-draft"]').click();
+  await page.waitForFunction(()=>document.querySelector('#saved').textContent==='已保存到本机');
+  await page.reload();
+  await page.waitForFunction(()=>window.AISet?.project.objects[0].actionEdits?.length===1);
+  const end=await page.evaluate(()=>{const v=AISet.viewport;v.render(AISet.project.duration);return {sofas:AISet.project.objects.filter(o=>o.kind==='sofa').length,roll:v.meshes.get('actor-a').rotation.z};});
+  assert.deepEqual(end,{sofas:1,roll:Math.PI/2});
   assert.deepEqual(errors,[]);
 });

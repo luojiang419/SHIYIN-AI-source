@@ -14,8 +14,12 @@ export function motionEnd(object,duration){
 
 export function storyEnd(project){
   return Math.max(cameraTimelineEnd(project),
-    ...project.objects.map(o=>Math.max(motionEnd(o,project.duration),o.keyframes?.at(-1)?.time||0,o.actionClips?.at(-1)?.end||0)),
+    ...project.objects.map(o=>Math.max(motionEnd(o,project.duration),o.keyframes?.at(-1)?.time||0,actionEnd(o))),
     ...(project.events||[]).map(e=>e.time+e.duration),...project.script.map(line=>line.time+line.duration));
+}
+
+export function actionEnd(object){
+  return Math.max(object.actionClips?.at(-1)?.end||0,...(object.actionEdits||[]).map(edit=>edit.end));
 }
 
 export function buildEventPaths(project,objects=project.objects){
@@ -63,15 +67,23 @@ function sampleClip(clip,time){
   return {...value,pose,jointPose:jointPose||{},moving,manual:false,animationTime:Math.min(time,clip.end)};
 }
 
+function clipAt(object,time){
+  const base=object.actionClips?.findLast(clip=>clip.start<=time);
+  const edit=object.actionEdits?.findLast(edit=>edit.start<=time&&(time<edit.end||!edit.resume&&(!base||base.start<edit.end)));
+  return edit?edit.clips.findLast(clip=>clip.start<=time):base;
+}
+
+export function hasActionAt(object,time){return !!clipAt(object,time);}
+
 export function sampleSceneObject(project,object,time,context={}){
-  const clips=object.actionClips;
-  const index=context.drawing||!clips?-1:clips.findLastIndex(clip=>clip.start<=time);
-  if(index<0)return sampleBase(project,object,time,context);
-  const clip=clips[index],value=sampleClip(clip,time);
+  const clip=!context.drawing&&clipAt(object,time);
+  if(!clip)return sampleBase(project,object,time,context);
+  const value=sampleClip(clip,time);
   const blend=Math.min(1,(time-clip.start)/Math.min(.35,(clip.end-clip.start)/2));
   if(blend<1){
     const before=Math.max(0,clip.start-epsilon);
-    value.transition={from:index?sampleClip(clips[index-1],before):sampleBase(project,object,before,context),time:before,blend};
+    const previous=clipAt(object,before);
+    value.transition={from:previous?sampleClip(previous,before):sampleBase(project,object,before,context),time:before,blend};
   }
   return value;
 }
@@ -82,15 +94,13 @@ export function storySamplingContext(project,objects){
 
 export function storyObjectState(project,object,time,{atCut=false,context}={}){
   const endedEvent=object.kind==='person'&&(project.events||[]).some(e=>(!e.actorId||e.actorId===object.id)&&Math.abs(e.time+e.duration-time)<epsilon);
-  if(atCut&&!object.actionClips?.length&&(object.motion?.loop||endedEvent))time=Math.max(0,time-epsilon);
+  if(atCut&&!clipAt(object,time)&&(object.motion?.loop||endedEvent))time=Math.max(0,time-epsilon);
   return sampleSceneObject(project,object,time,context||storySamplingContext(project,[object]));
 }
 
-export function appendAction(project,object,{start,duration,pose,keyframes=[],name=''}){
+function makeActionClip(object,{start,duration,pose,keyframes=[],name=''},initial){
   if(typeof start!=='number'||!Number.isFinite(start)||start<0||typeof duration!=='number'||!Number.isFinite(duration)||duration<.1||start+duration>300)throw new Error('续写动作需明确开始时间和时长，结束时间不得超过300秒');
-  if((object.actionClips?.at(-1)?.end||0)>start+epsilon)throw new Error('续写动作与该对象的上一段重叠');
   if(!Array.isArray(keyframes)||keyframes.length>299||typeof name!=='string'||name.length>200)throw new Error('续写动作参数无效');
-  const initial=storyObjectState(project,object,start,{atCut:true});
   const initialPose=actionPoses.includes(initial.pose)?initial.pose:'stand';
   if(pose!==undefined&&(!actionPoses.includes(pose)||object.kind!=='person'))throw new Error('只有角色支持续写动作姿势');
   if(!keyframes.length&&pose===undefined)throw new Error('续写动作需要关键帧或角色姿势');
@@ -109,8 +119,55 @@ export function appendAction(project,object,{start,duration,pose,keyframes=[],na
     value={...value,...frame.value,...(jointNames.size?{pose:{...value.pose,...frame.value.pose}}:{})};
     keys.push({time:frame.time,interpolation:frame.interpolation||'linear',value});
   }
-  const end=start+duration;
-  object.actionClips=[...(object.actionClips||[]),{start,end,name,pose:pose??initialPose,keys}];
+  return {start,end:start+duration,name,pose:pose??initialPose,keys};
+}
+
+function extend(project,end){
   if(end>project.duration&&project.world?.enabled)project.world.lifeDuration??=project.duration;
   project.duration=Math.max(project.duration,end);
+}
+
+export function appendAction(project,object,options){
+  if(actionEnd(object)>options.start+epsilon)throw new Error('续写动作与该对象的上一段重叠');
+  const clip=makeActionClip(object,options,storyObjectState(project,object,options.start,{atCut:true}));
+  object.actionClips=[...(object.actionClips||[]),clip];
+  extend(project,clip.end);
+}
+
+export function replacementHasTail(project,object,end){
+  return Math.max(actionEnd(object),object.keyframes?.at(-1)?.time||0,motionEnd(object,project.duration))>end+epsilon||
+    object.kind==='person'&&(project.events||[]).some(e=>(!e.actorId||e.actorId===object.id)&&e.time+e.duration>end+epsilon);
+}
+
+export function replaceActionRange(project,object,{start,end,segments,extendTail=false}){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end-start<.1||end>project.duration+epsilon)
+    throw new Error('替换范围需在当前片长内，至少0.1秒');
+  if(!Array.isArray(segments)||!segments.length||segments.length>20||segments.some(s=>!Number.isFinite(s?.duration)||s.duration<.1))
+    throw new Error('替换动作需要1～20个有效动作片段');
+  const resume=replacementHasTail(project,object,end);
+  const duration=segments.reduce((sum,segment)=>sum+segment.duration,0);
+  const actualEnd=!resume&&extendTail?Math.max(end,start+duration):end;
+  const bridge=resume?Math.min(.6,(end-start)*.3):0;
+  const available=actualEnd-start-bridge,ratio=Math.min(1,available/duration);
+  const context=storySamplingContext(project,[object]);
+  const sample=(time,atCut=false)=>storyObjectState(project,object,time,{atCut,context});
+  const clips=[];
+  let cursor=start,initial=sample(start,true);
+  for(const segment of segments){
+    const clip=makeActionClip(object,{...segment,start:cursor,duration:segment.duration*ratio,
+      keyframes:segment.keyframes?.map(frame=>({...frame,time:frame.time*ratio}))},initial);
+    clips.push(clip);cursor=clip.end;initial=sampleClip(clip,cursor);
+  }
+  if(resume){
+    if(bridge<.1)throw new Error('替换范围太短，无法平滑接回后续动作');
+    const at=end-bridge,target=sample(end);
+    const value=Object.fromEntries(transforms.map(field=>[field,target[field]]));
+    if(object.kind==='person'&&Object.keys(target.jointPose).length)value.pose=target.jointPose;
+    const clip=makeActionClip(object,{start:at,duration:bridge,name:'接回后续动作',
+      pose:object.kind==='person'&&actionPoses.includes(target.pose)?target.pose:undefined,
+      keyframes:[{time:bridge,interpolation:'smooth',value}]},sampleClip(clips.at(-1),at));
+    clips.push(clip);
+  }
+  object.actionEdits=[...(object.actionEdits||[]),{start,end:actualEnd,resume,clips}];
+  extend(project,actualEnd);
 }

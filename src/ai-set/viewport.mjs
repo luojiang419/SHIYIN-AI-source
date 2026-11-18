@@ -8,7 +8,7 @@ import * as THREE from '/static/vendor/js/three-0.160.0.module.js';
 import {sampleActor,sampleShot,parameterDefaults,catalog,object} from './core.mjs';
 import {buildingShell,extraGeometry,lineGeometry} from './geometry.mjs';
 import {terrainHeight,buildWorldLife,sampleTrack,separateCrowd,collides} from './world.mjs';
-import {buildEventPaths,sampleSceneObject} from './action-timeline.mjs';
+import {buildEventPaths,hasActionAt,sampleSceneObject} from './action-timeline.mjs';
 import {createTerrain,createWater,createWeather,updateWeather} from './environment.mjs';
 import {parseModel,duplicateModel,exportGLB} from './assets.mjs';
 import {MotionPaths} from './motion-paths.mjs';
@@ -158,7 +158,7 @@ export class Viewport{
       const jointPose=this.poseOverride?.id===object.id?{...state.jointPose,...this.poseOverride.pose}:state.jointPose;
       applyRigPose(group,state.pose,state.animationTime??time,{...state,drawing,jointPose});
     }
-    if(this.project.world?.enabled){const actors=this.project.objects.filter(o=>o.kind==='person'&&o.visible),poses=new Map(actors.map(o=>[o.id,this.meshes.get(o.id).position.toArray()])),fixed=new Set(actors.filter(o=>o.motion?.path?.length||o.keyframes?.length||o.motion?.stationary||o.rotationX||o.rotationZ||o.actionClips?.[0]?.start<=time||this.tool==='path'&&o.id===this.selected).map(o=>o.id));for(const [id,v]of separateCrowd(poses,this.project.objects,this.project.terrain,fixed))this.meshes.get(id).position.fromArray(v);}
+    if(this.project.world?.enabled){const actors=this.project.objects.filter(o=>o.kind==='person'&&o.visible),poses=new Map(actors.map(o=>[o.id,this.meshes.get(o.id).position.toArray()])),fixed=new Set(actors.filter(o=>o.motion?.path?.length||o.keyframes?.length||o.motion?.stationary||o.rotationX||o.rotationZ||hasActionAt(o,time)||this.tool==='path'&&o.id===this.selected).map(o=>o.id));for(const [id,v]of separateCrowd(poses,this.project.objects,this.project.terrain,fixed))this.meshes.get(id).position.fromArray(v);}
     if(shot){const s=this.cameraSample(time,this.cameraId);if(s)this.setView(s.view);}if(this.water)this.water.material.uniforms.clock.value=time;updateWeather(this.weather,this.project.environment,time,this.target);this.updateCameraClipping();this.camera.lookAt(this.target);this.updateMotionPaths(moving);this.cameraRigs.update({time,sample:id=>this.cameraSample(time,id),visible:this.showCameras&&!clean,activeId:this.monitorId,observer:this.camera,height:this.container.clientHeight,aspect:this.outputAspect});this.updateLabels();this.helpers.visible=!clean;if(clean&&this.placementPreview)this.placementPreview.visible=false;this.selection?.update();for(const [id,helper]of this.multiSelection){const model=this.meshes.get(id);helper.visible=!!model?.visible;if(model){helper.object=model;helper.update();}}beforeDraw?.();this.draw();
   }
   cameraSample(time,id=''){

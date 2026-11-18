@@ -37,15 +37,15 @@ export function collides(point,objects,clearance=.45){
     if(Math.abs(x)<f.w/2+clearance&&Math.abs(z)<f.d/2+clearance)return true;
   }return false;
 }
-export function findPath(start,goal,objects,terrain,{cell=1.5,maxVisited=9000}={}){
+export function findPath(start,goal,objects,terrain,{cell=1.5,maxVisited=9000,within=()=>true}={}){
   const key=(x,z)=>`${x},${z}`,sx=Math.round(start[0]/cell),sz=Math.round(start[2]/cell),gx=Math.round(goal[0]/cell),gz=Math.round(goal[2]/cell);
-  if(collides([gx*cell,0,gz*cell],objects))return [];
+  if(!within([gx*cell,0,gz*cell])||collides([gx*cell,0,gz*cell],objects))return [];
   const open=[{x:sx,z:sz,g:0,f:Math.hypot(gx-sx,gz-sz)}],seen=new Map([[key(sx,sz),{g:0,parent:null}]]),closed=new Set();let end=null;
   const limit=(terrain?.size||240)/2;let visits=0;
   while(open.length&&visits++<maxVisited){let best=0;for(let i=1;i<open.length;i++)if(open[i].f<open[best].f)best=i;const at=open.splice(best,1)[0],id=key(at.x,at.z);if(closed.has(id))continue;closed.add(id);if(at.x===gx&&at.z===gz){end=id;break;}
     for(let [dx,dz]of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){const x=at.x+dx,z=at.z+dz,k=key(x,z);if(closed.has(k)||Math.abs(x*cell)>limit||Math.abs(z*cell)>limit)continue;
       const h=terrainHeight(terrain,x*cell,z*cell);if(Math.abs(h-terrainHeight(terrain,at.x*cell,at.z*cell))>cell*.8||h<(terrain?.waterLevel??-100))continue;
-      if(collides([x*cell,h,z*cell],objects)||dx&&dz&&(collides([(at.x+dx)*cell,0,at.z*cell],objects)||collides([at.x*cell,0,(at.z+dz)*cell],objects)))continue;
+      if(!within([x*cell,h,z*cell])||collides([x*cell,h,z*cell],objects)||dx&&dz&&(collides([(at.x+dx)*cell,0,at.z*cell],objects)||collides([at.x*cell,0,(at.z+dz)*cell],objects)))continue;
       const g=at.g+Math.hypot(dx,dz);if(g>=(seen.get(k)?.g??Infinity))continue;seen.set(k,{g,parent:id});open.push({x,z,g,f:g+Math.hypot(gx-x,gz-z)});
     }
   }
@@ -100,6 +100,20 @@ function validateObjectKeys(keys,duration,ensure,num,vec){
     }
   }
 }
+
+function validateClips(clips,start,end,ensure,num,vec,text){
+  ensure(Array.isArray(clips)&&clips.length<=100,'每个对象最多100段补充动作');
+  let previousEnd=start;
+  for(const clip of clips){
+    num(clip.start,start,end,'动作开始时间');num(clip.end,clip.start,end+.000001,'动作结束时间');
+    ensure(clip.end-clip.start>=.1-.000001&&clip.start>=previousEnd-.000001,'动作时长无效或时间重叠');
+    text(clip.name,'动作名称');ensure(actionPoses.includes(clip.pose),'未知动作姿势');
+    validateObjectKeys(clip.keys,clip.end-clip.start+.000001,ensure,num,vec);
+    ensure(clip.keys[0]?.time===0&&clip.keys.every(k=>['linear','smooth','hold'].includes(k.interpolation)&&['position','scale','rotation','rotationX','rotationZ'].every(field=>k.value[field]!==undefined)),'动作关键帧缺少位置或姿态');
+    previousEnd=clip.end;
+  }
+}
+
 export function validateExtended(p,ensure,num,vec,text){
   if(p.environment.wind!==undefined)num(p.environment.wind,0,5,'风力');if(p.environment.exposure!==undefined)num(p.environment.exposure,.1,4,'曝光');const t=p.terrain;if(t){num(t.size,20,1000,'地形大小');num(t.segments,8,128,'地形分段');ensure(Number.isInteger(t.segments),'地形分段需整数');const n=(t.segments+1)**2;ensure(Array.isArray(t.heights)&&t.heights.length===n&&Array.isArray(t.paint)&&t.paint.length===n,'地形数组长度错误');t.heights.forEach(h=>num(h,-50,100,'地形高度'));t.paint.forEach(c=>num(c,0,4,'地表材质'));num(t.waterLevel,-50,100,'水位');}
   if(p.world){if(p.world.lifeDuration!==undefined)num(p.world.lifeDuration,.1,300,'世界生活原始时长');ensure(typeof p.world.enabled==='boolean','世界生活开关无效');num(p.world.seed,0,4294967295,'随机种子');num(p.world.speed,.1,10,'世界速度');ensure(Array.isArray(p.world.places)&&p.world.places.length<=100,'生活地点过多');p.world.places.forEach(x=>{vec(x.position,-2000,2000,'生活地点');text(x.name,'地点名称');});}
@@ -108,16 +122,13 @@ export function validateExtended(p,ensure,num,vec,text){
     if(o.groupId)text(o.groupId,'分组ID',100);if(o.assetUrl)ensure(o.kind==='model'&&typeof o.assetUrl==='string'&&(/^\/(?:assets|output|api\/(?:download-output|ai-set\/assets))[^\s]*$/.test(o.assetUrl)||/^data:application\/(?:octet-stream|gltf-buffer|gltf-binary);base64,[A-Za-z0-9+/=]+$/.test(o.assetUrl)),'模型地址需要本地素材或嵌入GLB');
     if(o.openings){ensure(Array.isArray(o.openings)&&o.openings.length<=40,'开洞过多');for(const a of o.openings){ensure(['front','back','left','right'].includes(a.side),'开洞墙面无效');for(const k of ['x','y','width','height'])num(a[k],k==='x'?-100:0,k==='x'?100:50,'开洞尺寸');ensure(a.width>.1&&a.height>.1,'开洞尺寸过小');}}
     if(o.keyframes)validateObjectKeys(o.keyframes,p.duration,ensure,num,vec);
-    if(o.actionClips!==undefined){
-      ensure(Array.isArray(o.actionClips)&&o.actionClips.length<=100,'每个对象最多100段续写动作');
-      let previousEnd=0;
-      for(const clip of o.actionClips){
-        num(clip.start,0,p.duration,'续写开始时间');num(clip.end,clip.start,p.duration,'续写结束时间');
-        ensure(clip.end-clip.start>=.1-.000001&&clip.start>=previousEnd-.000001,'续写动作时长无效或时间重叠');
-        text(clip.name,'续写动作名称');ensure(actionPoses.includes(clip.pose),'未知续写姿势');
-        validateObjectKeys(clip.keys,clip.end-clip.start+.000001,ensure,num,vec);
-        ensure(clip.keys[0]?.time===0&&clip.keys.every(k=>['linear','smooth','hold'].includes(k.interpolation)&&['position','scale','rotation','rotationX','rotationZ'].every(field=>k.value[field]!==undefined)),'续写关键帧缺少位置或姿态');
-        previousEnd=clip.end;
+    if(o.actionClips!==undefined)validateClips(o.actionClips,0,p.duration,ensure,num,vec,text);
+    if(o.actionEdits!==undefined){
+      ensure(Array.isArray(o.actionEdits)&&o.actionEdits.length<=60,'每个对象最多60个局部替换');
+      for(const edit of o.actionEdits){
+        num(edit.start,0,p.duration,'替换开始时间');num(edit.end,edit.start,p.duration,'替换结束时间');
+        ensure(edit.end-edit.start>=.1-.000001&&typeof edit.resume==='boolean'&&edit.clips?.[0]?.start===edit.start,'局部替换范围无效');
+        validateClips(edit.clips,edit.start,edit.end,ensure,num,vec,text);
       }
     }
   }

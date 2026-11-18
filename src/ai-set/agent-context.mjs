@@ -8,6 +8,7 @@ function summary(value){
   if(value.keyframes)out.keyframeCount=value.keyframes.length;if(value.keys)out.cameraKeyCount=value.keys.length;
   if(value.motion)out.motion={...value.motion,path:undefined,curves:undefined,pathPoints:value.motion.path?.length||0};
   if(value.actionClips?.length)out.actionClips=value.actionClips.map(({name,start,end,pose})=>({name,start,end,pose}));
+  if(value.actionEdits?.length)out.actionEdits=value.actionEdits.map(({start,end,resume,clips})=>({start,end,resume,actions:clips.map(({name,start,end})=>({name,start,end}))}));
   if(value.shape)out.shapeType=value.shape.type;return out;
 }
 export function readScene(project,args={},selectionIds=[]){

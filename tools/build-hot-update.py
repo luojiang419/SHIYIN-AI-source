@@ -253,6 +253,8 @@ def main():
             raise ValueError('指定后端缺少重构视界图层或生成结果展示接口')
         if not backend_supports_try_on_depth(backend/'canvas-backend.exe'):
             raise ValueError('指定后端缺少自由换衣深度生成辅助函数')
+        if 'canvas_core.ai_set_service' not in prepared.toc:
+            raise ValueError('指定后端缺少 AI 片场服务，不能发布覆盖已有客户端')
     if sum((args.bootstrap, args.updater_only, args.web_only)) > 1:
         raise ValueError('--bootstrap、--updater-only 与 --web-only 不能同时使用')
     if not args.web_only:
@@ -317,6 +319,12 @@ def main():
             shutil.copy2(desktop,files/'SHIYIN AI.exe')
             roots.append('app/backend/canvas-backend')
     if not args.bootstrap and not args.updater_only:
+        web = files/'app/web'
+        canvas = (web/'canvas.html').read_text('utf-8')
+        ai_set = web/'ai-set/workbench.js'
+        bundle = ai_set.read_text('utf-8') if ai_set.is_file() else ''
+        if "menuAdd('aiSet')" not in canvas or not all(marker in bundle for marker in ('append-action', 'replace-action-range')):
+            raise ValueError('热更新缺少 AI 片场入口或续写工具，不能使用旧版前端底包')
         audit = audit_web_source(ROOT/'static', files/'app/web')
         audit['allowed_reason'] = (args.allow_web_source_drift or '').strip()
         atomic_json(snapshot/'web-source-audit.json', audit)

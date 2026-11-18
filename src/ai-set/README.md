@@ -17,6 +17,7 @@
 ## 源码和协议
 
 - `core.mjs`：向后兼容工程、原子事务与采样；`world.mjs`：地形、导航、生活、分离、插值、自动剪辑。
+- `action-timeline.mjs` / `story-continuation.mjs`：续写从已编排内容的结束时刻接续。动作片段的第一个姿态由已有编排求值，时长由新动作、事件、对白和镜头的结束时刻决定。片场助手在提交草稿前校验原动线、动作、对白、事件和机位，逐段追加并保留原数据。专项验证为 `node --test tests/ai-set-continuation.test.mjs`。
 - `library.mjs/geometry.mjs/environment.mjs/assets.mjs/maps.mjs`：场景库、构件、水体天气、模型与地图。
 - `camera-track.mjs/camera-visuals.mjs`：旧顺序/并行机位时间、运动区间、世界摄影机标记与同场景实时监视。
 - `panels.mjs/workbench.mjs`：编辑面板、录帧与宿主；`shared.mjs`：不需要登录的限时授权查看/手机控制界面。

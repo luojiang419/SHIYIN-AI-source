@@ -53,7 +53,7 @@ export function findPath(start,goal,objects,terrain,{cell=1.5,maxVisited=9000}={
 }
 export function seeded(seed){let n=seed>>>0;return ()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296);}
 export function buildWorldLife(project){
-  if(!project.world?.enabled)return new Map();const result=new Map(),actors=project.objects.filter(o=>o.kind==='person'&&o.visible),rand=seeded(project.world.seed||42),duration=project.duration,speed=project.world.speed||1;
+  if(!project.world?.enabled)return new Map();const result=new Map(),actors=project.objects.filter(o=>o.kind==='person'&&o.visible),rand=seeded(project.world.seed||42),duration=project.world.lifeDuration??project.duration,speed=project.world.speed||1;
   const areas=project.world.places?.length?project.world.places:project.objects.filter(o=>['bench','shop','temple','fountain','cafe'].includes(o.kind)).map(o=>({position:[o.position[0],0,o.position[2]+4],name:o.name}));
   for(let i=0;i<actors.length;i++){const o=actors[i];if(o.motion?.path?.length||o.motion?.stationary||o.keyframes?.length||o.rotationX||o.rotationZ)continue;const clips=[];let at=[...o.position],t=i*.3;
     while(t<duration){const choice=rand(),place=areas.length?areas[Math.floor(rand()*areas.length)]:null,target=place?[...place.position]:[o.position[0]+(rand()-.5)*25,0,o.position[2]+(rand()-.5)*25];target[1]=terrainHeight(project.terrain,target[0],target[2]);const path=findPath(at,target,project.objects,project.terrain,{maxVisited:1800});
@@ -79,14 +79,47 @@ export function automaticEdit(project,{shotLength=4}={}){
   const sources=enabledCameraSlots(project).map(s=>s.shot);if(!sources.length)throw new Error('先启用摄影机机位，再自动剪辑');const events=(project.events||[]).filter(e=>e.time>0&&e.time<project.duration),cuts=new Set([0,...events.map(e=>e.time)]);for(let t=shotLength;t<project.duration;t+=shotLength)cuts.add(t);const sorted=[...cuts].sort((a,b)=>a-b),shots=[];
   for(let i=0;i<sorted.length;i++){const t=sorted[i],event=events.find(e=>e.time===t),candidates=sources.filter(s=>event?.actorId?s.follow===event.actorId:true),s=(candidates.length?candidates:sources)[i%(candidates.length||sources.length)];const duration=(sorted[i+1]??project.duration)-t;const {start:unusedStart,trackId:unusedTrack,trackDisabled:unusedDisabled,...source}=structuredClone(s);shots.push({...source,id:crypto.randomUUID(),name:`${i+1} · ${s.name}`,duration,...(s.keys?{keys:s.keys.map(k=>({...structuredClone(k),time:k.time/s.duration*duration}))}:{})});if(shots.length>=48)break;}if(shots.length===48)shots.at(-1).duration+=project.duration-shots.reduce((n,s)=>n+s.duration,0);return shots;
 }
+export const actionPoses=['stand','walk','run','sit','wave','dance','point','talk','kneel'];
+function validateObjectKeys(keys,duration,ensure,num,vec){
+  ensure(Array.isArray(keys)&&keys.length<=300,'关键帧过多');
+  const schema=value=>typeof value==='number'?'n':Array.isArray(value)?value.map(schema):Object.fromEntries(Object.keys(value||{}).sort().map(k=>[k,schema(value[k])]));
+  let shape='',previous=-1;
+  for(const key of keys){
+    const value=key?.value;
+    ensure(value&&typeof value==='object'&&!Array.isArray(value),'关键帧值无效');
+    ensure(Object.keys(value).every(k=>['position','scale','rotation','rotationX','rotationZ','pose'].includes(k)),'未知关键帧属性');
+    const current=JSON.stringify(schema(value));ensure(!shape||shape===current,'各关键帧需要相同的属性/关节结构');shape=current;
+    num(key.time,0,duration,'动作帧时间');ensure(key.time>previous,'关键帧时间需递增');previous=key.time;
+    if(value.position!==undefined)vec(value.position,-2000,2000,'动作关键帧');
+    if(value.scale!==undefined)vec(value.scale,.05,100,'动作关键帧');
+    for(const axis of ['rotation','rotationX','rotationZ'])if(value[axis]!==undefined)num(value[axis],-3600,3600,'动作旋转');
+    if(value.pose!==undefined){
+      ensure(value.pose&&typeof value.pose==='object'&&!Array.isArray(value.pose),'关节姿态无效');
+      ensure(Object.keys(value.pose).every(k=>['head','torso','leftArm','rightArm','leftLeg','rightLeg','leftElbow','rightElbow','leftKnee','rightKnee'].includes(k)),'未知动作关节');
+      Object.values(value.pose).forEach(v=>vec(v,-Math.PI,Math.PI,'关节旋转'));
+    }
+  }
+}
 export function validateExtended(p,ensure,num,vec,text){
   if(p.environment.wind!==undefined)num(p.environment.wind,0,5,'风力');if(p.environment.exposure!==undefined)num(p.environment.exposure,.1,4,'曝光');const t=p.terrain;if(t){num(t.size,20,1000,'地形大小');num(t.segments,8,128,'地形分段');ensure(Number.isInteger(t.segments),'地形分段需整数');const n=(t.segments+1)**2;ensure(Array.isArray(t.heights)&&t.heights.length===n&&Array.isArray(t.paint)&&t.paint.length===n,'地形数组长度错误');t.heights.forEach(h=>num(h,-50,100,'地形高度'));t.paint.forEach(c=>num(c,0,4,'地表材质'));num(t.waterLevel,-50,100,'水位');}
-  if(p.world){ensure(typeof p.world.enabled==='boolean','世界生活开关无效');num(p.world.seed,0,4294967295,'随机种子');num(p.world.speed,.1,10,'世界速度');ensure(Array.isArray(p.world.places)&&p.world.places.length<=100,'生活地点过多');p.world.places.forEach(x=>{vec(x.position,-2000,2000,'生活地点');text(x.name,'地点名称');});}
+  if(p.world){if(p.world.lifeDuration!==undefined)num(p.world.lifeDuration,.1,300,'世界生活原始时长');ensure(typeof p.world.enabled==='boolean','世界生活开关无效');num(p.world.seed,0,4294967295,'随机种子');num(p.world.speed,.1,10,'世界速度');ensure(Array.isArray(p.world.places)&&p.world.places.length<=100,'生活地点过多');p.world.places.forEach(x=>{vec(x.position,-2000,2000,'生活地点');text(x.name,'地点名称');});}
   if(p.events){ensure(Array.isArray(p.events)&&p.events.length<=200,'事件过多');for(const e of p.events){text(e.id,'事件ID',100);num(e.time,0,p.duration,'事件时间');num(e.duration,.1,300,'事件时长');text(e.name,'事件名称');ensure(['walk','run','wave','sit','look','gather','scatter','talk','idle'].includes(e.action),'未知事件动作');if(e.actorId)ensure(p.objects.some(o=>o.id===e.actorId&&o.kind==='person'),'事件角色不存在');if(e.target)vec(e.target,-2000,2000,'事件目标');}}
   for(const o of p.objects){if(o.outline){ensure(Array.isArray(o.outline)&&o.outline.length>=3&&o.outline.length<=1000,'建筑轮廓需3～1000点');o.outline.forEach(v=>{ensure(Array.isArray(v)&&v.length===2,'轮廓坐标无效');v.forEach(n=>num(n,-100,100,'轮廓坐标'));});}if(o.path){ensure(['road','wall','fence','river'].includes(o.kind),'该构件不能绘线');ensure(Array.isArray(o.path)&&o.path.length>=2&&o.path.length<=200,'道路/墙线需要2～200点');o.path.forEach(v=>vec(v,-2000,2000,'构件路径'));}
     if(o.groupId)text(o.groupId,'分组ID',100);if(o.assetUrl)ensure(o.kind==='model'&&typeof o.assetUrl==='string'&&(/^\/(?:assets|output|api\/(?:download-output|ai-set\/assets))[^\s]*$/.test(o.assetUrl)||/^data:application\/(?:octet-stream|gltf-buffer|gltf-binary);base64,[A-Za-z0-9+/=]+$/.test(o.assetUrl)),'模型地址需要本地素材或嵌入GLB');
     if(o.openings){ensure(Array.isArray(o.openings)&&o.openings.length<=40,'开洞过多');for(const a of o.openings){ensure(['front','back','left','right'].includes(a.side),'开洞墙面无效');for(const k of ['x','y','width','height'])num(a[k],k==='x'?-100:0,k==='x'?100:50,'开洞尺寸');ensure(a.width>.1&&a.height>.1,'开洞尺寸过小');}}
-    if(o.keyframes){let shape='';const schema=v=>typeof v==='number'?'n':Array.isArray(v)?v.map(schema):Object.fromEntries(Object.keys(v||{}).sort().map(k=>[k,schema(v[k])]));for(const k of o.keyframes){ensure(k.value&&typeof k.value==='object'&&!Array.isArray(k.value),'关键帧值无效');ensure(Object.keys(k.value).every(k=>['position','scale','rotation','rotationX','rotationZ','pose'].includes(k)),'未知关键帧属性');const current=JSON.stringify(schema(k.value));ensure(!shape||shape===current,'各关键帧需要相同的属性/关节结构');shape=current;}ensure(Array.isArray(o.keyframes)&&o.keyframes.length<=300,'关键帧过多');let prev=-1;for(const k of o.keyframes){num(k.time,0,p.duration,'动作帧时间');ensure(k.time>prev,'关键帧时间需递增');prev=k.time;for(const name of ['position','scale'])if(k.value[name])vec(k.value[name],name==='scale'?.05:-2000,name==='scale'?100:2000,'动作关键帧');for(const axis of ['rotation','rotationX','rotationZ'])if(k.value[axis]!==undefined)num(k.value[axis],-3600,3600,'动作旋转');if(k.value.pose){ensure(Object.keys(k.value.pose).every(x=>['head','torso','leftArm','rightArm','leftLeg','rightLeg','leftElbow','rightElbow','leftKnee','rightKnee'].includes(x)),'未知动作关节');Object.values(k.value.pose).forEach(v=>vec(v,-Math.PI,Math.PI,'关节旋转'));}}}
+    if(o.keyframes)validateObjectKeys(o.keyframes,p.duration,ensure,num,vec);
+    if(o.actionClips!==undefined){
+      ensure(Array.isArray(o.actionClips)&&o.actionClips.length<=100,'每个对象最多100段续写动作');
+      let previousEnd=0;
+      for(const clip of o.actionClips){
+        num(clip.start,0,p.duration,'续写开始时间');num(clip.end,clip.start,p.duration,'续写结束时间');
+        ensure(clip.end-clip.start>=.1-.000001&&clip.start>=previousEnd-.000001,'续写动作时长无效或时间重叠');
+        text(clip.name,'续写动作名称');ensure(actionPoses.includes(clip.pose),'未知续写姿势');
+        validateObjectKeys(clip.keys,clip.end-clip.start+.000001,ensure,num,vec);
+        ensure(clip.keys[0]?.time===0&&clip.keys.every(k=>['linear','smooth','hold'].includes(k.interpolation)&&['position','scale','rotation','rotationX','rotationZ'].every(field=>k.value[field]!==undefined)),'续写关键帧缺少位置或姿态');
+        previousEnd=clip.end;
+      }
+    }
   }
   for(const s of p.shots){for(const v of [s.from,s.to,...(s.keys||[]).map(k=>k.value)])validateOptics(v,ensure,num,text);if(s.keys){ensure(Array.isArray(s.keys)&&s.keys.length>=1&&s.keys.length<=9001,'运镜需要1～9001关键帧');let prev=-1;for(const k of s.keys){num(k.time,0,s.duration,'机位帧时间');ensure(k.time>prev,'运镜帧时间需递增');prev=k.time;vec(k.value.position,-1000000,1000000,'运镜位置');vec(k.value.target,-1000000,1000000,'运镜目标');num(k.value.fov,1,140,'镜头视野');}}if(s.handheld!==undefined)num(s.handheld,0,2,'手持强度');}
 }

@@ -1,3 +1,5 @@
+import {storyEnd,storyObjectState,storySamplingContext} from './action-timeline.mjs';
+
 // 完整工程留在本地；模型先读目录，再按ID/字段/数组页取得所需数据。
 const length=value=>JSON.stringify(value??null).length;
 const integer=(value,fallback,max)=>Number.isInteger(value)&&value>=0?Math.min(value,max):fallback;
@@ -5,12 +7,22 @@ function summary(value){
   const out={};for(const key of ['id','name','kind','position','rotation','rotationX','rotationZ','scale','color','visible','locked','start','duration','trackId','follow','followAnchor','followDistance'])if(value[key]!==undefined)out[key]=value[key];
   if(value.keyframes)out.keyframeCount=value.keyframes.length;if(value.keys)out.cameraKeyCount=value.keys.length;
   if(value.motion)out.motion={...value.motion,path:undefined,curves:undefined,pathPoints:value.motion.path?.length||0};
+  if(value.actionClips?.length)out.actionClips=value.actionClips.map(({name,start,end,pose})=>({name,start,end,pose}));
   if(value.shape)out.shapeType=value.shape.type;return out;
 }
 export function readScene(project,args={},selectionIds=[]){
   const offset=integer(args.offset,0,600),limit=Math.max(1,integer(args.limit,40,100));
   if(args.ids){
     if(!Array.isArray(args.ids)||args.ids.length>100)throw new Error('read.ids需要不超过100个对象或机位ID');
+    if(args.at!==undefined){
+      const time=args.at==='end'?Math.min(300,storyEnd(project)):args.at;
+      if(!Number.isFinite(time)||time<0||time>300||args.ids.length>12)throw new Error('按秒读取时需提供0～300秒和最多12个对象ID');
+      const objects=project.objects.filter(o=>args.ids.includes(o.id)),context=storySamplingContext(project,objects);
+      return {time,objects:objects.map(o=>{
+        const {transition,...state}=storyObjectState(project,o,time,{atCut:args.at==='end',context});
+        return {id:o.id,name:o.name,kind:o.kind,...state};
+      })};
+    }
     return [...project.objects.filter(o=>args.ids.includes(o.id)),...project.shots.filter(s=>args.ids.includes(s.id)).map(s=>({kind:'camera',...s}))].map(item=>{
       if(!args.fields)return item;if(!Array.isArray(args.fields)||args.fields.length>30)throw new Error('read.fields需要字段名数组');
       const out={id:item.id,name:item.name,kind:item.kind};for(const field of args.fields){if(['__proto__','constructor','prototype'].includes(field)||!Object.hasOwn(item,field))continue;const value=item[field];out[field]=Array.isArray(value)?{total:value.length,offset,items:value.slice(offset,offset+limit),nextOffset:offset+limit<value.length?offset+limit:null}:value;}return out;
@@ -25,7 +37,7 @@ export function readScene(project,args={},selectionIds=[]){
   return {version:project.version,name:project.name,duration:project.duration,environment:project.environment,
     objects:objects.slice(offset,offset+limit).map(summary),objectPage:{total:objects.length,offset,nextOffset:offset+limit<objects.length?offset+limit:null},
     shots:project.shots.map(s=>({kind:'camera',...summary(s)})),
-    events:project.events.map(e=>({id:e.id,name:e.name,time:e.time,duration:e.duration,actorId:e.actorId,action:e.action})),
+    storyEnd:Math.min(300,storyEnd(project)),events:(project.events||[]).map(e=>({id:e.id,name:e.name,time:e.time,duration:e.duration,actorId:e.actorId,action:e.action})),
     scenes:project.scenes.map(s=>({id:s.id,name:s.name})),scriptLines:project.script.length,
     terrain:project.terrain?{size:project.terrain.size,segments:project.terrain.segments,waterLevel:project.terrain.waterLevel}:null,
     readHelp:'完整数据保留在本地。read {ids:[ID]}读取详情；大数组用 {ids:[ID],fields:["keyframes"或"keys"或"shape"],offset,limit}，或 {section,offset,limit,detail:true}分批读取；scene.get可直接操作完整本地对象。'};

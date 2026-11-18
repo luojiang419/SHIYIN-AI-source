@@ -9,8 +9,6 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from pathlib import Path
 
-import cv2
-import numpy as np
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps
@@ -554,6 +552,7 @@ def public_job(job):
 
 
 def composite_job(out: Path, job: dict):
+    import numpy as np
     original = Image.open(out / "original.png").convert("RGB")
     result = original.copy()
     completed = [g for g in job["groups"] if g["status"] == "succeeded"]
@@ -596,6 +595,8 @@ def composite_job(out: Path, job: dict):
 
 def inward_feather_mask(mask: Image.Image) -> Image.Image:
     """在允许区域内平滑接缝，框外和保护区始终保持原图像素。"""
+    import cv2
+    import numpy as np
     allowed = np.asarray(mask.convert("L"), dtype=np.uint8) > 0
     if not allowed.any() or allowed.all():
         return mask
@@ -623,6 +624,8 @@ def alignment_diagnostic(original, candidate, mask):
 
 
 def group_alignment(original: Image.Image, candidate: Image.Image, mask: Image.Image):
+    import cv2
+    import numpy as np
     outside = np.asarray(mask) == 0
     a = np.asarray(original.convert("L"), dtype=np.float32)
     b = np.asarray(candidate.convert("L"), dtype=np.float32)
@@ -674,6 +677,7 @@ def group_alignment(original: Image.Image, candidate: Image.Image, mask: Image.I
 
 def marker_residue(original, candidate, group, document):
     """仅识别定位框色在已知框边上的长直线，避免将参考服装的红色误报。"""
+    import numpy as np
     new = np.asarray(candidate.convert("RGB"))
     old = np.asarray(original.convert("RGB"))
     red = (

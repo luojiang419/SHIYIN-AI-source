@@ -11,7 +11,6 @@ from contextvars import copy_context
 from pathlib import Path
 from typing import Literal
 
-import numpy as np
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, ImageChops
@@ -234,6 +233,7 @@ def validate_document_update(current, updated):
 
 
 def compose(identifier, state, target: Path) -> dict:
+    import numpy as np
     original = Image.open(source_path(identifier)).convert("RGB")
     result = original.copy()
     support = np.zeros((original.height, original.width), bool)
@@ -424,6 +424,7 @@ def prepare_mask(identifier: str, payload: MaskRequest):
 
 
 def mask_worker(identifier, mid):
+    import numpy as np
     out = asset(identifier, "masks", mid)
     snapshot = jobs.read(out / "status.json")
     try:
@@ -501,6 +502,7 @@ def mask_status(identifier: str, mid: str):
 
 @router.post("/documents/{identifier}/local/masks/{mid}/paint")
 def paint_mask(identifier: str, mid: str, image: UploadFile = File(...)):
+    import numpy as np
     with jobs.LOCK:
         before = asset(identifier, "masks", mid)
         snapshot = status_at(before)
@@ -692,6 +694,7 @@ def candidate_preview(out, source, color, alpha, context):
 
 def restore_alignment_candidate(identifier, out, snapshot):
     """恢复旧版仅因位置校验被阻断的已有图片，不再生成或改动其颜色资产。"""
+    import numpy as np
     if snapshot["status"] != "failed" or snapshot.get("failure_stage") != "alignment":
         return snapshot
     if not snapshot.get("mask_id") or not all((out / name).is_file() for name in ("color.png", "mask.png")):
@@ -720,6 +723,7 @@ def restore_alignment_candidate(identifier, out, snapshot):
 
 
 def render_candidate(identifier, out, snapshot, source, color, mask, context):
+    import numpy as np
     x,y,w,h = context
     snapshot["context"] = context
     color.save(out / "color.png")

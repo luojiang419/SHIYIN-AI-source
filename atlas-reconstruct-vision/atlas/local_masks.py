@@ -10,8 +10,6 @@ import sys
 import threading
 from pathlib import Path
 
-import cv2
-import numpy as np
 from PIL import Image
 
 MODEL_ID = "facebook/sam-vit-base"
@@ -161,6 +159,7 @@ def locator_prompt(target: str) -> str:
 
 
 def validate_locator(value: dict) -> dict:
+    import numpy as np
     if not isinstance(value, dict):
         raise LocatorError("定位结果不是对象格式")
     try:
@@ -187,6 +186,8 @@ def validate_locator(value: dict) -> dict:
 
 
 def segment(image: Image.Image, bbox, locator: dict) -> np.ndarray:
+    import cv2
+    import numpy as np
     global _model
     x,y,w,h = bbox
     locator = validate_locator(locator)
@@ -237,6 +238,8 @@ def segment(image: Image.Image, bbox, locator: dict) -> np.ndarray:
 
 
 def inward_alpha(mask: Image.Image, radius: int) -> Image.Image:
+    import cv2
+    import numpy as np
     allowed = (np.asarray(mask.convert("L")) > 0).astype(np.uint8)
     if not allowed.any():
         raise ValueError("蒙版为空，请重新选择范围")
@@ -250,6 +253,7 @@ def inward_alpha(mask: Image.Image, radius: int) -> Image.Image:
 
 
 def source_mask(image: Image.Image, bbox, target: str, protected_boxes, locator: dict | None = None) -> Image.Image:
+    import numpy as np
     x,y,w,h = bbox
     allowed = np.zeros((image.height,image.width),np.uint8)
     if target == "region":
@@ -266,6 +270,8 @@ def source_mask(image: Image.Image, bbox, target: str, protected_boxes, locator:
 
 def automatic_edit_mask(outline: Image.Image, bbox, protected_boxes) -> Image.Image:
     """补足 SAM 漏掉的抗锯齿细边；只用于自动对象，生成前就纳入允许范围。"""
+    import cv2
+    import numpy as np
     binary = (np.asarray(outline.convert("L")) > 0).astype(np.uint8)
     radius = AUTO_EDGE_MARGIN
     expanded = cv2.dilate(binary, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius*2+1, radius*2+1)))
@@ -282,6 +288,7 @@ def automatic_edit_mask(outline: Image.Image, bbox, protected_boxes) -> Image.Im
 def candidate_mask(source: Image.Image, candidate: Image.Image, bbox, mask: Image.Image,
                    locator: dict | None, target: str, protected_boxes, manual: bool,
                    outline: Image.Image | None = None) -> Image.Image:
+    import numpy as np
     if target == "region" or manual or locator is None:return mask
     old = np.asarray(outline if outline is not None else mask) > 0
     new = segment(candidate,bbox,locator) > 0

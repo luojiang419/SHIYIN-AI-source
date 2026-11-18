@@ -475,6 +475,77 @@ def test_video_cancellation_does_not_fallback_to_paid_generation(service, monkey
     upstream.assert_not_awaited()
 
 
+def test_video_agent_recovers_transport_and_repairs_reference_before_one_submission(service, monkeypatch):
+    original = '让图1中的女子沿石阶走下。'
+    candidate = H3.replace('A woman', 'The woman in <Picture 1> from <Video 1>')
+    service.side_effect = [HTTPException(524, 'gateway timeout'), {'text': H3}, {'text': candidate}]
+    upstream = AsyncMock(return_value={'upstream_task_id': 'provider-job'})
+    monkeypatch.setattr(main, 'submit_canvas_video_upstream', upstream)
+    monkeypatch.setattr(main, 'run_canvas_video_task', AsyncMock())
+    monkeypatch.setattr(main, 'CANVAS_VIDEO_TASKS', {})
+    monkeypatch.setattr(main, 'CANVAS_VIDEO_TASK_RUNNERS', {})
+    monkeypatch.setattr(main, 'ensure_canvas_video_tasks_loaded', lambda: None)
+    writes = []
+    monkeypatch.setattr(main, 'write_canvas_video_tasks_locked', lambda task: writes.append(task.get('message')))
+    monkeypatch.setattr(main, 'VIDEO_PROMPT_ADAPT_CACHE', {})
+    resize = []
+    monkeypatch.setattr(main, 'media_reference_to_url', lambda url, max_image_size: resize.append(max_image_size) or url)
+    payload = main.CanvasVideoTaskRequest(
+        task_id='canvas_video_agent_recovery', prompt=original, provider_id='youyun-h3', model='MiniMax-H3',
+        prompt_agent=True, auto_adapt_prompt=True, images=[main.AIReference(url='https://example.test/actor.png')],
+        videos=['/assets/motion.mp4'],
+    )
+    monkeypatch.setattr(main, 'is_youyun_h3_provider', lambda provider: provider['id'] == 'youyun-h3')
+
+    async def run():
+        started = await main.create_canvas_video_task(payload)
+        assert started['status'] == 'submitting'
+        assert started['request']['prompt'] == original
+        upstream.assert_not_awaited()
+        duplicate = await main.create_canvas_video_task(payload)
+        assert duplicate['id'] == started['id']
+        await main.CANVAS_VIDEO_TASK_RUNNERS[payload.task_id]
+        return await main.get_canvas_video_task(payload.task_id)
+
+    task = asyncio.run(run())
+    assert service.await_count == 3
+    assert resize == [768, 768]
+    assert all(call.args[0].images == ['https://example.test/actor.png'] for call in service.await_args_list)
+    assert all(call.args[0].videos == [] for call in service.await_args_list)
+    assert '上次校验失败' in service.await_args.args[0].message
+    assert any('响应超时' in str(message) for message in writes)
+    assert any('遗漏参考素材' in str(message) for message in writes)
+    upstream.assert_awaited_once()
+    assert upstream.await_args.args[0].prompt == candidate
+    assert task['request']['original_prompt'] == original
+    assert task['request']['prompt_adaptation']['attempts'] == 3
+    assert payload.prompt == original
+
+
+def test_video_agent_surfaces_final_timeout_without_submitting_original(service, monkeypatch):
+    service.side_effect = TimeoutError()
+    upstream = AsyncMock()
+    monkeypatch.setattr(main, 'generate_canvas_video', upstream)
+    payload = main.CanvasVideoRequest(prompt='主体走向窗边。', provider_id='jimeng', prompt_agent=True, auto_adapt_prompt=True)
+    with pytest.raises(HTTPException, match='未提交视频.*响应超时'):
+        asyncio.run(main.canvas_video(payload))
+    assert service.await_count == 3
+    upstream.assert_not_awaited()
+
+
+def test_video_agent_without_text_can_plan_audio_only(service, monkeypatch):
+    service.return_value = {'text': '以音频1的节奏编排主体由远及近的连续运镜。'}
+    monkeypatch.setattr(main, 'VIDEO_PROMPT_ADAPT_CACHE', {})
+    payload = main.CanvasVideoRequest(
+        provider_id='gateway', prompt_agent=True, auto_parse_media=True, audios=['/assets/audio.wav'],
+    )
+    prepared, info = asyncio.run(main.prepare_video_generation_prompt(payload, {'protocol': 'gateway'}))
+    assert info['prompt_adaptation']['status'] == 'adapted'
+    assert prepared.audios == payload.audios
+    assert '音频1' in prepared.prompt
+    assert payload.prompt == ''
+
+
 def test_frontend_shared_submission_contract_runs_in_node():
     import subprocess
     script = r'''
@@ -486,8 +557,18 @@ const node = {prompt:'A woman walks.',visionProvider:'assistant',visionModel:'mo
 prepare(node,{prompt:node.prompt,provider_id:'minimax-h3',model:'MiniMax H3'});
 const result = prepare(node,{prompt:node.prompt,provider_id:'jimeng',model:'video-3.0'});
 assert.equal(result.prompt_source_model,'MiniMax H3');
+assert.equal(result.prompt_agent,true);
 assert.equal(result.prompt_optimizer_provider,'assistant');
 assert.equal(node.prompt,'A woman walks.');
+assert.equal(prepare({promptWebSearch:true},{prompt:'',images:[{url:'/ref.png'}]}).auto_parse_media,true);
+assert.equal(prepare({promptWebSearch:true},{prompt:'A woman walks.'}).prompt_web_search,true);
+const old = {prompt:'旧输出',videoPromptTaskResult:{source:'原始提示词',result:'旧输出'},_videoPromptExternalSnapshot:'外部文本'};
+context.window.CanvasFilmNodes.restoreOriginalVideoPrompt(old);
+assert.equal(old.prompt,'原始提示词');
+assert.equal(old._videoPromptExternalSnapshot,undefined);
+const edited = {prompt:'用户手动修改',videoPromptTaskResult:{source:'原始提示词',result:'旧输出'}};
+context.window.CanvasFilmNodes.restoreOriginalVideoPrompt(edited);
+assert.equal(edited.prompt,'用户手动修改');
 assert.equal(prepare(node,{prompt:'new prompt',provider_id:'jimeng'}).prompt_source_model,'');
 assert.equal(prepare(node,{prompt:node.prompt,provider_id:'kling-cli'}).prompt_source_model,'MiniMax H3');
 prepare(node,{prompt:'资产映射：1号演员\n'+node.prompt,provider_id:'minimax-h3',model:'MiniMax H3'});

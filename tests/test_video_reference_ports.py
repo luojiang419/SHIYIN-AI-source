@@ -39,8 +39,8 @@ def test_prompt_assistant_receives_reference_inventory_but_not_depth_video_conte
     assert "audio_labels" in MAIN
     assert "videos=[]" in MAIN
     assert "不会收到视频文件或抽帧" in MAIN
-    assert "videos, video_labels:videoLabels, audios, audio_labels:audioLabels" in CANVAS
-    assert "videos, video_labels:videoLabels, audios, audio_labels:audioLabels" in SMART
+    assert "request_videos = [] if opaque_reference_videos" in MAIN
+    assert "payload.videos, payload.audios," in MAIN
 
 
 def test_kling_has_only_the_normal_generate_entry_and_auto_routes_video_reference():

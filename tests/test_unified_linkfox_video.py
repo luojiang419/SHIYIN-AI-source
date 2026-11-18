@@ -250,7 +250,7 @@ const payload=film.videoPromptSubmission(node,{prompt:'资产映射：图片1是
 assert.equal(payload.auto_parse_media,true);assert.equal(payload.auto_adapt_prompt,true);
 const draft={type:'film-video'},base={prompt:'',images:[{url:'/ref.png'}],provider_id:'linkfox',model:'seedance2.0',duration:5};
 const first=film.videoPromptSubmission(draft,base);
-film.rememberVideoPromptResult(draft,{...first,prompt:'上一模型实际使用的解析词'});
+film.rememberVideoPromptResult(draft,{...first,prompt:'上一模型实际使用的解析词',prompt_adaptation:{status:'adapted'}});
 const next=film.videoPromptSubmission(draft,{...base,model:'wan2.6'});
 assert.equal(next.prompt,'上一模型实际使用的解析词');
 assert.equal(next.prompt_source_model,'seedance2.0');
@@ -262,7 +262,7 @@ assert.equal(same.auto_parse_media,false);
 const sd25=film.videoPromptSubmission(draft,{...base,model:'doubao-seedance-2-5-pro-260901'});
 assert.equal(sd25.auto_adapt_prompt,true);
 assert.equal(sd25.prompt_source_model,'seedance2.0');
-film.rememberVideoPromptResult(draft,{...next,prompt:'Wan实际生成词'});
+film.rememberVideoPromptResult(draft,{...next,prompt:'Wan实际生成词',prompt_adaptation:{status:'adapted'}});
 const third=film.videoPromptSubmission(draft,{...base,model:'海螺2.3'});
 assert.equal(third.prompt,'Wan实际生成词');
 assert.equal(third.prompt_source_model,'wan2.6');

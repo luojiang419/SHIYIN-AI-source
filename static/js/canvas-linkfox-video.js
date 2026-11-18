@@ -188,7 +188,9 @@
             for(let attempt=0;attempt<720;attempt++){
                 const upstream=task.upstream_task_id || '';
                 const suffix=upstream?` · taskId: ${upstream}`:'';
-                await reportTask(node,(task.error || task.message || (task.status==='succeeded'?'视频已完成':'正在查询视频'))+suffix,options.onChange);
+                const message=(task.error || task.message || (task.status==='succeeded'?'视频已完成':'正在查询视频'))+suffix;
+                options.onStatus?.(message);
+                await reportTask(node,message,options.onChange);
                 if(task.status==='succeeded'){
                     if(!task.result?.videos?.length) throw new Error('LinkFox 任务完成但没有返回视频');
                     rememberVideoPromptResult(node,task.result.request);

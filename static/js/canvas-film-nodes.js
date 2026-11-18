@@ -85,6 +85,7 @@
         if(!node || !isType(node.type)) return node;
         if(node.type === 'film-character-sheet') return window.CanvasCharacterSheet.normalize(node);
         node.actorCount = clamp(node.actorCount || 1, 1, 8);
+        if(node.type==='film-video') restoreOriginalVideoPrompt(node);
         node.prompt = String(node.prompt || '');
         node.running = Boolean(node.running);
         node.runError = String(node.runError || '');
@@ -247,35 +248,36 @@
         const value = typeof options.promptText === 'function' ? options.promptText(node) : options.promptText;
         return String(value || '').trim();
     }
-    function submissionExternalPromptText(node, options={}){
-        const text=externalPromptText(node, options);
-        const consumed=String(node?._videoPromptExternalSnapshot || '').trim();
-        return consumed && text === consumed ? '' : text;
-    }
     function effectivePrompt(node, options={}){
         const prompt=[externalPromptText(node, options), String(node?.prompt || '').trim()].filter(Boolean).join('\n\n');
         return window.CanvasPromptReferences?.compile(prompt,assetList(node,options.assets?.(node)||[]),{video:node.type==='film-video',provider:node.apiProvider,model:node.model}).prompt||prompt;
     }
-    function rememberExternalPromptSnapshot(node, options={}){
-        if(!node || node.type !== 'film-video') return;
-        const text=externalPromptText(node, options);
-        if(text) node._videoPromptExternalSnapshot=text;
-        else delete node._videoPromptExternalSnapshot;
-    }
-    function resetVideoPromptTask(node, currentPrompt){
-        const current=String(currentPrompt || '');
+    function restoreOriginalVideoPrompt(node){
+        if(!node?.videoPromptTaskResult) return;
         const previous=node.videoPromptTaskResult;
-        const source=previous && current===previous.result ? previous.source : current;
+        if(node.prompt===previous.result) node.prompt=String(previous.source || '');
         delete node.videoPromptTaskResult;
         delete node.videoPromptLastResult;
         delete node._videoPromptExternalSnapshot;
-        node.prompt=source;
-        return source;
+    }
+    const videoPromptStatuses=new WeakMap();
+    function videoPromptStatusHtml(node){
+        const status=videoPromptStatuses.get(node) || (!node?.running ? String(node?.runError || '') : '');
+        return `<div class="video-prompt-agent-status" data-video-prompt-agent="${esc(node?.id)}" role="status"${status ? '' : ' hidden'}>${esc(status)}</div>`;
+    }
+    function setVideoPromptStatus(node, message){
+        if(!node) return;
+        const status=String(message || '');
+        if(status) videoPromptStatuses.set(node,status);
+        else videoPromptStatuses.delete(node);
+        const element=document.querySelector(`[data-video-prompt-agent="${CSS.escape(String(node.id))}"]`);
+        if(element){ element.hidden=!status; element.textContent=status; }
     }
     function buildPrompt(node, assets=[], options={}){
         const media = assetList(node,assets);
         const motionRefs = node.type === 'film-video' ? media.filter(ref => ref.kind === 'video' || ref.kind === 'audio') : [];
         const map = mapping(node, motionRefs.length ? assets.filter(item => !['video','audio'].includes((item?.ref || item)?.kind)) : assets, options);
+        if(node.type==='film-video') restoreOriginalVideoPrompt(node);
         const rawPrompt=[externalPromptText(node, options),String(node.prompt||'').trim()].filter(Boolean).join('\n\n');
         const compiled=window.CanvasPromptReferences?.compile(rawPrompt,[...map.refs,...motionRefs],{video:node.type==='film-video',provider:node.apiProvider,model:node.model});
         const prompt = compiled?.prompt||rawPrompt;
@@ -293,12 +295,16 @@
         return `${value.length}:${hash >>> 0}`;
     }
     function promptSettingsKey(payload){
-        return JSON.stringify([payload.duration,payload.aspect_ratio || '',payload.resolution || '',Boolean(payload.generate_audio),payload.model_parameters || {},Boolean(payload.multimodal),payload.linkfox_mode || 'reference',payload.linkfox_camera || 'single']);
+        return JSON.stringify([payload.duration,payload.aspect_ratio || '',payload.resolution || '',Boolean(payload.generate_audio),payload.model_parameters || {},Boolean(payload.multimodal),payload.linkfox_mode || 'reference',payload.linkfox_camera || 'single',Boolean(payload.prompt_web_search)]);
     }
     function rememberVideoPromptResult(node,request){
-        if(!node || !request?.prompt_origin_key || !request?.prompt) return;
+        if(!node || !request?.prompt_origin_key || !request?.prompt || request.prompt_adaptation?.status === 'fallback') return;
+        const previous=node.videoPromptLastResult;
+        const verified=request.prompt_adaptation?.status === 'adapted'
+            || (previous?.verified === true && previous.originKey===request.prompt_origin_key && previous.prompt===request.prompt);
         node.videoPromptLastResult={originKey:request.prompt_origin_key,prompt:request.prompt,
             provider:request.provider_id,model:request.model,settingsKey:promptSettingsKey(request),
+            verified,
             imageSources:(request.image_mapping || []).map(item=>({url:item.url,role:item.frame_role || ''}))};
     }
     function videoPromptSubmission(node, payload){
@@ -307,7 +313,7 @@
         const original=String(payload.prompt || '').trim().replace(/^资产映射：[^\n]*(?:\n|$)/, '');
         const originKey=promptOriginKey(payload);
         const previous=node?.videoPromptLastResult;
-        const reuse=previous?.originKey===originKey;
+        const reuse=previous?.verified === true && previous.originKey===originKey;
         const history=node?.videoPromptSources || (node?.videoPromptSource ? [node.videoPromptSource] : []);
         const source=history.find(item=>item.prompt===original);
         const sourceModel=reuse ? previous.model : (source?.model || '');
@@ -316,6 +322,7 @@
             node.videoPromptSource={prompt:original,model:payload.model || '',provider:payload.provider_id || ''};
             node.videoPromptSources=[node.videoPromptSource,...history].slice(0,4);
         }
+        payload.prompt_web_search=node?.promptWebSearch === true;
         const sameTarget=reuse && previous.provider===payload.provider_id && previous.model===payload.model
             && previous.settingsKey===promptSettingsKey(payload);
         let images=payload.images;
@@ -328,6 +335,7 @@
             if(ordered.every(Boolean)) images=ordered;
         }
         return {...payload,images,prompt:reuse ? previous.prompt : payload.prompt,
+            prompt_agent:true,
             auto_adapt_prompt:!sameTarget,auto_parse_media:!original && !reuse,prompt_origin_key:originKey,
             prompt_source_model:sourceModel,prompt_source_provider:sourceProvider,
             linkfox_mode:node?.linkfoxMode || payload.linkfox_mode || 'reference',
@@ -366,14 +374,10 @@
         if(!map.refs.length) return '<div class="film-empty-note">连接资产后会自动建立图像映射</div>';
         return `<div class="film-mapping-list">${map.refs.map((ref,index) => `<span class="film-mapping-chip"><b>${index + 1}. ${esc(ref.roleLabel || '参考资产')}</b><i>${itemPreview(ref)}</i><em>${esc(ref.name || '已连接')}</em>${depthPreviewHtml(node,ref)}</span>`).join('')}</div>`;
     }
-    function promptHtml(node, options={}){
-        const refs = (options.assets?.(node) || []).filter(item => (item?.ref || item)?.url);
-        const kinds = refs.map(item => String((item?.ref || item)?.kind || 'image').toLowerCase());
-        const hasPrompt = Boolean(effectivePrompt(node, options) || options.promptConnected?.(node));
-        const autoParse = node.type === 'film-video' && !hasPrompt && kinds.some(kind=>['image','video','audio'].includes(kind)) && kinds.every(kind=>['image','video','audio'].includes(kind));
-        const polish = node.type === 'film-video' ? `<button type="button" class="prompt-polish-btn film-prompt-polish${autoParse ? ' auto-parse' : ''}" data-film-action="polish" data-film-prompt-mode="${autoParse ? 'auto-parse' : 'polish'}" title="${autoParse ? '按图片顺序分析画面并生成视频提示词' : '按当前视频模型规范润色提示词'}"><i data-lucide="${autoParse ? 'scan-eye' : 'wand-sparkles'}"></i><span>${autoParse ? '自动解析' : '润色'}</span></button>` : '';
-        const searchToggle = node.type === 'film-video' ? `<label class="video-prompt-search-toggle"><input type="checkbox" data-video-prompt-search ${node.promptWebSearch === true ? 'checked' : ''}>联网案例增强（可选）</label>` : '';
-        return `<label class="film-prompt-field"><span>生成需求</span><div class="film-prompt-editor-wrap"><textarea data-film-field="prompt" rows="5" placeholder="${node.type==='film-storyboard' ? (node.storyboardMode==='batch' ? '填写所有镜头共用的补充要求；每镜构图、动作与色光自动参照对应图片' : '填写画面、服化道和光线要求；输入 @ 可引用资产') : '输入镜头、动作、镜头运动、节奏和声音要求；输入 @ 可引用映射资产'}">${esc(node.prompt)}</textarea>${polish}</div></label>${searchToggle}`;
+    function promptHtml(node){
+        const video = node.type === 'film-video';
+        const extra = video ? `<label class="video-prompt-search-toggle"><input type="checkbox" data-video-prompt-search ${node.promptWebSearch === true ? 'checked' : ''}>联网案例增强（可选）</label>${videoPromptStatusHtml(node)}` : '';
+        return `<label class="film-prompt-field"><span>生成需求</span><div class="film-prompt-editor-wrap"><textarea data-film-field="prompt" rows="5" placeholder="${node.type==='film-storyboard' ? (node.storyboardMode==='batch' ? '填写所有镜头共用的补充要求；每镜构图、动作与色光自动参照对应图片' : '填写画面、服化道和光线要求；输入 @ 可引用资产') : '输入镜头、动作、镜头运动、节奏和声音要求；输入 @ 可引用映射资产'}">${esc(node.prompt)}</textarea></div></label>${extra}`;
     }
     function inputSlotHtml(node, port, options={}){
         const assets = options.assets?.(node) || [];
@@ -448,7 +452,7 @@
         if(node.type === 'film-character-sheet') return window.CanvasCharacterSheet.bodyHtml(node);
         const isLineArt = node.type === LINE_ART_TYPE;
         const action = isLineArt ? '生成线稿分镜' : node.type === 'film-storyboard' ? '生成分镜图' : '生成视频';
-        const parseText = node.type === 'film-storyboard' ? '解析画面' : '解析动作';
+        const parseText = '解析画面';
         const providerOptions = ['film-storyboard',LINE_ART_TYPE].includes(node.type)
             ? (options.imageProviderOptions || options.providerOptions)?.(node) || ''
             : options.providerOptions?.(node) || '';
@@ -482,7 +486,7 @@
                 ${node.type === 'film-video' ? videoSettings : isLineArt ? `<div class="film-image-settings film-line-art-settings"><select data-film-field="apiProvider">${providerOptions}</select><select data-film-field="model">${modelOptions}</select><label>画幅<select data-film-field="aspectRatio"><option value="source" ${node.aspectRatio==='source'?'selected':''}>源画幅</option><option value="16:9" ${node.aspectRatio==='16:9'?'selected':''}>16:9</option><option value="1:1" ${node.aspectRatio==='1:1'?'selected':''}>1:1</option><option value="9:16" ${node.aspectRatio==='9:16'?'selected':''}>9:16</option><option value="3:2" ${node.aspectRatio==='3:2'?'selected':''}>3:2</option><option value="2:3" ${node.aspectRatio==='2:3'?'selected':''}>2:3</option><option value="4:5" ${node.aspectRatio==='4:5'?'selected':''}>4:5</option></select></label><label>分辨率<select data-film-field="resolution"><option value="1k" ${node.resolution==='1k'?'selected':''}>1K</option><option value="2k" ${node.resolution==='2k'?'selected':''}>2K</option><option value="4k" ${node.resolution==='4k'?'selected':''}>4K</option></select></label><label>质量<select data-film-field="quality"><option value="auto" ${node.quality==='auto'?'selected':''}>自动</option><option value="medium" ${node.quality==='medium'?'selected':''}>标准</option><option value="high" ${node.quality==='high'?'selected':''}>高质量</option></select></label></div>` : `<div class="film-image-settings"><select data-film-field="apiProvider">${providerOptions}</select><select data-film-field="model">${modelOptions}</select><label>画幅<select data-film-field="${node.storyboardMode==='batch' ? 'storyboardBatchAspectRatio' : 'aspectRatio'}">${(node.storyboardMode==='batch' ? ['source','16:9','9:16','1:1','3:4','4:5'] : ['16:9','9:16','1:1','3:4','4:5']).map(ratio=>`<option value="${ratio}" ${(node.storyboardMode==='batch' ? node.storyboardBatchAspectRatio : node.aspectRatio)===ratio?'selected':''}>${ratio==='source' ? '源画幅' : ratio}</option>`).join('')}</select></label><label>分辨率<select data-film-field="resolution"><option ${node.resolution==='1k'?'selected':''}>1k</option><option ${node.resolution==='2k'?'selected':''}>2k</option><option ${node.resolution==='4k'?'selected':''}>4k</option></select></label><label>${node.storyboardMode==='batch' ? '每镜数量' : '生成数量'}<select data-film-field="count" ${node.storyboardMode==='batch' ? 'disabled' : ''}>${[1,2,3,4].map(count => `<option value="${count}" ${(node.storyboardMode==='batch' ? 1 : node.count)===count?'selected':''}>${count} 张</option>`).join('')}</select></label><label class="film-grain-control" title="0 不额外添加，保留参考图已有颗粒；1–10 逐级增强不规则胶片颗粒"><span>胶片颗粒 <output data-film-grain-value>${node.storyboardGrain}</output></span><input type="range" min="0" max="10" step="1" value="${node.storyboardGrain}" data-film-field="storyboardGrain" aria-label="胶片颗粒"></label></div>`}
                 ${node.runError ? `<div class="film-error">${esc(node.runError)}</div>` : ''}
             </div>
-            <div class="film-node-actions">${isLineArt || (node.type==='film-storyboard' && node.storyboardMode==='batch') ? '' : `<button type="button" class="film-parse-button" data-film-action="parse"><i data-lucide="scan-eye"></i>${parseText}</button>`}<button type="button" class="film-run-button" data-film-action="run" title="${node.type === 'film-video' ? '生成前自动解析素材并适配所选模型；保留原始创意' : action}"><i data-lucide="${node.type === 'film-video' ? 'clapperboard' : 'wand-sparkles'}"></i>${node.running ? '生成中（可继续）' : action}</button></div>
+            <div class="film-node-actions">${isLineArt || node.type==='film-video' || (node.type==='film-storyboard' && node.storyboardMode==='batch') ? '' : `<button type="button" class="film-parse-button" data-film-action="parse"><i data-lucide="scan-eye"></i>${parseText}</button>`}<button type="button" class="film-run-button" data-film-action="run" title="${node.type === 'film-video' ? '生成前自动解析素材并适配所选模型；保留原始创意' : action}"><i data-lucide="${node.type === 'film-video' ? 'clapperboard' : 'wand-sparkles'}"></i>${node.running ? '生成中（可继续）' : action}</button></div>
         </div>`;
     }
     function notify(options,node,render=false){ options.onChange?.(node,{render}); }
@@ -565,109 +569,24 @@
         });
         root.addEventListener('mousedown',event=>{ if(!event.target.closest('.film-mention-menu') && event.target!==input) close(); });
     }
-    function normalizeKlingPrompt(text, refs=[]){
-        let output=String(text || '').trim();
-        if(!output) return output;
-        // 将旧版 @图N、图N/图片N 以及自然语言主体编号统一为 Kling
-        // Prompt Syntax 2.0 的 Omni 标签。
-        output=output
-            .replace(/<<<\s*image_(\d+)\s*>>>/gi, '<<<image_$1>>>')
-            .replace(/@图片(\d+)/g, '<<<image_$1>>>')
-            .replace(/@图(\d+)/g, '<<<image_$1>>>')
-            .replace(/(^|[^@\w])(?:图片|图)(\d+)/g, '$1<<<image_$2>>>')
-            .replace(/<<<\s*element_(\d+)\s*>>>/gi, '<<<element_$1>>>')
-            .replace(/(^|[^@\w])(?:主体|人物)(\d+)/g, '$1<<<element_$2>>>');
-        const actors=refs.filter(ref=>/^actor-\d+$/.test(String(ref.inputRole || ''))).map(ref=>ref.roleLabel).filter(Boolean);
-        if(actors.length){
-            const generic=/一位年轻女性|年轻女性|一名女性|女性角色|女主角|女孩|女生|女子|一位年轻男性|年轻男性|一名男性|男性角色|男主角|男孩|男生|模特|人物/g;
-            output=output.replace(generic, actors[0]);
-            if(!output.includes(actors[0])) output=`${actors[0]}：${output}`;
-        }
-        return output;
-    }
-    async function parseScene(node, options={}, onPromptCleared=null){
-        if(node.type === 'film-video'){
-            const source=resetVideoPromptTask(node,node.prompt);
-            const taskPrompt=effectivePrompt(node,options);
-            node.prompt='';
-            onPromptCleared?.();
-            try {
-                node.prompt=await autoParseVideoPrompt(node,options.assets?.(node) || [],options,null,taskPrompt);
-                node.videoPromptTaskResult={source,result:node.prompt};
-                rememberExternalPromptSnapshot(node, options);
-            } catch(error){ node.prompt=source; throw error; }
-            return node.prompt;
-        }
-        const assets=options.assets?.(node)||[];
-        const map=mapping(node,assets,options);
-        const mappedRefs=map.refs.filter(item=>item.url && (item.kind || 'image') === 'image').slice(0,20);
-        const refs=mappedRefs.map(item=>item.url);
-        if(!refs.length) throw new Error(node.type==='film-video'?'请先连接分镜图或演员参考图':'请先连接线稿分镜');
-        const isKling=node.type==='film-video' && map.rule.id==='kling';
-        // 只有锁定到“分镜图”输入端口的图片才是视频镜头参考。演员、服装、
-        // 道具仍须传给模型以保持资产一致性，但它们的数量不能决定镜头数量。
-        const storyboardRefs=mappedRefs.filter(item=>item.inputRole === 'storyboard');
-        const shouldParseMultipleShots=node.type === 'film-video' && storyboardRefs.length > 1;
-        const manifest=mappedRefs.map((item,index)=>`${isKling ? `<<<image_${index+1}>>>` : `图${index+1}`}=${item.roleLabel || '参考资产'}`).join('；');
-        const promptText=effectivePrompt(node, options);
-        const duration=Number(node.duration || 0) || 0;
-        const videoModel=String(node.model || options.model || '').trim();
-        const durationGuide=duration ? `目标视频总时长为 ${duration} 秒（视频模型：${videoModel || '当前节点模型'}），所有镜头时长、动作节奏和转场必须规划在这一总时长内，禁止超出总时长。` : '';
-        const promptGuide=promptText ? `外部/手动提示词要求：${promptText}。请保留其核心意图并结合参考资产进行规划。` : '';
-        const message=node.type==='film-video'
-            ? (isKling
-                ? `${durationGuide}${promptGuide}你将收到按真实影视制作输入端顺序排列的参考资产：${manifest}。${shouldParseMultipleShots ? '分镜图输入端已连接多张参考图，请仅按这些分镜图的端口内顺序解析多镜头，并按“镜头1、镜头2……”组织连续动作。' : '分镜图输入端未连接多张参考图，请只解析一个连续镜头；演员、服装和道具仅用于资产一致性绑定，不得因其数量拆分多镜头。'}请按可灵 VIDEO 3.0 Omni 最新官方提示词规范输出可直接生成的视频提示词：先交代场景与主体；${shouldParseMultipleShots ? '每个镜头' : '该镜头'}写明时长、景别/视角、主体动作与动作先后、身体朝向和视线、镜头运动及速度、光线/环境和必要声音。图片引用必须使用 <<<image_N>>>；画面中可复用的演员、服装、道具或产品主体按首次出现顺序使用 <<<element_N>>>，并说明其来自哪个 <<<image_N>>>。只输出提示词，不解释分析过程。`
-                : `${durationGuide}${promptGuide}你将收到一组已按顺序编号的影视资产（${manifest}）。${shouldParseMultipleShots ? '请仅按分镜图输入端中多张参考图的顺序解析多镜头。' : '请仅解析一个连续镜头；演员、服装和道具仅用于资产一致性绑定，不得因其数量拆分多镜头。'}再结合演员、服装和道具参考，预测镜头运镜、人物动作先后、身体朝向、视线、节奏与互动关系。输出一段可直接用于视频生成的中文动作描述，明确镜头运动和关键动作触发时机；不要解释分析过程。`)
-            : `你将收到一组已按顺序编号的影视资产（${manifest}），其中演员、场景和线稿分镜必须在同一次综合解析中互相校验。请输出一段可直接用于图像生成的中文画面描述：明确每张图对应的角色/场景/分镜关系、人物身份与动作、道具位置、构图角度、光线和环境，并要求画面构图严格参照线稿分镜图；不要解释分析过程。`;
+    async function parseScene(node, options={}){
+        const map=mapping(node,options.assets?.(node)||[],options);
+        const refs=map.refs.filter(item=>item.url && (item.kind || 'image') === 'image').slice(0,20);
+        if(!refs.length) throw new Error('请先连接线稿分镜');
+        const labels=refs.map((item,index)=>`图${index+1}=${item.roleLabel || '参考资产'}`);
+        const prompt=effectivePrompt(node,options);
+        const promptGuide=prompt ? `外部/手动提示词要求：${prompt}。请保留其核心意图并结合参考资产进行规划。` : '';
+        const message=`你将收到一组已按顺序编号的影视资产（${labels.join('；')}），其中演员、场景和线稿分镜必须在同一次综合解析中互相校验。请输出一段可直接用于图像生成的中文画面描述：明确每张图对应的角色/场景/分镜关系、人物身份与动作、道具位置、构图角度、光线和环境，并要求画面构图严格参照线稿分镜图；不要解释分析过程。${promptGuide}`;
         const provider=options.visionProvider?.(node) || node.visionProvider || '';
         const model=options.visionModel?.(node) || node.visionModel || '';
-        const response=await fetch('/api/canvas-llm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,images:refs.slice(0,20),image_labels:mappedRefs.map((item,index)=>`${isKling ? `<<<image_${index+1}>>>` : `图${index+1}`}=${item.roleLabel || '参考资产'}`),videos:[],provider,model,video_provider:node.apiProvider || '',video_model:videoModel,duration:duration || null,aspect_ratio:node.aspectRatio || '',resolution:node.resolution || '',system_prompt:isKling ? `你是可灵 VIDEO 3.0 Omni 提示词导演。${durationGuide}${promptGuide}严格使用 <<<image_N>>> 引用图片，按首次出现顺序使用 <<<element_N>>> 绑定从画面解析出的稳定主体；每个主体必须说明来自哪个 <<<image_N>>>，不能把没有视觉证据的主体写入提示词。${shouldParseMultipleShots ? '只按分镜图输入端的多张参考图解析镜头编号、时长、景别、动作、运镜和声音。' : '只输出一个连续镜头；演员、服装和道具图片均为资产绑定，不得因其数量拆分多镜头。'}预测连续运动而不是静态画面。` : `你是影视分镜与动作分析助手。${durationGuide}${promptGuide}${shouldParseMultipleShots ? '只按分镜图输入端的多张参考图解析多镜头。' : '只输出一个连续镜头；演员、服装和道具图片均为资产绑定，不得因其数量拆分多镜头。'}输出简洁、准确、可执行的中文生成提示词。必须保留并正确使用图号与资产映射关系。`})});
+        const response=await fetch('/api/canvas-llm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+            message,images:refs.map(ref=>ref.url),image_labels:labels,videos:[],provider,model,
+            system_prompt:'你是影视分镜与动作分析助手。只输出一个连续镜头；演员、服装和道具图片均为资产绑定，不得因其数量拆分多镜头。输出简洁、准确、可执行的中文生成提示词。必须保留并正确使用图号与资产映射关系。',
+        })});
         const data=await response.json().catch(()=>({}));
         if(!response.ok) throw new Error(data.detail || '视觉解析失败');
-        node.prompt=isKling ? normalizeKlingPrompt(data.text,mappedRefs) : String(data.text || '').trim();
-        rememberExternalPromptSnapshot(node, options);
+        node.prompt=String(data.text || '').trim();
         return node.prompt;
-    }
-    async function autoParseVideoPrompt(node, assets=[], options={}, onProgress=null, promptOverride=null){
-        const refs = mapping(node, assets, options).refs.filter(item => item.url && (item.kind || 'image') === 'image').slice(0,20);
-        const media=assetList(node,assets);
-        const videoRefs=media.filter(item=>item.kind==='video');
-        const audioRefs=media.filter(item=>item.kind==='audio');
-        const videos=videoRefs.map(item=>item.url);
-        const audios=audioRefs.map(item=>item.url);
-        if(!refs.length && !videos.length && !audios.length) throw new Error('自动解析至少需要图片、视频或音频');
-        const provider = options.visionProvider?.(node) || node.visionProvider || '';
-        const model = options.visionModel?.(node) || node.visionModel || '';
-        const data = await submitFilmPromptTask('/api/canvas-video-auto-parse-tasks', {
-            provider, model, video_provider:node.apiProvider || '', video_model:node.model || '',
-            prompt:promptOverride===null ? effectivePrompt(node, options) : promptOverride,
-            videos, video_labels:videoRefs.map((item,index)=>`视频参考${index + 1}：${item.roleLabel || item.name || '动作与空间关系参考'}`),
-            audios, audio_labels:audioRefs.map((item,index)=>`音频参考${index + 1}：${item.roleLabel || item.name || '声音与说话人参考'}`),
-            images:refs.map(item=>item.url), image_labels:refs.map((item,index)=>`参考素材${index + 1}：${item.roleLabel || '参考资产'}`),
-            web_search:node.promptWebSearch === true,
-            duration:Number(node.duration || 0) || null, aspect_ratio:node.aspectRatio || '', resolution:node.resolution || ''
-        }, '自动解析', onProgress);
-        const text=String(data.text || '').trim();
-        if(!text) throw new Error('自动解析未返回视频提示词');
-        return text;
-    }
-    async function submitFilmPromptTask(endpoint,payload,label='提示词任务',onProgress=null){
-        const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-        const created=await response.json().catch(()=>({}));
-        if(!response.ok) throw new Error(created.detail || `${label}提交失败`);
-        const taskId=String(created.task_id || '').trim();
-        if(!taskId) throw new Error(`${label}未返回任务编号`);
-        const deadline=Date.now()+30*60*1000;
-        while(Date.now()<deadline){
-            await new Promise(resolve=>setTimeout(resolve,1200));
-            const statusResponse=await fetch(`/api/canvas-prompt-tasks/${encodeURIComponent(taskId)}`,{cache:'no-store'});
-            const task=await statusResponse.json().catch(()=>({}));
-            if(!statusResponse.ok) throw new Error(task.detail || `${label}状态查询失败`);
-            onProgress?.(task);
-            if(task.status==='succeeded') return task.result || {};
-            if(task.status==='failed') throw new Error(task.error || `${label}失败`);
-        }
-        throw new Error(`${label}等待超时（超过 30 分钟）`);
     }
     function bind(root,node,options={}){
         if(node.type === 'film-character-sheet') return window.CanvasCharacterSheet.bind(root,node,{
@@ -713,59 +632,6 @@
                     event.stopPropagation();
                     options.run?.(node);
                 }
-            });
-        }
-        const polishButton=root.querySelector('[data-film-action="polish"]');
-        if(polishButton && prompt && options.polishPrompt){
-            const syncAction=()=>{
-                const refs=(options.assets?.(node)||[]).filter(item=>(item?.ref||item)?.url);
-                const kinds=refs.map(item=>String((item?.ref||item)?.kind||'image').toLowerCase());
-                const hasPrompt=Boolean(effectivePrompt(node, options) || options.promptConnected?.(node));
-                const autoParse=!hasPrompt && kinds.some(kind=>['image','video','audio'].includes(kind)) && kinds.every(kind=>['image','video','audio'].includes(kind));
-                polishButton.dataset.filmPromptMode=autoParse?'auto-parse':'polish';
-                polishButton.classList.toggle('auto-parse',autoParse);
-                polishButton.title=autoParse?'按图片顺序分析画面并生成视频提示词':'按当前视频模型规范润色提示词';
-                const label=polishButton.querySelector('span'); if(label && !polishButton.disabled) label.textContent=autoParse?'自动解析':'润色';
-                const icon=polishButton.querySelector('[data-lucide]'); if(icon) icon.setAttribute('data-lucide',autoParse?'scan-eye':'wand-sparkles');
-            };
-            prompt.addEventListener('input',syncAction);
-            syncAction();
-            polishButton.addEventListener('mousedown',event=>event.stopPropagation());
-            polishButton.addEventListener('click',async event=>{
-                event.preventDefault(); event.stopPropagation();
-                if(polishButton.disabled) return;
-                polishButton.disabled=true; polishButton.classList.add('is-loading');
-                const source=resetVideoPromptTask(node,prompt.value);
-                // 连接关系和输入框可能在重绘间隙尚未反映到按钮 data 属性；
-                // 点击时再次判断，避免空提示词误走润色接口。
-                const currentPrompt=[String(source || '').trim(), externalPromptText(node, options)].filter(Boolean).join('\n\n');
-                const taskPrompt=[String(source || '').trim(), submissionExternalPromptText(node, options)].filter(Boolean).join('\n\n');
-                const currentAssets=options.assets?.(node)||[];
-                const currentRefs=currentAssets
-                    .map(item=>item?.ref||item)
-                    .filter(item=>item?.url);
-                const autoParseNow=!currentPrompt && currentRefs.length>0
-                    && currentRefs.every(item=>['image','video','audio'].includes(String(item?.kind || 'image').toLowerCase()));
-                const mode=autoParseNow ? 'auto-parse' : 'polish';
-                const label=polishButton.querySelector('span'); if(label) label.textContent=mode === 'auto-parse' ? '解析中…' : '润色中…';
-                prompt.value='';
-                node.prompt='';
-                prompt.dispatchEvent(new Event('input',{bubbles:true}));
-                try {
-                    const showProgress=task=>{
-                        const draft=String(task?.progress_text || '');
-                        const status=String(task?.progress_status || '').trim();
-                        const next=draft || status;
-                        if(next && prompt.value!==next){ prompt.value=next; prompt.dispatchEvent(new Event('input',{bubbles:true})); }
-                    };
-                    prompt.value=mode === 'auto-parse'
-                        ? await (options.autoParsePrompt ? options.autoParsePrompt(node,options.assets?.(node)||[],showProgress,currentPrompt) : autoParseVideoPrompt(node,options.assets?.(node)||[],options,showProgress,currentPrompt))
-                        : await options.polishPrompt(node,taskPrompt,options.assets?.(node)||[],showProgress);
-                    node.videoPromptTaskResult={source,result:prompt.value};
-                    rememberExternalPromptSnapshot(node, options);
-                    prompt.dispatchEvent(new Event('input',{bubbles:true}));
-                } catch(error){ prompt.value=source; prompt.dispatchEvent(new Event('input',{bubbles:true})); options.toast?.(error.message || (mode === 'auto-parse' ? '自动解析失败' : '提示词润色失败')); }
-                finally { polishButton.disabled=false; polishButton.classList.remove('is-loading'); syncAction(); }
             });
         }
         root.querySelectorAll('[data-film-field]').forEach(control=>{
@@ -830,9 +696,7 @@
         root.querySelector('[data-film-action="parse"]')?.addEventListener('click',async event=>{
             event.preventDefault(); event.stopPropagation();
             const button=event.currentTarget; button.disabled=true;
-            try { await parseScene(node,options,()=>{
-                if(prompt){ prompt.value=''; prompt.dispatchEvent(new Event('input',{bubbles:true})); }
-            }); notify(options,node,true); }
+            try { await parseScene(node,options); notify(options,node,true); }
             catch(error){ node.runError=error.message || '视觉解析失败'; options.toast?.(node.runError); notify(options,node,true); }
             finally { button.disabled=false; }
         });
@@ -843,5 +707,5 @@
         const ruleEl=root.querySelector('[data-film-model-rule]'); if(ruleEl) ruleEl.textContent=`当前规则：${rule.name}`;
     }
 
-    window.CanvasFilmNodes={TYPES,LINE_ART_TYPE,LINE_ART_PROMPT,MODEL_RULES,H3_RESOLUTION_PRESETS,h3AspectForResolution,h3ResolutionForAspect,syncH3Dimensions,isType,isGenerator,canOutput,title,size,normalize,createNode,effectiveActorCount,inputPorts,roleLabel,modelRule,assetList,mapping,buildPrompt,videoPromptSubmission,rememberVideoPromptResult,videoGenerationOutputs,lineArtPrompt,h3VideoSettingsHtml,bodyHtml,bind,parseScene,autoParseVideoPrompt};
+    window.CanvasFilmNodes={TYPES,LINE_ART_TYPE,LINE_ART_PROMPT,MODEL_RULES,H3_RESOLUTION_PRESETS,h3AspectForResolution,h3ResolutionForAspect,syncH3Dimensions,isType,isGenerator,canOutput,title,size,normalize,createNode,effectiveActorCount,inputPorts,roleLabel,modelRule,assetList,mapping,buildPrompt,videoPromptSubmission,rememberVideoPromptResult,videoGenerationOutputs,lineArtPrompt,h3VideoSettingsHtml,bodyHtml,bind,parseScene,restoreOriginalVideoPrompt,videoPromptStatusHtml,setVideoPromptStatus};
 })();

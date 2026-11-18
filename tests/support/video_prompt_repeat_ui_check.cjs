@@ -1,104 +1,91 @@
-const {chromium}=require('playwright');
-const assert=require('node:assert/strict');
+// 使用 canvas_startup_fixture.py，拦截视频任务以验证节点更新与失败收尾。
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
 
-(async()=>{
-    const base=process.argv[2] || 'http://127.0.0.1:3024';
-    const browser=await chromium.launch({headless:true,channel:'chrome'});
-    const requests=[];
+(async () => {
+    const base = process.argv[2] || 'http://127.0.0.1:3024';
+    const browser = await chromium.launch({headless:true,channel:'chrome'});
     try {
-        const page=await browser.newPage();
-        const errors=[];
-        page.on('pageerror',error=>errors.push(error.message));
-        for(const kind of ['canvas-prompt-polish-tasks','canvas-video-auto-parse-tasks']){
-            await page.route(`**/api/${kind}`,async route=>{
-                const editorValues=await page.evaluate(()=>({
-                    classic:document.querySelector('[data-id="video"] .generator-prompt-input')?.value,
-                    film:document.querySelector('[data-film-field="prompt"]')?.value,
-                    ecom:document.querySelector('[data-id="ecom-repeat"] .generator-prompt-input')?.value,
-                }));
-                requests.push({kind,payload:route.request().postDataJSON(),editorValues});
-                await route.fulfill({json:{task_id:`repeat-${requests.length}`}});
-            });
-        }
-        await page.route('**/api/canvas-prompt-tasks/*',route=>route.fulfill({json:{status:'succeeded',result:{text:`新结果 ${requests.length}`}}}));
-        await page.goto(`${base}/static/canvas.html?id=video-prompt-repeat-${Date.now()}`);
-        const classic=page.locator('.node[data-id="video"]');
-        await classic.locator('[data-video-prompt-polish]').waitFor();
-        await classic.locator('.generator-prompt-input').fill('原始创意');
-        await classic.locator('[data-video-prompt-polish]').click();
-        await page.waitForFunction(()=>nodes.find(n=>n.id==='video').prompt==='新结果 1');
-        await page.evaluate(()=>{nodes.find(n=>n.id==='video').videoPromptLastResult={prompt:'旧生成结果'};});
-        await classic.locator('[data-video-prompt-polish]').click();
-        await page.waitForFunction(()=>nodes.find(n=>n.id==='video').prompt==='新结果 2');
-        assert.deepEqual(requests.slice(0,2).map(item=>item.payload.prompt),['原始创意','原始创意']);
-        assert.equal(await page.evaluate(()=>nodes.find(n=>n.id==='video').videoPromptLastResult),undefined);
-
-        const filmId=await page.evaluate(()=>{
-            const node=window.CanvasFilmNodes.createNode('film-video',{x:400,y:100},{apiProvider:'custom',model:'private-video'});
-            node.id=uid('n');
-            nodes.push(node);render();return node.id;
+        const page = await browser.newPage({viewport:{width:1440,height:1000}});
+        const errors = [];
+        const requests = [];
+        const queries = new Map();
+        let legacyCalls = 0;
+        page.on('pageerror', error => errors.push(error.message));
+        await page.route(/\/api\/canvas-(?:prompt-polish|video-auto-parse)-tasks$/, async route => {
+            legacyCalls++;
+            await route.fulfill({status:500,json:{}});
         });
-        const film=page.locator(`[data-id="${filmId}"]`);
-        await film.locator('[data-film-field="prompt"]').fill('影视原始创意');
-        await film.locator('[data-film-action="polish"]').click();
-        await page.waitForFunction(id=>nodes.find(n=>n.id===id).prompt==='新结果 3',filmId);
-        await page.evaluate(id=>{nodes.find(n=>n.id===id).videoPromptLastResult={prompt:'旧生成结果'};},filmId);
-        await film.locator('[data-film-action="polish"]').click();
-        await page.waitForFunction(id=>nodes.find(n=>n.id===id).prompt==='新结果 4',filmId);
-        assert.deepEqual(requests.slice(2,4).map(item=>item.payload.prompt),['影视原始创意','影视原始创意']);
-        assert.equal(await page.evaluate(id=>nodes.find(n=>n.id===id).videoPromptLastResult,filmId),undefined);
-
-        await page.evaluate(()=>{
-            const node=nodes.find(n=>n.id==='video');node.prompt='';delete node.videoPromptTaskResult;
-            connections.push({id:'repeat-reference',from:'image',to:node.id});refreshNodes([node.id]);
+        await page.route('**/api/canvas-video-tasks', async route => {
+            if(route.request().method() !== 'POST') return route.continue();
+            const body=route.request().postDataJSON();
+            requests.push(body);
+            queries.set(body.task_id,0);
+            await route.fulfill({json:{id:body.task_id,status:'submitting'}});
         });
-        await classic.locator('[data-video-prompt-polish]').click();
-        await page.waitForFunction(()=>nodes.find(n=>n.id==='video').prompt==='新结果 5');
-        await classic.locator('[data-video-prompt-polish]').click();
-        await page.waitForFunction(()=>nodes.find(n=>n.id==='video').prompt==='新结果 6');
-        assert.deepEqual(requests.slice(4,6).map(item=>[item.kind,item.payload.prompt]),[
-            ['canvas-video-auto-parse-tasks',''],['canvas-video-auto-parse-tasks','']
-        ]);
-        await page.evaluate(id=>{
-            const node=nodes.find(n=>n.id===id);node.prompt='';delete node.videoPromptTaskResult;
-            connections.push({id:'repeat-film-reference',from:'image',to:id,inputRole:'storyboard'});
-            refreshNodes([id]);
-        },filmId);
-        await film.locator('[data-film-action="polish"]').click();
-        await page.waitForFunction(id=>nodes.find(n=>n.id===id).prompt==='新结果 7',filmId);
-        await film.locator('[data-film-action="polish"]').click();
-        await page.waitForFunction(id=>nodes.find(n=>n.id===id).prompt==='新结果 8',filmId);
-        assert.deepEqual(requests.slice(6,8).map(item=>[item.kind,item.payload.prompt]),[
-            ['canvas-video-auto-parse-tasks',''],['canvas-video-auto-parse-tasks','']
-        ]);
-        await film.locator('[data-film-action="parse"]').click();
-        await page.waitForFunction(id=>nodes.find(n=>n.id===id).prompt==='新结果 9',filmId);
-        await film.locator('[data-film-action="parse"]').click();
-        await page.waitForFunction(id=>nodes.find(n=>n.id===id).prompt==='新结果 10',filmId);
-        assert.deepEqual(requests.slice(8,10).map(item=>[item.kind,item.payload.prompt]),[
-            ['canvas-video-auto-parse-tasks',''],['canvas-video-auto-parse-tasks','']
-        ]);
-        await classic.locator('.generator-prompt-input').fill('用户修改后的创意');
-        await classic.locator('[data-video-prompt-polish]').click();
-        await page.waitForFunction(()=>nodes.find(n=>n.id==='video').prompt==='新结果 11');
-        assert.equal(requests.at(-1).payload.prompt,'用户修改后的创意');
+        await page.route('**/api/canvas-video-tasks/*', async route => {
+            const id=new URL(route.request().url()).pathname.split('/').pop();
+            const count=(queries.get(id) || 0)+1;
+            queries.set(id,count);
+            const request=requests.find(body=>body.task_id===id);
+            const task=request?.prompt==='第二次原始创意'
+                ? {status:'failed',error:'助手响应超时，本次未提交视频。'}
+                : count===1
+                    ? {status:'submitting',message:'正在自动恢复（2/3）…'}
+                    : {status:'succeeded',result:{videos:['/fixture.mp4'],request:{prompt:'已润色的内部正文'}}};
+            await route.fulfill({json:task});
+        });
+        const canvasId=`video-prompt-agent-${Date.now()}`;
+        await page.route(`**/api/canvases/${canvasId}`, async route => {
+            if(route.request().method() !== 'GET') return route.continue();
+            await route.fulfill({json:{canvas:{
+                id:canvasId,kind:'classic',title:'视频提示词回归',project:'default',updated_at:1,
+                viewport:{x:120,y:100,scale:.9},connections:[],
+                nodes:[
+                    {id:'h3',type:'video',x:120,y:0,apiProvider:'minimax-h3',model:'MiniMax H3'},
+                    {id:'image',type:'image',x:-700,y:0,url:'/fixture.png',name:'图1.png'},
+                ],
+            }}});
+        });
+        await page.goto(`${base}/static/canvas.html?id=${canvasId}`,{waitUntil:'domcontentloaded'});
+        const node=page.locator('[data-id="h3"]');
+        await page.waitForFunction(()=>nodes.some(n=>n.id==='h3'));
         await page.evaluate(()=>{
-            nodes.push({id:'ecom-repeat',type:'ecom-video',x:900,y:300,apiProvider:'custom',model:'private-video',prompt:''});
+            const video=nodes.find(n=>n.id==='h3');
+            video.prompt='旧版回填';
+            video.videoPromptTaskResult={source:'保留原始创意',result:'旧版回填'};
+            connections.push({id:'fixture-ref-h3',from:'image',to:video.id});
+            viewport.scale=.9;
+            viewport.x=80-video.x*viewport.scale;
+            viewport.y=100-video.y*viewport.scale;
+            render();
+            applyViewport();
+        });
+        const editor=node.locator('.generator-prompt-input');
+        const status=node.locator('[data-video-prompt-agent]');
+        assert.equal(await editor.inputValue(),'保留原始创意');
+        assert.equal(await node.locator('[data-video-prompt-polish]').count(),0);
+        await node.locator('.gen-btn').dispatchEvent('click');
+        await status.filter({hasText:'正在自动恢复'}).waitFor();
+        assert.equal(await editor.inputValue(),'保留原始创意');
+        await page.waitForFunction(()=>nodes.find(n=>n.id==='h3').runStatus==='done');
+        assert.equal(await editor.inputValue(),'保留原始创意');
+        assert.equal(requests.length,1);
+        assert.equal(requests[0].prompt,'保留原始创意');
+        assert.equal(requests[0].images.length,1);
+        assert.equal(requests[0].prompt_agent,true);
+        await page.evaluate(()=>{
+            nodes.find(n=>n.id==='h3').prompt='第二次原始创意';
             render();
         });
-        const ecom=page.locator('[data-id="ecom-repeat"]');
-        await ecom.locator('[data-video-prompt-polish]').waitFor();
-        await ecom.locator('.generator-prompt-input').fill('商品原始创意');
-        await ecom.locator('[data-video-prompt-polish]').click();
-        await page.waitForFunction(()=>nodes.find(n=>n.id==='ecom-repeat').prompt==='新结果 12');
-        await ecom.locator('[data-video-prompt-polish]').click();
-        await page.waitForFunction(()=>nodes.find(n=>n.id==='ecom-repeat').prompt==='新结果 13');
-        assert.deepEqual(requests.slice(11,13).map(item=>item.payload.prompt),['商品原始创意','商品原始创意']);
-        assert(requests.every((item,index)=>{
-            const editor=index===2 || index===3 || (index>=6 && index<=9) ? 'film' : index>=11 ? 'ecom' : 'classic';
-            return item.editorValues[editor]==='';
-        }),'新请求发出前必须清空对应编辑框');
+        await node.locator('.gen-btn').dispatchEvent('click');
+        await status.filter({hasText:'本次未提交视频'}).waitFor();
+        assert.equal(await editor.inputValue(),'第二次原始创意');
+        assert.equal(requests.length,2);
+        assert.equal(legacyCalls,0);
         assert.deepEqual(errors,[]);
-        console.log(JSON.stringify({requests:requests.length,classicPolish:true,filmPolish:true,classicAutoParse:true,filmAutoParse:true,filmParseButton:true,ecomPolish:true,manualEdit:true}));
-    } finally {await browser.close();}
+        console.log('原词、后台恢复、结果回收、失败提示及提交次数均通过');
+    } finally {
+        await browser.close();
+    }
 })().catch(error=>{console.error(error);process.exitCode=1;});

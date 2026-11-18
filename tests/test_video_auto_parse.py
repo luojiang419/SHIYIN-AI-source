@@ -83,96 +83,27 @@ def test_prompt_polish_injects_director_rules_without_overriding_user_intent():
     assert "每个镜头只承载一个主动作和一个主导运镜" in prompt
 
 
-def test_classic_video_button_switches_to_auto_parse_for_images_without_prompt():
-    assert "data-video-prompt-mode" in CANVAS
-    assert "自动解析" in CANVAS
-    assert "connectedMedia.every(kind => ['image','video','audio'].includes(kind))" in CANVAS
-    assert "autoParseCanvasVideoPrompt" in CANVAS
-    assert "'/api/canvas-video-auto-parse-tasks'" in CANVAS
-    assert "mode === 'auto-parse'" in CANVAS
-
-
-def test_prompt_task_stream_progress_is_rendered_and_final_result_can_overwrite_draft():
-    assert "progress_text" in MAIN
-    assert "progress_status" in MAIN
-    assert "on_text_delta=on_text_delta" in MAIN
-    assert "renderCanvasPromptTaskProgress" in CANVAS
-    assert "onProgress?.(task)" in CANVAS
-    assert "progress_text" in FILM
-    assert "onProgress" in SMART
-
-
-def test_film_video_and_smart_canvas_use_ordered_auto_parse_flow():
-    assert "data-film-prompt-mode" in FILM
-    assert "autoParseVideoPrompt" in FILM
-    assert "options.promptConnected?.(node)" in FILM
-    assert "images:refs.map(item=>item.url)" in FILM
-    assert "promptConnected:target =>" in SMART
-    assert "polishPrompt:(changed,prompt,assets)" in SMART
+def test_video_generation_uses_background_agent_without_editing_user_prompt():
+    assert "data-video-prompt-polish" not in CANVAS
+    assert 'data-film-action="polish"' not in FILM
+    assert "videoPromptSubmission(node,requestPayload)" in CANVAS
+    assert "videoPromptSubmission(sourceNode,payload)" in SMART
+    assert "prompt_agent:true" in FILM
+    assert "auto_parse_media:!original && !reuse" in FILM
+    assert 'role="status"' in FILM
+    assert "element.textContent=status" in FILM
+    assert "node.prompt===previous.result" in FILM
     assert "{role:'prompt',label:'提示词'" in FILM
-    assert "promptText:target => connectedCanvasPromptText(target)" in CANVAS
-    assert "promptText:target => smartFilmConnectedPromptText(target)" in SMART
+    assert "connectedCanvasPromptTextForSubmission" in CANVAS
+    assert "smartFilmConnectedPromptTextForSubmission" in SMART
 
 
-def test_auto_parse_forwards_node_prompt_and_requires_all_reference_images():
-    assert "connectedCanvasPromptText(node)" in CANVAS
-    assert "prompt, images, image_labels:labels" in CANVAS
-    assert "提示词解析必须看到 output/group 中连接的全部图片" in CANVAS
-    assert "mediaRefsFromNode(source)" in CANVAS
-    assert "prompt:promptOverride===null ? effectivePrompt(node, options) : promptOverride," in FILM
-    assert "images:refs.map(item=>item.url)" in FILM
+def test_legacy_parser_still_requires_all_reference_images():
     assert "必须逐张检查并在最终提示词中实际使用本次收到的每一张图片" in MAIN
-    assert "不能只使用第一张和最后一张" in MAIN
-    assert "逐张建立图片使用清单" in MAIN
     assert "参考图载入不完整" in MAIN
-    assert '"used_images": min(len(image_inputs), 20)' in MAIN
     assert "video_prompt_reference_coverage" in MAIN
     assert "系统不会静默交付不完整引用" in MAIN
-    assert "duration:Number(node.duration || 0) || null" in FILM
-    assert "duration:Number(node?.duration || 0) || null" in CANVAS
-    assert "duration:Number(node?.duration || node?.runSettings?.videoDuration || 0) || null" in SMART
-    assert "目标视频总时长为" in FILM
-    assert "class CanvasPromptPolishRequest" in MAIN
-    assert "duration: Optional[float] = None" in MAIN
     assert "本次视频节点控制参数（仅供内部规划，不得原样输出）" in MAIN
-    assert "最终提示词不得复述视频模型名称、画幅、分辨率" in MAIN
-
-
-def test_empty_prompt_rechecks_auto_parse_mode_at_click_time():
-    # 按钮的 data 属性来自上一次渲染，连接关系变化后可能短暂过期；
-    # 点击时必须依据当前输入和参考图再次选择自动解析。
-    assert "const currentPrompt = [String(original || '').trim(), connectedPromptBeforeTask]" in CANVAS
-    assert "const autoParseNow = !currentPrompt && refs.some(item=>item?.url)" in CANVAS
-    assert "const mode = autoParseNow ? 'auto-parse'" in CANVAS
-    assert "const currentPrompt=[String(source || '').trim(), externalPromptText(node, options)]" in FILM
-    assert "const autoParseNow=!currentPrompt && currentRefs.length>0" in FILM
-    assert "const mode=autoParseNow ? 'auto-parse'" in FILM
-
-
-def test_repeated_video_prompt_task_clears_previous_result_before_new_request():
-    # 回填结果只用来显示；再次点击以原始输入或用户后续修改为新请求来源。
-    assert "const original = previous && current === previous.result ? previous.source : current" in CANVAS
-    assert "delete node.videoPromptLastResult" in CANVAS
-    assert "node.videoPromptTaskResult = {source:original, result:input.value}" in CANVAS
-    assert "const source=previous && current===previous.result ? previous.source : current" in FILM
-    assert "delete node.videoPromptLastResult" in FILM
-    assert "node.videoPromptTaskResult={source,result:prompt.value}" in FILM
-    assert "node.videoPromptTaskResult={source,result:node.prompt}" in FILM
-    assert "input.value = '';" in CANVAS
-    assert "prompt.value='';" in FILM
-    assert "const next=draft || status" in FILM
-
-
-def test_refilled_prompt_does_not_resubmit_unchanged_connected_prompt():
-    # 解析/润色结果已经吸收外部提示词后，生成请求应跳过同一份已消费文本；
-    # 相关快照只在外部文本未变化时生效，修改外部节点后仍会重新提交新要求。
-    assert "_videoPromptExternalSnapshot" in CANVAS
-    assert "connectedCanvasPromptTextForSubmission" in CANVAS
-    assert "const external = ['video','ecom-video'].includes(node?.type)" in CANVAS
-    assert "if(connectedPromptBeforeTask) node._videoPromptExternalSnapshot = connectedPromptBeforeTask" in CANVAS
-    assert "rememberExternalPromptSnapshot(node, options)" in FILM
-    assert "smartFilmConnectedPromptTextForSubmission" in SMART
-    assert "promptText:target => smartFilmConnectedPromptTextForSubmission(target)" in SMART
 
 
 def test_auto_parse_endpoint_keeps_four_images_and_story_prompt_together(monkeypatch):

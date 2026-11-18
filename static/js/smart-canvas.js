@@ -2291,10 +2291,11 @@ async function runSmartFilmNode(node){
     if(node.specialType === 'film-line-art') return runSmartFilmLineArtNode(node);
     if(node.specialType === 'film-storyboard') return runSmartFilmStoryboardNode(node);
     const api=window.CanvasFilmNodes;
+    api.restoreOriginalVideoPrompt(node);
     const assets=filmSmartAssets(node);
     const settingsForNodeRun=node.runSettings && Object.keys(node.runSettings).length ? {...node.runSettings} : {...settings};
     const built=api.buildPrompt({...node,apiProvider:node.apiProvider || settingsForNodeRun.videoProvider || settingsForNodeRun.provider_id,model:node.model || settingsForNodeRun.videoModel || settingsForNodeRun.model},assets,{provider:node.apiProvider,model:node.model,promptText:target => smartFilmConnectedPromptTextForSubmission(target)});
-    if(!built.prompt){ toast('请先输入生成需求或连接影视参考资产'); return; }
+    if(!built.prompt && !built.refs.length){ toast('请先输入生成需求或连接影视参考资产'); return; }
     if((node.apiProvider || settingsForNodeRun.videoProvider) === 'kling-cli' && videoRefsOnly(built.refs).length){
         try {
             await submitSmartKlingWebDraft(node,built.prompt,built.refs);
@@ -12590,56 +12591,6 @@ function createSmartSpecialOutputNode(sourceNode, item, kind){
     scheduleSave();
     return output;
 }
-function smartFilmPromptReferences(assets=[]){
-    return (assets || []).map(item => {
-        const ref = item?.ref || item;
-        const url = ref?.url || ref?.path || ref;
-        if(!url || typeof url !== 'string') return null;
-        const kind = mediaKindForItem(ref);
-        return ['image','video','audio'].includes(kind) ? {url, kind, label:item?.role || item?.inputRole || ref?.name || ''} : null;
-    }).filter(Boolean).filter((item,index,array) => array.findIndex(other => other.url === item.url) === index);
-}
-async function polishSmartVideoPrompt(node, prompt, refs=[], onProgress=null){
-    const text = String(prompt || '').trim();
-    if(!text) throw new Error('请先输入需要润色的提示词');
-    const visionProvider = resolveVideoVisionProviderId(node?.visionProvider || '');
-    const visionModel = resolveChatModel(node?.visionModel || '', visionProvider);
-    const images = refs.filter(item => item.kind === 'image').map(item => item.url).slice(0,20);
-    const videos = refs.filter(item => item.kind === 'video').map(item => item.url).slice(0,3);
-    const audios = refs.filter(item => item.kind === 'audio').map(item => item.url).slice(0,3);
-    const labels = refs.filter(item => item.kind === 'image').slice(0,20).map((item,index) => `参考素材${index + 1}${item.label ? `：${item.label}` : ''}`);
-    const videoLabels = refs.filter(item => item.kind === 'video').slice(0,3).map((item,index) => `视频参考${index + 1}${item.label ? `：${item.label}` : ''}`);
-    const audioLabels = refs.filter(item => item.kind === 'audio').slice(0,3).map((item,index) => `音频参考${index + 1}${item.label ? `：${item.label}` : ''}`);
-    const data = await submitSmartCanvasPromptTask('/api/canvas-prompt-polish-tasks', {
-        prompt:text, provider:visionProvider, model:visionModel, video_provider:node?.apiProvider || node?.runSettings?.videoProvider || '', video_model:node?.model || node?.runSettings?.videoModel || '',
-        text_to_video:!images.length && !videos.length && !audios.length, images, image_labels:labels, videos, video_labels:videoLabels, audios, audio_labels:audioLabels,
-        web_search:node?.promptWebSearch === true,
-        duration:Number(node?.duration || node?.runSettings?.videoDuration || 0) || null,
-        aspect_ratio:node?.aspectRatio || node?.runSettings?.videoAspect || '',
-        resolution:node?.resolution || node?.runSettings?.videoResolution || ''
-    }, '提示词润色', onProgress);
-    const polished = String(data.text || '').trim();
-    if(!polished) throw new Error('润色模型返回了空提示词');
-    return polished;
-}
-async function submitSmartCanvasPromptTask(endpoint, payload, label='提示词任务', onProgress=null){
-    const response = await fetch(endpoint, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    const created = await response.json().catch(() => ({}));
-    if(!response.ok) throw new Error(created.detail || `${label}提交失败`);
-    const taskId = String(created.task_id || '').trim();
-    if(!taskId) throw new Error(`${label}未返回任务编号`);
-    const deadline = Date.now() + 30 * 60 * 1000;
-    while(Date.now() < deadline){
-        await new Promise(resolve => setTimeout(resolve, 1200));
-        const statusResponse = await fetch(`/api/canvas-prompt-tasks/${encodeURIComponent(taskId)}`, {cache:'no-store'});
-        const task = await statusResponse.json().catch(() => ({}));
-        if(!statusResponse.ok) throw new Error(task.detail || `${label}状态查询失败`);
-        onProgress?.(task);
-        if(task.status === 'succeeded') return task.result || {};
-        if(task.status === 'failed') throw new Error(task.error || `${label}失败`);
-    }
-    throw new Error(`${label}等待超时（超过 30 分钟）`);
-}
 function bindSmartSpecialNode(el, node){
     const api = window.CanvasSpecialNodes;
     if(node?.specialType === 'linkfox-video'){
@@ -12671,8 +12622,6 @@ function bindSmartSpecialNode(el, node){
                 const source = nodes.find(item => item.id === connection.from);
                 return source?.type === 'smart-prompt' || source?.type === 'smart-loop' || (source?.type === 'smart-group' && promptTextItemsForNode(source).some(Boolean));
             })()),
-            // 兼容旧版调用约定：polishPrompt:(changed,prompt,assets)
-            polishPrompt:(changed,prompt,assets,onProgress) => polishSmartVideoPrompt(changed,prompt,smartFilmPromptReferences(assets),onProgress),
             run:changed => runSmartFilmNode(changed),
             toast:message => toast(String(message || '').slice(0,180)),
             onChange:(_changed,meta={}) => { scheduleSave(); if(meta.render) setTimeout(() => { if(nodes.some(item => item.id === node.id)) render(); },0); },
@@ -19557,7 +19506,7 @@ async function runRunningHubGeneration(prompt, refs, runSettings=settings){
     }
     throw new Error(tr('smart.rhTimeout'));
 }
-async function runPersistentSmartKlingVideo(payload){
+async function runPersistentSmartVideo(payload,sourceNode){
     const taskId = `canvas_video_smart_${Date.now()}_${Math.random().toString(16).slice(2)}`;
     const submitted = await fetch('/api/canvas-video-tasks', {
         method:'POST',
@@ -19575,6 +19524,7 @@ async function runPersistentSmartKlingVideo(payload){
     let task = submitted;
     for(let attempt = 0; attempt < 720; attempt += 1){
         const status = String(task?.status || '').toLowerCase();
+        window.CanvasFilmNodes.setVideoPromptStatus(sourceNode,task.message || '');
         if(status === 'succeeded'){
             const urls = resultMediaUrls(task.result || task);
             if(!urls.length) throw new Error(tr('smart.errNoOutVideos'));
@@ -19589,7 +19539,7 @@ async function runPersistentSmartKlingVideo(payload){
             return response.json();
         });
     }
-    throw new Error('可灵视频仍在生成中，请稍后刷新画布查看任务结果。');
+    throw new Error(`等待视频结果超时，可凭任务编号 ${taskId} 查询。`);
 }
 async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNode=null){
     if(!runSettings.videoModel) throw new Error(tr('smart.errNoVideoModel'));
@@ -19681,12 +19631,13 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNo
         payload.linkfox_camera=runSettings.linkfoxCamera || 'single';
         Object.assign(payload,window.CanvasFilmNodes.videoPromptSubmission(sourceNode,payload));
         payload.node_id=sourceNode?.id || '';
-        if(isKling){
-            const items=await runPersistentSmartKlingVideo(payload);
+        window.CanvasFilmNodes.setVideoPromptStatus(sourceNode,'正在后台准备视频提示词…');
+        if(isKling || isH3){
+            const items=await runPersistentSmartVideo(payload,sourceNode);
             window.CanvasFilmNodes.rememberVideoPromptResult(sourceNode,items.find(item=>item?.generation_request)?.generation_request);
             return items;
         }
-        const result = payload.provider_id==='linkfox' ? await window.CanvasLinkfoxVideo.generate(sourceNode || runSettings,{...payload,canvas_id:canvas?.id||''},{onChange:scheduleSave}) : await fetch('/api/canvas-video', {
+        const result = payload.provider_id==='linkfox' ? await window.CanvasLinkfoxVideo.generate(sourceNode || runSettings,{...payload,canvas_id:canvas?.id||''},{onChange:scheduleSave,onStatus:message=>window.CanvasFilmNodes.setVideoPromptStatus(sourceNode,message)}) : await fetch('/api/canvas-video', {
             method:'POST',
             headers:{'Content-Type':'application/json'},
             body:JSON.stringify(payload)
@@ -19698,6 +19649,7 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNo
         window.CanvasFilmNodes.rememberVideoPromptResult(sourceNode,result?.request);
         return window.CanvasFilmNodes.videoGenerationOutputs(resultMediaUrls(result),result?.request);
     } finally {
+        window.CanvasFilmNodes.setVideoPromptStatus(sourceNode,'');
         transientSmartCloudLinks = [];
     }
 }

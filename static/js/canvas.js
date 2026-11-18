@@ -12104,7 +12104,6 @@ function bindClassicFilmNode(el,node){
             const source = nodes.find(item => item.id === connection.from);
             return ['prompt','promptGroup','loop','llm'].includes(source?.type) && String(source?.text || source?.outputText || '').trim();
         })()),
-        polishPrompt:(changed,prompt,assets,onProgress) => polishCanvasVideoPrompt(changed,prompt,canvasFilmPromptReferences(assets),onProgress),
         run:changed => runFilmNode(changed.id,{fromEditor:changed.type==='film-character-sheet'}),
         toast:message => setStatus(String(message || '').slice(0,180)),
         onChange:(_changed,meta={}) => {
@@ -12405,8 +12404,20 @@ async function runFilmNode(nodeId, opts={}){
             const payload={prompt:built.prompt,provider_id:providerId,model:node.model || (providerId === 'kling-cli' ? KLING_VIDEO_3_0_OMNI_MODEL : 'veo3-fast'),duration:Number(node.duration || 5),aspect_ratio:providerId === 'linkfox' ? (node.aspectRatio || '') : (node.aspectRatio || '16:9'),resolution:node.resolution || '1080p',images:refs,videos:videoRefsOnly(built.refs).map(ref=>ref.url),audios:audioRefsOnly(built.refs).map(ref=>ref.url),enhance_prompt:Boolean(node.enhancePrompt),enable_upsample:false,watermark:providerId === 'youyun-h3' && Boolean(node.watermark),mute_audio:providerId === 'youyun-h3' && Boolean(node.muteAudio),camerafixed:false,generate_audio:Boolean(node.generateAudio),multimodal:Boolean(node.multimodal),use_frame_roles:Boolean(node.useFrameRoles),steps};
             if(providerId === 'kling-cli') payload.model_parameters = {...(node.modelParameters || {})};
             const submittedPayload={...api.videoPromptSubmission(node,payload),canvas_id:canvas?.id||'',node_id:node.id};
+            api.setVideoPromptStatus(node,'正在后台准备视频提示词…');
+            if(isMiniMaxH3VideoNode(node) || providerId === 'kling-cli'){
+                const taskId=`canvas_video_${uid('task')}`;
+                const cascadeTargetId=cascadeTargetIdFromOptions(opts);
+                Object.assign(pending,{canvasTaskType:'online-video',canvasTaskId:taskId,cascadeTargetId});
+                await saveCanvas();
+                const task=await createCanvasVideoTask({...submittedPayload,task_id:taskId},{cascadeTargetId});
+                if(['failed','interrupted'].includes(task.status)) throw new Error(task.error || tr('canvas.videoFailed'));
+                const status=await pollCanvasVideoTask(taskId,{cascadeTargetId});
+                if(status === 'aborted') throw cascadeAbortError(cascadeStopMessage());
+                return;
+            }
             const data=providerId==='linkfox'
-                ? await window.CanvasLinkfoxVideo.generate(node,submittedPayload,{onChange:scheduleSave})
+                ? await window.CanvasLinkfoxVideo.generate(node,submittedPayload,{onChange:scheduleSave,onStatus:message=>api.setVideoPromptStatus(node,message)})
                 : await fetch('/api/canvas-video',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(submittedPayload)}).then(async response=>{
                     const body=await response.json(); if(!response.ok) throw new Error(body.detail || '视频生成失败'); return body;
                 });
@@ -12427,6 +12438,7 @@ async function runFilmNode(nodeId, opts={}){
         node.runError=message; if(!opts.cascade) showErrorModal(node.runError,'影视制作失败'); else throw error;
     } finally {
         node.running=classicFilmHasActiveRun(node,out);
+        if(!node.running) api.setVideoPromptStatus(node,'');
         refreshRunNodes(node,out);
     }
 }
@@ -15492,26 +15504,17 @@ function connectedCanvasPromptTextForSubmission(node){
     const consumed = String(node?._videoPromptExternalSnapshot || '').trim();
     return consumed && connected === consumed ? '' : connected;
 }
-function generatorInlinePromptHtml(node, connectedPromptCount=0, options={}){
+function generatorInlinePromptHtml(node, connectedPromptCount=0){
     const count = Math.max(0, Number(connectedPromptCount || 0));
-    const connectedMedia = (node?.type === 'video' || node?.type === 'ecom-video')
-        ? generatorSources(node).flatMap(source => source.refs || []).map(ref => mediaKindForRef(ref))
-        : [];
-    const autoParse = node?.type === 'video'
-        && !String(node?.prompt || '').trim()
-        && count === 0
-        && connectedMedia.some(kind => ['image','video','audio'].includes(kind))
-        && connectedMedia.every(kind => ['image','video','audio'].includes(kind));
-    const polishButton = (options.polish || node?.type === 'video' || node?.type === 'ecom-video')
-        ? `<button type="button" class="prompt-polish-btn${autoParse ? ' auto-parse' : ''}" data-video-prompt-polish data-video-prompt-mode="${autoParse ? 'auto-parse' : 'polish'}" title="${autoParse ? '按图片顺序分析画面并生成视频提示词' : '按当前视频模型规范润色提示词'}"><i data-lucide="${autoParse ? 'scan-eye' : 'wand-sparkles'}"></i><span>${autoParse ? '自动解析' : '润色'}</span></button>`
-        : '';
+    const video=node?.type === 'video' || node?.type === 'ecom-video';
+    if(video) window.CanvasFilmNodes.restoreOriginalVideoPrompt(node);
     return `<div class="generator-inline-prompt">
         <div class="generator-inline-prompt-head">
             <span>${escapeHtml(tr('canvas.prompt'))}</span>
             <span class="generator-inline-prompt-meta" data-generator-prompt-meta>${count ? trf('canvas.connectedPromptCount', {n:count}) : tr('canvas.generatorPromptHint')}</span>
         </div>
-        <div class="generator-prompt-editor-wrap"> <textarea class="generator-prompt-input" rows="4" placeholder="${escapeAttr(tr('canvas.generatorPromptPlaceholder'))}">${escapeHtml(node?.prompt || '')}</textarea>${polishButton}</div>
-        ${polishButton ? `<label class="video-prompt-search-toggle"><input type="checkbox" data-video-prompt-search ${node?.promptWebSearch === true ? 'checked' : ''}>联网案例增强（可选）</label>` : ''}
+        <div class="generator-prompt-editor-wrap"> <textarea class="generator-prompt-input" rows="4" placeholder="${escapeAttr(tr('canvas.generatorPromptPlaceholder'))}">${escapeHtml(node?.prompt || '')}</textarea></div>
+        ${video ? `<label class="video-prompt-search-toggle"><input type="checkbox" data-video-prompt-search ${node?.promptWebSearch === true ? 'checked' : ''}>联网案例增强（可选）</label>${window.CanvasFilmNodes.videoPromptStatusHtml(node)}` : ''}
     </div>`;
 }
 function bindGeneratorInlinePrompt(wrap, node){
@@ -15531,7 +15534,6 @@ function bindGeneratorInlinePrompt(wrap, node){
     input.oninput = event => {
         event.stopPropagation();
         node.prompt = input.value;
-        syncVideoPromptActionButton(wrap, node);
         fitPrompt();
         scheduleSave();
     };
@@ -15543,19 +15545,6 @@ function bindGeneratorInlinePrompt(wrap, node){
         }
     };
     requestAnimationFrame(fitPrompt);
-}
-function syncVideoPromptActionButton(wrap, node){
-    const button = wrap?.querySelector?.('[data-video-prompt-polish]');
-    if(!button || node?.type !== 'video') return;
-    const connectedMedia = generatorSources(node).flatMap(source => source.refs || []).map(ref => mediaKindForRef(ref));
-    const promptInputs = generatorSources(node).filter(source => source.prompt && !source.refs?.length);
-    const autoParse = !String(node.prompt || '').trim() && !connectedCanvasPromptText(node) && !promptInputs.length && connectedMedia.some(kind=>['image','video','audio'].includes(kind)) && connectedMedia.every(kind=>['image','video','audio'].includes(kind));
-    button.dataset.videoPromptMode = autoParse ? 'auto-parse' : 'polish';
-    button.classList.toggle('auto-parse', autoParse);
-    button.title = autoParse ? '按图片顺序分析画面并生成视频提示词' : '按当前视频模型规范润色提示词';
-    const label = button.querySelector('span'); if(label) label.textContent = autoParse ? '自动解析' : '润色';
-    const icon = button.querySelector('[data-lucide]'); if(icon) icon.setAttribute('data-lucide', autoParse ? 'scan-eye' : 'wand-sparkles');
-    if(typeof refreshIcons === 'function') refreshIcons();
 }
 function renderGeneratorBody(node){
     if(CanvasBatchOutfit.isNode(node))return CanvasBatchOutfit.renderBody(node);
@@ -16206,7 +16195,9 @@ function renderVideoBody(node){
     renderVideoImageInputs(list, node, mediaInputs);
     renderPromptPreview(wrap.querySelector('.prompt-list'), promptInputs);
     bindGeneratorInlinePrompt(wrap, node);
-    bindVideoPromptPolish(wrap, node, canvasVideoPromptReferences(node));
+    const searchToggle=wrap.querySelector('[data-video-prompt-search]');
+    searchToggle.onmousedown=event=>event.stopPropagation();
+    searchToggle.onchange=()=>{ node.promptWebSearch=searchToggle.checked; scheduleSave(); };
     wrap.querySelector('.gen-btn').onclick = e => { e.stopPropagation(); runCanvasGenerate(node.id); };
     bindCascadeButtons(wrap, node.id);
     return wrap;
@@ -18164,6 +18155,7 @@ async function runVideoNode(nodeId, opts={}){
         }
     }
     const cascadeTargetId = cascadeTargetIdFromOptions(opts);
+    window.CanvasFilmNodes.restoreOriginalVideoPrompt(node);
     const sources = orderedSources(node, generatorSources(node, opts));
     const prompt = combinedGeneratorPrompt(node, sources);
     const allRefs = sources.flatMap(s => s.refs || []);
@@ -18178,7 +18170,7 @@ async function runVideoNode(nodeId, opts={}){
     // 显式首尾帧模式保持独立；全能参考模式按素材原顺序提交。
     if(node.useFrameRoles && refs[0]) refs[0] = {...refs[0], role:'first_frame'};
     if(node.useFrameRoles && refs[1]) refs[1] = {...refs[1], role:'last_frame'};
-    if(!prompt && !refs.length && !videoRefs.length){ alert(tr('canvas.videoNeedsPrompt')); return; }
+    if(!prompt && !refs.length && !videoRefs.length && !audioRefs.length){ alert(tr('canvas.videoNeedsPrompt')); return; }
     const pendingId = uid('p');
     const canvasVideoTaskId = persistentVideoTask ? `canvas_video_${uid('task')}` : '';
     const run = runSnapshot(node, prompt, refs);
@@ -18197,6 +18189,8 @@ async function runVideoNode(nodeId, opts={}){
     );
     if(out) out._pending = [...(out._pending || []), pendingRecord];
     else if(persistentVideoTask) node._videoPending = [...(node._videoPending || []), pendingRecord];
+    node.runError = '';
+    node.runStatus = 'running';
     if(!opts.cascade){ node.running = true; refreshRunNodes(node, out); }
     else refreshRunNodes(node, out);
     try {
@@ -18228,6 +18222,7 @@ async function runVideoNode(nodeId, opts={}){
             node_id:node.id || ''
         };
         Object.assign(requestPayload, window.CanvasFilmNodes.videoPromptSubmission(node,requestPayload));
+        window.CanvasFilmNodes.setVideoPromptStatus(node,'正在后台准备视频提示词…');
         if(persistentVideoTask){
             scheduleSave();
             await saveCanvas();
@@ -18245,7 +18240,7 @@ async function runVideoNode(nodeId, opts={}){
             if(status === 'aborted') throw cascadeAbortError(cascadeStopMessage());
             return;
         }
-        const result = requestPayload.provider_id==='linkfox' ? await window.CanvasLinkfoxVideo.generate(node,requestPayload,{onChange:scheduleSave}) : await cascadeFetch('/api/canvas-video', {
+        const result = requestPayload.provider_id==='linkfox' ? await window.CanvasLinkfoxVideo.generate(node,requestPayload,{onChange:scheduleSave,onStatus:message=>window.CanvasFilmNodes.setVideoPromptStatus(node,message)}) : await cascadeFetch('/api/canvas-video', {
             method:'POST',
             headers:{'Content-Type':'application/json'},
             body:JSON.stringify(requestPayload)
@@ -18280,6 +18275,7 @@ async function runVideoNode(nodeId, opts={}){
         alert(err.message || tr('canvas.videoFailed'));
     } finally {
         node.running = hasActiveVideoRuns(node);
+        if(!node.running) window.CanvasFilmNodes.setVideoPromptStatus(node,'');
         if(node.running && ['done','failed'].includes(node.runStatus)) node.runStatus = 'running';
         refreshRunNodes(node, out);
         if(isYouyunH3VideoNode(node)) void loadYouyunH3Status({renderAfter:true});
@@ -20473,6 +20469,7 @@ function removePendingCanvasVideoTask(taskId, node=null, pending=null){
     const gen = nodes.find(item => item.id === found.pending?.run?.node?.id);
     if(gen) {
         gen.running = hasActiveVideoRuns(gen);
+        if(!gen.running) window.CanvasFilmNodes.setVideoPromptStatus(gen,'');
         if(!gen.running && gen.runStatus === 'running') gen.runStatus = 'canceled';
         refreshRunNodes(gen, out);
     } else if(out) refreshNodes([out.id]);
@@ -20502,6 +20499,7 @@ function completeCanvasVideoTask(taskId, result){
         window.CanvasFilmNodes.rememberVideoPromptResult(gen,result?.request);
         mergeGeneratedOutputs(gen, videos, Boolean(pending.appendGenerated));
         gen.running = hasActiveVideoRuns(gen);
+        if(!gen.running) window.CanvasFilmNodes.setVideoPromptStatus(gen,'');
         gen.runStatus = gen.running ? 'running' : 'done';
         gen.runError = '';
     }
@@ -20520,6 +20518,7 @@ function failCanvasVideoTask(taskId, message){
     const gen = nodes.find(node => node.id === run?.node?.id);
     if(gen){
         gen.running = hasActiveVideoRuns(gen);
+        if(!gen.running) window.CanvasFilmNodes.setVideoPromptStatus(gen,'');
         gen.runStatus = gen.running ? 'running' : 'failed';
         gen.runError = message || tr('canvas.videoFailed');
     }
@@ -20559,6 +20558,8 @@ async function pollCanvasVideoTask(taskId, options={}){
                 if(pending){
                     syncPendingGenerationWait(pending, task);
                     pending.statusMessage = task.message || '';
+                    const source=nodes.find(item=>item.id===pending.run?.node?.id);
+                    window.CanvasFilmNodes.setVideoPromptStatus(source,pending.statusMessage);
                     pending.lastQueryError = task.last_query_error || '';
                 }
             } catch(err) {
@@ -23366,158 +23367,6 @@ async function runImageNodeQuickGenerate(nodeId){
         if(!node._quickGenerateActive) delete node._quickGenerateActive;
         refreshRunNodes(node, out);
     }
-}
-function canvasVideoPromptReferences(node){
-    const refs = [];
-    // 不复用 generatorSources：它为实际生成任务保留 output 节点的“最新一张”，
-    // 但提示词解析必须看到 output/group 中连接的全部图片，不能因为该策略丢掉前几张。
-    (connections || []).filter(connection => connection.to === node?.id).forEach(connection => {
-        const source = nodes.find(item => item.id === connection.from);
-        if(!source) return;
-        (mediaRefsFromNode(source) || []).forEach(ref => {
-            const url = ref?.url || ref?.path || ref;
-            if(!url || typeof url !== 'string') return;
-            const kind = mediaKindForRef(ref);
-            if(!['image','video','audio'].includes(kind)) return;
-            refs.push({url, kind, label:connection.inputRole === 'reference-video' ? '视频参考（动作与空间位置关系）' : connection.inputRole === 'reference-audio' ? '音频参考（声音、节奏与说话人）' : source.title || source.name || ref.name || ''});
-        });
-    });
-    return refs.filter((item,index,array) => array.findIndex(other => other.url === item.url) === index);
-}
-function canvasFilmPromptReferences(assets=[]){
-    return (assets || []).map(item => {
-        const ref = item?.ref || item;
-        const url = ref?.url || ref?.path || ref;
-        if(!url || typeof url !== 'string') return null;
-        const kind = mediaKindForRef(ref);
-        return ['image','video','audio'].includes(kind) ? {url, kind, label:item?.role || item?.inputRole || ref?.name || ''} : null;
-    }).filter(Boolean).filter((item,index,array) => array.findIndex(other => other.url === item.url) === index);
-}
-async function polishCanvasVideoPrompt(node, prompt, refs=[], onProgress=null){
-    const text = String(prompt || '').trim();
-    if(!text) throw new Error('请先输入需要润色的提示词');
-    const visionProvider = resolveVideoVisionProviderId(node?.visionProvider || '');
-    const visionModel = resolveChatModel(node?.visionModel || '', visionProvider);
-    const images = refs.filter(item => item.kind === 'image').map(item => item.url).slice(0,20);
-    const videos = refs.filter(item => item.kind === 'video').map(item => item.url).slice(0,3);
-    const audios = refs.filter(item => item.kind === 'audio').map(item => item.url).slice(0,3);
-    const labels = refs.filter(item => item.kind === 'image').slice(0,20).map((item,index) => `参考素材${index + 1}${item.label ? `：${item.label}` : ''}`);
-    const videoLabels = refs.filter(item => item.kind === 'video').slice(0,3).map((item,index) => `视频参考${index + 1}${item.label ? `：${item.label}` : ''}`);
-    const audioLabels = refs.filter(item => item.kind === 'audio').slice(0,3).map((item,index) => `音频参考${index + 1}${item.label ? `：${item.label}` : ''}`);
-    const data = await submitCanvasPromptTask('/api/canvas-prompt-polish-tasks', {
-        prompt:text, provider:visionProvider, model:visionModel, video_provider:node?.apiProvider || '', video_model:node?.model || '',
-        text_to_video:!images.length && !videos.length && !audios.length, images, image_labels:labels, videos, video_labels:videoLabels, audios, audio_labels:audioLabels,
-        web_search:node?.promptWebSearch === true,
-        duration:Number(node?.duration || 0) || null, aspect_ratio:node?.aspectRatio || '', resolution:node?.resolution || ''
-    }, '提示词润色', onProgress);
-    const polished = String(data.text || '').trim();
-    if(!polished) throw new Error('润色模型返回了空提示词');
-    return polished;
-}
-function renderCanvasPromptTaskProgress(input, original, task){
-    if(!input || !task) return;
-    const draft = String(task.progress_text || '');
-    const status = String(task.progress_status || '').trim();
-    // 即使模型尚未吐出首个 token，也把当前阶段写入提示词框，避免已有原文时看起来像“没有工作”。
-    const next = draft || (status
-        ? `${status}${String(original || '').trim() ? `\n\n${String(original || '')}` : ''}`
-        : String(original || ''));
-    if(next && input.value !== next){
-        input.value = next;
-        input.dispatchEvent(new Event('input', {bubbles:true}));
-    }
-}
-async function submitCanvasPromptTask(endpoint, payload, label='提示词任务', onProgress=null){
-    const response = await fetch(endpoint, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
-    const created = await response.json().catch(() => ({}));
-    if(!response.ok) throw new Error(created.detail || `${label}提交失败`);
-    const taskId = String(created.task_id || '').trim();
-    if(!taskId) throw new Error(`${label}未返回任务编号`);
-    const deadline = Date.now() + 30 * 60 * 1000;
-    while(Date.now() < deadline){
-        await new Promise(resolve => setTimeout(resolve, 1200));
-        const statusResponse = await fetch(`/api/canvas-prompt-tasks/${encodeURIComponent(taskId)}`, {cache:'no-store'});
-        const task = await statusResponse.json().catch(() => ({}));
-        if(!statusResponse.ok) throw new Error(task.detail || `${label}状态查询失败`);
-        onProgress?.(task);
-        if(task.status === 'succeeded') return task.result || {};
-        if(task.status === 'failed') throw new Error(task.error || `${label}失败`);
-    }
-    throw new Error(`${label}等待超时（超过 30 分钟）`);
-}
-async function autoParseCanvasVideoPrompt(node, refs=[], onProgress=null, promptOverride=''){
-    const images = (refs || []).filter(item => item.kind === 'image').map(item => item.url).filter(Boolean).slice(0,20);
-    const videos=(refs || []).filter(item=>item.kind==='video').map(item=>item.url);
-    const audios=(refs || []).filter(item=>item.kind==='audio').map(item=>item.url);
-    if(!images.length && !videos.length && !audios.length) throw new Error('自动解析至少需要图片、视频或音频');
-    const labels = (refs || []).filter(item => item.kind === 'image').slice(0,20).map((item,index) => `参考素材${index + 1}${item.label ? `：${item.label}` : ''}`);
-    const prompt = String(promptOverride || [String(node?.prompt || '').trim(), connectedCanvasPromptText(node)].filter(Boolean).join('\n\n')).trim();
-    const visionProvider = resolveVideoVisionProviderId(node?.visionProvider || '');
-    const visionModel = resolveChatModel(node?.visionModel || '', visionProvider);
-    const data = await submitCanvasPromptTask('/api/canvas-video-auto-parse-tasks', {
-        provider:visionProvider, model:visionModel, ms_model:'', video_provider:node?.apiProvider || '', video_model:node?.model || '',
-        prompt, images, image_labels:labels, videos,
-        video_labels:(refs || []).filter(item=>item.kind==='video').map((item,index)=>`视频参考${index + 1}${item.label ? `：${item.label}` : ''}`),
-        audios, audio_labels:(refs || []).filter(item=>item.kind==='audio').map((item,index)=>`音频参考${index + 1}${item.label ? `：${item.label}` : ''}`),
-        web_search:node?.promptWebSearch === true,
-        duration:Number(node?.duration || 0) || null, aspect_ratio:node?.aspectRatio || '', resolution:node?.resolution || ''
-    }, '自动解析', onProgress);
-    const text = String(data.text || '').trim();
-    if(!text) throw new Error('自动解析未返回视频提示词');
-    return text;
-}
-function bindVideoPromptPolish(wrap, node, refs=[]){
-    const searchToggle = wrap?.querySelector?.('[data-video-prompt-search]');
-    if(searchToggle){
-        searchToggle.onmousedown = event => event.stopPropagation();
-        searchToggle.onchange = () => { node.promptWebSearch = searchToggle.checked; scheduleSave(); };
-    }
-    const input = wrap?.querySelector?.('.generator-prompt-input');
-    const button = wrap?.querySelector?.('[data-video-prompt-polish]');
-    if(!input || !button || !node) return;
-    button.onmousedown = e => e.stopPropagation();
-    button.onclick = async e => {
-        e.preventDefault(); e.stopPropagation();
-        if(button.disabled) return;
-        const current = String(input.value || '');
-        const previous = node.videoPromptTaskResult;
-        const original = previous && current === previous.result ? previous.source : current;
-        delete node.videoPromptTaskResult;
-        delete node.videoPromptLastResult;
-        delete node._videoPromptExternalSnapshot;
-        const connectedPromptBeforeTask = connectedCanvasPromptText(node);
-        const connectedPromptForTask = connectedCanvasPromptTextForSubmission(node);
-        // 渲染时的 data-video-prompt-mode 可能因连接关系或输入框状态尚未同步而过期。
-        // 点击瞬间重新判断：空提示词且仅连接图片时必须走自动解析，不能误调用
-        // 需要非空文本的润色接口。
-        const currentPrompt = [String(original || '').trim(), connectedPromptBeforeTask].filter(Boolean).join('\n\n');
-        const imageRefs = (refs || []).filter(item => item?.kind === 'image' && item?.url);
-        const autoParseNow = !currentPrompt && refs.some(item=>item?.url)
-            && (refs || []).filter(item => item?.url).every(item => ['image','video','audio'].includes(item?.kind));
-        const mode = autoParseNow ? 'auto-parse' : 'polish';
-        button.disabled = true; button.classList.add('is-loading');
-        const label = button.querySelector('span'); if(label) label.textContent = mode === 'auto-parse' ? '解析中…' : '润色中…';
-        input.value = '';
-        node.prompt = '';
-        input.dispatchEvent(new Event('input', {bubbles:true}));
-        try {
-            const showProgress = task => renderCanvasPromptTaskProgress(input, '', task);
-            input.value = mode === 'auto-parse'
-                ? await autoParseCanvasVideoPrompt(node, refs, showProgress, currentPrompt)
-                : await polishCanvasVideoPrompt(node, [String(original || '').trim(), connectedPromptForTask].filter(Boolean).join('\n\n'), refs, showProgress);
-            node.videoPromptTaskResult = {source:original, result:input.value};
-            if(connectedPromptBeforeTask) node._videoPromptExternalSnapshot = connectedPromptBeforeTask;
-            else delete node._videoPromptExternalSnapshot;
-            input.dispatchEvent(new Event('input', {bubbles:true}));
-        } catch(error) {
-            input.value = original;
-            input.dispatchEvent(new Event('input', {bubbles:true}));
-            showErrorModal(error.message || (mode === 'auto-parse' ? '自动解析失败' : '提示词润色失败'), mode === 'auto-parse' ? '自动解析' : '提示词润色');
-        } finally {
-            button.disabled = false; button.classList.remove('is-loading');
-            if(label) label.textContent = mode === 'auto-parse' ? '自动解析' : '润色';
-        }
-    };
 }
 function selectOutputMedia(nodeId, url, wrap=null){
     const node = nodes.find(item => item.id === nodeId);

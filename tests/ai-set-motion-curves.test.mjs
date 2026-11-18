@@ -11,7 +11,12 @@ const root=resolve(import.meta.dirname,'..'),web=resolve(process.env.AI_SET_WEB_
 test('曲线按弧长和速度采样、端点/循环兼容；创建顺序配色、控制柄和数据校验',()=>{
   const actor=object('person',[0,0,0]);actor.motion={...actor.motion,path:[[10,0,0]],curves:[[[0,0,8],[10,0,8]]],speed:2,start:1};
   const route=motionGeometry(actor);assert.ok(route.total>10);const middle=sampleActor(actor,1+route.total/4);assert.ok(Math.abs(middle.position[0]-5)<1e-8);assert.ok(Math.abs(middle.position[2]-6)<1e-8);assert.deepEqual(sampleActor(actor,.5).position,[0,0,0]);assert.deepEqual(sampleActor(actor,100).position,[10,0,0]);
-  const looping={...actor,motion:{...actor.motion,loop:true}};assert.deepEqual(sampleActor(looping,1+route.total/2).position,[0,0,0]);
+  const looping={...actor,motion:{...actor.motion,loop:true}},leg=route.total/actor.motion.speed;
+  const turn=sampleActor(looping,1+leg),back=sampleActor(looping,1+leg*1.5);
+  assert.ok(Math.hypot(turn.position[0]-10,turn.position[2])<1e-8);
+  assert.ok(Math.hypot(...back.position.map((v,i)=>v-middle.position[i]))<1e-8);
+  assert.ok(Math.abs(Math.abs(back.rotation-middle.rotation)-180)<1e-8);
+  assert.ok(Math.hypot(...sampleActor(looping,1+leg*2).position)<1e-8);
   const before=sampleActor(actor,2).position,after=sampleActor(actor,2.1).position;assert.ok(Math.abs(Math.hypot(...after.map((v,i)=>v-before[i]))-.2)<.002);
   const straight={...actor,motion:{...actor.motion,curves:undefined}};assert.deepEqual(sampleActor(straight,3).position,[4,0,0]);
   const shifted=moveMotionHandle(actor,{anchor:0},[12,0,1]);assert.deepEqual(shifted.curves[0][1],[12,0,9]);assert.deepEqual(actor.motion.path,[[10,0,0]]);
@@ -41,5 +46,24 @@ test('真实WebGL贝塞尔：选中隔离、控制柄/落点拖拽、撤销取�
   const clean=await page.evaluate(async()=>{const v=AISet.viewport;v.motionPaths.visible=true;const a=await v.capture({width:640,height:360,time:1,shot:false});v.motionPaths.visible=false;const b=await v.capture({width:640,height:360,time:1,shot:false});v.motionPaths.visible=true;return [(await a.arrayBuffer()).byteLength,(await b.arrayBuffer()).byteLength,await a.text()===await b.text()];});assert.equal(clean[2],true);
   const glb=Buffer.from(await page.evaluate(async()=>Array.from(new Uint8Array(await (await AISet.viewport.exportModel()).arrayBuffer()))));await writeFile(resolve(out,'曲线动线.glb'),glb);const jsonLength=glb.readUInt32LE(12),data=JSON.parse(glb.subarray(20,20+jsonLength).toString()),binOffset=28+jsonLength,node=data.nodes.findIndex(n=>n.name==='car'),animation=data.animations.find(a=>a.channels.some(c=>c.target.node===node)),channel=animation.channels.find(c=>c.target.node===node&&c.target.path==='translation'),sampler=animation.samplers[channel.sampler],accessor=data.accessors[sampler.output],view=data.bufferViews[accessor.bufferView],offset=binOffset+(view.byteOffset||0)+(accessor.byteOffset||0);for(const index of [15,30,Math.min(60,accessor.count-1)]){const expected=sampleActor(saved.objects[0],index/30).position;expected.forEach((v,i)=>assert.ok(Math.abs(glb.readFloatLE(offset+index*12+i*4)-v)<1e-5));}
   await page.waitForFunction(()=>document.querySelector('#saved').textContent==='已保存到本机');await page.reload();await page.waitForFunction(()=>window.AISet?.project.objects[0].motion.curves);assert.deepEqual(await page.evaluate(()=>AISet.project.objects),saved.objects);await page.locator('[data-motion-select=car]').click();await page.evaluate(()=>AISet.viewport.setView({position:[16,21,26],target:[0,0,1],fov:45}));await page.locator('[data-action=straighten-path]').click();assert.equal(await page.evaluate(()=>AISet.project.objects[0].motion.curves),undefined);await page.locator('header [data-action=undo]').click();assert.deepEqual(await page.evaluate(()=>AISet.project.objects[0].motion.curves),motion.curves);await page.screenshot({path:resolve(out,'贝塞尔控制柄.png')});assert.deepEqual(errors,[]);
-  await writeFile(resolve(out,process.env.AI_SET_WEB_ROOT?'安装版验收.json':'源码验收.json'),JSON.stringify({web,motion,frames,colors:saved.objects.map(o=>o.motion.colorIndex),undoRedo:true,cancelProtected:true,cleanExport:true,glbSamplesChecked:true,reopened:true,errors},null,2));
+  await page.locator('[data-motion-select=actor]').click();
+  await page.locator('[data-field="motion.loop"]').check();
+  const loop=await page.evaluate(()=>{
+    const viewport=AISet.viewport,actor=AISet.project.objects.find(o=>o.id==='actor'),leg=10/actor.motion.speed;
+    const samples=[leg*.5,leg,leg*1.5,leg*2].map(time=>{
+      viewport.render(time);
+      const mesh=viewport.meshes.get('actor');
+      return [mesh.position.x,mesh.rotation.y];
+    });
+    return {duration:AISet.project.duration,leg,samples};
+  });
+  assert.ok(loop.duration>=2*loop.leg);
+  [0,5,0,-5].forEach((x,i)=>assert.ok(Math.abs(loop.samples[i][0]-x)<1e-8));
+  assert.ok(Math.abs(Math.abs(loop.samples[2][1]-loop.samples[0][1])-Math.PI)<1e-8);
+  await page.waitForFunction(()=>document.querySelector('#saved').textContent==='已保存到本机');
+  await page.reload();
+  await page.waitForFunction(()=>window.AISet?.project.objects.find(o=>o.id==='actor').motion.loop);
+  assert.equal(await page.evaluate(()=>AISet.project.duration),loop.duration);
+  assert.deepEqual(errors,[]);
+  await writeFile(resolve(out,process.env.AI_SET_WEB_ROOT?'安装版验收.json':'源码验收.json'),JSON.stringify({web,motion,frames,loop,colors:saved.objects.map(o=>o.motion.colorIndex),undoRedo:true,cancelProtected:true,cleanExport:true,glbSamplesChecked:true,reopened:true,errors},null,2));
 });

@@ -23,8 +23,14 @@ export function motionPointAtDistance(geometry,at){
 }
 export function sampleMotion(o,time){
   const m=o.motion;if(!m?.path?.length||time<m.start)return {position:[...o.position],rotation:o.rotation,moving:false};
-  const geometry=motionGeometry(o);if(geometry.total<.0001)return {position:[...o.position],rotation:o.rotation,moving:false};const travel=(Math.min(time,m.end??Infinity)-m.start)*m.speed,at=m.loop?travel%geometry.total:Math.min(travel,geometry.total),sample=motionPointAtDistance(geometry,at);
-  return {...sample,rotation:o.kind==='person'?sample.rotation:o.rotation,moving:time<(m.end??Infinity)&&(m.loop||travel<geometry.total)};
+  const geometry=motionGeometry(o),length=geometry.total;
+  if(length<.0001)return {position:[...o.position],rotation:o.rotation,moving:false};
+  const travel=(Math.min(time,m.end??Infinity)-m.start)*m.speed;
+  const cycle=m.loop?travel%(2*length):Math.min(travel,length);
+  const returning=m.loop&&cycle>=length;
+  const sample=motionPointAtDistance(geometry,returning?2*length-cycle:cycle);
+  const heading=returning?(sample.rotation+360)%360-180:sample.rotation;
+  return {...sample,rotation:o.kind==='person'?heading:o.rotation,moving:time<(m.end??Infinity)&&(m.loop||travel<length)};
 }
 export function moveMotionHandle(o,handle,point){
   const next=structuredClone(o.motion);next.curves=next.path.map((_,i)=>next.curves?.[i]||null);

@@ -42,3 +42,32 @@ def test_unknown_globals_and_star_calls_are_not_relaxed():
     assert not patch.equivalent_call_conventions(alternate_call(foreign), foreign)
     starred = function('def handler(args):\n return os.remove(*args)\n')
     assert not patch.equivalent_call_conventions(alternate_call(starred), starred)
+
+
+def test_future_annotations_recompile_baseline_without_ignoring_flags():
+    import __future__
+    source = 'def handler():\n return [str(x) for x in range(2)]\n'
+    plain = patch.top_level_functions(patch.compile_source(source, 'fixture.py'), 'handler')[0]
+    flagged = patch.top_level_functions(patch.compile_source(source, 'fixture.py', __future__.annotations.compiler_flag), 'handler')[0]
+    assert not patch.equivalent_call_conventions(plain, flagged)
+    again = patch.top_level_functions(patch.compile_source(source, 'fixture.py', __future__.annotations.compiler_flag), 'handler')[0]
+    assert patch.equivalent_call_conventions(flagged, again)
+
+
+def test_runtime_replacement_preserves_provenance_wrapper_and_rejects_unknown_code():
+    import functools
+    import pytest
+    events = []
+    def saved(value):
+        return value + 1
+    @functools.wraps(saved)
+    def traced(value):
+        events.append(value)
+        return saved(value)
+    def replacement(value):
+        return value + 2
+    expected = (saved.__code__.co_code, saved.__code__.co_names, saved.__code__.co_name)
+    assert patch.replace_function_code(traced, replacement, *expected) is traced
+    assert traced(3) == 5 and events == [3]
+    with pytest.raises(ValueError):
+        patch.replace_function_code(traced, replacement, b'unknown', (), 'saved')

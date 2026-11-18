@@ -14,11 +14,13 @@ python tools/patch-frozen-overlay-backend.py <当前 exe> <输出 exe> --base-re
 """
 from __future__ import annotations
 import argparse
+import __future__
 import ast
 import dis
 import hashlib
 import importlib.util
 import io
+import inspect
 import json
 import marshal
 from pathlib import Path
@@ -101,8 +103,23 @@ def git_source(rev, path):
     return subprocess.run(["git", "show", f"{rev}:{path}"], cwd=ROOT, capture_output=True, check=True).stdout.decode("utf-8")
 
 
-def compile_source(source, filename):
-    return compile(source, filename, "exec", dont_inherit=True)
+def compile_source(source, filename, flags=0):
+    return compile(source, filename, "exec", flags=flags, dont_inherit=True)
+
+
+def replace_function_code(existing, replacement, expected_code, expected_names, expected_name):
+    """保留注册模块已有的functools.wraps链，只更新核对过的原始实现。"""
+    target = existing
+    seen = set()
+    while target.__code__.co_name != expected_name and hasattr(target, '__wrapped__'):
+        if id(target) in seen or len(seen) >= 16:
+            raise ValueError('函数包装链循环')
+        seen.add(id(target))
+        target = target.__wrapped__
+    if target.__code__.co_code != expected_code or target.__code__.co_names != expected_names:
+        raise ValueError('运行时函数已被未知包装或改写，拒绝替换')
+    target.__code__ = replacement.__code__
+    return existing
 
 
 def node_name(node):
@@ -164,11 +181,21 @@ def patch_pyz(data, base_rev, modules, marker):
     overlay_tree, changed_functions, added, changed_values = main_overlay_plan(base_source, (ROOT / "main.py").read_text(encoding="utf-8"))
     base_main = compile_source(base_source, old_main.co_filename)
     equivalent_calls = []
+    future_baselines = []
+    expected_runtime = {}
     for name in changed_functions:
         frozen_fns, base_fns = top_level_functions(old_main, name), top_level_functions(base_main, name)
         # 历次覆盖层按执行顺序排列，最后一份定义才是当前生效版本。
         if not frozen_fns or len(base_fns) != 1:
             raise ValueError(f"安装版 main.{name} 与基线不一致")
+        expected_runtime[name] = (frozen_fns[-1].co_code, frozen_fns[-1].co_names, frozen_fns[-1].co_name)
+        # 早期覆盖层继承了工具自身的future annotations。用同一编译标志重新编译
+        # 基线进行完整比较，不忽略flags、指令、签名或异常表。
+        future_flag = __future__.annotations.compiler_flag
+        if (frozen_fns[-1].co_flags ^ base_fns[0].co_flags) == future_flag:
+            flagged = compile_source(base_source, old_main.co_filename, flags=future_flag)
+            base_fns = top_level_functions(flagged, name)
+            future_baselines.append(name)
         if not equivalent_call_conventions(frozen_fns[-1], base_fns[0]):
             raise ValueError(f"安装版 main.{name} 与基线不一致")
         if shape(frozen_fns[-1]) != shape(base_fns[0]):
@@ -183,9 +210,10 @@ def patch_pyz(data, base_rev, modules, marker):
                f"exec({prefix}m.loads({prefix}z.decompress({zlib.compress(marshal.dumps(old_main), 9)!r})))\n"
                f"{prefix}previous = {{name: globals()[name] for name in {tuple(changed_functions)!r}}}\n"
                f"exec({prefix}m.loads({prefix}z.decompress({zlib.compress(marshal.dumps(overlay), 9)!r})))\n"
+               + inspect.getsource(replace_function_code) + '\n'
+               + f"{prefix}expected = {expected_runtime!r}\n"
                f"for {prefix}name, {prefix}fn in {prefix}previous.items():\n"
-               f"    {prefix}fn.__code__ = globals()[{prefix}name].__code__\n"
-               f"    globals()[{prefix}name] = {prefix}fn\n"
+               f"    globals()[{prefix}name] = replace_function_code({prefix}fn, globals()[{prefix}name], *{prefix}expected[{prefix}name])\n"
                f"del {prefix}previous\n")
     replacements["main"] = zlib.compress(marshal.dumps(compile(wrapper, old_main.co_filename, "exec", dont_inherit=True)), 6)
     output = io.BytesIO(data[:16]); output.seek(16)
@@ -195,7 +223,7 @@ def patch_pyz(data, base_rev, modules, marker):
         toc.append((name, (kind, output.tell(), len(chunk)))); output.write(chunk)
     offset = output.tell(); output.write(marshal.dumps(toc)); output.seek(8); output.write(struct.pack("!i", offset))
     return output.getvalue(), {"changed_functions": changed_functions, "added": added, "changed_values": changed_values,
-                               "equivalent_module_calls": equivalent_calls}
+                               "equivalent_module_calls": equivalent_calls, "future_annotation_baselines": future_baselines}
 
 
 def main():

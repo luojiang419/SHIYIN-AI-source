@@ -132,7 +132,7 @@ from canvas_core.pose_replicate_prompts import (
     reference_order as pose_replicate_reference_order,
 )
 from canvas_core.prompt_mentions import active_mentions, compile_mentions
-from canvas_core.database import RevisionConflict
+from canvas_core.database import RevisionConflict, _history_images
 from canvas_core.events import entity_changed
 from canvas_core.app_config import read_app_config, update_app_settings
 from canvas_core.generated_output import export_generated_files
@@ -794,6 +794,7 @@ async def run_deferred_startup_maintenance():
         ("image_extension_migration", migrate_mislabeled_image_extensions),
         ("work_items_fts_verify", lambda: DATABASE.verify_work_items_fts()),
         ("work_index", lambda: DATABASE.ensure_work_items_indexed(work_metadata())),
+        ("work_media_metadata", backfill_work_media_metadata),
         ("local_upload_index", ensure_local_upload_indexed),
         ("video_clip_reconciliation", lambda: reconcile_video_clip_assets(
             os.fspath(OUTPUT_OUTPUT_DIR),
@@ -5860,6 +5861,12 @@ def save_to_history(record, export_generated_files_first=True):
         if "timestamp" not in record:
             record["timestamp"] = time.time()
         DATABASE.prepend_history(record, limit=5000)
+    # 生成写入路径预先保存元数据；后续冷启动列表无需重新打开历史图片。
+    history_id = str(record.get('id') or '')
+    for index, url in enumerate(_history_images(record)):
+        item = DATABASE.get_work_item(work_item_id(history_id, index, url))
+        if item:
+            finalize_work_items([item])
     publish_entity_changed("history", "global")
 
 def safe_user_id(user_id, request: Request):
@@ -31153,10 +31160,24 @@ def finalize_work_items(works: List[Dict[str, Any]], offset: int = 0) -> List[Di
     finalized = []
     for index, item in enumerate(works, offset + 1):
         value = normalize_local_media_origins(dict(item))
+        saved_media = value.pop('_media_metadata', {})
+        if not saved_media:
+            saved_media = DATABASE.get_work_media_metadata(value.get('id'), value.get('url'))
         value["media_type"] = work_media_type(value)
         local_path = work_local_file_path(value)
+        try:
+            current_stat = os.stat(local_path) if local_path else None
+        except OSError:
+            current_stat = None
+        metadata_current = bool(current_stat and saved_media.get('mtime') == current_stat.st_mtime_ns
+                                and saved_media.get('file_size') == current_stat.st_size)
         # 一次 stat 同时提供 mtime/size；格式探测按 路径+mtime+size 缓存，重建快照时不再重复打开图片。
-        probe = probe_media_file(local_path) if local_path else None
+        if metadata_current:
+            extension = saved_media.get('detected_extension')
+            probe = (current_stat, (extension, '') if extension else None)
+            value.update({key: entry for key, entry in saved_media.items() if key not in {'mtime', 'file_size'}})
+        else:
+            probe = probe_media_file(local_path) if local_path else None
         if probe is None:
             local_path = ""
         value["resource_status"] = "local" if local_path else "missing" if internal_media_request_path(value.get("url")) else "remote"
@@ -31165,6 +31186,14 @@ def finalize_work_items(works: List[Dict[str, Any]], offset: int = 0) -> List[Di
             if info:
                 value["detected_extension"] = info[0]
                 value["media_type"] = "image"
+                if not metadata_current:
+                    try:
+                        with Image.open(local_path) as image:
+                            value['width'], value['height'] = image.size
+                            if int(image.getexif().get(274) or 1) in {5, 6, 7, 8}:
+                                value['width'], value['height'] = value['height'], value['width']
+                    except (OSError, ValueError):
+                        pass
             elif value["media_type"] == "image":
                 value["resource_status"] = "invalid"
             value["media_revision"] = f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
@@ -31175,6 +31204,9 @@ def finalize_work_items(works: List[Dict[str, Any]], offset: int = 0) -> List[Di
         file_created_at = float(probe[0].st_mtime) if local_path else 0.0
         if file_created_at > 0:
             value["created_at"] = file_created_at
+        if not metadata_current and str(value.get('id') or '').startswith('work_'):
+            DATABASE.update_work_media_metadata(value['id'], value, probe[0].st_mtime_ns if probe else 0,
+                                                probe[0].st_size if probe else 0)
         value["download_sequence"] = index
         value["download_name"] = work_download_name(value, index)
         custom_name = str(value.get("name") or "").strip()
@@ -31333,6 +31365,60 @@ def all_works_with_canvas(metadata: Optional[Dict[str, Dict[str, Any]]] = None) 
 
 # 版本戳只含作品相关业务修订，与作品无关的写库不再使快照失效；TTL 只兜底外部文件增删改。
 WORKS_SNAPSHOT_CACHE = WorksSnapshotCache(ttl=30.0)
+WORKS_SQL_PAGING_ENABLED = True
+WORKS_SQL_LOCKS = [RLock() for _ in range(32)]
+REMOTE_WORK_PREVIEW_LOCKS = [Lock() for _ in range(32)]
+
+
+def remote_work_preview_sync(work_id):
+    with DATABASE.connect() as connection:
+        row = connection.execute('SELECT payload_json FROM work_list_entries WHERE id=?', (work_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail='作品不存在')
+    item = json.loads(row[0])
+    url = str(item.get('url') or '')
+    if internal_media_request_path(url) or urllib.parse.urlparse(url).scheme not in {'http','https'} or work_media_type(item) != 'image':
+        raise HTTPException(status_code=400, detail='该作品不需要远程图片预览')
+    digest = hashlib.sha256(url.encode()).hexdigest()
+    target = os.path.join(os.fspath(MEDIA_PREVIEW_DIR), 'remote-works', digest + '.webp')
+    with REMOTE_WORK_PREVIEW_LOCKS[hash(target) % len(REMOTE_WORK_PREVIEW_LOCKS)]:
+        if not os.path.isfile(target):
+            downloaded = fetch_remote_media_bytes(url, timeout=15, max_bytes=40 * 1024 * 1024)
+            if not downloaded:
+                raise HTTPException(status_code=404, detail='远程图片不可用')
+            with Image.open(BytesIO(downloaded[0])) as source:
+                draft_media_preview_source(source, 512)
+                image = ImageOps.exif_transpose(source)
+                image.thumbnail((512, 512), Image.LANCZOS)
+                image = image.convert('RGBA' if image_has_alpha(image) else 'RGB')
+                buffer = BytesIO()
+                image.save(buffer, format='WEBP', quality=80, method=1)
+            atomic_write_bytes(target, buffer.getvalue())
+    return target
+
+
+@app.get('/api/works/remote-preview')
+async def remote_work_preview(work_id: str):
+    try:
+        path = await asyncio.to_thread(remote_work_preview_sync, work_id)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail='无法生成远程图片预览') from exc
+    return FileResponse(path, media_type='image/webp', headers={'Cache-Control':'private, max-age=86400'})
+
+
+def backfill_work_media_metadata():
+    count = 0
+    last_id = ''
+    while True:
+        with DATABASE.connect() as connection:
+            rows = connection.execute("SELECT * FROM work_items WHERE asset_state='' AND id>? ORDER BY id LIMIT 200", (last_id,)).fetchall()
+        if not rows:
+            return count
+        finalize_work_items([DATABASE._work_item_from_row(row) for row in rows])
+        count += len(rows)
+        last_id = rows[-1]['id']
 
 
 def compact_work_list_references(item: Dict[str, Any]) -> Dict[str, Any]:
@@ -31348,7 +31434,11 @@ def compact_work_list_references(item: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def works_list_snapshot() -> List[Dict[str, Any]]:
-    return [compact_work_list_references(item) for item in all_works_with_canvas()]
+    items = [compact_work_list_references(dict(item, media_type=work_media_type(item))) for item in all_works_with_canvas()]
+    for item in items:
+        if item.get('resource_status') == 'remote' and item['media_type'] == 'image':
+            item['preview_url'] = '/api/works/remote-preview?' + urllib.parse.urlencode({'work_id':item['id']})
+    return items
 
 def works_snapshot_stamp() -> tuple:
     atlas_stamp = []
@@ -31375,6 +31465,27 @@ def works_revision_sync() -> Dict[str, str]:
     return {"revision": revision_token(works_snapshot_stamp())}
 
 
+def list_generated_works_sql(favorite, kind, search, limit, cursor, include_trashed, sort_order, media_type, trashed_only):
+    snapshot_key = str(DATABASE.path)
+    with WORKS_SQL_LOCKS[hash(snapshot_key) % len(WORKS_SQL_LOCKS)]:
+        works = WORKS_SNAPSHOT_CACHE.get(snapshot_key, works_snapshot_stamp, works_list_snapshot, shared=True)
+        version = WORKS_SNAPSHOT_CACHE.version_of(snapshot_key, works)
+        DATABASE.sync_work_list(works)
+        page = DATABASE.query_work_list(favorite,kind,search,limit,cursor,include_trashed,sort_order,media_type,trashed_only)
+        # 前序条目只读小型展示字段，完整payload仅解码当前页，保持旧版重名处理及下载序号。
+        head = page['prefix'] + page['items']
+        normalize_work_display_names(head)
+        items = head[len(page['prefix']):]
+        normalize_work_display_names(items,page['offset'])
+        for item in items:
+            source = item.get('preview_source') or item.get('url') or ''
+            if internal_media_request_path(source) and item.get('resource_status') == 'local':
+                item['preview_url'] = '/api/media-preview?' + urllib.parse.urlencode({
+                    'url':source,'w':512,'rev':item.get('media_revision','')})
+        return {'works':items,'total':page['total'],'next_cursor':page['next_cursor'],
+                'revision':revision_token(version) if version is not None else ''}
+
+
 def list_generated_works_sync(
     favorite: Optional[bool] = None,
     kind: str = "",
@@ -31386,6 +31497,8 @@ def list_generated_works_sync(
     media_type: str = "all",
     trashed_only: bool = False,
 ):
+    if WORKS_SQL_PAGING_ENABLED:
+        return list_generated_works_sql(favorite,kind,search,limit,cursor,include_trashed,sort_order,media_type,trashed_only)
     normalized_kind = str(kind or "").strip().lower()
     normalized_media = str(media_type or "all").strip().lower()
     if normalized_media not in {"all", "image", "video"}:

@@ -257,7 +257,7 @@ atexit.register(_close_database_connections)
 
 
 class CanvasDatabase:
-    SCHEMA_VERSION = 5
+    SCHEMA_VERSION = 6
 
     def __init__(self, path: Path, reuse_connections: bool = False, connection_cache_limit: int = 16):
         self.path = Path(path)
@@ -572,6 +572,47 @@ class CanvasDatabase:
                 self._backfill_task_summaries(connection, "ecommerce")
                 connection.execute("INSERT INTO schema_migrations(version,name,applied_at) VALUES(5,?,?)",
                                    ("task-summary-pages", int(time.time() * 1000)))
+            connection.executescript("""
+                CREATE TABLE IF NOT EXISTS canvas_logs (
+                    canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+                    log_key TEXT NOT NULL, position INTEGER NOT NULL, payload_json TEXT NOT NULL,
+                    PRIMARY KEY(canvas_id,log_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_canvas_logs_order ON canvas_logs(canvas_id,position);
+                CREATE TABLE IF NOT EXISTS work_list_entries (
+                    id TEXT PRIMARY KEY,created_at REAL NOT NULL,kind TEXT NOT NULL,media_type TEXT NOT NULL,
+                    favorite INTEGER NOT NULL,trashed INTEGER NOT NULL,search_text TEXT NOT NULL,
+                    display_json TEXT NOT NULL,payload_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_work_list_order ON work_list_entries(created_at DESC,id DESC);
+                CREATE INDEX IF NOT EXISTS idx_work_list_filter ON work_list_entries(trashed,favorite,kind,created_at DESC,id DESC);
+            """)
+            try:
+                connection.executescript("""
+                    CREATE VIRTUAL TABLE IF NOT EXISTS work_list_fts USING fts5(id UNINDEXED,search_text,tokenize='trigram');
+                    CREATE TRIGGER IF NOT EXISTS work_list_ai AFTER INSERT ON work_list_entries BEGIN
+                        INSERT INTO work_list_fts(id,search_text) VALUES(new.id,new.search_text);
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS work_list_ad AFTER DELETE ON work_list_entries BEGIN
+                        DELETE FROM work_list_fts WHERE id=old.id;
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS work_list_au AFTER UPDATE OF search_text ON work_list_entries BEGIN
+                        DELETE FROM work_list_fts WHERE id=old.id;
+                        INSERT INTO work_list_fts(id,search_text) VALUES(new.id,new.search_text);
+                    END;
+                """)
+            except sqlite3.OperationalError:
+                # 老SQLite无trigram时继续使用SQL LIKE，保留子串搜索语义。
+                pass
+            self._add_column(connection, 'canvases', 'logs_split', 'INTEGER NOT NULL DEFAULT 0')
+            for column, declaration in (
+                ('format', "TEXT NOT NULL DEFAULT ''"), ('mtime', 'INTEGER NOT NULL DEFAULT 0'),
+                ('file_size', 'INTEGER NOT NULL DEFAULT 0'), ('asset_state', "TEXT NOT NULL DEFAULT ''"),
+                ('media_metadata_json', "TEXT NOT NULL DEFAULT '{}'"),
+            ):
+                self._add_column(connection, 'work_items', column, declaration)
+            connection.execute("INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(6,?,?)",
+                               ('work-media-metadata-and-canvas-logs', int(time.time() * 1000)))
 
     @staticmethod
     def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
@@ -931,6 +972,8 @@ class CanvasDatabase:
             row = connection.execute("SELECT revision FROM canvases WHERE id=?", (value["id"],)).fetchone()
             revision = int(row["revision"] if row else 0) + 1
             value["revision"] = revision
+            stored = dict(value)
+            logs = stored.pop('logs', None)
             connection.execute(
                 """INSERT INTO canvases(id,project_id,kind,title,created_at,icon,owner,color,pinned,board_x,board_y,node_count,updated_at,deleted_at,revision,payload_json)
                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -944,17 +987,69 @@ class CanvasDatabase:
                     int(summary["created_at"]), summary["icon"], summary["owner"], summary["color"],
                     int(summary["pinned"]), summary["board_x"], summary["board_y"], int(summary["node_count"]),
                     int(value["updated_at"]), int(value.get("deleted_at") or 0),
-                    revision, _json(value),
+                    revision, _json(stored),
                 ),
             )
+            if logs is not None:
+                self._write_canvas_logs(connection, value['id'], logs)
+                connection.execute('UPDATE canvases SET logs_split=1 WHERE id=?', (value['id'],))
         canvas.clear()
         canvas.update(value)
         return canvas
 
     def get_canvas(self, canvas_id: str) -> Optional[dict[str, Any]]:
         with self.connect() as connection:
-            row = connection.execute("SELECT payload_json FROM canvases WHERE id=?", (canvas_id,)).fetchone()
-        return _payload(row["payload_json"], None) if row else None
+            row = connection.execute("SELECT payload_json,logs_split FROM canvases WHERE id=?", (canvas_id,)).fetchone()
+            return self._canvas_from_row(connection, canvas_id, row) if row else None
+
+    @staticmethod
+    def _write_canvas_logs(connection, canvas_id, logs):
+        values = [_json(log) for log in logs] if isinstance(logs, list) else []
+        existing = {row['log_key']: row for row in connection.execute(
+            'SELECT log_key,position,payload_json FROM canvas_logs WHERE canvas_id=?', (canvas_id,))}
+        keys, occurrences = set(), {}
+        for position, payload in enumerate(values):
+            log = logs[position]
+            identity = str(log.get('id') or '') if isinstance(log, dict) else ''
+            identity = 'id:' + identity if identity else 'sha:' + hashlib.sha256(payload.encode()).hexdigest()
+            occurrence = occurrences.get(identity, 0)
+            occurrences[identity] = occurrence + 1
+            key = f'{identity}:{occurrence}'
+            keys.add(key)
+            old = existing.get(key)
+            if old is None or old['payload_json'] != payload:
+                connection.execute('INSERT INTO canvas_logs(canvas_id,log_key,position,payload_json) VALUES(?,?,?,?) '
+                                   'ON CONFLICT(canvas_id,log_key) DO UPDATE SET position=excluded.position,payload_json=excluded.payload_json',
+                                   (canvas_id, key, position, payload))
+            elif old['position'] != position:
+                connection.execute('UPDATE canvas_logs SET position=? WHERE canvas_id=? AND log_key=?',
+                                   (position, canvas_id, key))
+        for key in existing.keys() - keys:
+            connection.execute('DELETE FROM canvas_logs WHERE canvas_id=? AND log_key=?', (canvas_id, key))
+
+    @staticmethod
+    def _canvas_from_row(connection, canvas_id, row):
+        value = _payload(row['payload_json'], {})
+        if isinstance(value, dict) and 'logs' not in value and row['logs_split']:
+            value['logs'] = [_payload(log[0], {}) for log in connection.execute(
+                'SELECT payload_json FROM canvas_logs WHERE canvas_id=? ORDER BY position', (canvas_id,))]
+        return value
+
+    def migrate_canvas_logs(self, batch_size=200):
+        last_id, changed = '', 0
+        while True:
+            with self.transaction(immediate=True) as connection:
+                rows = connection.execute('SELECT id,payload_json FROM canvases WHERE id>? ORDER BY id LIMIT ?',
+                                          (last_id, batch_size)).fetchall()
+                for row in rows:
+                    last_id = row['id']
+                    value = _payload(row['payload_json'], {})
+                    if isinstance(value, dict) and 'logs' in value:
+                        self._write_canvas_logs(connection, row['id'], value.pop('logs'))
+                        connection.execute('UPDATE canvases SET payload_json=?,logs_split=1 WHERE id=?', (_json(value), row['id']))
+                        changed += 1
+            if len(rows) < batch_size:
+                return changed
 
     def get_canvas_record(self, canvas_id: str) -> Optional[dict[str, Any]]:
         with self.connect() as connection:
@@ -963,7 +1058,7 @@ class CanvasDatabase:
         return dict(row) if row else None
 
     def list_canvases(self, include_deleted: Optional[bool] = None) -> list[dict[str, Any]]:
-        query = "SELECT payload_json FROM canvases"
+        query = "SELECT id,payload_json,logs_split FROM canvases"
         params: tuple[Any, ...] = ()
         if include_deleted is True:
             query += " WHERE deleted_at>0"
@@ -972,7 +1067,7 @@ class CanvasDatabase:
         query += " ORDER BY updated_at DESC"
         with self.connect() as connection:
             rows = connection.execute(query, params).fetchall()
-        return [_payload(row["payload_json"], {}) for row in rows]
+            return [self._canvas_from_row(connection, row['id'], row) for row in rows]
 
     def list_canvas_records(self, include_deleted: Optional[bool] = None) -> list[dict[str, Any]]:
         query = """SELECT id,project_id,kind,title,created_at,icon,owner,color,pinned,board_x,board_y,
@@ -1060,6 +1155,7 @@ class CanvasDatabase:
             connection.execute("DELETE FROM conversations WHERE user_id=? AND id=?", (user_id, conversation_id))
 
     def prepend_history(self, record: dict[str, Any], limit: int = 5000) -> None:
+        record.update(self.externalize_inline_images(record))
         timestamp = float(record.get("timestamp") or time.time())
         record["timestamp"] = timestamp
         history_id = str(record.get("id") or f"{timestamp:.6f}-{abs(hash(_json(record))) & 0xFFFFFFFF:08x}")
@@ -1337,6 +1433,121 @@ class CanvasDatabase:
             row = connection.execute("SELECT * FROM work_items WHERE id=?", (str(work_id or ""),)).fetchone()
         return self._work_item_from_row(row) if row else None
 
+    def update_work_media_metadata(self, work_id, metadata, mtime=0, file_size=0):
+        fields = {key: metadata[key] for key in ('resource_status', 'media_type', 'detected_extension',
+                  'media_revision', 'preview_source', 'created_at', 'width', 'height') if key in metadata}
+        fields.update(mtime=int(mtime), file_size=int(file_size))
+        with self.connect() as connection:
+            connection.execute('UPDATE work_items SET format=?,mtime=?,file_size=?,asset_state=?,media_metadata_json=?,width=?,height=? WHERE id=?',
+                               (str(fields.get('detected_extension') or ''), int(mtime), int(file_size),
+                                str(fields.get('resource_status') or ''), _json(fields),
+                                int(fields.get('width') or 0), int(fields.get('height') or 0), work_id))
+
+    def get_work_media_metadata(self, work_id, url):
+        # 画布与Atlas作品的元数据已随物化索引保存；复用它们，避免每次重启打开原图。
+        with self.connect() as connection:
+            row = connection.execute('SELECT payload_json FROM work_list_entries WHERE id=?', (work_id,)).fetchone()
+        item = _payload(row[0], {}) if row else {}
+        if item.get('url') != url:
+            return {}
+        try:
+            mtime, size = (int(value, 16) for value in item['media_revision'].split('-', 1))
+        except (KeyError, TypeError, ValueError):
+            return {}
+        fields = {key: item[key] for key in ('resource_status','media_type','detected_extension','media_revision',
+                                            'preview_source','created_at','width','height') if key in item}
+        fields.update(mtime=mtime,file_size=size)
+        return fields
+
+    def sync_work_list(self, works):
+        """物化合并后的历史/画布/Atlas索引，只更新实际变化的行。"""
+        if getattr(self, '_work_list_snapshot', None) is works:
+            return
+        with self.transaction(immediate=True) as connection:
+            existing = {r['id']: r['payload_json'] for r in connection.execute('SELECT id,payload_json FROM work_list_entries')}
+            seen = set()
+            for item in works:
+                work_id = str(item['id'])
+                seen.add(work_id)
+                encoded = _json(item)
+                if existing.get(work_id) == encoded:
+                    continue
+                search = ' '.join(str(item.get(k) or '') for k in ('name','original_name','prompt','model','operation','url','canvas_title')).lower()
+                display = {k: item[k] for k in ('id','name','original_name','created_at','detected_extension','url','media_type','kind') if k in item}
+                connection.execute('INSERT INTO work_list_entries(id,created_at,kind,media_type,favorite,trashed,search_text,display_json,payload_json) '
+                                   'VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET '
+                                   'created_at=excluded.created_at,kind=excluded.kind,media_type=excluded.media_type,'
+                                   'favorite=excluded.favorite,trashed=excluded.trashed,search_text=excluded.search_text,'
+                                   'display_json=excluded.display_json,payload_json=excluded.payload_json',
+                                   (work_id,float(item.get('created_at') or 0),str(item.get('kind') or '').lower(),
+                                    str(item.get('media_type') or 'image'),int(bool(item.get('favorite'))),int(bool(item.get('trashed'))),
+                                    search,_json(display),encoded))
+            for work_id in existing.keys() - seen:
+                connection.execute('DELETE FROM work_list_entries WHERE id=?', (work_id,))
+        self._work_list_snapshot = works
+
+    def query_work_list(self, favorite=None, kind='', search='', limit=500, cursor='', include_trashed=False,
+                        sort_order='desc', media_type='all', trashed_only=False):
+        conditions, params = [], []
+        if trashed_only:
+            conditions.append('e.trashed=1')
+        elif not include_trashed:
+            conditions.append('e.trashed=0')
+        if favorite is True:
+            conditions.append('e.favorite=1')
+        if kind:
+            conditions.append('e.kind=?'); params.append(str(kind).lower().strip())
+        if media_type in {'image','video'}:
+            conditions.append('e.media_type=?'); params.append(media_type)
+        descending = str(sort_order).lower() != 'asc'
+        order = 'DESC' if descending else 'ASC'
+        safe_limit = max(1,min(1000,int(limit or 500)))
+        offset, anchor = 0, None
+        if cursor.startswith('worksql:'):
+            try:
+                if len(cursor) > 2048:
+                    raise ValueError()
+                decoded = json.loads(base64.urlsafe_b64decode(cursor[8:] + '=' * (-len(cursor[8:]) % 4)))
+                offset, stamp, identity = decoded
+                offset, stamp = max(0,int(offset)), float(stamp)
+                if not math.isfinite(stamp) or not isinstance(identity,str) or len(identity)>1000:
+                    raise ValueError()
+                anchor = (stamp,stamp,identity)
+            except (ValueError,TypeError,UnicodeError) as exc:
+                raise ValueError('无效的作品游标') from exc
+        elif cursor:
+            try: offset=max(0,int(cursor.rsplit('#',1)[1]))
+            except (ValueError,IndexError): pass
+        with self.connect() as connection:
+            source = 'work_list_entries e'
+            query = str(search or '').strip().lower()
+            if query:
+                if len(query)>=3 and connection.execute("SELECT 1 FROM sqlite_master WHERE name='work_list_fts'").fetchone():
+                    source += ' JOIN work_list_fts f ON f.id=e.id'
+                    conditions.append('work_list_fts MATCH ?')
+                    params.append('"'+query.replace('"','""')+'"')
+                conditions.append('instr(e.search_text,?)>0'); params.append(query)
+            where = ' WHERE '+' AND '.join(conditions) if conditions else ''
+            total = int(connection.execute('SELECT COUNT(*) FROM '+source+where,params).fetchone()[0])
+            prefix = connection.execute('SELECT e.display_json FROM '+source+where+
+                                        f' ORDER BY e.created_at {order},e.id {order} LIMIT ?',(*params,offset)).fetchall() if offset else []
+            page_where, page_params = where, list(params)
+            if anchor:
+                op = '<' if descending else '>'
+                page_where += (' AND ' if where else ' WHERE ')+f'(e.created_at{op}? OR (e.created_at=? AND e.id{op}?))'
+                page_params.extend(anchor)
+            sql = 'SELECT e.payload_json FROM '+source+page_where+f' ORDER BY e.created_at {order},e.id {order} LIMIT ?'
+            page_params.append(safe_limit+1)
+            if not anchor and offset:
+                sql+=' OFFSET ?'; page_params.append(offset)
+            rows = connection.execute(sql,page_params).fetchall()
+        items = [_payload(row[0],{}) for row in rows[:safe_limit]]
+        next_cursor = ''
+        if len(rows)>safe_limit and items:
+            next_cursor='worksql:'+base64.urlsafe_b64encode(_json([offset+len(items),items[-1]['created_at'],items[-1]['id']]).encode()).decode().rstrip('=')
+        return {'items':items,'total':total,'next_cursor':next_cursor,'offset':offset,
+                'prefix':[_payload(row[0],{}) for row in prefix]}
+
     def update_work_item_metadata(self, work_id: str, metadata: dict[str, Any]) -> Optional[dict[str, Any]]:
         work_id = str(work_id or "").strip()
         if not work_id:
@@ -1391,6 +1602,7 @@ class CanvasDatabase:
             "trashed_at": float(row["trashed_at"] or 0),
             "metadata_updated_at": float(row["metadata_updated_at"] or 0),
             "references": references if isinstance(references, list) else [],
+            "_media_metadata": _payload(row['media_metadata_json'], {}),
         }
 
     def upsert_local_asset_item(self, item: dict[str, Any]) -> None:
@@ -1661,8 +1873,8 @@ class CanvasDatabase:
         return revision
 
     def persist_inline_image(self, value: str) -> str:
-        """摘要中的内联图片用内容地址文件显示；原始任务/历史迁移另行分批执行。"""
-        if not isinstance(value, str) or not value.lower().startswith("data:image/"):
+        """把支持的内联图片原始字节保存为账号内的内容地址文件。"""
+        if not isinstance(value, str) or not value.lower().startswith("data:"):
             return value
         key = hashlib.sha256(value.encode("utf-8")).hexdigest()
         with self._inline_image_lock:
@@ -1702,6 +1914,52 @@ class CanvasDatabase:
             if len(self._inline_image_cache) > 256:
                 self._inline_image_cache.popitem(last=False)
             return url
+
+    def externalize_inline_images(self, value):
+        if isinstance(value, str):
+            return self.persist_inline_image(value)
+        if isinstance(value, dict):
+            return {key: self.externalize_inline_images(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [self.externalize_inline_images(item) for item in value]
+        return value
+
+    def migrate_inline_images(self, batch_size=200, max_batches=None):
+        """离线维护入口；每批原子提交，重跑跳过已处理内容，坏图片保持原值。"""
+        changed, batches = 0, 0
+        columns = (('tasks', 'payload_json'), ('generation_history', 'payload_json'),
+                   ('work_items', 'references_json'), ('work_items', 'source_url'),
+                   ('canvases', 'payload_json'), ('canvas_logs', 'payload_json'),
+                   ('task_summaries', 'summary_json'))
+        for table, column in columns:
+            last_row = 0
+            while True:
+                with self.connect() as connection:
+                    rows = connection.execute(f'SELECT rowid,{column} FROM {table} WHERE rowid>? '
+                                              f'AND instr(lower({column}),?)>0 ORDER BY rowid LIMIT ?',
+                                              (last_row, 'data:', batch_size)).fetchall()
+                if not rows:
+                    break
+                updates = []
+                for row in rows:
+                    last_row = row[0]
+                    original = row[1]
+                    if column == 'source_url':
+                        encoded = self.persist_inline_image(original)
+                    else:
+                        parsed = json.loads(original)
+                        updated = self.externalize_inline_images(parsed)
+                        encoded = _json(updated) if updated != parsed else original
+                    if encoded != original:
+                        updates.append((encoded, row[0], original))
+                with self.transaction(immediate=True) as connection:
+                    for encoded, rowid, original in updates:
+                        changed += connection.execute(f'UPDATE {table} SET {column}=? WHERE rowid=? AND {column}=?',
+                                                      (encoded, rowid, original)).rowcount
+                batches += 1
+                if max_batches is not None and batches >= max_batches:
+                    return {'rows_changed': changed, 'batches': batches}
+        return {'rows_changed': changed, 'batches': batches}
 
     def _task_summary(self, task: dict[str, Any]) -> dict[str, Any]:
         request = task.get("request") if isinstance(task.get("request"), dict) else {}
@@ -1794,7 +2052,7 @@ class CanvasDatabase:
         return {"tasks": tasks, "next_cursor": next_cursor, "summary": True}
 
     def save_tasks(self, kind: str, tasks: Iterable[dict[str, Any]]) -> None:
-        values = list(tasks)
+        values = [self.externalize_inline_images(task) for task in tasks]
         summaries = {str(task.get("id") or task.get("task_id") or ""): self._task_summary(task) for task in values} if kind == "ecommerce" else {}
         with self.transaction(immediate=True) as connection:
             connection.execute("DELETE FROM tasks WHERE kind=?", (kind,))
@@ -1813,6 +2071,7 @@ class CanvasDatabase:
                     self._write_task_summary(connection, kind, summary)
 
     def upsert_task(self, kind: str, task: dict[str, Any]) -> None:
+        task = self.externalize_inline_images(task)
         task_id = str(task.get("id") or task.get("task_id") or "")
         if not task_id:
             return

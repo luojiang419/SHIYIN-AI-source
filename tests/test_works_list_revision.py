@@ -217,6 +217,13 @@ class WorksRevisionTests(unittest.TestCase):
                 actual = self.main.list_generated_works_sync(**params)
                 expected = legacy_list_page(self.main, snapshot, **params)
                 actual.pop("revision")
+                actual_cursor = actual.pop('next_cursor')
+                expected_cursor = expected.pop('next_cursor')
+                self.assertEqual(bool(actual_cursor), bool(expected_cursor), params)
+                if actual_cursor:
+                    import base64, json
+                    decoded = json.loads(base64.urlsafe_b64decode(actual_cursor[8:] + '=' * (-len(actual_cursor[8:]) % 4)))
+                    self.assertEqual(decoded[0], int(expected_cursor.rsplit('#', 1)[1]))
                 self.assertEqual(actual, expected, params)
         listed = self.main.list_generated_works_sync(limit=100, include_trashed=True)
         omitted = [item for item in listed["works"] if item.get("references_omitted")]

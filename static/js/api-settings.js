@@ -3896,9 +3896,9 @@ window.addEventListener('message', event => {
         if(apiSettingsRouteActive) resumeJimengLoginPolling();
         else stopJimengLoginPolling();
     }
-    if(event.data?.type === 'studio-theme' && window.StudioTheme) window.StudioTheme.set(event.data.theme);
+    // 主壳下发的是解析后的 light/dark；theme.js 已负责应用，这里不能写回，否则会覆盖“跟随系统”。
     if(event.data?.type === 'studio-lang' && window.StudioI18n) {
-        window.StudioI18n.set(event.data.lang);
+        window.StudioI18n.set(event.data.lang, {sync:false});
     }
 });
 window.addEventListener('pagehide', stopJimengLoginPolling);

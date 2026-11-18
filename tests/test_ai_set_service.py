@@ -206,3 +206,17 @@ def test_assistant_disconnect_cancels_upstream_before_completion(tmp_path):
         assert cancelled.is_set(), "断线时必须取消上游，不能继续后台请求"
 
     asyncio.run(check())
+
+
+def test_live_without_share_reports_idle_and_skips_write(service, tmp_path):
+    import sqlite3
+    headers = {"x-owner": "a"}
+    assert service.put("/api/ai-set/workspaces/solo", headers=headers, json={"project": project()}).status_code == 200
+    response = service.post("/api/ai-set/workspaces/solo/live", headers=headers, json={"time": 2, "playing": True, "ack": {}})
+    assert response.status_code == 200
+    assert response.json() == {"commands": [], "shared": False}
+    db = sqlite3.connect(tmp_path / "ai-set" / "projects.sqlite3")
+    try:
+        assert db.execute("SELECT live FROM workspaces WHERE owner='a' AND key='solo'").fetchone()[0] == "{}"
+    finally:
+        db.close()

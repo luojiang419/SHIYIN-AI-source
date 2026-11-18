@@ -17,6 +17,7 @@
     const state = { values:{}, allowedKeys:null, revision:0, actorId:'', socket:null, reconnectTimer:null, backoff:1000, applying:false, ready:false, readyPromise:null };
     let localEditSequence=0;
     let pendingPreferenceWrites=0;
+    const pendingPreferenceValues={};
     let preferenceWriteChain=Promise.resolve();
     state.actorId = localStorage.getItem('client_id') || localStorage.getItem('canvas_sync_actor_id') || `web-${crypto.randomUUID?.() || Math.random().toString(36).slice(2)}`;
     localStorage.setItem('client_id', state.actorId);
@@ -107,6 +108,10 @@
         if(!isTop()){
             try { return window.top.RuntimeSync?.setPreference(name, value) || Promise.resolve(); } catch(e) { return Promise.resolve(); }
         }
+        // 与服务器值及排队中的最新值相同时不再写入；否则每次写回都会向全部 iframe 广播并触发重绘。
+        const latest = Object.prototype.hasOwnProperty.call(pendingPreferenceValues, name) ? pendingPreferenceValues[name] : state.values[name];
+        if(state.ready && latest !== undefined && latest !== null && String(latest) === String(value)) return Promise.resolve();
+        pendingPreferenceValues[name] = value;
         const editSequence=++localEditSequence;
         pendingPreferenceWrites++;
         const write=async ()=>{
@@ -114,7 +119,10 @@
             if(Array.isArray(state.allowedKeys) && !state.allowedKeys.includes(name)) return;
             return writePreferences({...state.values,[name]:value},state.revision,false,editSequence);
         };
-        preferenceWriteChain=preferenceWriteChain.then(write,write).finally(()=>{pendingPreferenceWrites--;});
+        preferenceWriteChain=preferenceWriteChain.then(write,write).finally(()=>{
+            pendingPreferenceWrites--;
+            if(pendingPreferenceValues[name] === value) delete pendingPreferenceValues[name];
+        });
         return preferenceWriteChain.catch(()=>{});
     }
     function dispatchMessage(message){

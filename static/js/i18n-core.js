@@ -2,6 +2,8 @@
     const KEY = 'studio_lang';
     const DEFAULT_LANG = 'zh';
     const dict = { zh: {}, en: {} };
+    // 同源 iframe 共享 localStorage，必须按本文档实际应用过的语言判断是否需要重绘。
+    let appliedLang = null;
 
     function lang(){
         return localStorage.getItem(KEY) || DEFAULT_LANG;
@@ -47,12 +49,15 @@
         root.querySelectorAll('[data-i18n-title]').forEach(el => {
             el.setAttribute('title', t(el.dataset.i18nTitle));
         });
+        if(root === document) appliedLang = lang();
         root.documentElement?.setAttribute('lang', lang() === 'en' ? 'en' : 'zh-CN');
         window.dispatchEvent(new CustomEvent('studio-lang-change', { detail:{ lang:lang() } }));
     }
 
     function set(next, options={}){
         const value = next === 'en' ? 'en' : 'zh';
+        // 主壳同步与偏好回读会反复下发同一语言；未变化时不重写文本、不派发重绘事件、不写回服务器。
+        if(value === appliedLang && value === lang() && !options.force) return;
         localStorage.setItem(KEY, value);
         apply();
         if(options.sync !== false) (window.RuntimeSync || window.top?.RuntimeSync)?.setPreference?.('language', value);
@@ -66,6 +71,6 @@
         return JSON.parse(JSON.stringify(dict));
     }
 
-    window.StudioI18n = { t, apply, set, toggle, lang, register, entries };
+    window.StudioI18n = { t, apply, set, toggle, lang, applied:() => appliedLang, register, entries };
     document.addEventListener('DOMContentLoaded', () => apply());
 })();

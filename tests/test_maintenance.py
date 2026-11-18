@@ -46,6 +46,27 @@ class MaintenanceTests(unittest.TestCase):
             self.assertEqual(report["status"], "complete")
             self.assertEqual(manager.latest_report(), report)
 
+    def test_cache_trim_skips_host_managed_webview_profiles(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            app_root = root / "app"
+            paths = AppPaths(root, app_root, root / "data", app_root / "web", app_root / "workflows")
+            layout = DataLayout.from_app_paths(paths)
+            layout.ensure()
+            layout.app_config.write_text(json.dumps({"cache_max_bytes": 8}), encoding="utf-8")
+            profile_file = layout.cache / "webview2" / "2.0.1" / "EBWebView" / "Default" / "IndexedDB" / "data.ldb"
+            profile_file.parent.mkdir(parents=True)
+            profile_file.write_bytes(b"w" * 64)
+            preview = layout.cache_previews / "thumb.webp"
+            preview.write_bytes(b"p" * 8)
+            now = time.time()
+            os.utime(profile_file, (now - 1000, now - 1000))
+            os.utime(preview, (now, now))
+            report = MaintenanceManager(layout).run_once()
+            self.assertTrue(profile_file.exists())
+            self.assertTrue(preview.exists())
+            self.assertEqual(report["cache"]["removed"], 0)
+            self.assertEqual(report["cache"]["remaining_bytes"], 8)
     def test_report_is_pending_until_first_background_run(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

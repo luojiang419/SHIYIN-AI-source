@@ -272,6 +272,14 @@ class WorksBackendTests(unittest.TestCase):
         self.assertEqual(works[0]["url"], "/assets/output/legacy.png?old=1")
         self.assertEqual(works[0]["source_url"], "/assets/input/source.png")
         self.assertEqual(works[0]["references"][0]["url"], "/assets/uploads/ref.png")
+    def test_works_list_snapshot_omits_inline_reference_payloads(self):
+        inline = "data:image/png;base64," + "A" * 4096
+        item = {"id": "w1", "references": [{"url": "/assets/input/ref.png"}, {"url": inline, "name": "garment.png"}]}
+        with patch.object(self.main, "all_works_with_canvas", return_value=[item]):
+            works = self.main.works_list_snapshot()
+        self.assertEqual(works[0]["references"], [{"url": "/assets/input/ref.png"}])
+        self.assertEqual(works[0]["references_omitted"], 1)
+        self.assertNotIn("data:", repr(works))
 
     def test_save_ai_image_to_output_can_use_enterprise_filename_sequence(self):
         with tempfile.TemporaryDirectory() as root:

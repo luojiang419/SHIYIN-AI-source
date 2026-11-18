@@ -30791,6 +30791,22 @@ def all_works_with_canvas(metadata: Optional[Dict[str, Dict[str, Any]]] = None) 
 
 WORKS_SNAPSHOT_CACHE = WorksSnapshotCache()
 
+
+def compact_work_list_references(item: Dict[str, Any]) -> Dict[str, Any]:
+    """列表不返回内联 base64 参考图：少数记录可达十余 MB，会拖慢快照复制、传输和前端解析。"""
+    references = item.get("references")
+    if not isinstance(references, list):
+        return item
+    kept = [ref for ref in references if not (isinstance(ref, dict) and str(ref.get("url") or "").startswith("data:"))]
+    if len(kept) != len(references):
+        item["references"] = kept
+        item["references_omitted"] = len(references) - len(kept)
+    return item
+
+
+def works_list_snapshot() -> List[Dict[str, Any]]:
+    return [compact_work_list_references(item) for item in all_works_with_canvas()]
+
 def works_snapshot_stamp() -> tuple:
     atlas_stamp = []
     for record in (atlas_edit_jobs.data_root() / "jobs").glob("*/job.json"):
@@ -30820,7 +30836,7 @@ def list_generated_works_sync(
     if normalized_media not in {"all", "image", "video"}:
         normalized_media = "all"
     works = WORKS_SNAPSHOT_CACHE.get(
-        str(DATABASE.path), works_snapshot_stamp, all_works_with_canvas,
+        str(DATABASE.path), works_snapshot_stamp, works_list_snapshot,
     )
     filtered: List[Dict[str, Any]] = []
     query = str(search or "").strip().lower()

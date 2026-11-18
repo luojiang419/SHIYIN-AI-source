@@ -251,21 +251,46 @@
         }
         schedule();
     }
-    const resize = new ResizeObserver(schedule);
+    // 画布拖拽、框选、平移和缩放每帧都会改写样式；逐编辑框测量会造成强制布局。
+    // 交互期间只隐藏入口按钮，静止后再统一定位一次。
+    const INTERACTION_CLASSES = ['canvas-node-drag', 'canvas-node-resize', 'canvas-selecting', 'canvas-board-pan'];
+    const VIEWPORT_SELECTOR = '#world, .world';
+    const SETTLE_DELAY = 140;
+    let settleTimer = 0;
+    function interactionActive(){
+        const list = document.body?.classList;
+        return Boolean(list && INTERACTION_CLASSES.some(name => list.contains(name)));
+    }
+    function isViewportMutation(mutation){
+        return mutation.type === 'attributes' && mutation.attributeName === 'style' && Boolean(mutation.target.matches?.(VIEWPORT_SELECTOR));
+    }
+    function defer(){
+        if(frame){cancelAnimationFrame(frame); frame = 0;}
+        for(const record of records.values()) if(!record.button.hidden) record.button.hidden = true;
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => {
+            settleTimer = 0;
+            if(interactionActive()) defer(); else schedule();
+        }, SETTLE_DELAY);
+    }
+    function request(){ if(settleTimer || interactionActive()) defer(); else schedule(); }
+    const resize = new ResizeObserver(request);
     const observer = new MutationObserver(mutations => {
-        let changed = false;
+        let changed = false, moving = false;
         for(const mutation of mutations){
             if(mutation.target.closest?.('.studio-editor-buttons, .studio-text-focus')) continue;
             if(mutation.type === 'childList') mutation.addedNodes.forEach(scan);
             else if(mutation.target.matches?.(SELECTOR)) register(mutation.target);
+            if(isViewportMutation(mutation)) moving = true;
             changed = true;
         }
-        if(changed) schedule();
+        if(moving) defer();
+        else if(changed) request();
     });
     function init(){
         scan(document.body);
         observer.observe(document.body, {subtree:true, childList:true, attributes:true, attributeFilter:['class', 'style', 'hidden', 'disabled', 'contenteditable', 'open']});
-        document.addEventListener('scroll', schedule, {capture:true, passive:true});
+        document.addEventListener('scroll', request, {capture:true, passive:true});
         global.addEventListener('resize', schedule);
         global.addEventListener('studio-ui-scale-change', schedule);
         schedule();

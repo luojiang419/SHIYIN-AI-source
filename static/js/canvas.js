@@ -269,7 +269,8 @@ function syncCanvasSelectedImageResolution(root=nodesEl, affectedNodeIds=null){
     scheduleEngineMediaActivation();
 }
 function applyLanguage(lang){
-    if(lang && window.StudioI18n) StudioI18n.set(lang);
+    // 主壳下发的语言只在本页应用，写回由主壳负责，避免偏好回声导致全工作台重绘。
+    if(lang && window.StudioI18n) StudioI18n.set(lang, {sync:false});
     else refreshCanvasLanguage();
 }
 function refreshCanvasLanguage(){
@@ -15551,6 +15552,10 @@ function onLLMPaneResize(e){
             outputEl.style.flexBasis = `${llmPaneDrag.node.llmOutputHeight}px`;
         }
     }
+    // 分栏高度改变节点外形，连线只按该节点增量更新。
+    invalidateCanvasGeometry([llmPaneDrag.node.id]);
+    markClassicConnectionsDirtyForNodes([llmPaneDrag.node.id]);
+    scheduleLinksRender();
 }
 function llmInputText(node){
     return connections.filter(c => c.to === node.id).map(c => nodes.find(n => n.id === c.from)).filter(Boolean).map(n => {
@@ -25556,6 +25561,9 @@ function applyKnifeCut(from, to){
     renderSelectionHub();
     scheduleSave();
 }
+function classicKnifeModeEngaged(){
+    return Boolean(knifeActive || knifeTrail.length || classicKnifeTrailDom || document.body.classList.contains('canvas-knife'));
+}
 function setKnifeMode(active){
     document.body.classList.toggle('canvas-knife', Boolean(active && canvas));
     if(!active){
@@ -25718,7 +25726,8 @@ board.addEventListener('mousemove', e => {
     updateConnectionHoverFromMouse(e);
     if(canvas && knifeActive && !isEditableTarget(e.target) && !dragNode && !dragBoard && !resizeNode && !tempLink){
         continueKnifeDrag(e);
-    } else if(!e.shiftKey) {
+    } else if(!e.shiftKey && classicKnifeModeEngaged()) {
+        // 普通悬停和拖拽不经过刀切状态；只有残留刀切时才清理并全量重画连线。
         setKnifeMode(false);
     }
 });

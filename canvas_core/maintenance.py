@@ -16,6 +16,9 @@ DEFAULT_CACHE_LIMIT = 10 * GIB
 HARD_CACHE_LIMIT = 20 * GIB
 DEFAULT_TEMP_MAX_AGE = 24 * 60 * 60
 DEFAULT_LOG_MAX_BYTES = 10 * 1024 * 1024
+# WebView2 配置含 HTTP/Service Worker 缓存、LevelDB 与 IndexedDB，由桌面宿主按版本整体管理；
+# 逐文件按时间删除会损坏配置并挤掉缩略图缓存，因此不计入可丢弃缓存。
+HOST_MANAGED_CACHE_DIRS = frozenset({"webview2"})
 
 
 class MaintenanceManager:
@@ -60,6 +63,24 @@ class MaintenanceManager:
             return []
         return [path for path in root.rglob("*") if path.is_file() and not path.is_symlink()]
 
+    @staticmethod
+    def _cache_files(root: Path) -> list[Path]:
+        """列出可按旧到新删除的缓存文件，跳过宿主管理的浏览器配置目录。"""
+        if not root.exists():
+            return []
+        files: list[Path] = []
+        for dirpath, dirnames, filenames in os.walk(root):
+            current = Path(dirpath)
+            dirnames[:] = [
+                name for name in dirnames
+                if not (current == root and name.lower() in HOST_MANAGED_CACHE_DIRS)
+                and not (current / name).is_symlink()
+            ]
+            for name in filenames:
+                path = current / name
+                if not path.is_symlink():
+                    files.append(path)
+        return files
     def _trim_cache(self) -> dict[str, int]:
         entries: list[tuple[float, int, Path]] = []
         roots = [self.layout.cache]
@@ -69,7 +90,7 @@ class MaintenanceManager:
             roots.extend(account / "cache" for account in accounts.iterdir()
                          if account.is_dir() and not account.is_symlink()
                          and (account / "cache").is_dir() and not (account / "cache").is_symlink())
-        for path in (path for root in roots for path in self._files(root)):
+        for path in (path for root in roots for path in self._cache_files(root)):
             try:
                 stat = path.stat()
                 entries.append((stat.st_atime or stat.st_mtime, stat.st_size, path))

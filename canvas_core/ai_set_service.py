@@ -279,13 +279,27 @@ def install_ai_set(app, namespace):
         payload = await body(request, 16000)
         account = owner(request)
         data = {k: payload[k] for k in ("time", "playing", "view") if k in payload}
-        with store.db() as db:
-            db.execute("UPDATE workspaces SET live=? WHERE owner=? AND key=?", (json.dumps(data, allow_nan=False), account, key(workspace)))
-            if payload.get("ack"):
-                for digest, seq in payload["ack"].items():
-                    db.execute("DELETE FROM commands WHERE link=? AND seq<=? AND link IN (SELECT hash FROM links WHERE owner=? AND key=?)", (digest, int(seq), account, workspace))
-            rows = db.execute("SELECT c.seq,c.body,c.link FROM commands c JOIN links l ON c.link=l.hash WHERE l.owner=? AND l.key=? AND l.expires>? ORDER BY c.created LIMIT 64", (account, workspace, time.time())).fetchall()
-        return {"commands": [{"seq": r["seq"], "link": r["link"], **json.loads(r["body"])} for r in rows]}
+        live_json = json.dumps(data, allow_nan=False)
+        ack = payload.get("ack") or {}
+        workspace_key = key(workspace)
+        def sync_live():
+            db = store.db()
+            try:
+                with db:
+                    now = time.time()
+                    shared = db.execute("SELECT 1 FROM links WHERE owner=? AND key=? AND expires>? LIMIT 1", (account, workspace_key, now)).fetchone() is not None
+                    # 无有效分享时没有读者，不写库；有分享时值未变化也不产生写事务。
+                    if shared:
+                        db.execute("UPDATE workspaces SET live=? WHERE owner=? AND key=? AND live IS NOT ?", (live_json, account, workspace_key, live_json))
+                    for digest, seq in ack.items():
+                        db.execute("DELETE FROM commands WHERE link=? AND seq<=? AND link IN (SELECT hash FROM links WHERE owner=? AND key=?)", (digest, int(seq), account, workspace))
+                    rows = db.execute("SELECT c.seq,c.body,c.link FROM commands c JOIN links l ON c.link=l.hash WHERE l.owner=? AND l.key=? AND l.expires>? ORDER BY c.created LIMIT 64", (account, workspace, now)).fetchall() if shared else []
+                return shared, rows
+            finally:
+                db.close()
+        # SQLite 访问放到线程池，避免高频同步请求阻塞整个后端事件循环。
+        shared, rows = await asyncio.to_thread(sync_live)
+        return {"commands": [{"seq": r["seq"], "link": r["link"], **json.loads(r["body"])} for r in rows], "shared": shared}
 
     @router.get("/maps/search")
     async def search_places(request: Request, q: str = ""):

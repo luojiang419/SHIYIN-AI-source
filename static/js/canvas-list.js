@@ -1455,7 +1455,10 @@ window.addEventListener('message', event => {
     }
     handleCanvasListSync(event.data);
     if(event.data?.type === 'studio-lang'){
-        if(event.data.lang && window.StudioI18n) StudioI18n.set(event.data.lang);
+        // 切换工作台都会下发当前语言；语言未变时不重建看板，也不写回偏好。
+        const previousLang = window.StudioI18n?.applied?.();
+        if(event.data.lang && window.StudioI18n) StudioI18n.set(event.data.lang, {sync:false});
+        if(previousLang && window.StudioI18n?.applied?.() === previousLang) return;
         window.StudioI18n?.apply?.();
         updateBoardGestureHint();
         renderProjects();
@@ -1466,8 +1469,24 @@ window.addEventListener('message', event => {
 });
 
 let canvasListSyncTimer = null;
+let canvasListSyncDeferred = false;
+function canvasListRouteHidden(){
+    // 编辑器或其他工作台在前台时列表只是透明隐藏；保存广播先记脏，回到列表再刷新一次。
+    try { return window.frameElement?.dataset?.routeActive === '0'; } catch(e) { return false; }
+}
+window.addEventListener('message', event => {
+    if(event.origin && event.origin !== location.origin) return;
+    if(event.data?.type !== 'studio-route-active' || !event.data.active || !canvasListSyncDeferred) return;
+    canvasListSyncDeferred = false;
+    handleCanvasListSync({type:'sync.reconnected'});
+});
 function handleCanvasListSync(message){
     if(message?.type !== 'sync.reconnected' && !(message?.type === 'entity.changed' && ['canvas','project'].includes(message.topic))) return;
+    if(canvasListRouteHidden()){
+        canvasListSyncDeferred = true;
+        clearTimeout(canvasListSyncTimer);
+        return;
+    }
     clearTimeout(canvasListSyncTimer);
     canvasListSyncTimer = setTimeout(() => loadAll({preserveViewport:true}), 250);
 }

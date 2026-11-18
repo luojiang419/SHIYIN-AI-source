@@ -1105,9 +1105,13 @@ function normalizeCanvasAssetState(){
     if(!selectedCanvasAssetId && items.length) selectedCanvasAssetId = items[0].id;
     selectedCanvasAssetIds = new Set([...selectedCanvasAssetIds].filter(id => findCanvasAssetItem(id)));
 }
+function assetManagerRouteHidden(){
+    // 主壳只用透明度隐藏工作台，document.hidden 仍为 false；按宿主写入的路由状态判断。
+    try { return window.frameElement?.dataset?.routeActive === '0'; } catch(e) { return false; }
+}
 function scheduleCanvasAssetsRefresh(delay=450){
     clearTimeout(canvasAssetsRefreshTimer);
-    if(activeTab !== 'canvas-assets' || document.hidden) return;
+    if(activeTab !== 'canvas-assets' || document.hidden || assetManagerRouteHidden()) return;
     canvasAssetsRefreshTimer = setTimeout(() => {
         canvasAssetsRefreshTimer = null;
         refreshCanvasAssets({silent:true}).catch(err => setStatus(err.message || '刷新画布资产失败'));
@@ -4740,6 +4744,7 @@ function handleCanvasAssetRealtimeMessage(data){
 }
 window.addEventListener('message', event => {
     if(event.data?.type === 'studio-theme') window.StudioTheme?.apply?.(event.data.theme);
+    if(event.data?.type === 'studio-route-active' && event.data.active && activeTab === 'canvas-assets' && canvasAssetsLoadedToken !== canvasAssetsChangeToken) scheduleCanvasAssetsRefresh(0);
     handleCanvasAssetRealtimeMessage(event.data);
 });
 window.addEventListener('canvas-realtime-message', event => handleCanvasAssetRealtimeMessage(event.detail || {}));

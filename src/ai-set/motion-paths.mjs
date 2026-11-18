@@ -42,11 +42,11 @@ export class MotionPaths{
     return best;
   }
   pick(ray){if(!this.root.visible||!this.editor.visible)return null;this.editor.updateMatrixWorld(true);return ray.intersectObjects(this.editor.children).find(hit=>hit.object.userData.motionHandle)?.object.userData.motionHandle||null;}
-  update({playing=false,moving=new Set(),selected='',editable=true,camera,height=720,now=performance.now()}={}){
+  update({playing=false,moving=new Set(),selected='',editable=true,hideActors=false,camera,height=720,now=performance.now()}={}){
     if(this.anchorSelection&&this.anchorSelection.id!==selected)this.anchorSelection=null;
     if(this.anchorSelection){const count=this.routes.get(selected)?.actor.motion.path.length||0;this.anchorSelection.index=count?Math.max(0,Math.min(this.anchorSelection.index,count-1)):-1;}
     this.root.visible=this.visible;const breath=(Math.sin(now/900)+1)/2;
-    for(const [id,route]of this.routes){route.group.visible=route.actor.visible&&(!selected||selected===id)&&!(playing&&moving.has(id));route.glow.opacity=.10+breath*.14;}
+    for(const [id,route]of this.routes){route.group.visible=route.actor.visible&&!(hideActors&&route.actor.kind==='person')&&(!selected||selected===id)&&!(playing&&moving.has(id));route.glow.opacity=.10+breath*.14;}
     const route=this.routes.get(selected);if(this.editorId!==(route?.actor.id||''))this.buildEditor(route);
     this.editor.visible=!!route?.group.visible&&!playing&&editable&&!route.actor.locked;
     if(this.editor.visible&&camera)for(const mesh of this.editor.children)if(mesh.userData.motionHandle){const h=mesh.userData.motionHandle,chosen=this.anchorSelection?.id===h.id&&this.anchorSelection.index===h.anchor&&h.anchor!==undefined;if(h.anchor!==undefined)mesh.material.color.copy(chosen?new THREE.Color('#e4a83c'):route.core.color);mesh.scale.setScalar(Math.max(.035,camera.position.distanceTo(mesh.position)*2*Math.tan(camera.fov*Math.PI/360)/Math.max(1,height)*7)*(chosen?1.25:1));}

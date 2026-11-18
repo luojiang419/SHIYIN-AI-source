@@ -14,6 +14,66 @@ test('视角预演、参考名称、实时改色/白模及自由俯仰',{timeout
  const world={position:[11,9,17],target:[1,1,0],fov:45},view=()=>page.evaluate(()=>AISet.viewport.view());await page.evaluate(v=>AISet.viewport.setView(v),world);await page.locator('#play').click();await page.waitForFunction(()=>+document.querySelector('#timeline').value>.15);assert.deepEqual(await view(),world);assert.equal(await page.locator('[data-action="camera"]').innerText(),'世界视角');await page.locator('#play').click();const canvas=page.locator('#viewport canvas');await canvas.focus();await page.keyboard.press('Space');await page.waitForFunction(()=>AISet.viewport.playing);assert.deepEqual(await view(),world);await page.locator('[data-action="camera"]').click();await page.waitForFunction(()=>AISet.viewport.camera.position.x<1&&AISet.viewport.camera.position.x>-5);assert.notDeepEqual(await view(),world);await page.keyboard.press('Escape');assert.deepEqual(await view(),world);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));assert.deepEqual(await view(),world);assert.equal(await page.evaluate(()=>AISet.viewport.playing),false);await page.locator('#timeline').fill('1');await page.locator('#timeline').dispatchEvent('input');assert.deepEqual(await view(),world);
  await page.getByRole('button',{name:'角色',exact:true}).click();await page.locator('[data-select="a"]').click();await page.locator('[data-field="showName"]').check();await page.locator('[data-field="name"]').fill('主角A');await page.locator('[data-field="name"]').press('Tab');assert.equal(await page.evaluate(()=>AISet.viewport.nameLabels.items.get('a').sprite.userData.labelText),'主角A');const label=await page.evaluate(async()=>{const THREE=await import('/static/vendor/js/three-0.160.0.module.js'),v=AISet.viewport;v.render(2);const model=v.meshes.get('a'),sprite=v.nameLabels.items.get('a').sprite,box=new THREE.Box3().setFromObject(model);return {x:sprite.position.x,modelX:model.position.x,y:sprite.position.y,top:box.max.y,visible:sprite.visible};});assert.ok(Math.abs(label.x-label.modelX)<.01);assert.ok(label.y>label.top);assert.equal(label.visible,true);
  await page.evaluate(()=>AISet.viewport.setView({position:[7,6,10],target:[1,1,0],fov:45}));const captures=await page.evaluate(async()=>{const v=AISet.viewport;v.nameLabels.root.visible=true;const a=await v.capture({width:640,height:360,time:1,shot:false});v.nameLabels.root.visible=false;const b=await v.capture({width:640,height:360,time:1,shot:false});v.nameLabels.root.visible=true;return [Array.from(new Uint8Array(await a.arrayBuffer())),Array.from(new Uint8Array(await b.arrayBuffer()))];});assert.notDeepEqual(captures[0],captures[1],'名称卡片确实进入参考PNG');await writeFile(resolve(out,'名称参考图.png'),Buffer.from(captures[0]));const videoLabel=await page.evaluate(async()=>AISet.viewport.capture({width:640,height:360,time:1,shot:false,video:async(c,renderFrame)=>{renderFrame(2);return !AISet.viewport.helpers.visible&&AISet.viewport.nameLabels.root.visible&&AISet.viewport.nameLabels.items.get('a').sprite.visible;}}));assert.equal(videoLabel,true);
+ const allActorNames=page.locator('#show-actor-names'),nameEditor=page.getByRole('textbox',{name:'角色名称',exact:true});
+ const actorLabel=id=>page.locator(`[data-select="${id}"] [data-actor-name]`);
+ const heading=await page.locator('.scene-object-heading > span').boundingBox();
+ const toggle=await allActorNames.boundingBox();
+ assert.ok(toggle.x>heading.x+heading.width&&Math.abs(heading.y-toggle.y)<8);
+ assert.equal(await allActorNames.evaluate(el=>el.indeterminate),true);
+ await actorLabel('a').dblclick();
+ await nameEditor.fill('主角 <甲>');
+ await nameEditor.press('Enter');
+ assert.equal(await actorLabel('a').innerText(),'主角 <甲>');
+ assert.equal(await page.locator('[data-field="name"]').inputValue(),'主角 <甲>');
+ assert.equal(await page.evaluate(()=>AISet.viewport.nameLabels.items.get('a').sprite.userData.labelText),'主角 <甲>');
+ await page.locator('[data-action="undo"]').click();
+ assert.equal(await actorLabel('a').innerText(),'主角A');
+ await page.locator('[data-action="redo"]').click();
+ assert.equal(await actorLabel('a').innerText(),'主角 <甲>');
+ await actorLabel('b').dblclick();
+ await nameEditor.fill('取消的名称');
+ await nameEditor.press('Escape');
+ assert.equal(await actorLabel('b').innerText(),'B');
+ await actorLabel('b').dblclick();
+ await nameEditor.fill('  配角乙  ');
+ await allActorNames.click();
+ assert.equal(await actorLabel('b').innerText(),'配角乙','失焦保存之后仍响应紧接的复选操作');
+ assert.equal(await allActorNames.isChecked(),true);
+ assert.deepEqual(await page.evaluate(()=>[...AISet.viewport.nameLabels.items.keys()]),['a','b']);
+ const hideActors=page.getByRole('checkbox',{name:'隐藏角色',exact:true});
+ await page.locator('[data-field="visible"]').uncheck();
+ await page.locator('[data-select="a"]').click();
+ const sceneState=()=>page.evaluate(()=>{
+   const view=AISet.viewport;
+   return {
+     models:['a','b','tree'].map(id=>view.meshes.get(id).visible),
+     labels:['a','b'].map(id=>view.nameLabels.items.get(id).sprite.visible),
+     actorPath:view.motionPaths.routes.get('a').group.visible,
+     selection:view.selection.visible,
+     savedVisibility:AISet.project.objects.slice(0,2).map(actor=>actor.visible)
+   };
+ });
+ const snapshot=()=>page.evaluate(async()=>Array.from(new Uint8Array(await (await AISet.viewport.capture({width:640,height:360,time:0,shot:false})).arrayBuffer())));
+ const withActor=await snapshot();
+ await hideActors.check();
+ assert.deepEqual(await sceneState(),{models:[false,false,true],labels:[false,false],actorPath:false,selection:false,savedVisibility:[true,false]});
+ const emptyScene=await snapshot();
+ assert.notDeepEqual(emptyScene,withActor,'清场视口状态同步到截图');
+ await writeFile(resolve(out,'清场参考图.png'),Buffer.from(emptyScene));
+ await page.getByRole('button',{name:'环境',exact:true}).click();
+ await page.getByRole('button',{name:'角色',exact:true}).click();
+ assert.equal(await hideActors.isChecked(),true);
+ await hideActors.uncheck();
+ assert.deepEqual(await sceneState(),{models:[true,false,true],labels:[true,false],actorPath:true,selection:true,savedVisibility:[true,false]});
+ assert.deepEqual(await snapshot(),withActor,'关闭清场后恢复原构图和角色显隐');
+ await page.locator('[data-select="b"]').click();
+ await page.locator('[data-field="visible"]').check();
+ await page.locator('[data-field="locked"]').check();
+ await allActorNames.uncheck();
+ assert.deepEqual(await page.evaluate(()=>[...AISet.viewport.nameLabels.items.keys()]),[]);
+ await allActorNames.check();
+ assert.deepEqual(await page.evaluate(()=>[...AISet.viewport.nameLabels.items.keys()]),['a','b'],'批量显示包含锁定角色');
+ await page.locator('[data-select="a"]').click();
  const colors=id=>page.evaluate(id=>{const a=new Set();AISet.viewport.meshes.get(id).traverse(c=>{for(const m of Array.isArray(c.material)?c.material:[c.material])if(m?.color)a.add(m.color.getHexString());});return [...a].sort();},id);
  async function color(value){await page.locator('[data-field="color"]').evaluate((el,v)=>{window.pickerElement=el;el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));},value);}
  const whiteBefore=await colors('a');await color('#ff0000');assert.deepEqual(await colors('a'),whiteBefore,'白模保持覆盖所选颜色');assert.equal(await page.evaluate(()=>AISet.project.objects.find(o=>o.id==='a').color),'#ff0000');await page.getByRole('button',{name:'环境',exact:true}).click();await page.locator('[data-env="whitebox"]').uncheck();assert.deepEqual(await colors('a'),['ff0000']);
@@ -23,6 +83,10 @@ test('视角预演、参考名称、实时改色/白模及自由俯仰',{timeout
  const rotations=[];for(const distance of [.2,8,6000])for(const dy of [-220,220]){const initial={position:[0,2,distance],target:[0,2,0],fov:45};await page.evaluate(v=>AISet.viewport.setView(v),initial);const r=await canvas.boundingBox(),x=r.x+r.width*.5,y=r.y+r.height*.5;await page.mouse.move(x,y);await page.mouse.down({button:'right'});await page.mouse.move(x+35,y+dy,{steps:12});await page.mouse.up({button:'right'});const current=await view();assert.deepEqual(current.position,initial.position);const pitch=Math.asin((current.target[1]-current.position[1])/Math.hypot(...current.target.map((v,i)=>v-current.position[i])));assert.ok(dy<0?pitch>1:pitch< -1);rotations.push({distance,dy,pitch});}
  await page.evaluate(()=>AISet.viewport.setView({position:[0,2,8],target:[0,1002,8],fov:45}));let r=await canvas.boundingBox();await page.mouse.move(r.x+r.width*.5,r.y+r.height*.25);await page.mouse.down({button:'right'});await page.mouse.move(r.x+r.width*.5,r.y+r.height*.25+400,{steps:16});await page.mouse.up({button:'right'});assert.ok((await view()).target[1]<2,'极点仍可转回地面');
  await page.evaluate(()=>AISet.viewport.setView({position:[0,3,8],target:[0,1,0],fov:45}));const orbitBefore=await view();await page.keyboard.down('Alt');await page.mouse.move(r.x+r.width*.5,r.y+r.height*.5);await page.mouse.down();await page.mouse.move(r.x+r.width*.6,r.y+r.height*.6,{steps:10});await page.mouse.up();await page.keyboard.up('Alt');assert.notDeepEqual((await view()).position,orbitBefore.position);assert.deepEqual((await view()).target,orbitBefore.target,'Alt拖动保留环绕');
- await page.locator('[data-select="m1"]').click();await page.locator('[data-field="showName"]').check();await page.waitForFunction(()=>document.querySelector('#saved').textContent==='已保存到本机');const saved=await page.evaluate(()=>structuredClone(AISet.project));await page.reload();await page.waitForFunction(()=>window.AISet?.viewport.assetCache.size===1);assert.deepEqual(await page.evaluate(()=>AISet.project.objects),saved.objects);assert.deepEqual(await colors('m1'),['c340ad']);assert.equal(await page.evaluate(()=>AISet.viewport.nameLabels.items.size),2);assert.deepEqual(errors,[]);
+ await page.locator('[data-select="m1"]').click();await page.locator('[data-field="showName"]').check();await page.waitForFunction(()=>document.querySelector('#saved').textContent==='已保存到本机');const saved=await page.evaluate(()=>structuredClone(AISet.project));await page.reload();await page.waitForFunction(()=>window.AISet?.viewport.assetCache.size===1);assert.deepEqual(await page.evaluate(()=>AISet.project.objects),saved.objects);assert.deepEqual(await colors('m1'),['c340ad']);assert.equal(await page.evaluate(()=>AISet.viewport.nameLabels.items.size),3);
+ await page.getByRole('button',{name:'角色',exact:true}).click();
+ assert.equal(await allActorNames.isChecked(),true);
+ assert.equal(await hideActors.isChecked(),false);
+ assert.deepEqual(errors,[]);
  await writeFile(resolve(out,process.env.AI_SET_WEB_ROOT?'安装版验收.json':'专项验收.json'),JSON.stringify({web,worldPreview:true,spaceHonorsView:true,label,referencePNG:true,videoLabel:true,whiteboxPreserved:true,liveColor:true,pickerPreserved:true,undoGesture:true,independentGLBMaterials:true,rotations,polesRecover:true,altOrbit:true,reopened:true,errors},null,2));
 });

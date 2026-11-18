@@ -8,7 +8,7 @@ BRIDGE = (ROOT / "src" / "canvas-engine-upstream" / "bridge.tsx").read_text(enco
 
 class CanvasViewportDragPerformanceTests(unittest.TestCase):
     def test_viewport_transform_does_not_sync_render_every_drag_frame(self):
-        body = BRIDGE[BRIDGE.index("updateViewport(viewport)"):BRIDGE.index("refreshVisibility()", BRIDGE.index("updateViewport(viewport)"))]
+        body = BRIDGE[BRIDGE.index("updateViewport(viewport)"):BRIDGE.index("refreshVisibility(", BRIDGE.index("updateViewport(viewport)"))]
         self.assertIn("applyViewportTransform(scene.viewport)", body)
         self.assertIn("scheduleViewportVisibilityRender()", body)
         self.assertNotIn("draw();", body)

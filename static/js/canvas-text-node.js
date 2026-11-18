@@ -231,5 +231,5 @@
             if(node)scheduleMeasure(node,el,ctx);
         }
     });
-    window.CanvasTextNode={create,normalize,size,render,sync,mounted,selection,requestEdit:id=>pendingEdits.add(id),isResizing:id=>activeResizes.has(id)};
+    window.CanvasTextNode={create,normalize,size,render,sync,mounted,selection,requestEdit:id=>pendingEdits.add(id),resizingIds:()=>[...activeResizes],isResizing:id=>activeResizes.has(id)};
 })();

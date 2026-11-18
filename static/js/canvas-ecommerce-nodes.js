@@ -211,14 +211,23 @@
         });
         const fileInput = root.querySelector('[data-ecom-file]');
         if(fileInput) fileInput.addEventListener('change',async event => {
+            let preview;
             try {
-                const limit = node.type === 'ecom-model' ? 2 : node.type === 'ecom-product' ? 8 : 1;
-                const uploaded = await uploadFiles(fileInput.files,limit);
-                node.ecomItems = node.type === 'ecom-scene' ? uploaded.slice(0,1) : [...node.ecomItems,...uploaded].slice(0,limit);
-                node.runError = '';
-                notify(options,node,true);
-            } catch(error){ options.toast?.(error.message || '图片上传失败'); }
-            finally { fileInput.value = ''; }
+                const limit=node.type==='ecom-model'?2:node.type==='ecom-product'?8:1;
+                const files=[...(fileInput.files||[])].filter(file=>String(file.type||'').startsWith('image/')||IMAGE_NAME_PATTERN.test(file.name||'')).slice(0,limit);
+                preview=window.CanvasUploadPreview?.replace(root,'.ecom-node-grid,.ecom-node-empty',files,urls=>{
+                    const local=urls.map((url,index)=>({url,name:files[index]?.name||''}));
+                    const items=node.type==='ecom-scene'?local.slice(0,1):[...node.ecomItems,...local].slice(0,limit);
+                    return itemGrid(items,'').replaceAll('data-ecom-remove=','disabled data-ecom-remove=');
+                });
+                fileInput.disabled=true;
+                const uploaded=await uploadFiles(files,limit);
+                await Promise.all(uploaded.map(item=>window.CanvasUploadPreview?.preload(item.url)));
+                node.ecomItems=node.type==='ecom-scene'?uploaded.slice(0,1):[...node.ecomItems,...uploaded].slice(0,limit);
+                node.runError='';notify(options,node,true);
+                preview?.finish();
+            }catch(error){preview?.finish(true);options.toast?.(error.message||'图片上传失败');}
+            finally{fileInput.value='';fileInput.disabled=false;}
             event.stopPropagation();
         });
         root.querySelectorAll('[data-ecom-remove]').forEach(button => button.addEventListener('click',event => {

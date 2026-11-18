@@ -8,20 +8,34 @@
     const english = () => (document.documentElement.lang || '').startsWith('en');
     const words = () => english() ? {expand:'Full screen', title:'Full screen editor', close:'Close', done:'Done', hint:'Changes sync to the original field · Esc to return', readonly:'Read only', missing:'The original field was removed. Copy your text before closing.'} : {expand:'全屏编辑', title:'全屏编辑', close:'关闭', done:'完成编辑', hint:'修改同步回原编辑框 · Esc 返回', readonly:'只读文本', missing:'原编辑框已被移除，请复制文本后关闭。'};
 
+    const CLASSIC_EDITOR_BATCH_SIZE_ENABLED = true;
+    let sizeBatch=null;
+    function readFixedSize(el){
+        const style=getComputedStyle(el);
+        const line=px(style.lineHeight)||px(style.fontSize)*1.5||20;
+        const rows=Number(el.getAttribute('rows'))||4;
+        return {el,height:Math.round(Math.min(240,Math.max(96,px(style.minHeight),line*rows+px(style.paddingTop)+px(style.paddingBottom)+2))),
+            paddingRight:style.paddingRight,width:Math.min(600,Math.max(140,px(style.minWidth)))};
+    }
+    function writeFixedSize({el,height,paddingRight,width}){
+        el.style.setProperty('--studio-editor-height',height+'px');
+        el.style.setProperty('--studio-editor-padding-right',paddingRight);
+        if(el.classList.contains('edit-text-inline'))el.style.setProperty('--studio-editor-width',width+'px');
+        el.classList.add('studio-fixed-editor');
+    }
+    function batchFixedSize(callback){
+        if(!CLASSIC_EDITOR_BATCH_SIZE_ENABLED){callback();return;}
+        const previous=sizeBatch;sizeBatch=new Set();
+        try{callback();const sizes=[...sizeBatch].map(readFixedSize);sizes.forEach(writeFixedSize);}
+        finally{sizeBatch=previous;}
+    }
     function fixedSize(el){
-        if(!el || el.closest('.studio-text-focus')) return {height:0, maxHeight:0, changed:false};
+        if(!el || el.closest('.studio-text-focus')) return {height:0,maxHeight:0,changed:false};
         if(!el.classList.contains('studio-fixed-editor')){
-            const style = getComputedStyle(el);
-            const line = px(style.lineHeight) || px(style.fontSize) * 1.5 || 20;
-            const rows = Number(el.getAttribute('rows')) || 4;
-            const height = Math.min(240, Math.max(96, px(style.minHeight), line * rows + px(style.paddingTop) + px(style.paddingBottom) + 2));
-            el.style.setProperty('--studio-editor-height', Math.round(height) + 'px');
-            el.style.setProperty('--studio-editor-padding-right', style.paddingRight);
-            if(el.classList.contains('edit-text-inline')) el.style.setProperty('--studio-editor-width', Math.min(600, Math.max(140, px(style.minWidth))) + 'px');
-            el.classList.add('studio-fixed-editor');
+            if(sizeBatch)sizeBatch.add(el);else writeFixedSize(readFixedSize(el));
         }
-        const height = px(el.style.getPropertyValue('--studio-editor-height')) || 120;
-        return {height, maxHeight:height, changed:false};
+        const height=px(el.style.getPropertyValue('--studio-editor-height'))||120;
+        return {height,maxHeight:height,changed:false};
     }
     function layerFor(el){
         const host = el.closest('dialog[open]') || document.body;
@@ -44,7 +58,7 @@
         button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></svg>';
         button.title = words().expand;
         button.setAttribute('aria-label', words().expand + (labelFor(el) ? ' · ' + labelFor(el) : ''));
-        button.hidden = true;
+        if(!button.hidden)button.hidden = true;
         // 防止点击入口先触发源控件 blur 保存、父级表单提交或画布拖动。
         button.addEventListener('pointerdown', event => {event.preventDefault(); event.stopPropagation();});
         button.addEventListener('mousedown', event => {event.preventDefault(); event.stopPropagation();});
@@ -61,14 +75,21 @@
     function schedule(){ if(!frame) frame = requestAnimationFrame(layout); }
     function layout(){
         frame = 0;
+        const writes=[];
+        if(CLASSIC_EDITOR_BATCH_SIZE_ENABLED){
+            for(const [el,record] of records){
+                if(!el.isConnected){record.button.remove();resize.unobserve(el);el.removeEventListener('wheel',record.wheel);records.delete(el);continue;}
+                if(!record.button.hidden)record.button.hidden=true;
+            }
+        }
         for(const [el, record] of records){
             if(!el.isConnected){
                 record.button.remove(); resize.unobserve(el); el.removeEventListener('wheel', record.wheel); records.delete(el); continue;
             }
             const button = record.button;
-            if(session || el.hidden || el.disabled || el.closest('[hidden], [inert]') || !el.getClientRects().length){button.hidden = true; continue;}
+            if(session || el.hidden || el.disabled || el.closest('[hidden], [inert]') || !el.getClientRects().length){if(!button.hidden)button.hidden = true; continue;}
             const rect = el.getBoundingClientRect(), style = getComputedStyle(el);
-            if(style.visibility !== 'visible' || rect.width < 48 || rect.height < 28 || rect.bottom < 0 || rect.top > innerHeight){button.hidden = true; continue;}
+            if(style.visibility !== 'visible' || rect.width < 48 || rect.height < 28 || rect.bottom < 0 || rect.top > innerHeight){if(!button.hidden)button.hidden = true; continue;}
             const editorScale = rect.height / el.offsetHeight || 1;
             const size = Math.min(24, Math.max(14, 22 * editorScale));
             const inset = Math.max(3, 4 * editorScale);
@@ -84,18 +105,22 @@
                 }
             }
             // 只在编辑框自身右上角可见时显示，避免被裁切的节点按钮漂浮在画布边缘。
-            if(top > buttonTop || right < buttonRight || bottom < buttonTop + size || left > buttonRight - size){button.hidden = true; continue;}
-            button.hidden = true;
+            if(top > buttonTop || right < buttonRight || bottom < buttonTop + size || left > buttonRight - size){if(!button.hidden)button.hidden = true; continue;}
+            if(!button.hidden)button.hidden = true;
             const hit = document.elementFromPoint(buttonRight - size / 2, buttonTop + size / 2);
             if(hit !== el && !el.contains(hit)) continue;
             const layer = layerFor(el);
-            if(button.parentElement !== layer) layer.append(button);
             const layerRect = layer.getBoundingClientRect(), scale = layerRect.width / layer.offsetWidth || 1;
-            button.style.setProperty('--focus-button-size', size / scale + 'px');
-            button.style.left = (buttonRight - size - layerRect.left) / scale + 'px';
-            button.style.top = (buttonTop - layerRect.top) / scale + 'px';
-            button.hidden = false;
+            const write=()=>{
+                if(button.parentElement !== layer)layer.append(button);
+                button.style.setProperty('--focus-button-size',size/scale+'px');
+                button.style.left=(buttonRight-size-layerRect.left)/scale+'px';
+                button.style.top=(buttonTop-layerRect.top)/scale+'px';
+                button.hidden=false;
+            };
+            if(CLASSIC_EDITOR_BATCH_SIZE_ENABLED)writes.push(write);else write();
         }
+        writes.forEach(write=>write());
         for(const [host, layer] of layers){if(!host.isConnected || !layer.childElementCount){layer.remove(); layers.delete(host);}}
     }
     function resolveSource(current){
@@ -277,18 +302,18 @@
     const resize = new ResizeObserver(request);
     const observer = new MutationObserver(mutations => {
         let changed = false, moving = false;
-        for(const mutation of mutations){
+        batchFixedSize(()=>{for(const mutation of mutations){
             if(mutation.target.closest?.('.studio-editor-buttons, .studio-text-focus')) continue;
             if(mutation.type === 'childList') mutation.addedNodes.forEach(scan);
             else if(mutation.target.matches?.(SELECTOR)) register(mutation.target);
             if(isViewportMutation(mutation)) moving = true;
             changed = true;
-        }
+        }});
         if(moving) defer();
         else if(changed) request();
     });
     function init(){
-        scan(document.body);
+        batchFixedSize(()=>scan(document.body));
         observer.observe(document.body, {subtree:true, childList:true, attributes:true, attributeFilter:['class', 'style', 'hidden', 'disabled', 'contenteditable', 'open']});
         document.addEventListener('scroll', request, {capture:true, passive:true});
         global.addEventListener('resize', schedule);

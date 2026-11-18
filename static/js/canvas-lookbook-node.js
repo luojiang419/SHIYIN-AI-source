@@ -230,6 +230,8 @@
         const controls=modal.querySelectorAll('[data-lookbook-cover],[data-lookbook-generate-cover]');
         controls.forEach(control=>control.disabled=true);
         status.textContent=file?'正在上传并保存封面…':'正在使用拾影生成封面…';
+        const card=[...modal.querySelectorAll('[data-lookbook-cover]')].find(input=>input.dataset.lookbookCover===style.id)?.closest('.lookbook-card-cover');
+        const preview=file&&card?window.CanvasUploadPreview?.image(card,'img',file):null;
         try{
             await loadStyles();
             let cover;
@@ -241,12 +243,13 @@
                 cover=data.image?.url;
                 if(!cover)throw new Error('封面生成没有返回图片');
             }
-            // 成功写盘后才更新 UI；失败时保留此前封面。
+            await window.CanvasUploadPreview?.preload(cover);
+            // 成功写盘后才更新持久数据；本机预览不进入风格或节点模型。
             const record=style.source==='github'?{...style,cover}:{id:style.id,cover};
             await saveStored([record]);
-            syncPickerCover({...style,cover});renderModal();
+            syncPickerCover({...style,cover});renderModal();preview?.finish();
             status.textContent='封面已自动保存';
-        }catch(error){status.textContent=error.message||'封面保存失败，请重试';}
+        }catch(error){preview?.finish(true);status.textContent=error.message||'封面保存失败，请重试';}
         finally{coverSaving=false;controls.forEach(control=>control.disabled=false);}
     }
     function renderModal(){ const modal=ensureModal(), grid=modal.querySelector('[data-lookbook-grid]'), list=styles(); modal.querySelector('.lookbook-style-batch-actions')?.remove(); grid.innerHTML=list.map(style=>`<article class="lookbook-style-card"><div class="lookbook-card-cover">${style.cover?`<img src="${esc(style.cover)}" alt="${esc(style.name)}">`:'<i data-lucide="image"></i>'}<label title="上传封面"><i data-lucide="upload"></i><input type="file" accept="image/*" data-lookbook-cover="${esc(style.id)}"></label></div><div class="lookbook-card-body"><div class="lookbook-card-title"><strong>${esc(style.name)}</strong>${style.source==='github'?`<label class="lookbook-skill-check"><input type="checkbox" data-lookbook-check="${esc(style.id)}">勾选</label>`:''}</div><p>${esc(style.description||'')}</p><small>${style.source==='github'?'GitHub Skill':'内置 Skill'}</small><div class="lookbook-card-actions"><button type="button" data-lookbook-select="${esc(style.id)}">使用此风格</button><button type="button" data-lookbook-generate-cover="${esc(style.id)}" title="使用拾影平台生成并保存封面">生成封面</button></div></div></article>`).join('');

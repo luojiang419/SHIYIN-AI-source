@@ -1,7 +1,13 @@
 // 允许高频画布操作只刷新新增区域内的图标，避免 Lucide 每次扫描整页。
+const CLASSIC_ICON_REUSE_ENABLED = true;
 function refreshIcons(root=document){
     if(!window.lucide) return;
-    window.lucide.createIcons({root:root || document});
+    const scope=root||document;
+    if(!CLASSIC_ICON_REUSE_ENABLED){window.lucide.createIcons({root:scope});return;}
+    const pending=[...scope.querySelectorAll('[data-lucide]:not(svg)')];
+    const legacy=[...scope.querySelectorAll('[icon-name]:not(svg)')];
+    if(!pending.length&&!legacy.length)return;
+    window.lucide.createIcons({root:{querySelectorAll:selector=>selector==='[data-lucide]'?pending:selector==='[icon-name]'?legacy:scope.querySelectorAll(selector)}});
 }
 refreshIcons();
 function tr(key){ return window.StudioI18n ? StudioI18n.t(key) : key; }
@@ -379,6 +385,7 @@ window.addEventListener('message', event => {
     }
 });
 window.addEventListener('pagehide', () => {
+    saveLocalViewport();
     if(document.getElementById('imageEditModal')?.classList.contains('open'))closeImageEditor();
     window.CanvasStartup?.cancel();
     detachClassicParentShortcutListeners();
@@ -1240,6 +1247,7 @@ function localViewportForCanvas(canvasId, fallback={x:0, y:0, scale:1}){
     };
 }
 function saveLocalViewport(){
+    clearTimeout(viewportSaveTimer);viewportSaveTimer=0;
     if(!canvas?.id) return;
     const map = loadLocalViewportMap();
     map[canvas.id] = {
@@ -2529,6 +2537,7 @@ function canvasPortIndexKey(nodeId, kind, inputRole=''){
 }
 function invalidateCanvasGeometry(ids=[]){
     const list = (ids || []).filter(Boolean);
+    if(list.length)window.CanvasEngine?.updateGeometry?.(list);
     if(!list.length){
         canvasGeometryEpoch += 1;
         canvasNodeRectIndex.clear();
@@ -2607,7 +2616,7 @@ function scheduleClassicNodeRectMeasure(ids=[]){
             canvasNodeRectIndex.set(item.id, item.rect);
             classicEngineNodeSizeIndex.set(item.id, {w:item.rect.w, h:item.rect.h});
         });
-        if(resizedIds.size) window.CanvasEngine?.refreshVisibility?.();
+        if(resizedIds.size) window.CanvasEngine?.refreshVisibility?.([...resizedIds]);
         nodes.filter(node => isCanvasPlatformGroup(node) && (node.autoArrangeInputGroup || node.platformLayoutVersion)
             && node.items?.some(id => resizedIds.has(id)))
             .forEach(group => scheduleCanvasGroupAutoFit(group.id));
@@ -2654,8 +2663,15 @@ function estimatedNodeRect(n){
     canvasNodeRectIndex.set(n.id, rect);
     return rect;
 }
+const CLASSIC_MINIMAP_CACHED_METRICS_ENABLED = true;
+let classicBoardSizeCache=null;
+function refreshClassicBoardSize(){const rect=board.getBoundingClientRect();classicBoardSizeCache={width:rect.width,height:rect.height};}
+const classicBoardResizeObserver=new ResizeObserver(refreshClassicBoardSize);
+if(CLASSIC_MINIMAP_CACHED_METRICS_ENABLED)classicBoardResizeObserver.observe(board);
+window.addEventListener('studio-ui-scale-change',()=>{classicBoardSizeCache=null;});
 function currentWorldViewRect(){
-    const rect = board.getBoundingClientRect();
+    if(!classicBoardSizeCache)refreshClassicBoardSize();
+    const rect = CLASSIC_MINIMAP_CACHED_METRICS_ENABLED?classicBoardSizeCache:board.getBoundingClientRect();
     const scale = viewport.scale || 1;
     return {
         x:-viewport.x / scale,
@@ -2854,9 +2870,14 @@ function resizeClassicMinimapCanvas(){
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return {canvasEl, ctx, width, height, resized};
 }
+let classicMinimapColorCache=null;
+const classicMinimapThemeObserver=new MutationObserver(()=>{classicMinimapColorCache=null;});
+if(CLASSIC_MINIMAP_CACHED_METRICS_ENABLED)classicMinimapThemeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','style']});
+if(CLASSIC_MINIMAP_CACHED_METRICS_ENABLED)classicMinimapThemeObserver.observe(document.body,{attributes:true,attributeFilter:['data-theme','style']});
 function classicMinimapColors(){
+    if(CLASSIC_MINIMAP_CACHED_METRICS_ENABLED&&classicMinimapColorCache)return classicMinimapColorCache;
     const styles = getComputedStyle(document.body);
-    return {
+    return classicMinimapColorCache={
         normal:styles.getPropertyValue('--text').trim() || '#766f68',
         selected:styles.getPropertyValue('--strong').trim() || '#1f1f1f',
         selectedOutline:styles.getPropertyValue('--strong-text').trim() || '#ffffff'
@@ -3128,8 +3149,12 @@ function scheduleSave(){
         else run();
     }, 500);
 }
+const CLASSIC_VIEWPORT_SAVE_DEBOUNCE_ENABLED = true;
+let viewportSaveTimer=0;
 function scheduleViewportSave(){
-    saveLocalViewport();
+    if(!CLASSIC_VIEWPORT_SAVE_DEBOUNCE_ENABLED){saveLocalViewport();return;}
+    clearTimeout(viewportSaveTimer);
+    viewportSaveTimer=setTimeout(saveLocalViewport,200);
 }
 function pruneCompletedOrphanOutputPending(){
     let changed = false;
@@ -7359,7 +7384,7 @@ function createGroupForUploadedNodes(created, point){
 // 避免等待上传、方向校正和缩略图生成时节点一直不出现或闪空白。
 function beginCanvasNodeUpload(node, file, kind){
     let local = '';
-    try { local = URL.createObjectURL(file); } catch(error) { local = ''; }
+    try { local = window.CanvasUploadPreview ? window.CanvasUploadPreview.createUrl(file) : URL.createObjectURL(file); } catch(error) { local = ''; }
     node._uploadPending = {
         local,
         uploaded:false,
@@ -7387,7 +7412,7 @@ function failCanvasNodeUpload(node){
     if(!pending) return;
     restoreCanvasNodeUploadFields(node, pending);
     delete node._uploadPending;
-    if(pending.local) URL.revokeObjectURL(pending.local);
+    if(pending.local) (window.CanvasUploadPreview?.release || URL.revokeObjectURL.bind(URL))(pending.local);
 }
 function canvasUploadedDisplayTarget(file, kind){
     if(kind === 'image') return canvasMediaPreviewUrl(file.url, 512);
@@ -7420,7 +7445,7 @@ function settleCanvasNodeUpload(node, file, kind){
         delete node._uploadPending;
         if(nodes.includes(node)) refreshNodes([node.id]);
         // 新缩略图替换后再释放本机预览，避免旧元素仍在绘制时失效。
-        if(pending.local) setTimeout(() => URL.revokeObjectURL(pending.local), 2000);
+        if(pending.local) setTimeout(() => (window.CanvasUploadPreview?.release || URL.revokeObjectURL.bind(URL))(pending.local), 2000);
     });
 }
 async function uploadMediaFiles(files, point, onlyImages=false, opts={}){
@@ -10174,7 +10199,34 @@ function prepareEngineNodeRevisions(){
         }
     }
 }
+const CLASSIC_MEDIA_STATE_PINNING_ENABLED = true;
+const classicPlayingNodeIds=new Set();let classicFocusedNodeId='',classicPinnedVisibilityFrame=0;
+function scheduleClassicPinnedVisibility(){
+    if(classicPinnedVisibilityFrame)return;
+    classicPinnedVisibilityFrame=requestAnimationFrame(()=>{classicPinnedVisibilityFrame=0;window.CanvasEngine?.refreshVisibility?.([]);});
+}
+function syncClassicPlayingNode(event){
+    const element=event.target?.closest?.('.node[data-id]');if(!element)return;
+    const id=element.dataset.id;
+    if([...element.querySelectorAll('video,audio')].some(media=>!media.paused))classicPlayingNodeIds.add(id);else classicPlayingNodeIds.delete(id);
+    scheduleClassicPinnedVisibility();
+}
+for(const type of ['play','pause','ended','emptied'])document.addEventListener(type,syncClassicPlayingNode,true);
+for(const type of ['focusin','focusout'])document.addEventListener(type,event=>{
+    const target=type==='focusout'?event.relatedTarget:event.target;
+    const next=target?.closest?.('.node[data-id]')?.dataset.id||'';
+    if(next!==classicFocusedNodeId){classicFocusedNodeId=next;scheduleClassicPinnedVisibility();}
+},true);
+function classicPinnedNodeIds(){
+    const ids=new Set(classicPlayingNodeIds);
+    if(classicFocusedNodeId)ids.add(classicFocusedNodeId);
+    for(const id of [dragNode?.node?.id,resizeNode?.node?.id,tempLink?.from,linkCreateState?.originId])if(id)ids.add(id);
+    for(const item of dragNode?.children||[])if(item.node?.id)ids.add(item.node.id);
+    for(const id of window.CanvasTextNode?.resizingIds?.()||[])ids.add(id);
+    return ids;
+}
 window.CanvasEngineBridge = {
+    keepMountedIds:CLASSIC_MEDIA_STATE_PINNING_ENABLED?classicPinnedNodeIds:undefined,
     renderNode,
     cacheDetached(node){ return node.type !== 'panorama'; },
     nodeRevision(node){ return engineNodeContentRevision(node) + JSON.stringify(engineNodeDependencies.get(node.id) || []) + ':' + (CLASSIC_CONFIG_SCOPED_REVISION_ENABLED && CLASSIC_CONFIG_INDEPENDENT_TYPES.has(node.type) ? 0 : canvasConfigRevision); },
@@ -10205,11 +10257,9 @@ window.CanvasEngineBridge = {
         return {w:width, h:960};
     },
     keepMounted(node){
-        const el = canvasNodeDomIndex.get(node.id);
-        return Boolean(dragNode?.node?.id === node.id || (dragNode?.children || []).some(item => item.node?.id === node.id)
-            || resizeNode?.node?.id === node.id || tempLink?.from === node.id || linkCreateState?.originId === node.id
-            || window.CanvasTextNode?.isResizing(node.id)
-            || el?.contains(document.activeElement) || [...(el?.querySelectorAll('video,audio') || [])].some(media=>!media.paused));
+        if(CLASSIC_MEDIA_STATE_PINNING_ENABLED)return classicPinnedNodeIds().has(node.id);
+        const el=canvasNodeDomIndex.get(node.id);
+        return classicPinnedNodeIds().has(node.id)||el?.contains(document.activeElement)||[...(el?.querySelectorAll('video,audio')||[])].some(media=>!media.paused);
     },
     onViewportChange(next){
         viewport.x = next.x;
@@ -10236,6 +10286,8 @@ window.CanvasEngineBridge = {
         markClassicEngineVisibilityChanged(node.id);
     },
     onNodeUnmount(node){
+        classicPlayingNodeIds.delete(node.id);
+        if(classicFocusedNodeId===node.id)classicFocusedNodeId='';
         const element = canvasNodeDomIndex.get(node.id);
         const selector = node.type === 'output' ? '.node-body'
             : node.type === 'llm' ? '.llm-chat-log'
@@ -16551,7 +16603,7 @@ function renderImageInputList(list, node, imageInputs, emptyText=null){
         };
         list.appendChild(item);
     });
-    refreshIcons();
+    refreshIcons(list);
 }
 function renderVideoImageInputs(list, node, imageInputs){
     if(!list) return;
@@ -16585,7 +16637,7 @@ function renderVideoImageInputs(list, node, imageInputs){
         item.ondrop = e => { e.preventDefault(); e.stopPropagation(); reorderInput(node, e.dataTransfer.getData('application/x-canvas-input'), src.id); internalDrag = false; };
         list.appendChild(item);
     });
-    refreshIcons();
+    refreshIcons(list);
 }
 function comfyWorkflowOptions(selected){
     const opts = comfyWorkflows.map(w => `<option value="${escapeHtml(w.name)}" ${w.name === selected ? 'selected' : ''}>${escapeHtml(w.title || w.name.replace('.json',''))}</option>`).join('');
@@ -17263,7 +17315,7 @@ function renderRhBody(node){
     renderRhParams(wrap.querySelector('.rh-param-list'), node, fields, media);
     wrap.querySelector('.rh-run').onclick = e => { e.stopPropagation(); runCanvasGenerate(node.id); };
     bindCascadeButtons(wrap, node.id);
-    refreshIcons();
+    refreshIcons(wrap);
     return wrap;
 }
 function renderRhInputs(list, node, media){
@@ -25598,7 +25650,7 @@ function connectionDistanceToPoint(connection, point, layout=null){
     return min;
 }
 function updateConnectionHoverFromMouse(e){
-    if(!canvas || tempLink || dragNode || dragBoard || resizeNode || knifeActive){
+    if(!canvas || tempLink || dragNode || dragBoard || resizeNode || selectDrag || knifeActive){
         setHoveredConnection('');
         return;
     }

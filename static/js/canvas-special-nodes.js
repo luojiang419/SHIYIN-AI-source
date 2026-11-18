@@ -2033,13 +2033,17 @@
         });
         const panoramaFileInput = root.querySelector('[data-special-file="panorama"]');
         if(panoramaFileInput) panoramaFileInput.onchange = async () => {
+            const selected=panoramaFileInput.files?.[0];
+            const preview=selected?window.CanvasUploadPreview?.local(selected):null;
+            panoramaFileInput.disabled=true;
+            if(preview?.urls[0]){state.signature='';void ensurePanoramaSource(root,state,{...node,panoramaSourceUrl:preview.urls[0],panoramaSourceName:selected.name},options).catch(()=>{});}
             try {
-                const file = await uploadFile(panoramaFileInput.files?.[0]);
+                const file = await uploadFile(selected);
                 node.panoramaSourceUrl = file.url; node.panoramaSourceName = file.name || 'panorama.png';
                 node.panoramaSourceWidth = file.natural_w || 0; node.panoramaSourceHeight = file.natural_h || 0;
-                state.signature = ''; await ensurePanoramaSource(root, state, node, options); notify(options, node, true);
-            } catch(error){ options.toast?.(error.message); }
-            finally { panoramaFileInput.value = ''; }
+                state.signature = ''; await ensurePanoramaSource(root, state, node, options); notify(options, node, true);preview?.finish();
+            } catch(error){preview?.finish(true);state.signature='';void ensurePanoramaSource(root,state,node,options);options.toast?.(error.message);}
+            finally { panoramaFileInput.value = '';panoramaFileInput.disabled=false; }
         };
         root.querySelectorAll('[data-special-field]').forEach(control => {
             control.addEventListener('pointerdown', e => e.stopPropagation());
@@ -2144,14 +2148,17 @@
         if(!root || !node) return;
         const poseFileInput = root.querySelector('[data-special-file="dwpose"]');
         if(poseFileInput) poseFileInput.onchange = async () => {
+            const preview=window.CanvasUploadPreview?.card(root,'.pose-preview',poseFileInput.files?.[0]);
+            poseFileInput.disabled=true;
             try {
                 const file = await uploadFile(poseFileInput.files?.[0]);
+                await window.CanvasUploadPreview?.preload(file.url);
                 node.poseSourceUrl = file.url; node.poseSourceName = file.name || 'pose-source.png';
                 node.poseSourceWidth = file.natural_w || 0; node.poseSourceHeight = file.natural_h || 0;
-                node.poseStatus = 'idle'; node.poseError = ''; delete node.poseSourceSignature; delete node.poseFailedSignature; notify(options, node, true);
+                node.poseStatus = 'idle'; node.poseError = ''; delete node.poseSourceSignature; delete node.poseFailedSignature; notify(options, node, true);preview?.finish();
                 runPose(node, options, true).catch(error => options.toast?.(error.message));
-            } catch(error){ options.toast?.(error.message); }
-            finally { poseFileInput.value = ''; }
+            } catch(error){preview?.finish(true); options.toast?.(error.message); }
+            finally { poseFileInput.value = '';poseFileInput.disabled=false; }
         };
         root.querySelectorAll('[data-special-action]').forEach(button => {
             button.addEventListener('pointerdown', e => e.stopPropagation());
@@ -2544,17 +2551,20 @@
         const fileInput = root.querySelector('[data-special-file="depth-map"]');
         const inputCard = root.querySelector('[data-depth-map-input-card]');
         if(fileInput) fileInput.onchange = async () => {
+            const preview=window.CanvasUploadPreview?.card(root,'[data-depth-map-input-card]',fileInput.files?.[0]);
+            fileInput.disabled=true;
             try {
                 const file = await uploadFile(fileInput.files?.[0]);
+                await window.CanvasUploadPreview?.preload(file.url);
                 node.depthMapManualInput = {...file, kind:'image'};
                 source = depthMapInput(node, options);
                 syncDepthMapInput(node, source);
                 clearDepthMapResult(node, options);
-                notify(options, node, true);
+                notify(options, node, true);preview?.finish();
                 runDepthMap(node, options, true).catch(error => options.toast?.(error.message));
                 options.toast?.('已手动添加输入图片，连线输入暂时忽略');
-            } catch(error){ options.toast?.(error.message || '图片导入失败'); }
-            finally { fileInput.value = ''; }
+            } catch(error){preview?.finish(true); options.toast?.(error.message || '图片导入失败'); }
+            finally { fileInput.value = '';fileInput.disabled=false; }
         };
         inputCard?.addEventListener('pointerdown', event => event.stopPropagation());
         inputCard?.addEventListener('mousedown', event => event.stopPropagation());
@@ -2736,6 +2746,8 @@
                 event.stopPropagation();
                 const files = [...(event.target.files || [])];
                 if(!files.length) return;
+                const preview=window.CanvasUploadPreview?.card(root,`[data-pose-replicate-slot="${role}"]`,files[0]);
+                fileInput.disabled=true;
                 card.classList.add('is-uploading');
                 try {
                     if(role === 'target-image'){
@@ -2750,7 +2762,7 @@
                         setPoseReplicateManualInputs(node, role, combined);
                         assignPoseReplicateTargets(node, combined);
                         const failed = results.length - uploaded.length;
-                        notify(options, node, true);
+                        notify(options, node, true);preview?.finish();
                         options.toast?.(`已添加 ${uploaded.length} 张服装参考${failed ? `，${failed} 张上传失败` : ''}，生成时将并发处理`);
                         return;
                     }
@@ -2758,10 +2770,10 @@
                     setPoseReplicateManualInput(node, role, uploaded);
                     const changed = assignPoseReplicateInput(node, role, uploaded);
                     if(role === 'pose-reference' && changed) clearPoseReplicateControls(node);
-                    notify(options, node, true);
+                    notify(options, node, true);preview?.finish();
                     options.toast?.(`已手动添加${POSE_REPLICATE_ROLE_LABELS[role] || '图片'}，该角色将忽略连线输入`);
-                } catch(error){ options.toast?.(error.message || '图片上传失败'); }
-                finally { event.target.value = ''; card.classList.remove('is-uploading'); }
+                } catch(error){preview?.finish(true); options.toast?.(error.message || '图片上传失败'); }
+                finally { event.target.value = '';fileInput.disabled=false; card.classList.remove('is-uploading'); }
             });
         });
         root.querySelectorAll('[data-pose-replicate-remove-role]').forEach(button => {
@@ -3013,13 +3025,16 @@
         updateEditPreview(root, node, options, prefix, source);
         const fileInput = root.querySelector(`[data-special-file="${prefix}"]`);
         if(fileInput) fileInput.onchange = async () => {
+            const preview=window.CanvasUploadPreview?.image(root,'[data-edit-preview]',fileInput.files?.[0]);
+            fileInput.disabled=true;
             try {
                 const file = await uploadFile(fileInput.files?.[0]);
+                await window.CanvasUploadPreview?.preload(file.url);
                 node[`${prefix}SourceUrl`] = file.url; node[`${prefix}SourceName`] = file.name || `${prefix}-source.png`;
                 node[`${prefix}SourceWidth`] = file.natural_w || 0; node[`${prefix}SourceHeight`] = file.natural_h || 0;
-                clearOutputItem(node, options); source = editSource(node, options, prefix); persistEditSource(node, prefix, source); notify(options, node, true);
-            } catch(error){ options.toast?.(error.message); }
-            finally { fileInput.value = ''; }
+                clearOutputItem(node, options); source = editSource(node, options, prefix); persistEditSource(node, prefix, source); notify(options, node, true);preview?.finish();
+            } catch(error){ preview?.finish(true);options.toast?.(error.message); }
+            finally { fileInput.value = '';fileInput.disabled=false; }
         };
         root.querySelectorAll('[data-edit-field]').forEach(control => {
             control.addEventListener('pointerdown', event => event.stopPropagation());
@@ -3126,8 +3141,11 @@
         updateRelightPreview(root, node, options, source);
         const fileInput = root.querySelector('[data-special-file="relight"]');
         if(fileInput) fileInput.onchange = async () => {
+            const preview=window.CanvasUploadPreview?.image(root,'[data-relight-preview]',fileInput.files?.[0]);
+            fileInput.disabled=true;
             try {
                 const file = await uploadFile(fileInput.files?.[0]);
+                await window.CanvasUploadPreview?.preload(file.url);
                 node.relightSourceUrl = file.url;
                 node.relightSourceName = file.name || 'relight-source.png';
                 node.relightSourceWidth = file.natural_w || 0;
@@ -3136,9 +3154,9 @@
                 source = editSource(node, options, 'relight');
                 persistEditSource(node, 'relight', source);
                 updateRelightPreview(root, node, options, source);
-                notify(options, node, true);
-            } catch(error){ options.toast?.(error.message); }
-            finally { fileInput.value = ''; }
+                notify(options, node, true);preview?.finish();
+            } catch(error){preview?.finish(true); options.toast?.(error.message); }
+            finally { fileInput.value = '';fileInput.disabled=false; }
         };
         root.querySelectorAll('[data-edit-field]').forEach(control => {
             control.addEventListener('pointerdown', event => event.stopPropagation());

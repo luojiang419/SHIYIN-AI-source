@@ -25,8 +25,11 @@ const base=process.env.CANVAS_INCREMENTAL_TEST_URL||'http://127.0.0.1:8993';
         });
         assert.deepEqual(index.actual,index.expected);assert.equal(index.scans,0,'单节点移动遍历了全部连线');
         assert.equal(index.keyScans,0,'单节点失效遍历了全部端口几何');assert.ok(index.invalidated&&index.retained);
+        await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(1500);
         const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
         const layouts=async()=>((await cdp.send('Performance.getMetrics')).metrics.find(m=>m.name==='LayoutCount').value);
+        const traces=[];cdp.on('Tracing.dataCollected',e=>traces.push(...e.value));
+        if(process.env.CANVAS_INCREMENTAL_TRACE)await cdp.send('Tracing.start',{categories:'devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.stack',transferMode:'ReportEvents'});
         const before=await layouts();
         await page.evaluate(()=>{
             nodes=Array.from({length:200},(_,i)=>({id:'text'+i,type:'text',text:'布局测量 '+i,x:i%20*120,y:Math.floor(i/20)*80,w:100,textWrapWidth:100,textStyle:{size:16}}));
@@ -35,6 +38,7 @@ const base=process.env.CANVAS_INCREMENTAL_TEST_URL||'http://127.0.0.1:8993';
         const initialLayouts=await layouts()-before;
         const beforeRepeat=await layouts();await page.evaluate(()=>render());await page.waitForTimeout(100);
         const repeatLayouts=await layouts()-beforeRepeat;
+        if(process.env.CANVAS_INCREMENTAL_TRACE){const complete=new Promise(r=>cdp.once('Tracing.tracingComplete',r));await cdp.send('Tracing.end');await complete;require('node:fs').writeFileSync(process.env.CANVAS_INCREMENTAL_TRACE,JSON.stringify({traceEvents:traces}));}
         assert.ok(initialLayouts<=8,`200个文字节点产生${initialLayouts}次Layout`);
         assert.ok(repeatLayouts<=2,`未变化的文字节点产生${repeatLayouts}次Layout`);
         const patch=await page.evaluate(()=>{

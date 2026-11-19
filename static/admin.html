@@ -163,33 +163,38 @@
       accounts.forEach(account=>{
         const row=el('div','account-row'); row.dataset.id=account.id;
         const accountField=field('账号（中文、英文字母或数字）',account.account);
-        const passwordField=field('原密码（可直接修改）',account.password);
+        const displayNameField=field('显示名',account.display_name);
         const actions=el('div','row-actions');
         const toggle=el('label','toggle'); const disabled=document.createElement('input'); disabled.type='checkbox'; disabled.checked=!!account.disabled; disabled.disabled=account.role==='admin';
         toggle.append(disabled,document.createTextNode(' 禁用'));
         const save=el('button','mini primary','保存'); save.type='button';
         const resources=el('button','mini','查看资源'); resources.type='button';
-        const copy=el('button','mini','复制账号密码'); copy.type='button';
-        actions.append(toggle,save,resources,copy);
+        const reset=el('button','mini','重置密码'); reset.type='button';
+        actions.append(toggle,save,resources,reset);
         const meta=el('div','account-meta',`${account.role==='admin'?'管理员':'普通账号'} · 注册：${formatTime(account.created_at)} · 最后登录：${formatTime(account.last_login_at)} · 数据目录：${account.role==='admin'?'本机原有数据目录':`accounts/${account.folder_name}`}`);
         save.onclick=async()=>{
           const payload={disabled:disabled.checked};
           if(accountField.input.value!==account.account) payload.account=accountField.input.value;
-          if(passwordField.input.value!==account.password) payload.password=passwordField.input.value;
+          if(displayNameField.input.value!==account.display_name) payload.display_name=displayNameField.input.value;
           save.disabled=true; setMessage(accountMessage,'正在保存…');
           try{
             const data=await api(`/api/admin/accounts/${encodeURIComponent(account.id)}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-            Object.assign(account,data.account||{}); accountField.input.value=account.account; passwordField.input.value=account.password;
+            Object.assign(account,data.account||{}); accountField.input.value=account.account; displayNameField.input.value=account.display_name;
             setMessage(accountMessage,`账号 ${account.account} 已保存。`,'ok');
           }catch(error){setMessage(accountMessage,error.message,'error');}
           finally{save.disabled=false;}
         };
         resources.onclick=()=>selectAccount(account.id,'');
-        copy.onclick=async()=>{
-          try{await navigator.clipboard.writeText(`账号：${accountField.input.value}\n密码：${passwordField.input.value}`);setMessage(accountMessage,'账号和密码已复制。','ok');}
-          catch(error){setMessage(accountMessage,'复制失败，请手动选择。','error');}
+        reset.onclick=async()=>{
+          if(!window.confirm(`重置 ${account.account} 的密码并结束其会话？`))return;
+          reset.disabled=true;
+          try{
+            const data=await api(`/api/admin/accounts/${encodeURIComponent(account.id)}/reset-password`,{method:'POST'});
+            setMessage(accountMessage,`${account.account} 的临时密码为 ${data.temporary_password}。该密码仅在此处显示，请通过安全渠道转交。`,'ok');
+          }catch(error){setMessage(accountMessage,error.message,'error');}
+          finally{reset.disabled=false;}
         };
-        row.append(accountField.label,passwordField.label,actions,meta); accountList.append(row);
+        row.append(accountField.label,displayNameField.label,actions,meta); accountList.append(row);
       });
     }
     async function loadAccounts(){

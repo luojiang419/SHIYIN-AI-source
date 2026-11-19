@@ -4,14 +4,16 @@ import base64
 import hashlib
 import hmac
 import ipaddress
+import json
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
 import unicodedata
 import uuid
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -127,6 +129,9 @@ class AccountIdentity:
     account: str
     role: str
     folder_name: str
+    display_name: str = ""
+    must_change_password: bool = False
+    verified_password_hash: str = field(default="", repr=False, compare=False)
 
     @property
     def is_admin(self) -> bool:
@@ -138,7 +143,22 @@ class AccountIdentity:
             "account": self.account,
             "role": self.role,
             "is_admin": self.is_admin,
+            "display_name": self.display_name or self.account,
+            "must_change_password": self.must_change_password,
         }
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row, *, authenticated: bool = False) -> AccountIdentity:
+        return cls(row["id"], row["account"], row["role"], row["folder_name"],
+                   row["display_name"] or row["account"], bool(row["must_change_password"]),
+                   row["password_hash"] if authenticated else "")
+
+
+def validate_display_name(value: str) -> str:
+    name = "".join(character for character in value if not unicodedata.category(character).startswith("C")).strip()
+    if not 1 <= len(name) <= 20:
+        raise ValueError("显示名需要 1 到 20 个字符")
+    return name
 
 
 class LoginRateLimiter:
@@ -270,7 +290,7 @@ class AccountStore:
                     account TEXT NOT NULL UNIQUE,
                     account_key TEXT NOT NULL,
                     password_hash TEXT NOT NULL,
-                    password_encrypted BLOB NOT NULL,
+                    password_encrypted BLOB,
                     folder_name TEXT NOT NULL UNIQUE,
                     disabled INTEGER NOT NULL DEFAULT 0,
                     created_at INTEGER NOT NULL,
@@ -302,6 +322,7 @@ class AccountStore:
                 connection.execute("ALTER TABLE accounts ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
                 # 旧版管理员是虚拟身份，不能把固定密码产生的会话迁移成新管理员。
                 connection.execute("DELETE FROM sessions WHERE role='admin'")
+            self._migrate_account_metadata(connection)
             existing_keys: dict[str, str] = {}
             for row in connection.execute("SELECT id,account,account_key FROM accounts ORDER BY created_at,id"):
                 key = account_lookup_key(str(row["account"]))
@@ -316,6 +337,36 @@ class AccountStore:
             connection.execute("DELETE FROM sessions WHERE account_id NOT IN (SELECT id FROM accounts)")
         # 迁移可能删除旧管理员会话和孤立会话，已缓存的身份一律作废。
         self.invalidate_session_cache()
+
+    @staticmethod
+    def _migrate_account_metadata(connection: sqlite3.Connection) -> None:
+        columns = {row["name"]: row for row in connection.execute("PRAGMA table_info(accounts)")}
+        connection.execute("PRAGMA secure_delete=ON")
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            encrypted = columns.get("password_encrypted")
+            if encrypted is not None and encrypted["notnull"]:
+                connection.execute("ALTER TABLE accounts DROP COLUMN password_encrypted")
+                encrypted = None
+            if encrypted is None:
+                connection.execute("ALTER TABLE accounts ADD COLUMN password_encrypted BLOB")
+            connection.execute("UPDATE accounts SET password_encrypted=NULL WHERE password_encrypted IS NOT NULL")
+            for name, declaration in (
+                ("display_name", "TEXT NOT NULL DEFAULT ''"),
+                ("deleted_at", "INTEGER"),
+                ("quota_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("must_change_password", "INTEGER NOT NULL DEFAULT 0"),
+                ("data_purged_at", "INTEGER"),
+            ):
+                if name not in columns:
+                    connection.execute(f"ALTER TABLE accounts ADD COLUMN {name} {declaration}")
+            if "display_name" not in columns:
+                connection.execute("UPDATE accounts SET display_name=account")
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def has_registered_accounts(self) -> bool:
         with self.connect() as connection:
@@ -333,13 +384,15 @@ class AccountStore:
             raise KeyError("账号不存在")
         return DataLayout.from_root(self.accounts_root / str(record["folder_name"]))
 
-    def register(self, account: str, password: str, *, allow_admin_setup: bool = True) -> AccountIdentity:
+    def register(self, account: str, password: str, *, allow_admin_setup: bool = True,
+                 setup_only: bool = False) -> AccountIdentity:
         clean_account = validate_account(account)
         clean_password = validate_password(password)
         clean_account_key = account_lookup_key(clean_account)
         account_id = uuid.uuid4().hex
         folder_name = account_id
         timestamp = now_ms()
+        password_hash = _password_hash(clean_password)
         with self._lock, self.connect() as connection:
             try:
                 # 跨进程串行判断与插入，防止两个首次注册同时获得管理员权限。
@@ -347,19 +400,21 @@ class AccountStore:
                 first = not connection.execute("SELECT 1 FROM accounts WHERE role='admin'").fetchone()
                 if first and not allow_admin_setup:
                     raise PermissionError("请先在安装软件的本机设置管理员账号")
+                if setup_only and not first:
+                    raise PermissionError("管理员已经设置")
                 role = "admin" if first else "user"
                 if first:
                     account_id, folder_name = "admin", ""
                 connection.execute(
                     """INSERT INTO accounts(
-                           id,account,account_key,password_hash,password_encrypted,folder_name,disabled,created_at,updated_at,last_login_at,role
+                           id,account,account_key,password_hash,display_name,folder_name,disabled,created_at,updated_at,last_login_at,role
                        ) VALUES(?,?,?,?,?,?,0,?,?,0,?)""",
                     (
                         account_id,
                         clean_account,
                         clean_account_key,
-                        _password_hash(clean_password),
-                        self._protect(clean_password),
+                        password_hash,
+                        clean_account,
                         folder_name,
                         timestamp,
                         timestamp,
@@ -371,7 +426,8 @@ class AccountStore:
                 raise ValueError("账号已存在，请直接登录") from exc
         layout = self.account_layout(account_id)
         layout.ensure()
-        return AccountIdentity(account_id, clean_account, role, folder_name)
+        return AccountIdentity(account_id, clean_account, role, folder_name, clean_account,
+                               verified_password_hash=password_hash)
 
     def authenticate(self, account: str, password: str) -> Optional[AccountIdentity]:
         clean_account = validate_account(account)
@@ -379,16 +435,21 @@ class AccountStore:
         clean_account_key = account_lookup_key(clean_account)
         with self.connect() as connection:
             row = connection.execute("SELECT * FROM accounts WHERE account_key=?", (clean_account_key,)).fetchone()
-            if not row or int(row["disabled"] or 0) or not _password_matches(clean_password, row["password_hash"]):
+            if not row or row["deleted_at"] or row["disabled"] or not _password_matches(clean_password, row["password_hash"]):
                 return None
             connection.execute("UPDATE accounts SET last_login_at=? WHERE id=?", (now_ms(), row["id"]))
-        return AccountIdentity(str(row["id"]), str(row["account"]), str(row["role"]), str(row["folder_name"]))
+        return AccountIdentity.from_row(row, authenticated=True)
 
     def create_session(self, identity: AccountIdentity, ttl_seconds: int = SESSION_TTL_SECONDS, *, persistent: bool = False) -> str:
         token = secrets.token_urlsafe(32)
         timestamp = now_ms()
         expires_at = 0 if persistent else timestamp + max(60, int(ttl_seconds)) * 1000
         with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            account = connection.execute("SELECT * FROM accounts WHERE id=?", (identity.account_id,)).fetchone()
+            if (not account or account["disabled"] or account["deleted_at"] or account["role"] != identity.role
+                    or (identity.verified_password_hash and account["password_hash"] != identity.verified_password_hash)):
+                raise PermissionError("账号身份已变更，请重新登录")
             connection.execute(
                 "INSERT INTO sessions(token_hash,account_id,role,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?,?)",
                 (session_hash(token), identity.account_id, identity.role, timestamp, expires_at, timestamp),
@@ -412,12 +473,10 @@ class AccountStore:
                     connection.execute("DELETE FROM sessions WHERE token_hash=?", (digest,))
                 return None
             account = connection.execute("SELECT * FROM accounts WHERE id=?", (row["account_id"],)).fetchone()
-            if not account or int(account["disabled"] or 0):
+            if not account or account["disabled"] or account["deleted_at"]:
                 connection.execute("DELETE FROM sessions WHERE token_hash=?", (digest,))
                 return None
-            identity = AccountIdentity(
-                str(account["id"]), str(account["account"]), str(account["role"]), str(account["folder_name"])
-            )
+            identity = AccountIdentity.from_row(account)
             if timestamp - int(row["last_seen_at"] or 0) >= 60_000:
                 # 心跳不参与授权判定；不能让并发媒体请求争抢写锁导致有效会话报错。
                 connection.execute("PRAGMA busy_timeout=0")
@@ -465,25 +524,53 @@ class AccountStore:
             row = connection.execute("SELECT * FROM accounts WHERE id=?", (str(account_id or ""),)).fetchone()
         return dict(row) if row else None
 
-    def list_accounts(self, include_passwords: bool = False) -> list[dict[str, object]]:
+    @staticmethod
+    def public_account(row) -> dict[str, object]:
+        return {
+            "id": row["id"], "account": row["account"], "role": row["role"],
+            "display_name": row["display_name"] or row["account"],
+            "disabled": bool(row["disabled"]), "created_at": row["created_at"],
+            "updated_at": row["updated_at"], "last_login_at": row["last_login_at"],
+            "folder_name": row["folder_name"], "deleted_at": row["deleted_at"],
+            "data_purged_at": row["data_purged_at"],
+            "quota": json.loads(row["quota_json"]),
+            "must_change_password": bool(row["must_change_password"]),
+        }
+
+    def list_accounts(self, *, include_deleted: bool = False) -> list[dict[str, object]]:
         with self.connect() as connection:
-            rows = connection.execute("SELECT * FROM accounts ORDER BY created_at,id").fetchall()
-        result = []
-        for row in rows:
-            item = {
-                "id": str(row["id"]),
-                "account": str(row["account"]),
-                "role": str(row["role"]),
-                "disabled": bool(row["disabled"]),
-                "created_at": int(row["created_at"]),
-                "updated_at": int(row["updated_at"]),
-                "last_login_at": int(row["last_login_at"]),
-                "folder_name": str(row["folder_name"]),
-            }
-            if include_passwords:
-                item["password"] = self._unprotect(bytes(row["password_encrypted"]))
-            result.append(item)
-        return result
+            rows = connection.execute(
+                "SELECT * FROM accounts WHERE (? OR deleted_at IS NULL) ORDER BY created_at,id",
+                (include_deleted,),
+            ).fetchall()
+        return [self.public_account(row) for row in rows]
+
+    def page_accounts(self, *, query: str, disabled: bool | None, cursor: str, limit: int,
+                      include_deleted: bool = False) -> tuple[list[dict], str | None]:
+        query = account_lookup_key(query.strip())
+        sort_key = (0, "")
+        with self.connect() as connection:
+            if cursor:
+                row = connection.execute("SELECT created_at,id FROM accounts WHERE id=?", (cursor,)).fetchone()
+                if not row:
+                    raise ValueError("账号分页游标无效")
+                sort_key = tuple(row)
+            rows = connection.execute(
+                "SELECT * FROM accounts WHERE (? OR deleted_at IS NULL) AND (? IS NULL OR disabled=?) "
+                "AND (?='' OR instr(account_key,?)>0 OR instr(lower(display_name),?)>0) "
+                "AND (created_at,id)>(?,?) ORDER BY created_at,id LIMIT ?",
+                (include_deleted, disabled, disabled, query, query, query, *sort_key, limit + 1),
+            ).fetchall()
+        return [self.public_account(row) for row in rows[:limit]], rows[limit - 1]["id"] if len(rows) > limit else None
+
+    @staticmethod
+    def _revoke_sessions(connection: sqlite3.Connection, account_id: str, *, except_hash: str = "") -> None:
+        connection.execute(
+            "DELETE FROM desktop_login WHERE token_hash IN "
+            "(SELECT token_hash FROM sessions WHERE account_id=? AND token_hash<>?)",
+            (account_id, except_hash),
+        )
+        connection.execute("DELETE FROM sessions WHERE account_id=? AND token_hash<>?", (account_id, except_hash))
 
     def update_account(
         self,
@@ -492,45 +579,123 @@ class AccountStore:
         account: Optional[str] = None,
         password: Optional[str] = None,
         disabled: Optional[bool] = None,
+        display_name: Optional[str] = None,
+        role: Optional[str] = None,
+        quota: Optional[dict[str, int]] = None,
+        temporary_password: bool = False,
     ) -> dict[str, object]:
-        if account_id == "admin" and disabled:
-            raise ValueError("不能禁用唯一的管理员账号")
         updates: list[str] = []
         values: list[object] = []
         if account is not None:
             clean_account = validate_account(account)
             updates.extend(["account=?", "account_key=?"])
             values.extend([clean_account, account_lookup_key(clean_account)])
+            if display_name is None:
+                updates.append("display_name=CASE WHEN display_name=account THEN ? ELSE display_name END")
+                values.append(clean_account)
         if password is not None:
             clean_password = validate_password(password)
-            updates.extend(["password_hash=?", "password_encrypted=?"])
-            values.extend([_password_hash(clean_password), self._protect(clean_password)])
+            updates.extend(["password_hash=?", "must_change_password=?"])
+            values.extend([_password_hash(clean_password), int(temporary_password)])
         if disabled is not None:
             updates.append("disabled=?")
             values.append(1 if disabled else 0)
-        if not updates:
-            record = self.account_by_id(account_id)
-            if not record:
-                raise KeyError("账号不存在")
-            return record
-        updates.append("updated_at=?")
-        values.append(now_ms())
-        values.append(str(account_id or ""))
+        if display_name is not None:
+            updates.append("display_name=?")
+            values.append(validate_display_name(display_name))
+        if role is not None:
+            if role not in {"user", "admin"}:
+                raise ValueError("不支持的账号角色")
+            updates.append("role=?")
+            values.append(role)
+        if quota is not None:
+            updates.append("quota_json=?")
+            values.append(json.dumps(quota))
         with self._lock, self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM accounts WHERE id=? AND deleted_at IS NULL", (account_id,)
+            ).fetchone()
+            if not row:
+                raise KeyError("账号不存在")
+            if row["role"] == "admin" and (disabled or role == "user"):
+                another_admin = connection.execute(
+                    "SELECT 1 FROM accounts WHERE id<>? AND role='admin' AND disabled=0 AND deleted_at IS NULL",
+                    (account_id,),
+                ).fetchone()
+                if not another_admin:
+                    raise ValueError("不能禁用或降级最后一个管理员")
+            if not updates:
+                return dict(row)
             try:
-                cursor = connection.execute(
-                    f"UPDATE accounts SET {','.join(updates)} WHERE id=?",
-                    tuple(values),
+                connection.execute(
+                    f"UPDATE accounts SET {','.join(updates)},updated_at=? WHERE id=?",
+                    (*values, now_ms(), account_id),
                 )
             except sqlite3.IntegrityError as exc:
                 raise ValueError("账号已存在") from exc
-            if cursor.rowcount <= 0:
-                raise KeyError("账号不存在")
-            if password is not None or disabled:
-                connection.execute("DELETE FROM sessions WHERE account_id=?", (str(account_id or ""),))
+            if password is not None or disabled or (role is not None and role != row["role"]):
+                self._revoke_sessions(connection, account_id)
         # 改密码/禁用会删除会话；改名或启用不删会话但缓存里的身份字段已过时，统一按账号失效。
         self.invalidate_session_cache(account_id=str(account_id or ""))
         record = self.account_by_id(account_id)
         if not record:
             raise KeyError("账号不存在")
         return record
+
+    def change_password(self, account_id: str, old: str, new: str, token: str) -> None:
+        old, new = validate_password(old), validate_password(new)
+        if old == new:
+            raise ValueError("新密码必须与原密码不同")
+        new_hash = _password_hash(new)
+        with self._lock, self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT password_hash FROM accounts WHERE id=? AND disabled=0 AND deleted_at IS NULL",
+                (account_id,),
+            ).fetchone()
+            if not row or not _password_matches(old, row["password_hash"]):
+                raise PermissionError("原密码错误")
+            connection.execute(
+                "UPDATE accounts SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?",
+                (new_hash, now_ms(), account_id),
+            )
+            self._revoke_sessions(connection, account_id, except_hash=session_hash(token))
+        self.invalidate_session_cache(account_id=account_id)
+
+    def delete_account(self, account_id: str) -> None:
+        with self._lock, self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT role,deleted_at FROM accounts WHERE id=?", (account_id,)).fetchone()
+            if not row:
+                raise KeyError("账号不存在")
+            if row["role"] == "admin":
+                raise ValueError("不能删除管理员账号")
+            if not row["deleted_at"]:
+                timestamp = now_ms()
+                connection.execute("UPDATE accounts SET deleted_at=?,updated_at=? WHERE id=?",
+                                   (timestamp, timestamp, account_id))
+            self._revoke_sessions(connection, account_id)
+        self.invalidate_session_cache(account_id=account_id)
+
+    def purge_deleted_account_data(self, account_id: str, account_name: str) -> None:
+        with self._lock:
+            record = self.account_by_id(account_id)
+            if not record or not record["deleted_at"]:
+                raise KeyError("已删除账号不存在")
+            if (record["role"] == "admin" or account_id == "admin" or record["account"] != account_name
+                    or now_ms() - record["deleted_at"] < 30 * 86_400_000):
+                raise ValueError("账号必须已删除满 30 天并确认原账号名")
+            if record["data_purged_at"]:
+                return
+            folder = record["folder_name"]
+            root = self.accounts_root.resolve(strict=True)
+            target = root / folder
+            if (not folder or Path(folder).name != folder or root != self.accounts_root
+                    or target.resolve() != target or target.parent != root
+                    or target.is_symlink() or target.is_junction()):
+                raise ValueError("账号数据路径不安全")
+            if target.exists():
+                shutil.rmtree(target)
+            with self.connect() as connection:
+                connection.execute("UPDATE accounts SET data_purged_at=? WHERE id=?", (now_ms(), account_id))

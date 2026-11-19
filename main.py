@@ -35,13 +35,13 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar, copy_context
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import List, Dict, Any, Optional, Tuple, Callable
+from typing import List, Dict, Any, Optional, Tuple, Callable, Literal
 from threading import RLock
 from threading import Lock, RLock, Thread
 import httpx
 from PIL import Image, ImageFilter, ImageOps
 from io import BytesIO
-from fastapi import BackgroundTasks, FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Header, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse, RedirectResponse
@@ -52,6 +52,7 @@ PROJECT_MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 if PROJECT_MODULE_DIR not in sys.path:
     sys.path.insert(0, PROJECT_MODULE_DIR)
 
+from canvas_core.runtime import RUNTIME_OPTIONS, active_port, request_shutdown, run_uvicorn, configure_http_optimizations
 from canvas_core.paths import APP_PATHS
 from canvas_core.api_config_backup import (
     MAX_FILE_BYTES as API_BACKUP_MAX_BYTES,
@@ -61,7 +62,6 @@ from canvas_core.api_config_backup import (
     seal_api_backup,
 )
 from canvas_core.universal_photography import MATERIAL_IN_SCENE, build_universal_photography_contract
-from canvas_core.runtime import RUNTIME_OPTIONS, active_port, request_shutdown, run_uvicorn, configure_http_optimizations
 from canvas_core.qwen_image_prompt import (
     is_qwen21, align_reference_canvas as qwen_align_reference_canvas,
     lookbook_prompt as qwen_lookbook_prompt, compile_optimizer_prompt as qwen_compile_optimizer_prompt,
@@ -96,6 +96,12 @@ from canvas_core.accounts import (
     is_loopback_address,
 )
 from canvas_core.account_storage import ScopedPath, account_scope, current_account_id, reset_current_account, set_current_account
+from canvas_core.platform.accounts_admin import AdminAccounts, QuotaSettings
+from canvas_core.platform.api import PlatformDependencies, register_platform_routes
+from canvas_core.platform.config import PlatformConfig
+from canvas_core.platform.proxy import ClientConnection, SERVER_ADMIN_PREFIXES, server_endpoint_unavailable
+from canvas_core.platform.runtime import PlatformRuntime
+from canvas_core.platform.setup import RegistrationLimiter, SetupToken
 from canvas_core.sharing_service import SharingHost, SharingService
 from canvas_core.sharing_snapshot import SnapshotHost
 from canvas_core.sharing_store import normalize_text as normalize_share_text
@@ -378,6 +384,13 @@ class QuietAccessLogFilter(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(QuietAccessLogFilter())
 
 app = FastAPI()
+SERVER_MODE = RUNTIME_OPTIONS.mode == "server"
+PLATFORM_CONFIG = PlatformConfig.load(ACCOUNT_STORE.system_root, server=SERVER_MODE)
+CLIENT_CONNECTION = ClientConnection(PLATFORM_CONFIG, server=SERVER_MODE)
+SETUP_TOKEN = SetupToken(ACCOUNT_STORE)
+REGISTRATION_LIMITER = RegistrationLimiter()
+ADMIN_ACCOUNTS = AdminAccounts(ACCOUNT_STORE, lambda: SHARING_SERVICE, ACCOUNT_STORAGE.forget)
+PLATFORM = PlatformRuntime(PLATFORM_CONFIG, ACCOUNT_STORE, lambda job: platform_job_changed(job))
 from canvas_core.cutout_api import app as cutout_api_app
 app.mount("/api/cutout", cutout_api_app)
 
@@ -395,6 +408,7 @@ PUBLIC_HTTP_PATHS = {
     "/api/account/login",
     "/api/account/register",
     "/api/account/setup",
+    "/api/runtime/capabilities",
     "/api/auth/bootstrap",
     "/api/runtime/shutdown",
     "/api/canvas-bridges/film/capabilities",
@@ -436,12 +450,12 @@ ADMIN_ONLY_HTTP_PREFIXES = (
 
 
 def request_remote_address(request: Request) -> str:
-    return str(request.client.host if request.client else "")
+    return CLIENT_CONNECTION.client_ip(request)
 
 
 def request_account_token(request: Request) -> str:
     desktop = is_desktop_account_request(request)
-    if not desktop and DESKTOP_ACCOUNT_SESSION_COOKIE in request.cookies:
+    if not SERVER_MODE and not desktop and DESKTOP_ACCOUNT_SESSION_COOKIE in request.cookies:
         # 宿主重启后运行凭据失效，必须重新 bootstrap，不能回退为混入的 Web 身份。
         return ""
     cookie = DESKTOP_ACCOUNT_SESSION_COOKIE if desktop else ACCOUNT_SESSION_COOKIE
@@ -464,9 +478,14 @@ def require_admin(request: Request) -> AccountIdentity:
 
 def require_local_admin(request: Request) -> AccountIdentity:
     identity = require_admin(request)
-    if not is_loopback_address(request_remote_address(request)):
+    if not CLIENT_CONNECTION.is_local_request(request):
         raise HTTPException(status_code=403, detail="此操作仅允许安装软件的本机管理员执行")
     return identity
+
+
+register_platform_routes(app, PlatformDependencies(
+    PLATFORM_CONFIG, RUNTIME_OPTIONS.mode, ADMIN_ACCOUNTS, request_identity, require_admin, request_account_token, PLATFORM,
+))
 
 
 from canvas_core.kling_web_bridge import create_router as create_kling_web_router
@@ -553,6 +572,10 @@ def http_not_modified(etag: str, last_modified: str, if_none_match: str = "", if
 @app.middleware("http")
 async def account_authentication_middleware(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
+    if SERVER_MODE and server_endpoint_unavailable(path):
+        return JSONResponse({"detail": "服务端模式不提供此功能"}, status_code=404)
+    if SERVER_MODE and request.method in {"POST", "PUT", "PATCH", "DELETE"} and not CLIENT_CONNECTION.origin_allowed(request):
+        return JSONResponse({"detail": "请求来源不受信任"}, status_code=403)
     if request.method == "OPTIONS" or path in PUBLIC_HTTP_PATHS:
         return await call_next(request)
     if path.startswith('/api/kling-web/transport/'):
@@ -584,9 +607,14 @@ async def account_authentication_middleware(request: Request, call_next):
             return RedirectResponse("/login", status_code=303)
         return JSONResponse({"detail": "请先登录或注册账号"}, status_code=401)
     request.state.account_identity = identity
+    if identity.must_change_password and path not in {"/api/account/password", "/api/account/me", "/api/account/logout"}:
+        if not path.startswith(("/api/", "/assets/", "/output/", "/shared-media/")) and "text/html" in request.headers.get("accept", ""):
+            return RedirectResponse("/login", status_code=303)
+        return JSONResponse({"detail": "请先修改临时密码", "code": "password_change_required"}, status_code=403)
     if (
         not identity.is_admin
-        and (path in ADMIN_ONLY_HTTP_PATHS or any(path.startswith(prefix) for prefix in ADMIN_ONLY_HTTP_PREFIXES))
+        and (path in ADMIN_ONLY_HTTP_PATHS or path.startswith(ADMIN_ONLY_HTTP_PREFIXES)
+             or (SERVER_MODE and path.startswith(SERVER_ADMIN_PREFIXES)))
     ):
         return JSONResponse({"detail": "普通账号无权查看或修改本机配置"}, status_code=403)
     context_token = set_current_account(identity.account_id)
@@ -618,12 +646,28 @@ async def account_authentication_middleware(request: Request, call_next):
             MEDIA_CONDITIONAL_REQUEST.reset(conditional_token)
         reset_current_account(context_token)
 
+if PLATFORM_CONFIG.enabled:
+    @app.middleware("http")
+    async def platform_audit_middleware(request: Request, call_next):
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            if PLATFORM.ready and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+                try:
+                    await asyncio.to_thread(PLATFORM.audit.record_request, request, status, request_remote_address(request))
+                except sqlite3.Error:
+                    logging.exception("平台审计记录写入失败")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["null", "http://127.0.0.1:3000", "http://localhost:3000"],
-    allow_origin_regex=r"(?:chrome-extension://[a-z]{32}|uxp://[^/]+|https?://(?:127\.0\.0\.1|localhost)(?::\d+)?)",
+    allow_origins=([PLATFORM_CONFIG.public_base_url] if PLATFORM_CONFIG.public_base_url else [])
+    if SERVER_MODE else ["null", "http://127.0.0.1:3000", "http://localhost:3000"],
+    allow_origin_regex=None if SERVER_MODE else r"(?:chrome-extension://[a-z]{32}|uxp://[^/]+|https?://(?:127\.0\.0\.1|localhost)(?::\d+)?)",
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Canvas-Client", "X-User-Id"],
 )
 
@@ -716,6 +760,24 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 GLOBAL_LOOP = None
+
+
+def platform_job_changed(job):
+    loop = GLOBAL_LOOP
+    if not loop or loop.is_closed():
+        return
+
+    async def broadcast():
+        account_ids = {job["account_id"]}
+        accounts = await asyncio.to_thread(ACCOUNT_STORE.list_accounts)
+        account_ids.update(item["id"] for item in accounts if item["role"] == "admin" and not item["disabled"])
+        for account_id in account_ids - {None}:
+            with account_scope(account_id):
+                await manager.broadcast_entity_changed("platform-job", job["id"], 0)
+
+    asyncio.run_coroutine_threadsafe(broadcast(), loop)
+
+
 STARTUP_MAINTENANCE_TASK = None
 STARTUP_RECOVERY_TASK = None
 # 首屏接口先完成一轮读请求，再开始可能触发大量磁盘/SQLite 操作的后台工作。
@@ -899,6 +961,9 @@ def sync_depth_model_preference(config: Optional[Dict[str, Any]] = None):
 
 
 async def startup_event():
+    if SERVER_MODE:
+        await asyncio.to_thread(SETUP_TOKEN.initialize)
+    await PLATFORM.start()
     start_browser_transcodes()
     global GLOBAL_LOOP, STARTUP_MAINTENANCE_TASK, STARTUP_RECOVERY_TASK
     GLOBAL_LOOP = asyncio.get_running_loop()
@@ -926,6 +991,7 @@ async def startup_event():
 
 
 async def shutdown_startup_maintenance():
+    await PLATFORM.stop()
     global STARTUP_MAINTENANCE_TASK, STARTUP_RECOVERY_TASK
     recovery_task = STARTUP_RECOVERY_TASK
     STARTUP_RECOVERY_TASK = None
@@ -964,6 +1030,9 @@ app.router.lifespan_context = app_lifespan
 @app.websocket("/ws/events")
 @app.websocket("/ws/stats")
 async def websocket_endpoint(websocket: WebSocket, client_id: str = None):
+    if SERVER_MODE and not CLIENT_CONNECTION.origin_allowed(websocket):
+        await websocket.close(code=4403)
+        return
     await websocket.accept()
     connected = False
     context_token = None
@@ -972,6 +1041,9 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str = None):
         identity = ACCOUNT_STORE.resolve_session(session_token)
         if not identity:
             await websocket.close(code=4401, reason="请先登录")
+            return
+        if identity.must_change_password:
+            await websocket.close(code=4403, reason="请先修改临时密码")
             return
         context_token = set_current_account(identity.account_id)
         client_id = str(client_id or "").strip()
@@ -1394,6 +1466,9 @@ def friendly_validation_error(errors):
 
 @app.exception_handler(RequestValidationError)
 async def request_validation_exception_handler(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith(("/api/account/", "/api/admin/accounts/")):
+        # 验证错误可能含用户提交的原值。账号接口只返回通用错误。
+        return JSONResponse(status_code=422, content={"detail": "账号请求参数不正确"})
     return JSONResponse(
         status_code=422,
         content={"detail": friendly_validation_error(exc.errors()), "errors": exc.errors()},
@@ -3282,7 +3357,7 @@ def app_info():
     version = current_app_version()
     return {
         "version": version,
-        "update_enabled": RUNTIME_OPTIONS.mode != "desktop",
+        "update_enabled": RUNTIME_OPTIONS.mode == "source",
         "update_strategy": "replace-portable-package" if RUNTIME_OPTIONS.mode == "desktop" else "source-files",
         "repo_url": GITHUB_REPO_URL,
         "version_url": GITHUB_VERSION_URL,
@@ -3309,7 +3384,7 @@ def app_info():
 
 @app.get("/api/health")
 def health_check():
-    return {
+    health = {
         "status": "ok",
         "version": current_app_version(),
         "pid": os.getpid(),
@@ -3318,6 +3393,12 @@ def health_check():
         "schema_version": ADMIN_DATABASE.SCHEMA_VERSION,
         "startup_maintenance": startup_maintenance_public_state(),
     }
+    if PLATFORM_CONFIG.enabled:
+        health["platform"] = PLATFORM.health()
+        if not health["platform"]["database_writable"]:
+            health["status"] = "degraded"
+            return JSONResponse(health, status_code=503)
+    return health
 
 
 PREFERENCE_KEYS = {
@@ -3338,14 +3419,20 @@ USER_PREFERENCE_KEYS = {"theme", "language", "canvas_media_toolbar", "canvas_qui
 
 
 class AccountCredentialsRequest(BaseModel):
-    account: str
+    account: str = Field(max_length=4096)
     password: str
+
+
+class AccountRegistrationRequest(AccountCredentialsRequest):
+    setup_token: str | None = Field(default=None, max_length=128)
 
 
 class AdminAccountUpdateRequest(BaseModel):
     account: Optional[str] = None
-    password: Optional[str] = None
     disabled: Optional[bool] = None
+    display_name: str | None = Field(default=None, max_length=80)
+    role: Literal["admin", "user"] | None = None
+    quota: QuotaSettings | None = None
 
 
 class PreferencesUpdateRequest(BaseModel):
@@ -3396,14 +3483,18 @@ def auth_status(request: Request):
     return {"authenticated": True, "access_mode": "account", "account": identity.public()}
 
 
-def account_session_response(identity: AccountIdentity, token: str, status_code: int = 200, *, persistent: bool = False, redirect: bool = False):
+def account_session_response(identity: AccountIdentity, token: str, status_code: int = 200, *,
+                             persistent: bool = False, redirect: bool = False,
+                             secure: bool = False, ttl: int = SESSION_TTL_SECONDS):
     response = (RedirectResponse("/", status_code=303, headers=DESKTOP_BOOTSTRAP_RESPONSE_HEADERS)
-                if redirect else JSONResponse({"ok": True, "account": identity.public()}, status_code=status_code))
+                if redirect else JSONResponse({"ok": True, "account": identity.public()}, status_code=status_code,
+                                              headers={"Cache-Control": "no-store"}))
     response.set_cookie(
         DESKTOP_ACCOUNT_SESSION_COOKIE if persistent else ACCOUNT_SESSION_COOKIE,
         token,
-        max_age=DESKTOP_COOKIE_TTL_SECONDS if persistent else SESSION_TTL_SECONDS,
+        max_age=DESKTOP_COOKIE_TTL_SECONDS if persistent else ttl,
         httponly=True,
+        secure=secure,
         samesite="strict",
         path="/",
     )
@@ -3417,40 +3508,63 @@ def account_session_response(identity: AccountIdentity, token: str, status_code:
 def is_desktop_account_request(request: Request) -> bool:
     return (
         RUNTIME_OPTIONS.mode == "desktop"
-        and is_loopback_address(request_remote_address(request))
+        and CLIENT_CONNECTION.is_local_request(request)
         and AUTH_MANAGER.authenticate(str(request.cookies.get(SESSION_COOKIE, "") or "")) is not None
     )
 
 
 @app.get("/api/account/setup")
 def account_setup_status(request: Request):
+    needs_setup = ACCOUNT_STORE.needs_setup()
     return JSONResponse({
-        "needs_setup": ACCOUNT_STORE.needs_setup(),
+        "needs_setup": needs_setup,
         "has_registered_accounts": ACCOUNT_STORE.has_registered_accounts(),
-        "can_setup": is_loopback_address(request_remote_address(request)),
+        "can_setup": SERVER_MODE or CLIENT_CONNECTION.is_local_request(request),
+        "needs_setup_token": SERVER_MODE and needs_setup,
+        "server_mode": SERVER_MODE,
+        "platform_name": PLATFORM_CONFIG.platform_name if PLATFORM_CONFIG.enabled else "",
         "persistent_login": is_desktop_account_request(request),
     }, headers={"Cache-Control": "no-store"})
 
 
+def start_account_session(identity: AccountIdentity, request: Request, *, status_code: int = 200):
+    persistent = is_desktop_account_request(request)
+    ttl = PLATFORM_CONFIG.session_ttl_days * 86400 if SERVER_MODE else SESSION_TTL_SECONDS
+    token = ACCOUNT_STORE.create_session(identity, ttl_seconds=ttl, persistent=persistent)
+    if persistent:
+        ACCOUNT_STORE.remember_desktop_session(token)
+    request.state.audit_identity = identity
+    return account_session_response(
+        identity, token, status_code=status_code, persistent=persistent, ttl=ttl,
+        secure=SERVER_MODE and CLIENT_CONNECTION.client_scheme(request) == "https",
+    )
+
+
 @app.post("/api/account/register")
-def register_account(payload: AccountCredentialsRequest, request: Request):
+def register_account(payload: AccountRegistrationRequest, request: Request):
     remote_address = request_remote_address(request)
     key = f"register:{remote_address}:{account_lookup_key(payload.account)}"
+    if SERVER_MODE:
+        REGISTRATION_LIMITER.check_and_record(remote_address)
     ACCOUNT_STORE.rate_limiter.check(key)
     try:
-        identity = ACCOUNT_STORE.register(payload.account, payload.password, allow_admin_setup=is_loopback_address(remote_address))
-        persistent = is_desktop_account_request(request)
-        token = ACCOUNT_STORE.create_session(identity, persistent=persistent)
-        if persistent:
-            ACCOUNT_STORE.remember_desktop_session(token)
+        if SERVER_MODE and payload.setup_token is not None:
+            identity = SETUP_TOKEN.create_admin(payload.account, payload.password, token=payload.setup_token)
+        else:
+            identity = ACCOUNT_STORE.register(
+                payload.account, payload.password,
+                allow_admin_setup=not SERVER_MODE and CLIENT_CONNECTION.is_local_request(request),
+            )
+        response = start_account_session(identity, request, status_code=201)
     except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        detail = "请使用一次性安装令牌创建首个管理员" if SERVER_MODE and payload.setup_token is None else str(exc)
+        raise HTTPException(status_code=403, detail=detail) from exc
     except ValueError as exc:
         ACCOUNT_STORE.rate_limiter.fail(key)
         detail = str(exc)
         raise HTTPException(status_code=409 if "已存在" in detail else 400, detail=detail) from exc
     ACCOUNT_STORE.rate_limiter.success(key)
-    return account_session_response(identity, token, status_code=201, persistent=persistent)
+    return response
 
 
 @app.post("/api/account/login")
@@ -3462,15 +3576,12 @@ def login_account(payload: AccountCredentialsRequest, request: Request):
         identity = ACCOUNT_STORE.authenticate(payload.account, payload.password)
         if not identity:
             raise PermissionError("账号或密码错误")
-        persistent = is_desktop_account_request(request)
-        token = ACCOUNT_STORE.create_session(identity, persistent=persistent)
-        if persistent:
-            ACCOUNT_STORE.remember_desktop_session(token)
+        response = start_account_session(identity, request)
     except (PermissionError, ValueError) as exc:
         ACCOUNT_STORE.rate_limiter.fail(key)
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     ACCOUNT_STORE.rate_limiter.success(key)
-    return account_session_response(identity, token, persistent=persistent)
+    return response
 
 
 @app.get("/api/account/me")
@@ -3483,28 +3594,39 @@ def logout_account(request: Request):
     ACCOUNT_STORE.logout(request_account_token(request))
     response = JSONResponse({"ok": True})
     cookie = DESKTOP_ACCOUNT_SESSION_COOKIE if is_desktop_account_request(request) else ACCOUNT_SESSION_COOKIE
-    response.delete_cookie(cookie, path="/")
+    response.delete_cookie(cookie, path="/", httponly=True, samesite="strict",
+                           secure=SERVER_MODE and CLIENT_CONNECTION.client_scheme(request) == "https")
     return response
 
 
 def admin_account_payload(account_id: str) -> Dict[str, Any]:
-    account = next(
-        (item for item in ACCOUNT_STORE.list_accounts(include_passwords=True) if item["id"] == account_id),
-        None,
-    )
-    if not account:
+    record = ACCOUNT_STORE.account_by_id(account_id)
+    if not record or record.get("deleted_at"):
         raise HTTPException(status_code=404, detail="账号不存在")
+    account = ACCOUNT_STORE.public_account(record)
     account["resources_url"] = f"/admin?account_id={urllib.parse.quote(account_id)}"
     return account
 
 
 @app.get("/api/admin/accounts")
-def admin_list_accounts(request: Request):
+def admin_list_accounts(request: Request, q: str = Query(default="", max_length=80),
+                        disabled: bool | None = None, cursor: str = Query(default="", max_length=64),
+                        limit: int = Query(default=100, ge=1, le=200), include_deleted: bool = False):
     require_admin(request)
-    accounts = ACCOUNT_STORE.list_accounts(include_passwords=True)
+    next_cursor = None
+    if PLATFORM.ready:
+        try:
+            accounts, next_cursor = ACCOUNT_STORE.page_accounts(
+                query=q, disabled=disabled, cursor=cursor, limit=limit, include_deleted=include_deleted,
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        ADMIN_ACCOUNTS.enrich(accounts, PLATFORM.usage)
+    else:
+        accounts = ACCOUNT_STORE.list_accounts()
     for account in accounts:
         account["resources_url"] = f"/admin?account_id={urllib.parse.quote(str(account['id']))}"
-    return {"accounts": accounts}
+    return {"accounts": accounts, **({"next_cursor": next_cursor} if PLATFORM.ready else {})}
 
 
 @app.get("/api/admin/dwpose/status")
@@ -3529,24 +3651,10 @@ def dwpose_status(request: Request):
 @app.put("/api/admin/accounts/{account_id}")
 def admin_update_account(account_id: str, payload: AdminAccountUpdateRequest, request: Request):
     require_admin(request)
-    try:
-        ACCOUNT_STORE.update_account(
-            account_id,
-            account=payload.account,
-            password=payload.password,
-            disabled=payload.disabled,
-        )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc).strip("'")) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=409 if "已存在" in str(exc) else 400, detail=str(exc)) from exc
-    if SHARING_SERVICE is not None:
-        record = ACCOUNT_STORE.account_by_id(account_id) or {}
-        SHARING_SERVICE.account_changed(
-            account_id,
-            name=str(record.get("account") or "") if payload.account is not None else None,
-            disabled=bool(record.get("disabled")) if payload.disabled is not None else None,
-        )
+    changes = payload.model_dump(exclude_none=True)
+    if not PLATFORM_CONFIG.enabled and ("role" in changes or "quota" in changes):
+        raise HTTPException(403, "平台功能未开启")
+    ADMIN_ACCOUNTS.update(account_id, **changes)
     return {"account": admin_account_payload(account_id)}
 
 
@@ -3591,7 +3699,7 @@ DESKTOP_BOOTSTRAP_RESPONSE_HEADERS = {
 
 @app.get("/api/auth/bootstrap")
 def desktop_bootstrap(request: Request, token: str = ""):
-    if not is_loopback_address(request_remote_address(request)):
+    if SERVER_MODE or not CLIENT_CONNECTION.is_local_request(request):
         raise HTTPException(
             status_code=403,
             detail="桌面启动令牌只能在安装软件的本机使用",
@@ -5870,6 +5978,8 @@ def archive_batch_outfit_images(record: Dict[str, Any], context: Dict[str, Any])
     return archived
 
 def save_generated_images_to_user_directory(record: Dict[str, Any]) -> None:
+    if SERVER_MODE:
+        return
     if record.get("saved_images"):
         return
     archives = record.get("batch_outfit_archive")
@@ -7216,6 +7326,9 @@ async def request_responses_stream_json(client, transport, body, on_text_delta=N
         return validate_responses_result(result)
 
 
+@PLATFORM.meter("llm", lambda transport, *args, **kwargs: (
+    str((transport.get("provider") or {}).get("id") or ""), str(transport.get("model") or ""), "",
+))
 async def _request_llm_json_once(transport, messages, retry_524=2, on_text_delta=None):
     """执行一次文本请求；Responses 使用 SSE，旧协议保持原有 JSON POST。"""
     use_responses_stream = str(transport.get("protocol") or "").strip().lower() == "responses"
@@ -8217,6 +8330,8 @@ def codex_chat_prompt(payload, history_messages=None):
     return "\n\n".join(part for part in parts if part).strip()
 
 async def codex_chat_text(payload, history_messages=None):
+    if SERVER_MODE:
+        raise HTTPException(404, "服务端模式不提供 Codex CLI")
     image_paths = []
     temp_paths = []
     try:
@@ -14243,6 +14358,8 @@ async def generate_runninghub_video(payload, provider):
         local_urls = [await save_remote_video_to_output(url, prefix="rh_video_") for url in urls]
         return {"videos": local_urls, "task_id": task_id, "raw": result}
 
+@PLATFORM.meter("image", lambda prompt, size, quality, model, reference_images=None, provider_id="comfly",
+                *args, **kwargs: (str(provider_id or ""), str(model or ""), ""))
 async def generate_ai_image(
     prompt,
     size,
@@ -15019,7 +15136,7 @@ async def build_chat_text_reply(payload, conversation):
 @app.get("/login")
 async def login_page(request: Request):
     identity = ACCOUNT_STORE.resolve_session(request_account_token(request))
-    if identity:
+    if identity and not identity.must_change_password:
         return RedirectResponse("/", status_code=303)
     return static_html_response("login.html")
 
@@ -26380,6 +26497,9 @@ def update_canvas_video_task(task_id: str, changes: Dict[str, Any]) -> Dict[str,
         return dict(task)
 
 
+@PLATFORM.meter("video", lambda payload, provider: (
+    str(provider.get("id") or ""), str(payload.model or ""), str(getattr(payload, "task_id", "") or ""),
+))
 async def submit_canvas_video_upstream(payload: CanvasVideoRequest, provider: Dict[str, Any]):
     if payload.provider_id == 'linkfox':
         key, gateway = linkfox_configured_key(), linkfox_tool_gateway()
@@ -26563,6 +26683,8 @@ async def create_canvas_video_task(payload: CanvasVideoTaskRequest):
         if str(existing.get("status") or "") in CANVAS_VIDEO_ACTIVE_STATUSES and existing.get("upstream_task_id"):
             start_canvas_video_task_runner(task_id)
         return existing
+    if PLATFORM.ready:
+        await asyncio.to_thread(PLATFORM.usage.check, "video")
     provider = get_api_provider(payload.provider_id)
     if not (payload.provider_id == 'linkfox' or is_kling_cli_provider(provider) or is_minimax_h3_provider(provider, payload.model) or is_youyun_h3_provider(provider)):
         raise HTTPException(status_code=400, detail="只有 LinkFox、H3 和可灵视频任务支持重启后自动续查")
@@ -26807,7 +26929,11 @@ async def youyun_h3_status():
     return await cached_provider_status(("youyun", base_url, status_credentials_digest(credentials)), load)
 def can_manage_kling_cli(request: Request) -> bool:
     identity = request_identity(request)
-    return bool(identity.is_admin and is_loopback_address(request_remote_address(request)))
+    return bool(identity.is_admin and (SERVER_MODE or CLIENT_CONNECTION.is_local_request(request)))
+
+
+def require_kling_admin(request: Request) -> AccountIdentity:
+    return require_admin(request) if SERVER_MODE else require_local_admin(request)
 
 
 KLING_CLI_MANAGEMENT_LOCK = asyncio.Lock()
@@ -26858,7 +26984,7 @@ async def kling_cli_capabilities(request: Request):
 
 @app.get("/api/kling-cli/account")
 async def kling_cli_account(request: Request):
-    require_local_admin(request)
+    require_kling_admin(request)
     from canvas_core.kling_login import LOGIN_MANAGER
     async with KLING_CLI_MANAGEMENT_LOCK:
         if LOGIN_MANAGER.snapshot()["status"] in {"starting", "waiting"}:
@@ -26875,7 +27001,7 @@ async def kling_cli_account(request: Request):
 
 @app.post("/api/kling-cli/install")
 async def kling_cli_install(payload: KlingCliInstallRequest, request: Request):
-    require_local_admin(request)
+    require_kling_admin(request)
     from canvas_core.kling_login import LOGIN_MANAGER
     async with KLING_CLI_MANAGEMENT_LOCK:
         if LOGIN_MANAGER.snapshot()["status"] in {"starting", "waiting"}:
@@ -26888,7 +27014,7 @@ async def kling_cli_install(payload: KlingCliInstallRequest, request: Request):
 
 @app.post("/api/kling-cli/login")
 async def kling_cli_login(request: Request):
-    require_local_admin(request)
+    require_kling_admin(request)
     async with KLING_CLI_MANAGEMENT_LOCK:
         environment = await asyncio.to_thread(resolve_kling_cli)
         if not environment.is_ready:
@@ -26902,7 +27028,7 @@ async def kling_cli_login(request: Request):
 
 @app.get("/api/kling-cli/login-status")
 async def kling_cli_login_status(request: Request):
-    require_local_admin(request)
+    require_kling_admin(request)
     from canvas_core.kling_login import LOGIN_MANAGER
     return LOGIN_MANAGER.snapshot()
 
@@ -27023,6 +27149,7 @@ def check_linkfox_config():
 
 
 @app.post("/api/linkfox-video")
+@PLATFORM.meter("video", lambda payload: ("linkfox", str(getattr(payload, "model", "") or ""), ""))
 async def linkfox_video(payload: LinkFoxVideoRequest):
     """调用已安装的 LinkFox 编排技能并返回画布可用的本地视频 URL。"""
     try:
@@ -27356,6 +27483,9 @@ async def canvas_video(payload: CanvasVideoRequest):
     return result
 
 
+@PLATFORM.meter("video", lambda payload: (
+    str(payload.provider_id or ""), str(payload.model or ""), "",
+))
 async def generate_canvas_video(payload: CanvasVideoRequest):
     validate_video_prompt_for_model(payload)
     provider = get_api_provider(payload.provider_id, kind="video")

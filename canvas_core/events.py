@@ -17,6 +17,7 @@ EVENT_TOPICS = {
     "task",
     "shared-project",
     "shared-work",
+    "platform-job",
 }
 
 

@@ -33,7 +33,25 @@ def main():
         else:
             runpy.run_path(str(script), run_name="__main__")
         return
-    from canvas_core.runtime import run_uvicorn
+    from canvas_core.runtime import RUNTIME_OPTIONS, run_uvicorn
+    if RUNTIME_OPTIONS.create_admin is not None:
+        from getpass import getpass
+
+        from canvas_core.accounts import AccountStore
+        from canvas_core.paths import APP_PATHS
+        from canvas_core.platform.setup import SetupToken
+
+        password = getpass("管理员密码：")
+        if password != getpass("确认密码："):
+            raise SystemExit("两次输入的密码不一致")
+        store = AccountStore(APP_PATHS.data_root)
+        store.initialize()
+        try:
+            SetupToken(store).create_admin(RUNTIME_OPTIONS.create_admin, password)
+        except (PermissionError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print("管理员已创建")
+        return
     from main import app
     run_uvicorn(app)
 

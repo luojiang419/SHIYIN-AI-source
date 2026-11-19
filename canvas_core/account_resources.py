@@ -27,7 +27,7 @@ class AccountResourceService:
 
     def _identity_record(self, account_id: str) -> dict[str, object]:
         record = self.account_store.account_by_id(str(account_id or ""))
-        if not record:
+        if not record or record.get("deleted_at"):
             raise KeyError("账号不存在")
         return record
 

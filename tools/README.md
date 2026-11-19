@@ -11,6 +11,7 @@
 | 模型与组件 | `build/prepare/publish/sync-*-depth-*`、`build-cutout-runtime-package.py` |
 | AI片场 | `build-ai-set.mjs`：独立程序化片场构建；`patch-ai-set-backend.py`：保留安装版既有模块的后端增量构建；`npm run ai-set:test` 运行数据与真实WebGL验证，见[源码说明](../src/ai-set/README.md) |
 | 回归检查 | `smoke-*`、`verify-*`、项目 `tests/` |
+| 平台数据备份与恢复 | `platform/backup-platform.py`、`platform/restore-platform.py`，见[平台部署](../文档/开发指南/构建与发布/平台服务端部署.md) |
 | 图片节点真实耗时 | `benchmark-image-node-real.cjs --execute --plan <本机计划.json>`：安装版独立画布、真实按钮、多参考付费生成及逐阶段计时；计划、图片和记录放忽略的本地资料，见[任务325](../开发任务/325-图片生成节点多参考时装耗时验证.md) |
 | 图片工作流 API 增量 | `patch-image-workflow-backend.py`、`verify-image-workflow-backend.py`：核对主模块基线并隔离验证工作流目录及提交参数，见[任务321](../开发任务/321-MiniMax全工作流图片API与角色合成适配.md) |
 | 创意设计增量 | `patch-commerce-creative-backend.py`：只增补当前安装后端的创意模块；验证后按任务记录同步，不构建全量安装器 |

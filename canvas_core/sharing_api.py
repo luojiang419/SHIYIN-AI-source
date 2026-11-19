@@ -77,7 +77,7 @@ def create_router(
     @router.post("/api/shared/projects")
     async def share_project(payload: ShareProjectRequest, request: Request):
         identity = request_identity(request)
-        share, _created = await call(service().share_canvas, identity.account_id, identity.account, payload.canvas_id)
+        share, _created = await call(service().share_canvas, identity.account_id, identity.display_name or identity.account, payload.canvas_id)
         return {"share": public_project(share, identity.account_id)}
 
     @router.get("/api/shared/projects/mine-index")
@@ -133,7 +133,7 @@ def create_router(
     @router.post("/api/shared/projects/{share_id}/fork")
     async def fork_project(share_id: str, payload: ForkRequest, request: Request):
         identity = request_identity(request)
-        result = await call(service().fork, share_id, identity.account_id, identity.account, payload.project,
+        result = await call(service().fork, share_id, identity.account_id, identity.display_name or identity.account, payload.project,
                             is_admin=identity.is_admin)
         if "canvas" in result:
             return {"canvas": canvas_summary(result["canvas"])}
@@ -151,7 +151,7 @@ def create_router(
     async def share_work(payload: ShareWorkRequest, request: Request):
         identity = request_identity(request)
         title = await asyncio.to_thread(canvas_title, payload.source_canvas_id) if payload.source_canvas_id else ""
-        work, _ = await call(service().share_work, identity.account_id, identity.account, payload.url,
+        work, _ = await call(service().share_work, identity.account_id, identity.display_name or identity.account, payload.url,
                              name=payload.name, source_canvas_title=title)
         return {"work": public_work(work, identity.account_id)}
 

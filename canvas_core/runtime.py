@@ -25,21 +25,25 @@ class RuntimeOptions:
     desktop_token: str
     parent_pid: int
     mode: str
+    create_admin: Optional[str] = None
 
 
 def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
     """Read backend flags before main.py resolves any filesystem paths."""
 
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--host", default=os.getenv("CANVAS_HOST", "0.0.0.0"))
+    parser.add_argument("--host", default=os.getenv("CANVAS_HOST"))
     parser.add_argument("--port", type=int, default=int(os.getenv("CANVAS_PORT", "3000")))
     parser.add_argument("--data-dir", default=os.getenv("CANVAS_DATA_DIR", ""))
     parser.add_argument("--app-root", default=os.getenv("CANVAS_APP_ROOT", ""))
     parser.add_argument("--portable-root", default=os.getenv("CANVAS_PORTABLE_ROOT", ""))
     parser.add_argument("--desktop-token", default=os.getenv("CANVAS_DESKTOP_TOKEN", ""))
     parser.add_argument("--parent-pid", type=int, default=int(os.getenv("CANVAS_PARENT_PID", "0") or 0))
-    parser.add_argument("--runtime-mode", default=os.getenv("CANVAS_RUNTIME_MODE", "source"))
+    parser.add_argument("--runtime-mode", choices=("source", "desktop", "server"),
+                        default=os.getenv("CANVAS_RUNTIME_MODE") or "source")
+    parser.add_argument("--create-admin", metavar="ACCOUNT")
     parsed, _unknown = parser.parse_known_args(list(argv) if argv is not None else sys.argv[1:])
+    host = parsed.host or ("127.0.0.1" if parsed.runtime_mode == "server" else "0.0.0.0")
 
     # 桌面宿主在首选端口冲突时传入 0，让操作系统原子地分配临时端口。
     # 其他调用方仍可继续使用显式的 1-65535 端口。
@@ -47,7 +51,7 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
         raise ValueError(f"端口必须位于 0-65535：{parsed.port}")
 
     env_updates = {
-        "CANVAS_HOST": parsed.host,
+        "CANVAS_HOST": host,
         "CANVAS_PORT": str(parsed.port),
         "CANVAS_DATA_DIR": parsed.data_dir,
         "CANVAS_APP_ROOT": parsed.app_root,
@@ -61,7 +65,7 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
             os.environ[key] = value
 
     return RuntimeOptions(
-        host=str(parsed.host),
+        host=host,
         port=int(parsed.port),
         data_dir=str(parsed.data_dir),
         app_root=str(parsed.app_root),
@@ -69,6 +73,7 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
         desktop_token=str(parsed.desktop_token),
         parent_pid=max(0, int(parsed.parent_pid)),
         mode=str(parsed.runtime_mode or "source"),
+        create_admin=parsed.create_admin,
     )
 
 
@@ -368,6 +373,8 @@ def run_uvicorn(app) -> None:
         ws_ping_interval=None,
         ws_ping_timeout=None,
         workers=1,
+        # 服务器模式由应用按显式可信代理清单读取原始连接和转发头。
+        proxy_headers=RUNTIME_OPTIONS.mode != "server",
     )
     access_logger = logging.getLogger('uvicorn.access')
     if not any(isinstance(item, QuietAccessLogFilter) for item in access_logger.filters):

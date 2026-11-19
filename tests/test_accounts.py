@@ -54,20 +54,21 @@ class AccountStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "不能禁用"):
                 store.update_account(admin.account_id, disabled=True)
 
-    def test_admin_can_read_and_update_recoverable_password(self):
+    def test_password_updates_revoke_sessions_and_store_only_hashes(self):
         with tempfile.TemporaryDirectory() as root:
             store = self.make_store(root)
             store.register("管理员", "自选密码")
             identity = store.register("测试User8", "原 密码!@#")
             session = store.create_session(identity)
-            listed = [item for item in store.list_accounts(include_passwords=True) if item['id'] == identity.account_id]
-            self.assertEqual(listed[0]["password"], "原 密码!@#")
+            listed = next(item for item in store.list_accounts() if item["id"] == identity.account_id)
+            self.assertNotIn("password", listed)
+            self.assertIsNone(store.account_by_id(identity.account_id)["password_encrypted"])
             store.update_account(identity.account_id, account="新User88", password="新密码 A-a_123", disabled=True)
             self.assertIsNone(store.resolve_session(session))
-            updated = next(item for item in store.list_accounts(include_passwords=True) if item['id'] == identity.account_id)
+            updated = next(item for item in store.list_accounts() if item['id'] == identity.account_id)
             self.assertEqual(
-                (updated["account"], updated["password"], updated["disabled"]),
-                ("新User88", "新密码 A-a_123", True),
+                (updated["account"], updated["display_name"], updated["disabled"]),
+                ("新User88", "新User88", True),
             )
             self.assertIsNone(store.authenticate("新user88", "新密码 A-a_123"))
             store.update_account(identity.account_id, disabled=False)
@@ -111,7 +112,9 @@ class AccountStoreTests(unittest.TestCase):
             self.assertEqual(restarted.desktop_session(), (token, admin))
             restarted.update_account(admin.account_id, password="新密码")
             self.assertEqual(restarted.desktop_session(), ("", None))
-            token = restarted.create_session(admin, persistent=True)
+            with self.assertRaises(PermissionError):
+                restarted.create_session(admin, persistent=True)
+            token = restarted.create_session(restarted.authenticate("持久账号", "新密码"), persistent=True)
             restarted.remember_desktop_session(token)
             restarted.logout(token)
             self.assertEqual(self.make_store(root).desktop_session(), ("", None))

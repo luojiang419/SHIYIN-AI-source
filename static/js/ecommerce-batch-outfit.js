@@ -43,7 +43,7 @@
     const selectedGroup = () => groupById(state.selectedGroupId) || state.groups[0] || null;
     const uniqueId = () => `outfit_${global.crypto?.randomUUID?.().replaceAll('-','') || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
     const isLocalPreviewUrl = value => String(value || '').startsWith('blob:');
-    const displayImageUrl = image => String(image?.preview_url || image?.url || '');
+    const displayImageUrl = image => api()?.referenceDisplayUrl?.(image) ?? String(image?.preview_url || image?.url || '');
     const inputImages = (group, role) => {
         if(role === 'fabric_detail') {
             const targets = inputImages(group, 'target_image');
@@ -730,17 +730,8 @@
     }
 
     function revokePreview(image){
-        if(isLocalPreviewUrl(image?.preview_url)) URL.revokeObjectURL(image.preview_url);
-    }
-
-    function waitForImage(url){
-        if(!url) return Promise.resolve(false);
-        return new Promise(resolve => {
-            const image = new Image();
-            image.onload = () => resolve(true);
-            image.onerror = () => resolve(false);
-            image.src = url;
-        });
+        if(api()?.revokeReferencePreviewUrl) api().revokeReferencePreviewUrl(image);
+        else if(isLocalPreviewUrl(image?.preview_url)) URL.revokeObjectURL(image.preview_url);
     }
 
     async function handleFileSelection(files, target=state.uploadTarget){
@@ -767,29 +758,41 @@
             group.targetImageIndex = currentTargets.length;
         } else if(target.role === 'fabric_detail') {
             if(!detailGarmentUrl) return showToast('请先选择对应的服装参考', true);
+            revokePreview(group.fabricDetails?.[detailGarmentUrl]);
             (group.fabricDetails ||= {})[detailGarmentUrl] = pendingImages[0];
-        } else group.inputs[target.role] = pendingImages[0];
+        } else {
+            revokePreview(group.inputs[target.role]);
+            group.inputs[target.role] = pendingImages[0];
+        }
         group.status = 'uploading';
         group.error = '';
         render();
         const results = await Promise.allSettled(accepted.map(uploadFile));
-        // 多张图并行等待服务端缩略图，避免逐张串行解码拉长“上传中”。
-        const previewsReady = await Promise.all(results.map(result => result.status === 'fulfilled' ? waitForImage(result.value.preview_url) : false));
         const failures = [];
         for(let index = 0; index < pendingImages.length; index += 1) {
             const pending = pendingImages[index];
             const result = results[index];
             if(result.status === 'fulfilled') {
                 const uploaded = result.value;
-                if(!previewsReady[index]) delete uploaded.preview_url;
-                revokePreview(pending);
+                let applied = false;
                 if(target.role === 'target_image') {
                     const images = group.inputs.target_image || [];
                     const currentIndex = images.findIndex(image => image?.upload_token === pending.upload_token);
-                    if(currentIndex >= 0) images[currentIndex] = uploaded;
+                    if(currentIndex >= 0) {
+                        images[currentIndex] = uploaded;
+                        applied = true;
+                    }
                 } else if(target.role === 'fabric_detail') {
-                    if(group.fabricDetails?.[detailGarmentUrl]?.upload_token === pending.upload_token) group.fabricDetails[detailGarmentUrl] = uploaded;
-                } else if(group.inputs[target.role]?.upload_token === pending.upload_token) group.inputs[target.role] = uploaded;
+                    if(group.fabricDetails?.[detailGarmentUrl]?.upload_token === pending.upload_token) {
+                        group.fabricDetails[detailGarmentUrl] = uploaded;
+                        applied = true;
+                    }
+                } else if(group.inputs[target.role]?.upload_token === pending.upload_token) {
+                    group.inputs[target.role] = uploaded;
+                    applied = true;
+                }
+                if(applied && api()?.handoffReferencePreview) api().handoffReferencePreview(uploaded, pending.preview_url, render);
+                else revokePreview(pending);
             } else {
                 const message = String(result.reason?.message || '图片上传失败');
                 failures.push(message);
@@ -818,7 +821,10 @@
         if(!group) return;
         if(role === 'fabric_detail') {
             const target = inputImages(group, 'target_image')[group.targetImageIndex || 0];
-            if(target && group.fabricDetails) delete group.fabricDetails[target.url];
+            if(target && group.fabricDetails) {
+                revokePreview(group.fabricDetails[target.url]);
+                delete group.fabricDetails[target.url];
+            }
             persist(); render(); return;
         }
         if(!group.inputs[role]) return;
@@ -826,11 +832,18 @@
             const images = inputImages(group, role);
             const removeIndex = Math.max(0, Math.min(images.length - 1, Number(index >= 0 ? index : group.targetImageIndex || 0)));
             const removed = images.splice(removeIndex, 1)[0];
-            if(removed && group.fabricDetails) delete group.fabricDetails[removed.url];
+            revokePreview(removed);
+            if(removed && group.fabricDetails) {
+                revokePreview(group.fabricDetails[removed.url]);
+                delete group.fabricDetails[removed.url];
+            }
             if(images.length) group.inputs[role] = images;
             else delete group.inputs[role];
             group.targetImageIndex = Math.max(0, Math.min(removeIndex, images.length - 1));
-        } else delete group.inputs[role];
+        } else {
+            revokePreview(group.inputs[role]);
+            delete group.inputs[role];
+        }
         if(role === 'pose_reference') {
             group.controlMap = null;
             group.baseControlMap = null;

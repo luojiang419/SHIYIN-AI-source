@@ -250,8 +250,10 @@
         return String(url || '').startsWith('blob:');
     }
 
+    const referencePreviewHandoffs = new Map();
+
     function referenceDisplayUrl(item){
-        return String(item?.preview_url || item?.url || '');
+        return String(referencePreviewHandoffs.get(item?.url)?.localUrl || item?.preview_url || item?.url || '');
     }
 
     function hasReferenceDisplay(item){
@@ -261,6 +263,12 @@
     function revokeReferencePreviewUrl(item){
         const previewUrl = String(item?.preview_url || '');
         if(isLocalPreviewUrl(previewUrl)) URL.revokeObjectURL(previewUrl);
+        const pending = referencePreviewHandoffs.get(item?.url);
+        if(pending) {
+            referencePreviewHandoffs.delete(item.url);
+            pending.image.removeAttribute('src');
+            URL.revokeObjectURL(pending.localUrl);
+        }
     }
 
     function revokeInputPreviewUrls(input){
@@ -552,7 +560,7 @@
     }
 
     function shouldIgnoreIncomingSettings(){
-        return state.preferencePending || Date.now() < state.preferenceEchoGuardUntil || isTextEditingElement();
+        return state.uploadsInFlight > 0 || state.preferencePending || Date.now() < state.preferenceEchoGuardUntil || isTextEditingElement();
     }
 
     function applyIncomingSettings(serialized){
@@ -2442,6 +2450,7 @@
         el.inputSlots.querySelectorAll('[data-remove-reference]').forEach(button => button.addEventListener('click', () => {
             const entries = universalEntries();
             if(entries.length <= 1) { showToast(t('ecommerce.minimumOneReference'), true); return; }
+            revokeInputPreviewUrls(state.inputs[button.dataset.removeReference]);
             delete state.inputs[button.dataset.removeReference]; renderUniversalInputs(); persistSettings(); validateForm(false);
         }));
         if(el.addUniversalReference) el.addUniversalReference.onclick = () => {
@@ -3239,22 +3248,6 @@
         });
     }
 
-    function waitForImage(url){
-        return new Promise((resolve, reject) => {
-            const image = new Image();
-            const timer = setTimeout(() => image.onerror(), 10000);
-            image.onload = () => {
-                clearTimeout(timer);
-                resolve(url);
-            };
-            image.onerror = () => {
-                clearTimeout(timer);
-                reject(new Error(t('ecommerce.uploadFailed')));
-            };
-            image.src = url;
-        });
-    }
-
     function uploadFileValidationError(file){
         if(!isSupportedImageFile(file)) {
             return t('ecommerce.invalidImage');
@@ -3343,15 +3336,22 @@
         return activePair;
     }
 
-    async function prepareUploadedInput(uploaded){
-        const dimensions = await uploadedImageDimensions(uploaded);
-        let previewUrl = String(uploaded.preview_url || '');
-        // 先完成服务端缩略图解码，再替换仍在展示的本地 blob，避免大图上传完成时闪空白。
-        if(previewUrl) {
-            try { await waitForImage(previewUrl); }
-            catch(error) { previewUrl = ''; }
-        }
-        return {...uploaded, ...dimensions, preview_url:previewUrl};
+    function handoffReferencePreview(uploaded, localUrl, refresh=renderInputs){
+        if(!isLocalPreviewUrl(localUrl)) return;
+        const {url, preview_url:thumbnail} = uploaded;
+        const image = new Image();
+        const handoff = {localUrl, image};
+        referencePreviewHandoffs.set(url, handoff);
+        // 原图已经可用。本地预览持续显示，直到服务端预览解码成功。
+        image.src = thumbnail || url;
+        void image.decode().then(() => {
+            if(referencePreviewHandoffs.get(url) !== handoff) return;
+            referencePreviewHandoffs.delete(url);
+            setTimeout(() => URL.revokeObjectURL(localUrl), 2000);
+            refresh();
+        }, () => {
+            // 预览失败时在本页保留已显示的文件，移除或替换素材时回收。
+        });
     }
 
     function uploadedInputFor(file, role, uploaded, existing){
@@ -3379,7 +3379,6 @@
             }
             const uploadedCandidate = uploadedInputFor(file, role, uploaded, {...existing, ...candidates[candidateIndex]});
             const selectedIndex = tryOnSelectedReferenceIndex(existing, candidates);
-            revokeReferencePreviewUrl(candidates[candidateIndex]);
             candidates[candidateIndex] = cleanInputCandidate(uploadedCandidate);
             state.inputs[role] = buildTryOnInput(role, existing, candidates, selectedIndex);
         } else {
@@ -3389,7 +3388,6 @@
                 return;
             }
             const uploadedInput = uploadedInputFor(file, role, uploaded, existing);
-            revokeReferencePreviewUrl(existing);
             state.inputs[role] = uploadedInput;
             if(state.operation === 'pose_transfer' && role === 'source') window.PoseTransferCalibration?.reconcileSource?.(uploadedInput, true);
             if(state.operation === 'pose_transfer' && role === 'pose') {
@@ -3399,7 +3397,7 @@
             }
             if(state.operation === 'pose_transfer' && role === 'background') currentOptions().studio_reference = '';
         }
-        return;
+        handoffReferencePreview(uploaded, previewUrl);
     }
 
     function applyUploadFailure(pair, error){
@@ -3428,6 +3426,7 @@
             return;
         }
         clearFormError();
+        pageSession?.mark();
         state.uploadsInFlight += 1;
         const activePairs = uploadPairs.map(applyPreviewInput);
         renderInputs();
@@ -3443,7 +3442,8 @@
             const results = await Promise.allSettled(activePairs.map(async pair => {
                 try {
                     const uploaded = await uploadReferenceFile(pair.file);
-                    applyUploadedInput(pair, await prepareUploadedInput(uploaded));
+                    const dimensions = await uploadedImageDimensions(uploaded);
+                    applyUploadedInput(pair, {...uploaded, ...dimensions});
                 } catch(error) {
                     applyUploadFailure(pair, error);
                     throw error;
@@ -5595,6 +5595,9 @@
         config:OPERATION_CONFIG,
         t,
         renderInputs,
+        referenceDisplayUrl,
+        handoffReferencePreview,
+        revokeReferencePreviewUrl,
         renderOperationControls,
         validateForm,
         showFormError,

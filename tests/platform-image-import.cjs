@@ -92,7 +92,66 @@ async function session(request, credentials, token) {
         }
         assert.equal(await frame.evaluate(role => EcommerceStudio.state.inputs[role].name, roles[1]), 'slow.png');
 
-        await workbench.locator('[data-operation=creative_design]').click();
+        let releaseThumbnail;
+        const thumbnailGate = new Promise(resolve => { releaseThumbnail = resolve; });
+        const knownThumbnails = await frame.evaluate(() => Object.values(EcommerceStudio.state.inputs)
+            .map(input => input.preview_url).filter(Boolean));
+        const thumbnailRoute = async route => {
+            const url = new URL(route.request().url());
+            if (!knownThumbnails.includes(url.pathname + url.search)) await thumbnailGate;
+            await route.continue();
+        };
+        await page.route('**/api/media-preview?**', thumbnailRoute);
+        try {
+            await slot.hover();
+            const replacement = page.waitForEvent('filechooser');
+            await slot.locator('[data-action=upload]').first().click();
+            await (await replacement).setFiles({name:'replacement.png', mimeType:'image/png', buffer:png});
+            await frame.waitForFunction(role => {
+                const {inputs, uploadsInFlight} = EcommerceStudio.state;
+                return uploadsInFlight === 0 && inputs[role]?.name === 'replacement.png' && inputs[role].url.startsWith('/assets/input/');
+            }, role, {timeout:2000});
+            await slot.locator('img[src^="blob:"]').waitFor();
+            const snapshot = await frame.evaluate(() => EcommerceStudio.state.settingsSerialized);
+            assert.ok(snapshot.includes('replacement.png'));
+            assert.ok(!snapshot.includes('blob:'));
+        } finally {
+            releaseThumbnail();
+        }
+        await slot.locator('img[src^="/api/media-preview"]').waitFor();
+        await page.unroute('**/api/media-preview?**', thumbnailRoute);
+
+        await workbench.locator('[data-operation=batch_outfit]').click();
+        await workbench.locator('#addBatchOutfit').click();
+        await workbench.locator('#batchOutfitStyleName').fill('本地导入回归');
+        await workbench.locator('#batchOutfitStyleName').press('Enter');
+        const batchTarget = workbench.locator('[data-batch-upload=target_image]').first();
+        let rejectBatchThumbnail;
+        const batchThumbnailGate = new Promise(resolve => { rejectBatchThumbnail = resolve; });
+        const batchThumbnailRoute = async route => {
+            await batchThumbnailGate;
+            await route.fulfill({status:503, json:{detail:'模拟缩略图不可用'}});
+        };
+        await page.route('**/api/media-preview?**', batchThumbnailRoute);
+        try {
+            const batchChooser = page.waitForEvent('filechooser');
+            await batchTarget.click();
+            await (await batchChooser).setFiles({name:'batch.png', mimeType:'image/png', buffer:png});
+            await frame.waitForFunction(() => {
+                const group = EcommerceBatchOutfit.snapshot().groups[0];
+                return group?.status === 'draft' && group.inputs.target_image?.[0]?.url?.startsWith('/assets/input/');
+            }, null, {timeout:2000});
+            await batchTarget.locator('img[src^="blob:"]').waitFor();
+            const failedThumbnail = page.waitForResponse(response => response.url().includes('/api/media-preview?') && response.status() === 503);
+            rejectBatchThumbnail();
+            await failedThumbnail;
+        } finally {
+            rejectBatchThumbnail();
+        }
+        await page.unroute('**/api/media-preview?**', batchThumbnailRoute);
+        await batchTarget.locator('img[src^="blob:"]').waitFor();
+
+        await workbench.locator('[data-operation=creative_design]').press('Enter');
         await frame.waitForFunction(() => window.EcommerceCreative?.state.loaded);
         let releaseCreativeUpload;
         const creativeUpload = new Promise(resolve => { releaseCreativeUpload = resolve; });

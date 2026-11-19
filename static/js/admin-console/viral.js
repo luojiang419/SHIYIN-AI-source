@@ -186,6 +186,10 @@
                     if(result?.status!=='succeeded')throw Error(result?.error||'回测失败');
                     await ctx.refresh();
                 })));
+                buttons.append(ui.button('预测表现',guard(ctx,async()=>{
+                    const data=await api(path+'/performance');
+                    window.PlatformFeedback.prediction(data,ctx,item);
+                })));
                 if(item.backtest)buttons.append(ui.button('查看报告',()=>{
                     const content=ui.node('div');
                     const metrics=item.backtest;
@@ -227,7 +231,15 @@
             ui.table(table,{rows:items,columns:[
                 {title:'账号',key:'account_id'},{title:'作品',key:'work_id'},{title:'分数',key:'overall'},{title:'等级',key:'grade'},
                 {title:'状态',render:item=>ui.badge(item.status)},{title:'时间',render:item=>ui.formatDate(item.created_at)},
-                {title:'报告',render:item=>ui.button('查看',()=>window.PlatformAssessment.show(item))},
+                {title:'操作',render:item=>{
+                    const actions=ui.node('div',null,'platform-actions');
+                    actions.append(ui.button('查看',()=>window.PlatformAssessment.show(item)));
+                    if(item.status==='succeeded')actions.append(
+                        ui.button('标记已投放',guard(ctx,()=>window.PlatformFeedback.mark(item,ctx))),
+                        ui.button('录入投放数据',guard(ctx,()=>window.PlatformFeedback.edit(item,ctx))),
+                    );
+                    return actions;
+                }},
             ]});
             content.replaceChildren(table);
         },

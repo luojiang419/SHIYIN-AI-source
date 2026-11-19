@@ -14,6 +14,7 @@ from ..accounts import AccountIdentity
 from .accounts_admin import AdminAccounts, QuotaSettings
 from .asset_api import include_asset_routes
 from .config import PlatformConfig
+from .feedback_api import include_feedback_routes
 from .runtime import PlatformRuntime
 from .setup import RegistrationLimiter
 from .style_api import include_style_routes
@@ -232,4 +233,5 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
     include_asset_routes(router, deps, live_platform)
     include_style_routes(router, deps, live_platform)
     include_viral_routes(router, deps, live_platform)
+    include_feedback_routes(router, deps, live_platform)
     app.include_router(router)

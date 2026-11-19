@@ -43,6 +43,9 @@
         score.append(ui.node('strong',report.overall??'—'),ui.badge(report.grade||report.status),
                      ui.node('span',confidence[report.confidence]||''));
         content.append(score,ui.node('p',report.notice));
+        if(report.probability!=null){
+            content.append(ui.node('p',`校准爆款概率约 ${Math.round(report.probability*100)}%`));
+        }
         if(report.status!=='succeeded'){
             content.append(ui.node('p',report.error||'评估尚未完成。'));
             return ui.drawer({title:'爆款潜力',width:'480px',content});

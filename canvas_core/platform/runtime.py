@@ -13,6 +13,7 @@ from .analysis import AnalysisEngine
 from .audit import AuditLog
 from .case_import import CaseImporter
 from .config import PlatformConfig
+from .feedback import FeedbackService
 from .jobs import JobQueue
 from .media import PlatformMedia
 from .store import PlatformStore
@@ -40,6 +41,7 @@ class PlatformRuntime:
         self.viral = ViralDatabase(self.store, self.media, self.analysis)
         self.case_importer = CaseImporter(self)
         self.assessments = AssessmentService(self, resolve_work)
+        self.feedback = FeedbackService(self)
         self.ready = False
         self._maintenance = None
         self._settings_lock = RLock()

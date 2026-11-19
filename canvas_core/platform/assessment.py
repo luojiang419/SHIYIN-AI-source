@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from pydantic import Field, model_validator
 
 from ..accounts import AccountIdentity, now_ms
+from .calibration import probability
 from .media import PREFIX
 from .scoring import ScoringSpec, evaluate
 from .style_schema import Structured
@@ -185,7 +186,7 @@ class AssessmentService:
         correction=review["analysis"]["correction"] if review else 0
         suggestions=review["analysis"]["improvements"] if review else []
         result=evaluate(sample,cases,spec,category=context["category"],channel=context["channel"],
-                        exclude_sha=image["sha"],correction=correction)
+                        exclude_sha=image["sha"],correction=correction,calibrated=bool(model["calibration"]))
         ctx.progress(.9,"正在保存评估报告")
         ctx.check_cancelled()
         with self.store.write() as db:
@@ -193,13 +194,15 @@ class AssessmentService:
                             "AND a.status='succeeded' AND json_extract(a.context_json,'$.category')=?",
                             (self.brand,row["model_id"],row["model_version"],context["category"])).fetchall()
             percentile=sum(item["overall"]<=result["score"] for item in rows)/len(rows) if rows else None
-            db.execute("UPDATE assessments SET status='succeeded',overall=?,grade=?,confidence=?,percentile=?,dimensions_json=?,"
+            calibrated=probability(result["score"],model["calibration"]) if model["calibration"] else None
+            db.execute("UPDATE assessments SET status='succeeded',overall=?,grade=?,confidence=?,percentile=?,probability=?,dimensions_json=?,"
                        "features_json=?,similar_json=?,suggestions_json=?,llm_meta_json=?,finished_at=?,error=NULL WHERE id=?",
-                       (result["score"],result["grade"],result["confidence"],percentile,
+                       (result["score"],result["grade"],result["confidence"],percentile,calibrated,
                         json.dumps(result["dimensions"],ensure_ascii=False),json.dumps(features["analysis"],ensure_ascii=False),
                         json.dumps(result["nearest_hit"],ensure_ascii=False),json.dumps(suggestions,ensure_ascii=False),
                         json.dumps({"extract_model":features["model"],"compare_model":review["model"] if review else "",
-                                    "feature_version":model["feature_version"],"case_ids":[item["case_id"] for item in similar]},
+                                    "feature_version":model["feature_version"],"case_ids":[item["case_id"] for item in similar],
+                                    "rule_score":result["rule_score"],"relative_position":result["relative_position"]},
                                    ensure_ascii=False),now_ms(),identity))
             db.execute("UPDATE usage_events SET status='succeeded' WHERE brand_id=? AND id=? AND status='pending'",
                        (self.brand,row["usage_id"]))

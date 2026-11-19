@@ -1115,6 +1115,28 @@ class CanvasDatabase:
             ).fetchall()
         return {str(row["project_id"] or "default"): int(row["count"] or 0) for row in rows}
 
+    def search_canvas_records(self, query: str, project_ids: Iterable[str] = (), limit: int = 20) -> list[dict[str, Any]]:
+        """工程搜索：只查摘要列，不读取 payload_json。标题或所属项目名称命中即返回。"""
+        text = str(query or "").strip()
+        if not text:
+            return []
+        pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        ids = [str(item) for item in project_ids if str(item)]
+        condition = "title LIKE ? ESCAPE '\\'"
+        params: list[Any] = [pattern]
+        if ids:
+            condition += " OR project_id IN (" + ",".join("?" * len(ids)) + ")"
+            params += ids
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"""SELECT id,title,project_id,updated_at,node_count FROM canvases
+                    WHERE deleted_at=0 AND ({condition})
+                    ORDER BY pinned DESC, updated_at DESC, id DESC LIMIT ?""",
+                (*params, max(1, min(50, int(limit)))),
+            ).fetchall()
+        return [{"id": str(row["id"]), "title": str(row["title"] or ""), "project": str(row["project_id"] or "default"),
+                 "updated_at": int(row["updated_at"] or 0), "node_count": int(row["node_count"] or 0)} for row in rows]
+
     def purge_canvas(self, canvas_id: str) -> None:
         with self.transaction(immediate=True) as connection:
             connection.execute("DELETE FROM canvases WHERE id=?", (canvas_id,))

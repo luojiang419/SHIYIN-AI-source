@@ -31,6 +31,14 @@
     }
     function fixedSize(el){
         if(!el || el.closest('.studio-text-focus')) return {height:0,maxHeight:0,changed:false};
+        // 随容器伸缩的编辑框（如提示词节点）：不套用固定高度，仍保留全屏编辑入口。
+        if(el.hasAttribute?.('data-text-focus-fill')){
+            if(el.classList.contains('studio-fixed-editor')){
+                el.classList.remove('studio-fixed-editor');
+                ['--studio-editor-height','--studio-editor-padding-right','--studio-editor-width'].forEach(name => el.style.removeProperty(name));
+            }
+            return {height:el.offsetHeight,maxHeight:el.offsetHeight,changed:false};
+        }
         if(!el.classList.contains('studio-fixed-editor')){
             if(sizeBatch)sizeBatch.add(el);else writeFixedSize(readFixedSize(el));
         }

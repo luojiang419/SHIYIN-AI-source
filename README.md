@@ -27,13 +27,13 @@
 
 ## Windows x64 安装版
 
-当前全量安装基准：`2.0.24`，局域网与魔搭使用同版安装器。[公网下载安装包](https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=installers%2F2.0.24%2FSHIYIN-AI-Setup-2.0.24.exe)；旧版手动覆盖安装时请选择原目录。
+当前全量安装基准：`2.0.25`，局域网与魔搭使用同版安装器。[公网下载安装包](https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=installers%2F2.0.25%2FSHIYIN-AI-Setup-2.0.25.exe)；旧版手动覆盖安装时请选择原目录。
 
-2.0.24 基线包含 AI 片场续写、局部动作替换、沙发布置与路线规划，以及 Lookbook 和画布工程总览的最新修复。MiniMax 使用自己的 `minimaxh3/updates/latest.json`，本项目使用 `shiyingai-updates/public/latest.json`。详见[任务326](开发任务/326-AI片场Cinemap分析与节点开发.md)。
+2.0.25 基线保留完整外观，优化画布交互、后台轮询、作品分页、媒体缓存和视频播放，桌面先显示窗口并在后台启动服务；包含 AI 片场续写、局部动作替换、沙发布置、Lookbook 和工程总览。MiniMax 使用自己的 `minimaxh3/updates/latest.json`，本项目使用 `shiyingai-updates/public/latest.json`。详见[本次发布](开发任务/334-2.0.25性能优化基线双端发布.md)。
 
-配套完整热更新为 `20261118140023`，与 2.0.24 安装基线使用同一套宿主、后端与应用资源。安装新基线后，宿主会跳过更旧的热更新。旧版仍可通过兼容路径升级。
+配套完整热更新与 2.0.25 安装基线使用同一套宿主、后端与应用资源，发布序号见本次发布记录。安装新基线后，宿主会跳过更旧的热更新。旧版仍可通过兼容路径升级。
 
-运行 `SHIYIN-AI-Setup-2.0.24.exe` 安装新的全量安装基准包，默认目录为 `D:\Program Files\SHIYIN AI`。程序资源位于安装根目录的 `app`，设置、数据库、媒体、缓存和日志写入同级 `data`。覆盖升级保留 `data`，后续更新通过独立局域网分发中心获取并校验热更新。
+运行 `SHIYIN-AI-Setup-2.0.25.exe` 安装新的全量安装基准包，默认目录为 `D:\Program Files\SHIYIN AI`。程序资源位于安装根目录的 `app`，设置、数据库、媒体、缓存和日志写入同级 `data`。覆盖升级保留 `data`，后续更新通过独立局域网分发中心获取并校验热更新。
 
 精简基线不再内置参考图库与可独立分发的深度处理程序。图库在首次打开角色合成时自动从魔搭下载，深度程序在对应功能首次使用时补齐；下载支持校验、续传和重试，完成后离线复用，覆盖升级保留已有资源。
 

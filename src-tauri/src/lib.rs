@@ -98,7 +98,6 @@ fn set_fullscreen_shortcut_registration(app: &AppHandle, register: bool) {
     }
 }
 
-#[cfg(test)]
 fn is_legacy_webview_version_dir(name: &str) -> bool {
     let parts: Vec<&str> = name.split('.').collect();
     parts.len() == 3
@@ -144,7 +143,23 @@ fn prepare_webview_profile(webview_root: &Path, version: &str) -> Result<PathBuf
     let fixed = webview_root.join("profile");
     if !fixed.exists() {
         fs::create_dir_all(webview_root).map_err(|e| e.to_string())?;
-        let preferred = webview_root.join(version);
+        let current = webview_root.join(version);
+        let preferred = if current.is_dir() && !current.is_symlink() {
+            current
+        } else {
+            // 第一次从旧版本升级时沿用最新旧profile，不能按新版本号建空目录丢掉缓存和离线编辑。
+            let mut profiles = fs::read_dir(webview_root).map_err(|e| e.to_string())?
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir() && !kind.is_symlink()))
+                .filter_map(|entry| {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if !is_legacy_webview_version_dir(&name) { return None; }
+                    let parts: Option<Vec<u32>> = name.split('.').map(|part| part.parse().ok()).collect();
+                    parts.map(|parts| (parts, entry.path()))
+                }).collect::<Vec<_>>();
+            profiles.sort_by(|a,b| a.0.cmp(&b.0));
+            profiles.pop().map(|entry| entry.1).unwrap_or(current)
+        };
         if preferred.is_dir() && !preferred.is_symlink() {
             // 原子更名完整保留IndexedDB、缓存及未同步编辑；失败时不另建空配置覆盖旧数据。
             fs::rename(&preferred, &fixed).map_err(|e| format!("无法迁移浏览器配置：{e}"))?;
@@ -1408,6 +1423,21 @@ mod tests {
         assert!(profile.join("session-restore-backups/Sessions/data").exists());
         assert_eq!(prepare_webview_profile(&root, "2.0.25").unwrap(), profile);
         assert!(!root.join("2.0.25").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn first_fixed_profile_upgrade_uses_latest_legacy_version() {
+        let root = std::env::temp_dir().join(format!("shiyin-profile-upgrade-{}",uuid::Uuid::new_v4()));
+        for version in ["2.0.9","2.0.23","2.0.24"] {
+            fs::create_dir_all(root.join(version).join("EBWebView/Default/IndexedDB")).unwrap();
+            fs::write(root.join(version).join("EBWebView/Default/IndexedDB/offline"),version).unwrap();
+        }
+        let profile=prepare_webview_profile(&root,"2.0.25").unwrap();
+        assert_eq!(fs::read_to_string(profile.join("EBWebView/Default/IndexedDB/offline")).unwrap(),"2.0.24");
+        assert!(!root.join("2.0.24").exists());
+        assert!(root.join("2.0.23").exists());
+        assert_eq!(prepare_webview_profile(&root,"2.0.26").unwrap(),profile);
         fs::remove_dir_all(root).unwrap();
     }
 

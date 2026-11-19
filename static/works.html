@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <script src="/static/js/platform-capabilities.js?v=337.1"></script><script src="/static/js/route-activity.js?v=20261119.1"></script>
+    <script src="/static/js/platform-capabilities.js?v=337.1"></script>
+    <script src="/static/js/platform-ui.js?v=337.1"></script>
+    <script src="/static/js/platform-assessment-report.js?v=337.4"></script>
+    <link rel="stylesheet" href="/static/css/platform.css?v=337.4"><script src="/static/js/route-activity.js?v=20261119.1"></script>
     <meta charset="UTF-8">
     <script src="/static/js/studio-page-state.js?v=2026.09.10.1"></script>
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -105,7 +108,7 @@
                 <img id="worksPreviewImage" class="studio-preview-img" alt="作品预览" draggable="false">
                 <video id="worksPreviewVideo" class="studio-preview-video" controls playsinline hidden></video>
             </div>
-            <footer><div id="worksPreviewMeta" class="works-compare-meta"></div><button id="worksPreviewDownload" type="button" data-i18n="works.download">下载</button></footer>
+            <footer><div id="worksPreviewMeta" class="works-compare-meta"></div><button id="worksPreviewAssessment" type="button" hidden>分析爆款潜力</button><button id="worksPreviewDownload" type="button" data-i18n="works.download">下载</button></footer>
         </div>
     </dialog>
 

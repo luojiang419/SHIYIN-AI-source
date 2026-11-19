@@ -55,3 +55,8 @@
 .platform-style-card{display:grid;text-align:left;gap:4px;align-content:start;min-width:0}
 .platform-style-card span{color:var(--studio-muted);font-size:12px}
 .platform-style-swatch{border-block-start:10px solid var(--studio-border);font:11px "JetBrains Mono",monospace}
+.platform-assessment{display:grid;gap:10px}
+.platform-assessment p{margin:4px 0;color:var(--studio-muted)}
+.platform-assessment-score strong{font:700 42px "JetBrains Mono",monospace;color:var(--studio-text)}
+.platform-assessment-dimension{padding:8px 0;border-bottom:1px solid var(--studio-border)}
+.platform-assessment-dimension progress{width:100%;accent-color:var(--studio-accent)}

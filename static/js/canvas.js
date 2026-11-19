@@ -22407,6 +22407,14 @@ function openOutputLightbox(url, out, itemNodeId=''){
         };
     }
     const videoMode = mediaKindForOutputItem(meta && Object.keys(meta).length ? {...meta, url} : url) === 'video';
+    const assessmentButton=document.getElementById('outputAssessmentBtn');
+    if(assessmentButton){
+        assessmentButton.hidden=videoMode||!window.StudioRuntime?.has('platform.enabled');
+        assessmentButton.onclick=event=>{
+            event.stopPropagation();
+            void window.PlatformAssessment.start({url}).catch(error=>showErrorModal(error.message,'爆款潜力'));
+        };
+    }
     if(outputCopyImageBtn){
         clearTimeout(outputCopyImageBtn._copyTimer);
         outputCopyImageBtn.style.display = videoMode ? 'none' : 'flex';

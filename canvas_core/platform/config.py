@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from ipaddress import ip_address
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
@@ -38,6 +39,8 @@ class PlatformConfig(BaseModel):
     upload_max_mb: int = Field(default=30, ge=1, le=200)
     analysis_provider_id: str = Field(default="", max_length=100)
     analysis_model: str = Field(default="", max_length=200)
+    auto_assessment_surfaces: list[Literal["ecommerce", "canvas", "online", "assistant"]] = Field(default_factory=list, max_length=4)
+    auto_assessment_daily: int = Field(default=0, ge=0, le=10_000)
     default_quotas: dict[str, int] = Field(default_factory=lambda: {
         "image_daily": 200, "video_daily": 20, "assessment_daily": 50,
     })

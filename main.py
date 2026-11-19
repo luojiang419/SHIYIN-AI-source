@@ -100,6 +100,7 @@ from canvas_core.account_storage import ScopedPath, account_scope, current_accou
 from canvas_core.platform.accounts_admin import AdminAccounts, QuotaSettings
 from canvas_core.platform.api import PlatformDependencies, register_platform_routes
 from canvas_core.platform.asset_api import upload_public_files
+from canvas_core.platform.assessment import AssessmentStart
 from canvas_core.platform.config import PlatformConfig, normalize_origin
 from canvas_core.platform.media import PREFIX as PLATFORM_MEDIA_PREFIX
 from canvas_core.platform.proxy import ClientConnection, SERVER_ADMIN_PREFIXES, server_endpoint_unavailable
@@ -399,7 +400,8 @@ PLATFORM = PlatformRuntime(PLATFORM_CONFIG, ACCOUNT_STORE, lambda job: platform_
                            lambda: ECOMMERCE_ASSET_CATEGORY_SPECS,
                            resolve_analysis=lambda *args: resolve_platform_analysis(*args),
                            call_analysis=lambda *args: call_platform_analysis(*args),
-                           model_traits=lambda model: platform_model_traits(model))
+                           model_traits=lambda model: platform_model_traits(model),
+                           resolve_work=lambda *args: resolve_platform_assessment_work(*args))
 from canvas_core.cutout_api import app as cutout_api_app
 app.mount("/api/cutout", cutout_api_app)
 
@@ -6074,6 +6076,10 @@ def save_to_history(record, export_generated_files_first=True):
     if PLATFORM.ready and style_ref and history_id:
         for index, url in enumerate(_history_images(record)):
             PLATFORM.styles.record_use(style_ref, work_item_id(history_id, index, url), params.get("style_surface") or "online")
+    if PLATFORM.ready and PLATFORM_CONFIG.auto_assessment_daily and history_id:
+        surface = record.get("platform_surface") or params.get("style_surface") or record.get("type")
+        if surface in PLATFORM_CONFIG.auto_assessment_surfaces:
+            schedule_auto_assessments(history_id, record)
     for index, url in enumerate(_history_images(record)):
         item = DATABASE.get_work_item(work_item_id(history_id, index, url))
         if item:
@@ -7116,22 +7122,23 @@ def resolve_chat_transport(provider: str, model: str, ms_model: str):
 
 
 def resolve_platform_analysis(has_images: bool, model_override: str = ""):
-    vision = configured_ecommerce_vision_route() or {}
-    provider = PLATFORM_CONFIG.analysis_provider_id or vision.get("provider_id", "")
-    model = model_override or PLATFORM_CONFIG.analysis_model or (vision.get("model", "") if not PLATFORM_CONFIG.analysis_provider_id else "")
-    if has_images and not provider:
-        raise HTTPException(503, "请在管理控制台配置视觉解析模型")
-    return resolve_chat_transport(provider, model, "")
+    with account_scope("admin"):
+        vision = configured_ecommerce_vision_route() or {}
+        provider = PLATFORM_CONFIG.analysis_provider_id or vision.get("provider_id", "")
+        model = model_override or PLATFORM_CONFIG.analysis_model or (vision.get("model", "") if not PLATFORM_CONFIG.analysis_provider_id else "")
+        if has_images and not provider:
+            raise HTTPException(503, "请在管理控制台配置视觉解析模型")
+        return {**resolve_chat_transport(provider, model, ""), "_platform_internal": True}
 
 
 async def call_platform_analysis(transport, system: str, user: str, media: list[dict]):
     parts = [{"type": "text", "text": user}]
     for image in media:
         url = f"{PLATFORM_MEDIA_PREFIX}{image['sha']}.{image['ext']}"
-        path = output_file_from_url(url)
+        path = PLATFORM.media.resolve(url, admin=True)
         if not path:
             raise HTTPException(404, "解析引用的图片不存在")
-        data_url = await asyncio.to_thread(image_path_to_data_url, path, 1024)
+        data_url = await asyncio.to_thread(image_path_to_data_url, str(path), 1024)
         parts.append({"type": "image_url", "image_url": {"url": data_url}})
     result = await request_llm_json(transport, [
         {"role": "system", "content": system},
@@ -7146,6 +7153,40 @@ def platform_model_traits(model: str) -> tuple[bool, int]:
     if keywords:
         return True, 1
     return False, ONLINE_IMAGE_REFERENCE_MAX
+
+
+def resolve_platform_assessment_work(work_id: str, media_url: str):
+    work = DATABASE.get_work_item(work_id) if work_id else {}
+    if work_id and (not work or work["trashed"]):
+        raise HTTPException(404, "作品不存在")
+    url = work.get("url") or media_url
+    source = output_file_from_url(url)
+    if not source or not os.path.isfile(source):
+        raise HTTPException(404, "作品图片不存在")
+    if not _canvas_package_path_under(os.fspath(OUTPUT_OUTPUT_DIR), source):
+        raise HTTPException(403, "只能评估本人账号的生成作品")
+    return work, source
+
+
+def schedule_auto_assessments(history_id: str, record: dict) -> None:
+    loop = GLOBAL_LOOP
+    if not loop or loop.is_closed():
+        return
+    account_id = current_account_id()
+    work_ids = [work_item_id(history_id, index, url) for index, url in enumerate(_history_images(record))]
+
+    async def run():
+        with account_scope(account_id):
+            actor = await asyncio.to_thread(platform_asset_actor)
+            for work_id in work_ids:
+                try:
+                    await asyncio.to_thread(PLATFORM.assessments.start, actor, AssessmentStart(work_id=work_id),
+                                            triggered="auto")
+                except HTTPException as exc:
+                    if exc.status_code == 429:
+                        return
+
+    asyncio.run_coroutine_threadsafe(run(), loop)
 
 
 async def trial_generate_platform_style(prompt: str, provider_id: str, model: str, references: list, count: int):
@@ -7459,7 +7500,7 @@ async def request_responses_stream_json(client, transport, body, on_text_delta=N
     str((transport.get("provider") or {}).get("id") or ""), str(transport.get("model") or ""), "",
 ))
 async def _request_llm_json_once(transport, messages, retry_524=2, on_text_delta=None):
-    if PLATFORM_CONFIG.enabled:
+    if PLATFORM_CONFIG.enabled and not transport.get("_platform_internal"):
         ensure_platform_model_access(transport.get("provider") or {}, str(transport.get("model") or ""))
     """执行一次文本请求；Responses 使用 SSE，旧协议保持原有 JSON POST。"""
     use_responses_stream = str(transport.get("protocol") or "").strip().lower() == "responses"
@@ -7610,6 +7651,9 @@ async def request_llm_json(transport, messages, retry_524=2, on_text_delta=None)
                 candidates = [pair for pair in candidates if pair[0] != provider_id]
         else:
             current["_assistant_candidates"] = candidates
+            if transport.get("_platform_internal"):
+                current["_platform_internal"] = True
+                current["temperature"] = transport["temperature"]
             current["_assistant_attempts"] = attempts
             current["assistant_route"] = {"provider_id": provider_id, "model": current["model"],
                                            "fallback_used": bool(attempts), "attempts": attempts}
@@ -19712,6 +19756,8 @@ async def build_online_image_result(payload: OnlineImageRequest):
         result["params"]["style_ref"] = style_applied["style_ref"]
         result["params"]["style_surface"] = payload._style_surface
         result["style_notes"] = style_applied["notes"]
+    if PLATFORM_CONFIG.auto_assessment_surfaces:
+        result["platform_surface"] = payload._style_surface
     if 'fabric_enhancement' in batch:
         result['fabric_enhancement'] = batch['fabric_enhancement']
         result['original_images'] = batch['original_images']
@@ -32362,6 +32408,12 @@ async def list_generated_works(
     for item in result.get("works", []):
         if item.get("model") == "Atlas · 重构视界":
             item["model"] = "重构视界"
+    if PLATFORM.ready:
+        grades = await asyncio.to_thread(PLATFORM.assessments.work_grades, current_account_id(),
+                                         [item["id"] for item in result.get("works", [])])
+        for item in result.get("works", []):
+            if item["id"] in grades:
+                item["assessment"] = grades[item["id"]]
     return result
 
 

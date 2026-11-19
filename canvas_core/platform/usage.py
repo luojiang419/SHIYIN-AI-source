@@ -84,10 +84,11 @@ class UsageMeter:
                  ref[:200], now_ms(), datetime.date.today().isoformat()),
             )
 
-    def recover(self) -> None:
+    def recover(self, keep: list[int] | None = None) -> None:
         with self.store.write() as db:
-            db.execute("UPDATE usage_events SET status='failed' WHERE brand_id=? AND status='pending'",
-                       (self.brand_id,))
+            db.execute("UPDATE usage_events SET status='failed' WHERE brand_id=? AND status='pending' "
+                       "AND id NOT IN (SELECT value FROM json_each(?))",
+                       (self.brand_id,json.dumps(keep or [])))
 
     def summarize(self, start: str, end: str, group: str, *, account_id: str | None = None) -> list[dict]:
         column = {"account": "account_id", "model": "model", "day": "day"}[group]

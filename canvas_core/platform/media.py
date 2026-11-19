@@ -75,7 +75,7 @@ class PlatformMedia:
                 image.verify()
             with Image.open(BytesIO(data)) as image:
                 raster = ImageOps.exif_transpose(image).convert("L").resize((9, 8), Image.Resampling.LANCZOS)
-                pixels = tuple(raster.getdata())
+                pixels = raster.tobytes()
         except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
             raise HTTPException(415, "图片内容无法解码") from exc
         dhash = 0

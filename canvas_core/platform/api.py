@@ -17,6 +17,7 @@ from .config import PlatformConfig
 from .runtime import PlatformRuntime
 from .setup import RegistrationLimiter
 from .style_api import include_style_routes
+from .viral_api import include_viral_routes
 
 
 class PasswordChange(BaseModel):
@@ -40,6 +41,8 @@ class PlatformSettingsChange(BaseModel):
     analysis_concurrency: int | None = Field(default=None, ge=1, le=32)
     analysis_provider_id: str | None = Field(default=None, max_length=100)
     analysis_model: str | None = Field(default=None, max_length=200)
+    auto_assessment_surfaces: list[Literal["ecommerce", "canvas", "online", "assistant"]] | None = Field(default=None, max_length=4)
+    auto_assessment_daily: int | None = Field(default=None, ge=0, le=10_000)
     default_quotas: QuotaSettings | None = None
 
 
@@ -228,4 +231,5 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
 
     include_asset_routes(router, deps, live_platform)
     include_style_routes(router, deps, live_platform)
+    include_viral_routes(router, deps, live_platform)
     app.include_router(router)

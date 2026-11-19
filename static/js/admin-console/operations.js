@@ -192,6 +192,7 @@
                 ['analysis_concurrency','解析并发数','number',{min:'1',max:'32'}],
                 ['analysis_provider_id','解析平台 ID','text',{maxLength:100,required:false}],
                 ['analysis_model','解析模型','text',{maxLength:200,required:false}],
+                ['auto_assessment_daily','自动评估每日预算','number',{min:'0',max:'10000'}],
             ]){
                 const field=ui.input(type,data[key],{required:true,...attrs});
                 fields.set(key,field);
@@ -200,6 +201,14 @@
             const quota=new Map();
             quota.container=form;
             renderQuota(ui,quota,data.default_quotas);
+            const automatic=ui.node('div',null,'platform-actions');
+            const surfaces=new Map();
+            for(const [key,label] of [['ecommerce','美工工作台'],['canvas','无限画布'],['online','在线生图'],['assistant','AI 助手']]){
+                const check=ui.input('checkbox','',{checked:data.auto_assessment_surfaces.includes(key)});
+                automatic.append(ui.field(`自动评估 · ${label}`,check));
+                surfaces.set(key,check);
+            }
+            form.append(automatic);
             const actions=ui.node('div',null,'platform-actions');
             const save=ui.button('保存设置',()=>{},'is-primary');
             save.type='submit';
@@ -212,6 +221,7 @@
                         key,input.type==='number'?Number(input.value):input.value.trim(),
                     ]));
                     body.default_quotas=quotaValues(quota);
+                    body.auto_assessment_surfaces=[...surfaces].filter(([,check])=>check.checked).map(([key])=>key);
                     save.disabled=true;
                     try{
                         await api('/api/admin/platform/settings',{method:'PUT',body});

@@ -8,6 +8,7 @@ import sqlite3
 import stat
 import subprocess
 import tempfile
+import time
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -130,6 +131,21 @@ def copy_snapshot_files(mirror: Path, staging: Path, previous: Path | None) -> i
     return count
 
 
+def publish_directory(staging: Path, destination: Path) -> None:
+    delays = iter((.05, .15, .35, .75, 1.5))
+    while True:
+        try:
+            staging.rename(destination)
+            return
+        except PermissionError as exc:
+            delay = next(delays, None)
+            if (delay is None or getattr(exc,"winerror",None) not in {5,32,33}
+                    or not staging.is_dir() or destination.exists()):
+                raise
+            # 短时文件占用只重试目录发布，已经完成的复制和校验可直接复用。
+            time.sleep(delay)
+
+
 def create_snapshot(data: Path, root: Path, retain: int = 14) -> tuple[Path, dict]:
     data, root = data.resolve(strict=True), root.resolve()
     if data.is_relative_to(root) or root.is_relative_to(data):
@@ -166,7 +182,7 @@ def create_snapshot(data: Path, root: Path, retain: int = 14) -> tuple[Path, dic
                 "files": count + len(databases),
             }
             (staging / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-            staging.rename(destination)
+            publish_directory(staging,destination)
         finally:
             if staging.exists():
                 validate_containment(staging, root)
@@ -210,7 +226,7 @@ def restore_snapshot(snapshot: Path, target: Path) -> dict:
             shutil.copy2(file, output)
         if target.is_dir():
             target.rmdir()
-        staging.rename(target)
+        publish_directory(staging,target)
     finally:
         if staging.exists():
             validate_containment(staging, target.parent)

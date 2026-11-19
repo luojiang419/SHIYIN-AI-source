@@ -7,24 +7,28 @@ from pathlib import Path
 from threading import RLock
 
 from ..accounts import AccountStore, now_ms
+from .assessment import AssessmentService
 from .assets import AssetLibrary
 from .analysis import AnalysisEngine
 from .audit import AuditLog
+from .case_import import CaseImporter
 from .config import PlatformConfig
 from .jobs import JobQueue
 from .media import PlatformMedia
 from .store import PlatformStore
 from .styles import StyleLibrary
 from .usage import UsageMeter
+from .viral import ViralDatabase
 
 
 class PlatformRuntime:
     def __init__(self, config: PlatformConfig, accounts: AccountStore, notify_job, asset_specs,
-                 *, resolve_analysis, call_analysis, model_traits) -> None:
+                 *, resolve_analysis, call_analysis, model_traits, resolve_work) -> None:
         self.config = config
         self.accounts = accounts
         self.store = PlatformStore(Path(accounts.data_root))
-        self.jobs = JobQueue(self.store, config.analysis_concurrency, brand_id=config.brand_id, notify=notify_job)
+        self.jobs = JobQueue(self.store, config.analysis_concurrency, brand_id=config.brand_id,
+                             notify=lambda job: self._notify(job, notify_job))
         self.media = PlatformMedia(self.store, config)
         self.assets = AssetLibrary(self.store, self.media, accounts)
         self._asset_specs = asset_specs
@@ -33,17 +37,27 @@ class PlatformRuntime:
         self.analysis = AnalysisEngine(self.store, self.usage, resolve=resolve_analysis, call=call_analysis,
                                        brand_id=config.brand_id)
         self.styles = StyleLibrary(self.store, self.media, self.analysis, model_traits=model_traits)
+        self.viral = ViralDatabase(self.store, self.media, self.analysis)
+        self.case_importer = CaseImporter(self)
+        self.assessments = AssessmentService(self, resolve_work)
         self.ready = False
         self._maintenance = None
         self._settings_lock = RLock()
 
     def _initialize(self) -> None:
         self.store.initialize()
-        self.assets.seed(self._asset_specs())
-        self.usage.recover()
+        specs = self._asset_specs()
+        self.assets.seed(specs)
+        self.viral.seed([name for _,name in specs])
+        self.usage.recover(self.assessments.pending_usage())
         self.audit.prune()
         self.jobs.start()
         self.ready = True
+
+    def _notify(self, job, publish):
+        self.assessments.on_job(job)
+        if publish:
+            publish(job)
 
     async def _maintain(self) -> None:
         while True:

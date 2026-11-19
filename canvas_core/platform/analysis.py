@@ -23,7 +23,7 @@ class AnalysisEngine:
         self.brand_id = brand_id
 
     async def run(self, version: str, model: type[BaseModel], *, user: str, media: list[dict] | None = None,
-                  model_override: str = "") -> dict:
+                  model_override: str = "", force: bool = False) -> dict:
         media = media or []
         root = Path(__file__).parent
         prompt = (root / "prompts" / f"{version}.md").read_text(encoding="utf-8")
@@ -38,7 +38,7 @@ class AnalysisEngine:
         ).encode()).hexdigest()
         with self.store.read() as db:
             existing = db.execute("SELECT result_json FROM analysis_cache WHERE key=?", (key,)).fetchone()
-        if existing is not None:
+        if existing is not None and not force:
             return {"analysis": json.loads(existing["result_json"]), "model": model_id, "cached": True}
         system = prompt + "\n\n输出结构：\n" + schema
         raw = ""

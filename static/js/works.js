@@ -197,7 +197,7 @@
             ${item.trashed?'':`<button class="works-favorite ${item.favorite?'active':''}" type="button" data-favorite-work="${escapeHtml(item.id)}" aria-label="${escapeHtml(t('works.favorite'))}">${item.favorite?'★':'☆'}</button>`}
             <div class="works-card-body"><h2 title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</h2><p>${escapeHtml(item.prompt || t('works.noPrompt'))}</p>
                 <div class="works-card-meta"><span>${escapeHtml(item.model || '-')}</span><span>${escapeHtml(dateText(item.created_at))}</span></div>
-                <div class="works-card-actions"><button class="primary" type="button" data-compare-work="${escapeHtml(item.id)}">${escapeHtml(t('works.compare'))}</button><button type="button" data-download-work="${escapeHtml(item.id)}">${escapeHtml(t('works.download'))}</button><button type="button" data-reveal-work="${escapeHtml(item.id)}">${escapeHtml(t('works.openDirectory'))}</button><button type="button" data-trash-work="${escapeHtml(item.id)}" data-trash-value="${item.trashed?'false':'true'}">${escapeHtml(t(item.trashed?'works.restore':'works.moveToTrash'))}</button></div>
+                <div class="works-card-actions"><button class="primary" type="button" data-compare-work="${escapeHtml(item.id)}">${escapeHtml(t('works.compare'))}</button><button type="button" data-download-work="${escapeHtml(item.id)}">${escapeHtml(t('works.download'))}</button>${window.StudioRuntime?.has('platform.enabled') ? (!isVideo && !item.trashed ? `<button type="button" data-assess-work="${escapeHtml(item.id)}" title="爆款潜力">${item.assessment ? escapeHtml(`${item.assessment.grade} ${item.assessment.score}`) : '分析爆款潜力'}</button>` : '') : `<button type="button" data-reveal-work="${escapeHtml(item.id)}">${escapeHtml(t('works.openDirectory'))}</button>`}<button type="button" data-trash-work="${escapeHtml(item.id)}" data-trash-value="${item.trashed?'false':'true'}">${escapeHtml(t(item.trashed?'works.restore':'works.moveToTrash'))}</button></div>
             </div></article>`;
     }
     // 卡片事件统一委托到网格容器，卡片复用或新建时都不需要重新绑定监听器。
@@ -212,13 +212,21 @@
             openPreview(preview.dataset.previewWork);
             return;
         }
-        const action=target.closest('[data-compare-work],[data-favorite-work],[data-download-work],[data-reveal-work],[data-trash-work]');
+        const action=target.closest('[data-compare-work],[data-favorite-work],[data-download-work],[data-reveal-work],[data-trash-work],[data-assess-work]');
         if(!action) return;
         if(action.dataset.compareWork!==undefined) openCompare(action.dataset.compareWork);
         else if(action.dataset.favoriteWork!==undefined) toggleFavorite(action.dataset.favoriteWork);
         else if(action.dataset.downloadWork!==undefined) downloadWork(state.works.find(item=>item.id===action.dataset.downloadWork));
         else if(action.dataset.revealWork!==undefined) revealWork(action.dataset.revealWork);
+        else if(action.dataset.assessWork!==undefined) runAssessment(action.dataset.assessWork);
         else if(action.dataset.trashWork!==undefined) setTrashed(action.dataset.trashWork,action.dataset.trashValue==='true');
+    }
+    function runAssessment(id){
+        const work=state.works.find(item=>item.id===id);
+        if(!work)return;
+        const indexed=!String(work.kind||'').startsWith('canvas');
+        void window.PlatformAssessment.start(indexed?{workId:id}:{url:work.url})
+            .catch(error=>toast(error.message));
     }
     function handleGridChange(event){
         const input=event.target instanceof Element ? event.target.closest('[data-select-work]') : null;
@@ -640,6 +648,11 @@
         el.worksPreviewName.textContent=work.name || t('works.work');
         el.worksPreviewMeta.innerHTML=[kindLabel(work),work.model || '',work.width&&work.height?`${work.width}x${work.height}`:'',dateText(work.created_at)].filter(Boolean).map(value=>`<span>${escapeHtml(value)}</span>`).join('');
         el.worksPreviewDownload.onclick=()=>downloadWork(work);
+        const assess=document.getElementById('worksPreviewAssessment');
+        if(assess){
+            assess.hidden=isVideo||work.trashed||!window.StudioRuntime?.has('platform.enabled');
+            assess.onclick=()=>{closePreview();runAssessment(work.id);};
+        }
         el.worksPreviewDialog.showModal();
         if(!state.previewController && window.StudioImagePreview?.attach){
             state.previewController=window.StudioImagePreview.attach(el.worksPreviewFrame,{img:el.worksPreviewImage,maxZoom:8});

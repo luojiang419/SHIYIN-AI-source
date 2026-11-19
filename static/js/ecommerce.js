@@ -5035,6 +5035,12 @@
         showToast(t('ecommerce.previewDownloaded'));
     }
 
+    document.getElementById('assessSelectedWork')?.addEventListener('click',()=>{
+        const url=state.currentTask?.result?.images?.[state.selectedOutput];
+        if(!url){showToast('请先选择一张已生成图片');return;}
+        void window.PlatformAssessment.start({url}).catch(error=>showToast(error.message));
+    });
+
     function openQualityReview(){
         const task = state.currentTask;
         if(task?.status !== 'succeeded') return;

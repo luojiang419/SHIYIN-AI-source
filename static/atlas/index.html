@@ -48,6 +48,9 @@
     #designDropHint strong{font-size:18px}#designDropHint span{font-size:12px;color:var(--sy-muted)}
     #canvasArea.design-dragover #designDropHint{display:grid}
     #canvasArea.design-dragover .view-hint{visibility:hidden}
+    .design-import-preview{position:absolute;inset:0;z-index:10;display:grid;grid-template-rows:minmax(0,1fr) auto;justify-items:center;gap:10px;margin:0;padding:20px;background:var(--sy-stage);color:var(--sy-text)}
+    .design-import-preview img{display:block;width:100%;height:100%;object-fit:contain}
+    .design-import-preview figcaption{font-size:.75rem;color:var(--sy-muted)}
     .slot-upload{position:relative;min-width:0;cursor:pointer;font:inherit}
     .slot-upload-label{font-size:10px;font-weight:700;white-space:nowrap}
     .slot-upload:has(img) .slot-upload-label{position:absolute;inset:auto 0 0;padding:2px 0;background:color-mix(in srgb,var(--sy-panel) 80%,transparent);color:var(--sy-text)}
@@ -258,7 +261,7 @@
   <script src="/static/js/shortcut-actions.js?v=2026.10.17.atlas-toolbar.1&rectangle-tool=20261101"></script>
   <script src="history.js?v=atlas-layers-v1"></script>
   <script src="queue.js?v=atlas-project-history-20261111"></script>
-  <script src="ai.js?v=atlas-project-history-20261111.2"></script>
+  <script src="ai.js?v=atlas-import-preview-20261120.1"></script>
   <script src="task-history.js?v=atlas-project-history-20261111"></script>
   <script src="local-edit.js?v=atlas-layer-progress-20261102"></script>
   <script src="layer-preview.js?v=atlas-layers-v1"></script>

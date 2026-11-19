@@ -441,21 +441,51 @@
     const images=Array.from(files||[]).filter(supportedImage);
     if(!images.length){if(files?.length)message('仅支持 PNG / JPG / WebP 设计图');return;}
     if(busy||tabsBusy){message('当前任务正在处理，请稍后添加设计图');return;}
+    const preview=document.createElement('figure');
+    preview.className='design-import-preview';
+    const previewImage=new Image();
+    previewImage.decoding='async';
+    const previewStatus=document.createElement('figcaption');
+    previewStatus.setAttribute('role','status');
+    preview.append(previewImage,previewStatus);
+    $('#canvasArea').append(preview);
+    let localUrl='';
+    const clearPreview=()=>{
+      preview.remove();
+      if(localUrl)URL.revokeObjectURL(localUrl);
+      localUrl='';
+    };
     tabsBusy=true;lock(true);
-    const added=[];let failures=0;
+    let added=0,failures=0;
     try{
+      localUrl=URL.createObjectURL(images[0]);
+      previewImage.alt=images[0].name;
+      previewImage.src=localUrl;
+      previewStatus.textContent=`正在导入设计图 · 0 / ${images.length}`;
       await persistBeforeNavigation();
       for(const [index,file] of images.entries()){
+        if(!added && index>0){
+          URL.revokeObjectURL(localUrl);
+          localUrl=URL.createObjectURL(file);
+          previewImage.alt=file.name;
+          previewImage.src=localUrl;
+        }
         try{
           const body=new FormData();body.append('image',file);
           const result=await api('/documents',{method:'POST',body});
-          rememberTab(result,file.name);added.push(result);
+          rememberTab(result,file.name);
+          if(!added){
+            setDocument(result,false);
+            // 服务器原图已经解码再撤下本地预览，避免切换时闪空白。
+            $('#artboard > img').decode().then(clearPreview,clearPreview);
+          }
+          added++;
           if(images.length>1)message(`已导入 ${index+1} / ${images.length} 张设计图`);
         }catch(error){failures++;message(`${file.name} 上传失败：${error.message}`);}
       }
-      if(added.length){setDocument(added[0],false);message(`已添加 ${added.length} 张设计图${failures?`，${failures} 张失败`:''}`);}
+      if(added)message(`已添加 ${added} 张设计图${failures?`，${failures} 张失败`:''}`);
     }catch(error){message(`添加设计图失败：${error.message}`);}
-    finally{tabsBusy=false;lock(false);}
+    finally{if(!added)clearPreview();tabsBusy=false;lock(false);}
   }
   $('#templateInput').addEventListener('change',e=>{const files=Array.from(e.target.files);e.target.value='';uploadDesignFiles(files)});
   const designArea=$('#canvasArea');let designDragDepth=0,internalDrag=false;

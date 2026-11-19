@@ -148,8 +148,60 @@ async function session(request, credentials, token) {
         assert.equal(await ecommercePreview.getAttribute('src'), asset.thumbnail_url);
         assert.ok(await page.evaluate(url => serializableCanvasNodes().some(node => node.ecomItems?.[0]?.url === url), asset.url));
         assert.deepEqual(originalRequests, [], '素材槽和画布缩略图不得请求公共原图');
+
+        await page.goto(base + '/static/atlas/index.html');
+        await page.locator('#designTabs .design-tab-add').waitFor();
+        let releaseAtlas;
+        let receivedAtlas = 0;
+        const atlasGate = new Promise(resolve => { releaseAtlas = resolve; });
+        const atlasRoute = async route => {
+            if (route.request().method() === 'POST') {
+                receivedAtlas++;
+                if (receivedAtlas > 1) await atlasGate;
+            }
+            await route.continue();
+        };
+        await page.route('**/api/atlas/documents', atlasRoute);
+        try {
+            const atlasChooser = page.waitForEvent('filechooser');
+            await page.locator('#designTabs .design-tab-add').click();
+            await (await atlasChooser).setFiles(['first.png','second.png'].map(name => ({
+                name, mimeType:'image/png', buffer:png,
+            })));
+            await page.waitForFunction(() => {
+                const img = document.querySelector('#artboard > img');
+                return img?.naturalWidth === 16 && !document.querySelector('.design-import-preview');
+            });
+            assert.equal(await page.locator('#designTabs [role="tab"]').count(), 1);
+            assert.equal(await page.locator('#templateInput').isDisabled(), true, '后一张尚未保存');
+        } finally {
+            releaseAtlas();
+        }
+        await page.waitForFunction(() => !document.getElementById('templateInput').disabled);
+        assert.equal(await page.locator('#designTabs [role="tab"]').count(), 2);
+        await page.unroute('**/api/atlas/documents', atlasRoute);
+        const committedOriginal = await page.locator('#artboard > img').getAttribute('src');
+
+        let rejectAtlas;
+        const failedAtlas = new Promise(resolve => { rejectAtlas = resolve; });
+        await page.route('**/api/atlas/documents', async route => {
+            await failedAtlas;
+            await route.fulfill({status:400,json:{detail:'模拟导入失败'}});
+        });
+        try {
+            const atlasChooser = page.waitForEvent('filechooser');
+            await page.locator('#designTabs .design-tab-add').click();
+            await (await atlasChooser).setFiles({name:'failed.png',mimeType:'image/png',buffer:png});
+            await page.waitForFunction(() => document.querySelector('.design-import-preview img')?.naturalWidth === 16);
+        } finally {
+            rejectAtlas();
+        }
+        await page.waitForFunction(() => !document.getElementById('templateInput').disabled);
+        assert.equal(await page.locator('.design-import-preview').count(), 0);
+        assert.equal(await page.locator('#artboard > img').getAttribute('src'), committedOriginal);
+        assert.equal(await page.locator('#designTabs [role="tab"]').count(), 2);
         assert.deepEqual(errors, []);
-        console.log('平台图片导入通过：缩略图复用、原图引用保存、批量上传独立完成');
+        console.log('平台图片导入通过：缩略图复用、原图引用保存、批量逐张完成、设计图失败回退');
     } finally {
         await browser.close();
     }

@@ -728,7 +728,7 @@ ACTIVE_CANVAS_BY_ACCOUNT: dict[str, str] = {}
 ACTIVE_CANVAS_ID = ""
 ACTIVE_CANVAS_LAST_SEEN = 0.0
 STARTUP_CANVAS_GRACE_SECONDS = 12.0
-APP_VERSION = "2.0.25"
+APP_VERSION = "2.0.26"
 GITHUB_REPO_URL = "https://github.com/luojiang419/SHIYIN-AI-source"
 GITHUB_VERSION_URL = "https://raw.githubusercontent.com/luojiang419/SHIYIN-AI-source/main/VERSION"
 GITHUB_TREE_URL = "https://api.github.com/repos/luojiang419/SHIYIN-AI-source/git/trees/main?recursive=1"
@@ -763,6 +763,30 @@ def run_deferred_provider_preset_cleanup():
 
 def run_deferred_local_vision_secret_seed():
     return seed_builtin_local_vision_secret_once()
+
+
+def run_deferred_storage_upgrade():
+    """旧版数据库自动升级到当前存储方案：先完整备份，再逐行核对后迁移；完成后不再执行。"""
+    from canvas_core.storage_upgrade import upgrade_database
+    data_root = Path(APP_PATHS.data_root)
+    targets = [("admin", ADMIN_DATABASE)]
+    for path in sorted(data_root.glob("accounts/*/database/canvas.db")):
+        if path.is_file() and not path.is_symlink():
+            targets.append((path.parent.parent.name, ACCOUNT_STORAGE.database_for(path.parent.parent.name)))
+    upgraded = 0
+    for label, database in targets:
+        try:
+            report = upgrade_database(database, data_root / "backups", label, APP_VERSION)
+        except Exception as exc:  # noqa: BLE001 - 单个账号库失败不影响其他库和服务
+            print(f"数据库升级失败 [{label}]，原数据未改动或已备份：{exc}", flush=True)
+            continue
+        if report.get("status") == "complete" and not report.get("skipped"):
+            upgraded += 1
+            print("数据库已升级到当前存储方案：" + json.dumps({"account": label, **{k: report.get(k) for k in (
+                "rows_changed", "canvases_split", "backup", "before_bytes", "after_bytes")}}, ensure_ascii=False), flush=True)
+        elif report.get("status") in {"verify_failed", "deferred_space"}:
+            print(f"数据库升级暂缓 [{label}]：{report.get('status')}", flush=True)
+    return upgraded
 
 
 def run_deferred_orphan_output_cleanup():
@@ -800,6 +824,7 @@ async def run_deferred_startup_maintenance():
             os.fspath(OUTPUT_OUTPUT_DIR),
             DATABASE.list_canvases(include_deleted=None),
         )),
+        ("storage_upgrade", run_deferred_storage_upgrade),
     )
     failed = False
     try:

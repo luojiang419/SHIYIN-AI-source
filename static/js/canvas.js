@@ -400,6 +400,7 @@ window.addEventListener('message', event => {
     }
 });
 window.addEventListener('pagehide', () => {
+    sendCanvasKeepaliveSave();
     saveLocalViewport();
     if(document.getElementById('imageEditModal')?.classList.contains('open'))closeImageEditor();
     window.CanvasStartup?.cancel();
@@ -3146,15 +3147,86 @@ function refreshGeometryAfterLayout(){
         requestAnimationFrame(refreshGeometry);
     });
 }
+let saveRetryTimer = 0;
+let saveRetryDelay = 0;
+let saveImmediateQueued = false;
+const canvasSaveSettledListeners = new Set();
+function canvasSavePending(){
+    return Boolean(localCanvasDirty || savingCanvasNow || saveCanvasAgain || saveTimer || saveIdleHandle || saveImmediateQueued);
+}
+function notifyCanvasSaveSettled(){
+    for(const listener of [...canvasSaveSettledListeners]) listener();
+}
+function cancelScheduledCanvasSave(){
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if(saveIdleHandle && 'cancelIdleCallback' in window){ window.cancelIdleCallback(saveIdleHandle); saveIdleHandle = 0; }
+    clearTimeout(saveRetryTimer);
+    saveRetryTimer = 0;
+}
+function scheduleCanvasSaveRetry(){
+    clearTimeout(saveRetryTimer);
+    saveRetryTimer = 0;
+    if(!canvas || !localCanvasDirty) return;
+    // 后端短暂繁忙或连接中断时自动重试，未保存内容不能只停留在内存里。
+    saveRetryDelay = Math.min(15000, saveRetryDelay ? saveRetryDelay * 2 : 1000);
+    const canvasId = canvas.id;
+    saveRetryTimer = setTimeout(() => {
+        saveRetryTimer = 0;
+        if(canvas?.id === canvasId && localCanvasDirty && !savingCanvasNow && !saveTimer && !saveIdleHandle) void saveCanvas();
+    }, saveRetryDelay);
+}
+// 退出、注销或安装更新前调用：立即写入未保存内容，返回是否已全部保存。
+function flushCanvasSaves(timeoutMs=5000){
+    if(canvas && pendingCanvasMediaSaveId === String(canvas.id)){
+        pendingCanvasMediaSaveId = '';
+        clearTimeout(pendingCanvasMediaSaveTimer);
+        pendingCanvasMediaSaveTimer = 0;
+        if(!localCanvasDirty) scheduleSave();
+    }
+    if(!canvas || !canvasSavePending()) return Promise.resolve(true);
+    return new Promise(resolve => {
+        let attempts = 0;
+        let timer = 0;
+        const finish = saved => {
+            clearTimeout(timer);
+            canvasSaveSettledListeners.delete(step);
+            resolve(saved);
+        };
+        function step(){
+            if(!canvas || !canvasSavePending()) return finish(true);
+            if(savingCanvasNow) return;
+            if(attempts >= 4) return finish(false);
+            attempts += 1;
+            cancelScheduledCanvasSave();
+            localCanvasDirty = true;
+            void saveCanvas();
+        }
+        canvasSaveSettledListeners.add(step);
+        timer = setTimeout(() => finish(!canvasSavePending()), Math.max(0, Number(timeoutMs) || 0));
+        step();
+    });
+}
 function scheduleSave(){
     if(!canvas || applyingRemoteCanvas) return;
     localCanvasSaveSequence += 1;
     localCanvasDirty = true;
     setStatus('Saving...');
-    clearTimeout(saveTimer);
-    if(saveIdleHandle && 'cancelIdleCallback' in window){ window.cancelIdleCallback(saveIdleHandle); saveIdleHandle = 0; }
+    cancelScheduledCanvasSave();
     if(savingCanvasNow){
         saveCanvasAgain = true;
+        return;
+    }
+    if(document.hidden || !canvasRouteActive){
+        // 窗口隐藏或画布在后台时浏览器会节流计时器，后台完成的生成结果可能等很久才保存；
+        // 同一轮变更合并后立即保存，避免随后退出软件时丢失。
+        if(!saveImmediateQueued){
+            saveImmediateQueued = true;
+            Promise.resolve().then(() => {
+                saveImmediateQueued = false;
+                if(localCanvasDirty && !savingCanvasNow && !saveTimer) void saveCanvas();
+            });
+        }
         return;
     }
     saveTimer = setTimeout(() => {
@@ -3278,6 +3350,33 @@ function queueClassicRenderMutation(mutation={}){
 function serializableCanvasNodes(list=nodes){
     return (list || []).map(serializableCanvasNode);
 }
+function canvasSaveRequestBody(){
+    return JSON.stringify({
+        title:canvas.title,
+        icon:canvas.icon || '🧩',
+        nodes:serializableCanvasNodes(),
+        connections,
+        viewport,
+        logs:canvas.logs || [],
+        client_id:CLIENT_ID,
+        base_updated_at:Number(lastCanvasUpdatedAt || canvas.updated_at || 0),
+        base_revision:Number(canvas.revision || 0)
+    });
+}
+// 页面被关闭时异步保存会被取消；keepalive 请求体上限约 64KB，小画布在这里补发最后一次保存。
+const CANVAS_KEEPALIVE_SAVE_MAX_BYTES = 60 * 1024;
+function sendCanvasKeepaliveSave(){
+    if(!canvas || !localCanvasDirty || applyingRemoteCanvas) return false;
+    try {
+        sanitizeConnections();
+        const body = canvasSaveRequestBody();
+        if(new TextEncoder().encode(body).length > CANVAS_KEEPALIVE_SAVE_MAX_BYTES) return false;
+        fetch(`/api/canvases/${canvas.id}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body, keepalive:true}).catch(() => {});
+        return true;
+    } catch(e) {
+        return false;
+    }
+}
 async function saveCanvas(){
     CanvasPlatformGroups.prepare();
     if(!canvas || applyingRemoteCanvas) return;
@@ -3290,22 +3389,16 @@ async function saveCanvas(){
     const savingCanvasId = String(canvas.id || '');
     const savingSequence = localCanvasSaveSequence;
     let saveHadNewerEdits = false;
+    let saveRequestSent = false;
     savingCanvasNow = true;
     saveCanvasAgain = false;
+    clearTimeout(saveRetryTimer);
+    saveRetryTimer = 0;
     try {
         const serializeEnd = window.CanvasPerformance?.start?.('classic.save.serialize', {nodes:nodes.length, connections:connections.length});
-        const requestBody = JSON.stringify({
-            title:canvas.title,
-            icon:canvas.icon || '🧩',
-            nodes:serializableCanvasNodes(),
-            connections,
-            viewport,
-            logs:canvas.logs || [],
-            client_id:CLIENT_ID,
-            base_updated_at:Number(lastCanvasUpdatedAt || canvas.updated_at || 0),
-            base_revision:Number(canvas.revision || 0)
-        });
+        const requestBody = canvasSaveRequestBody();
         serializeEnd?.();
+        saveRequestSent = true;
         const res = await fetch(`/api/canvases/${canvas.id}`, {
             method:'PUT',
             headers:{'Content-Type':'application/json'},
@@ -3325,8 +3418,13 @@ async function saveCanvas(){
             setStatus('Synced');
             return;
         }
-        if(!res.ok) throw new Error('save failed');
+        if(!res.ok){
+            const error = new Error(`save failed (${res.status})`);
+            error.status = res.status;
+            throw error;
+        }
         const data = await res.json().catch(() => ({}));
+        saveRetryDelay = 0;
         const localViewport = {...viewport};
         saveHadNewerEdits = CLASSIC_SAVE_QUEUE_ENABLED
             && (localCanvasSaveSequence > savingSequence || saveCanvasAgain);
@@ -3360,13 +3458,16 @@ async function saveCanvas(){
     } catch(e) {
         setStatus('Save failed');
         console.error(e);
+        // 请求未发出（序列化失败）或请求内容本身无效时重试也不会成功。
+        if(saveRequestSent && ![400,404,413,422].includes(Number(e?.status))) scheduleCanvasSaveRetry();
     } finally {
         savingCanvasNow = false;
         if(saveCanvasAgain && canvas && !applyingRemoteCanvas){
             saveCanvasAgain = false;
             localCanvasDirty = true;
-            setTimeout(saveCanvas, 0);
+            setTimeout(() => { if(localCanvasDirty && !savingCanvasNow) void saveCanvas(); }, 0);
         }
+        notifyCanvasSaveSettled();
     }
 }
 
@@ -26748,6 +26849,7 @@ function escapeAttr(str){ return escapeHtml(str); }
 window.CanvasSessionLifecycle = {
     setActive:setCanvasRouteActive,
     checkpointViewport:saveLocalViewport,
+    flush:flushCanvasSaves,
     async openProject(id, url){
         const targetId=String(id || '');
         if(!targetId) return false;
@@ -26771,7 +26873,7 @@ window.CanvasSessionLifecycle = {
     state:() => ({
         id:canvas?.id || '',
         evictable:!localCanvasDirty && !savingCanvasNow && !saveCanvasAgain
-            && !saveTimer && !saveIdleHandle && !applyingRemoteCanvas
+            && !saveTimer && !saveIdleHandle && !saveImmediateQueued && !saveRetryTimer && !applyingRemoteCanvas
             && !activeCanvasTaskPolls.size && !activeEcommerceLookbookPolls.size && !activeCanvasVideoTaskPolls.size
             && !nodes.some(node => node.running || node.runStatus === 'running' || node._pending?.length)
     })

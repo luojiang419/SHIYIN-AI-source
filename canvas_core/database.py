@@ -964,7 +964,8 @@ class CanvasDatabase:
                 )
 
     def save_canvas(self, canvas: dict[str, Any], touch: bool = True) -> dict[str, Any]:
-        value = dict(canvas)
+        # 新写入的内联图片与历史迁移使用同一方案：按内容保存为文件，画布里只留地址。
+        value = self.externalize_inline_images(dict(canvas))
         now = int(time.time() * 1000)
         if touch:
             value["updated_at"] = now
@@ -1933,9 +1934,32 @@ class CanvasDatabase:
             return [self.externalize_inline_images(item) for item in value]
         return value
 
+    def _persisted_inline_path(self, url: str) -> Path:
+        root = self.path.parent.parent if self.path.parent.name.lower() == "database" else self.path.parent
+        return root / "media" / "input" / "persisted-inline" / url.rsplit("/", 1)[-1]
+
+    def inline_media_equivalent(self, before: Any, after: Any) -> bool:
+        """唯一允许的差异：data 图片换成字节完全一致的本地文件地址，其余字段必须相同。"""
+        if before == after:
+            return True
+        if isinstance(before, str) and isinstance(after, str):
+            if not before.lower().startswith("data:") or not after.startswith("/assets/input/persisted-inline/"):
+                return False
+            try:
+                raw = base64.b64decode(re.sub(r"\s+", "", before.split(",", 1)[1]), validate=True)
+                target = self._persisted_inline_path(after)
+                return target.is_file() and target.read_bytes() == raw
+            except Exception:
+                return False
+        if isinstance(before, dict) and isinstance(after, dict):
+            return before.keys() == after.keys() and all(self.inline_media_equivalent(before[k], after[k]) for k in before)
+        if isinstance(before, list) and isinstance(after, list):
+            return len(before) == len(after) and all(self.inline_media_equivalent(a, b) for a, b in zip(before, after))
+        return False
+
     def migrate_inline_images(self, batch_size=200, max_batches=None):
-        """离线维护入口；每批原子提交，重跑跳过已处理内容，坏图片保持原值。"""
-        changed, batches = 0, 0
+        """每批原子提交，重跑跳过已处理内容，坏图片保持原值；写入前逐行核对语义不变。"""
+        changed, batches, rejected = 0, 0, 0
         columns = (('tasks', 'payload_json'), ('generation_history', 'payload_json'),
                    ('work_items', 'references_json'), ('work_items', 'source_url'),
                    ('canvases', 'payload_json'), ('canvas_logs', 'payload_json'),
@@ -1955,10 +1979,15 @@ class CanvasDatabase:
                     original = row[1]
                     if column == 'source_url':
                         encoded = self.persist_inline_image(original)
+                        equivalent = self.inline_media_equivalent(original, encoded)
                     else:
                         parsed = json.loads(original)
                         updated = self.externalize_inline_images(parsed)
                         encoded = _json(updated) if updated != parsed else original
+                        equivalent = encoded == original or self.inline_media_equivalent(parsed, updated)
+                    if encoded != original and not equivalent:
+                        rejected += 1
+                        continue
                     if encoded != original:
                         updates.append((encoded, row[0], original))
                 with self.transaction(immediate=True) as connection:
@@ -1967,8 +1996,8 @@ class CanvasDatabase:
                                                       (encoded, rowid, original)).rowcount
                 batches += 1
                 if max_batches is not None and batches >= max_batches:
-                    return {'rows_changed': changed, 'batches': batches}
-        return {'rows_changed': changed, 'batches': batches}
+                    return {'rows_changed': changed, 'batches': batches, 'rejected': rejected}
+        return {'rows_changed': changed, 'batches': batches, 'rejected': rejected}
 
     def _task_summary(self, task: dict[str, Any]) -> dict[str, Any]:
         request = task.get("request") if isinstance(task.get("request"), dict) else {}

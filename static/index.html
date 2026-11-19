@@ -3556,8 +3556,34 @@
             logoutText.textContent = `${prefix} ${currentStudioAccount.account}`;
         }
 
+        // 退出软件、注销和安装更新前写入所有常驻画布编辑器的未保存内容；超时后返回 false，不阻止退出。
+        window.ShiyinFlushPendingSaves = async function(timeoutMs = 5000) {
+            const limit = Math.max(0, Number(timeoutMs) || 0);
+            const editors = new Set();
+            if(window.CanvasSessionLifecycle) editors.add(window.CanvasSessionLifecycle);
+            document.querySelectorAll('iframe').forEach(frame => {
+                try {
+                    const lifecycle = frame.contentWindow?.CanvasSessionLifecycle;
+                    if(lifecycle) editors.add(lifecycle);
+                } catch(error) {}
+            });
+            const saves = [...editors].map(lifecycle => {
+                try { return Promise.resolve(lifecycle.flush?.(limit) ?? true).catch(() => false); }
+                catch(error) { return Promise.resolve(false); }
+            });
+            saves.push(Promise.resolve(window.StudioPageState?.flushAll?.()).then(() => true, () => false));
+            let timer;
+            const timeout = new Promise(resolve => { timer = setTimeout(() => resolve([false]), limit + 200); });
+            try {
+                const results = await Promise.race([Promise.all(saves), timeout]);
+                return results.every(Boolean);
+            } finally {
+                clearTimeout(timer);
+            }
+        };
+
         async function logoutStudioAccount() {
-            await window.StudioPageState?.flushAll();
+            await window.ShiyinFlushPendingSaves(5000);
             window.CanvasSessionHost?.clear();
             window.StudioPageState?.close();
             try { await fetch('/api/account/logout', {method:'POST'}); }

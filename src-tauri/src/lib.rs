@@ -431,6 +431,8 @@ struct WindowPlacement {
 struct DesktopState {
     backend: Mutex<Option<Child>>,
     quitting: AtomicBool,
+    // 退出流程已开始：先让页面写完未保存的画布，再停止后端。
+    exiting: AtomicBool,
     startup_busy: AtomicBool,
     startup_error: Mutex<Option<String>>,
     data_root: PathBuf,
@@ -763,6 +765,8 @@ fn spawn_backend(
     }
     #[cfg(target_os = "windows")]
     command.creation_flags(0x08000000);
+    // 告知后端：本宿主会在启动维护心跳期间延长等待，可在服务前整理数据库。
+    command.env(STARTUP_MAINTENANCE_ENV, "1");
     command
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
@@ -777,15 +781,34 @@ fn published_backend_port(data_root: &Path, child: &Child) -> Option<u16> {
     (state.pid == child.id() && state.status == "running" && state.port > 0).then_some(state.port)
 }
 
+const STARTUP_MAINTENANCE_ENV: &str = "SHIYIN_HOST_STARTUP_MAINTENANCE";
+const STARTUP_MAINTENANCE_HEARTBEAT: Duration = Duration::from_secs(10);
+const STARTUP_MAINTENANCE_MAX_WAIT: Duration = Duration::from_secs(30 * 60);
+
+// 后端在服务前整理数据库时每秒写一次心跳；心跳新鲜即表示仍在工作。
+fn startup_maintenance_active(data_root: &Path) -> bool {
+    fs::metadata(data_root.join("run").join("startup-maintenance.json"))
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|age| age < STARTUP_MAINTENANCE_HEARTBEAT)
+}
+
 fn wait_for_health(
     data_root: &Path,
     requested_port: u16,
     child: &mut Child,
     quitting: &AtomicBool,
 ) -> Result<u16, String> {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let started = Instant::now();
+    let mut deadline = started + Duration::from_secs(30);
     let mut port = requested_port;
     while Instant::now() < deadline {
+        if startup_maintenance_active(data_root) {
+            deadline = deadline
+                .max(Instant::now() + Duration::from_secs(30))
+                .min(started + STARTUP_MAINTENANCE_MAX_WAIT);
+        }
         if quitting.load(Ordering::SeqCst) {
             return Err("启动已取消".to_string());
         }
@@ -887,7 +910,8 @@ fn start_backend_async(app: &AppHandle) {
 #[tauri::command]
 fn startup_status(app: AppHandle) -> serde_json::Value {
     let state = app.state::<DesktopState>();
-    serde_json::json!({"busy":state.startup_busy.load(Ordering::SeqCst),"error":*state.startup_error.lock().unwrap()})
+    serde_json::json!({"busy":state.startup_busy.load(Ordering::SeqCst),"error":*state.startup_error.lock().unwrap(),
+        "maintenance":startup_maintenance_active(&state.data_root)})
 }
 
 #[tauri::command]
@@ -910,6 +934,10 @@ fn local_ip() -> String {
 }
 
 fn show_main(app: &AppHandle) {
+    // 退出保存期间窗口已隐藏，不能被再次启动或托盘点击重新显示。
+    if app.state::<DesktopState>().exiting.load(Ordering::SeqCst) {
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -942,6 +970,87 @@ fn save_window_placement(app: &AppHandle) {
     let path = state.data_root.join("config").join("window.json");
     if let Ok(raw) = serde_json::to_string_pretty(&placement) {
         let _ = fs::write(path, raw + "\n");
+    }
+}
+
+// 画布保存有防抖；退出时等待页面写完再停后端，超时后仍按原流程强制退出。
+const EXIT_SAVE_FLUSH_MS: u64 = 4500;
+const EXIT_BACKEND_WAIT: Duration = Duration::from_millis(EXIT_SAVE_FLUSH_MS + 1500);
+
+fn exit_app(app: &AppHandle) {
+    let state = app.state::<DesktopState>();
+    if state.exiting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    save_window_placement(app);
+    let app = app.clone();
+    thread::spawn(move || {
+        flush_pending_web_saves(&app);
+        stop_backend(&app);
+        app.exit(0);
+    });
+}
+
+fn backend_exited(state: &DesktopState) -> bool {
+    state
+        .backend
+        .lock()
+        .ok()
+        .map(|mut guard| match guard.as_mut() {
+            Some(child) => child.try_wait().ok().flatten().is_some(),
+            None => true,
+        })
+        .unwrap_or(true)
+}
+
+fn exit_flush_script(timeout_ms: u64, token: &str) -> String {
+    let token = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        "(async()=>{{try{{if(window.ShiyinFlushPendingSaves)await window.ShiyinFlushPendingSaves({timeout_ms});}}catch(e){{}}\
+try{{await fetch('/api/runtime/shutdown',{{method:'POST',headers:{{'X-Desktop-Token':{token}}},keepalive:true}});}}catch(e){{}}}})();"
+    )
+}
+
+fn flush_pending_web_saves(app: &AppHandle) {
+    let state = app.state::<DesktopState>();
+    let port = state.port.load(Ordering::SeqCst);
+    if port == 0 || backend_exited(&state) {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    // 占位页和启动错误页没有画布会话，直接走原退出流程。
+    let on_backend = window
+        .url()
+        .map(|url| url.host_str() == Some("127.0.0.1") && url.port() == Some(port))
+        .unwrap_or(false);
+    if !on_backend || window.eval(exit_flush_script(EXIT_SAVE_FLUSH_MS, &state.desktop_token)).is_err() {
+        return;
+    }
+    // 保存脚本已在页面内运行；先隐藏窗口，用户无需等待保存完成。
+    let _ = window.hide();
+    // 页面保存完成后才请求后端关闭；后端开始关闭即停止接受新连接，此时保存已经结束。
+    // 打开的事件连接会让后端优雅退出等待更久，因此这里只等到不再接受连接，随后按原流程停止。
+    let deadline = Instant::now() + EXIT_BACKEND_WAIT;
+    while Instant::now() < deadline && !backend_exited(&state) && backend_accepting(port) {
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn backend_accepting(port: u16) -> bool {
+    let url = format!("http://127.0.0.1:{port}/api/health");
+    match ureq::get(&url)
+        .config()
+        .timeout_global(Some(Duration::from_millis(400)))
+        .build()
+        .call()
+    {
+        Ok(_) => true,
+        // 后端忙于保存时健康检查可能超时，仍视为在运行。
+        Err(ureq::Error::Timeout(_)) => true,
+        Err(ureq::Error::StatusCode(_)) => true,
+        Err(_) => false,
     }
 }
 
@@ -1031,10 +1140,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             let state = app.state::<DesktopState>();
             let _ = open::that(&state.data_root);
         }
-        "quit" => {
-            stop_backend(app);
-            app.exit(0);
-        }
+        "quit" => exit_app(app),
         _ => {}
     })
     .on_tray_icon_event(|tray, event| {
@@ -1081,7 +1187,7 @@ pub fn run() {
             let root = discover_portable_root().map_err(boxed_error)?;
             let data_root = discover_data_root(&root);
             let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-            app.manage(DesktopState { backend: Mutex::new(None), quitting: AtomicBool::new(false),
+            app.manage(DesktopState { backend: Mutex::new(None), quitting: AtomicBool::new(false), exiting: AtomicBool::new(false),
                 startup_busy: AtomicBool::new(false), startup_error: Mutex::new(None), data_root: data_root.clone(),
                 desktop_token: token, port: AtomicU16::new(0), portable_root: root, update_busy: Arc::new(Mutex::new(false)) });
             let placement_path = data_root.join("config").join("window.json");
@@ -1140,7 +1246,8 @@ pub fn run() {
             thread::spawn(move || loop {
                 thread::sleep(Duration::from_millis(500));
                 let state = monitor.state::<DesktopState>();
-                if state.quitting.load(Ordering::SeqCst) { break; }
+                // 退出保存完成后由页面请求后端关闭，这不是异常退出。
+                if state.quitting.load(Ordering::SeqCst) || state.exiting.load(Ordering::SeqCst) { break; }
                 let exited = state.backend.lock().ok().and_then(|mut guard| guard.as_mut().and_then(|child| child.try_wait().ok().flatten()));
                 if let Some(status) = exited {
                     *state.backend.lock().unwrap() = None;
@@ -1161,6 +1268,10 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.app_handle().state::<DesktopState>();
                 if state.quitting.load(Ordering::SeqCst) {
+                    return;
+                }
+                if state.exiting.load(Ordering::SeqCst) {
+                    api.prevent_close();
                     return;
                 }
                 let mut close_behavior = read_config(&state.data_root)
@@ -1197,8 +1308,8 @@ pub fn run() {
                 let exit_on_close = close_behavior == CLOSE_BEHAVIOR_EXIT;
                 save_window_placement(window.app_handle());
                 if exit_on_close {
-                    stop_backend(window.app_handle());
-                    window.app_handle().exit(0);
+                    api.prevent_close();
+                    exit_app(window.app_handle());
                 } else {
                     api.prevent_close();
                     let _ = window.hide();
@@ -1230,7 +1341,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        download_destination, download_format, download_save_dialog, fullscreen_shortcut,
+        download_destination, download_format, download_save_dialog, exit_flush_script, fullscreen_shortcut, startup_maintenance_active,
         is_legacy_webview_version_dir, launch_port, port_available, prune_legacy_webview_profiles,
         prepare_webview_profile, select_portable_root, should_toggle_fullscreen, suggested_download_name, write_download_file,
     };
@@ -1238,6 +1349,25 @@ mod tests {
     use std::net::TcpListener;
     use std::path::{Path, PathBuf};
     use tauri_plugin_global_shortcut::{Code, Shortcut, ShortcutState};
+
+    #[test]
+    fn startup_maintenance_heartbeat_extends_only_while_fresh() {
+        let root = std::env::temp_dir().join(format!("shiyin-maintenance-{}", uuid::Uuid::new_v4()));
+        assert!(!startup_maintenance_active(&root));
+        fs::create_dir_all(root.join("run")).unwrap();
+        fs::write(root.join("run/startup-maintenance.json"), "{}").unwrap();
+        assert!(startup_maintenance_active(&root));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn exit_flush_script_saves_before_requesting_shutdown() {
+        let script = exit_flush_script(4500, "a\"b'c");
+        let flush = script.find("window.ShiyinFlushPendingSaves(4500)").unwrap();
+        let shutdown = script.find("/api/runtime/shutdown").unwrap();
+        assert!(flush < shutdown);
+        assert!(script.contains("'X-Desktop-Token':\"a\\\"b'c\""));
+    }
 
     #[cfg(target_os = "windows")]
     #[test]

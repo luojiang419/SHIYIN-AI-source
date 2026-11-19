@@ -41,6 +41,7 @@ class PlatformConfig(BaseModel):
     analysis_model: str = Field(default="", max_length=200)
     auto_assessment_surfaces: list[Literal["ecommerce", "canvas", "online", "assistant"]] = Field(default_factory=list, max_length=4)
     auto_assessment_daily: int = Field(default=0, ge=0, le=10_000)
+    showcase_visibility: dict[Literal["assessment","audience","consumer","metrics_index","metrics_absolute","style"],bool] = Field(default_factory=dict)
     default_quotas: dict[str, int] = Field(default_factory=lambda: {
         "image_daily": 200, "video_daily": 20, "assessment_daily": 50,
     })

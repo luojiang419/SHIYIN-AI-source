@@ -237,6 +237,7 @@
                     if(item.status==='succeeded')actions.append(
                         ui.button('标记已投放',guard(ctx,()=>window.PlatformFeedback.mark(item,ctx))),
                         ui.button('录入投放数据',guard(ctx,()=>window.PlatformFeedback.edit(item,ctx))),
+                        ui.button('加入爆款展示',guard(ctx,()=>window.PlatformShowcase.edit(ctx,{assessment_id:item.id}))),
                     );
                     return actions;
                 }},

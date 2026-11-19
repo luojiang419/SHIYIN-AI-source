@@ -18,6 +18,8 @@ from .feedback_api import include_feedback_routes
 from .runtime import PlatformRuntime
 from .setup import RegistrationLimiter
 from .style_api import include_style_routes
+from .showcase import VisibilityKey
+from .showcase_api import include_showcase_routes
 from .viral_api import include_viral_routes
 
 
@@ -44,6 +46,7 @@ class PlatformSettingsChange(BaseModel):
     analysis_model: str | None = Field(default=None, max_length=200)
     auto_assessment_surfaces: list[Literal["ecommerce", "canvas", "online", "assistant"]] | None = Field(default=None, max_length=4)
     auto_assessment_daily: int | None = Field(default=None, ge=0, le=10_000)
+    showcase_visibility: dict[VisibilityKey,bool] | None = None
     default_quotas: QuotaSettings | None = None
 
 
@@ -234,4 +237,5 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
     include_style_routes(router, deps, live_platform)
     include_viral_routes(router, deps, live_platform)
     include_feedback_routes(router, deps, live_platform)
+    include_showcase_routes(router, deps, live_platform)
     app.include_router(router)

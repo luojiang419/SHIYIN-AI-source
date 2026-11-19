@@ -209,6 +209,17 @@
                 surfaces.set(key,check);
             }
             form.append(automatic);
+            const showcase=ui.node('div',null,'platform-actions');
+            const visibility=new Map();
+            for(const [key,label,defaultValue] of [
+                ['assessment','评估报告',true],['audience','人群画像',true],['consumer','消费画像',true],
+                ['metrics_index','销售指数',true],['metrics_absolute','销售绝对值',false],['style','风格名称',true],
+            ]){
+                const check=ui.input('checkbox','',{checked:data.showcase_visibility[key]??defaultValue});
+                showcase.append(ui.field(`展示公开 · ${label}`,check));
+                visibility.set(key,check);
+            }
+            form.append(showcase);
             const actions=ui.node('div',null,'platform-actions');
             const save=ui.button('保存设置',()=>{},'is-primary');
             save.type='submit';
@@ -222,6 +233,7 @@
                     ]));
                     body.default_quotas=quotaValues(quota);
                     body.auto_assessment_surfaces=[...surfaces].filter(([,check])=>check.checked).map(([key])=>key);
+                    body.showcase_visibility=Object.fromEntries([...visibility].map(([key,check])=>[key,check.checked]));
                     save.disabled=true;
                     try{
                         await api('/api/admin/platform/settings',{method:'PUT',body});

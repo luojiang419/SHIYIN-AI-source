@@ -99,6 +99,7 @@
                 }
             }
             function update(value){selection=value;onChange(value);render();}
+            element.addEventListener('platform-style-selected',event=>update(event.detail));
             render();
         });
     }

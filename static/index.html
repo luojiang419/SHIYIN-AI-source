@@ -3487,6 +3487,14 @@
                 if(frame) frame.dataset.studioDirty = event.data.dirty ? '1' : '0';
             }
             if(event.data?.type === 'studio-open-depth-map-tuner') switchUI(null, 'depth-map-tuner');
+            if(event.data?.type === 'studio-apply-style' && event.origin === location.origin
+                && event.source === document.getElementById('frame-showcase')?.contentWindow
+                && window.StudioRuntime.has('platform.showcase')){
+                sessionStorage.setItem('platform.pending_style',JSON.stringify(event.data.style));
+                const frame=document.getElementById('frame-ecommerce');
+                switchUI(document.querySelector('[onclick*="\'ecommerce\'"]'),'ecommerce');
+                frame.contentWindow?.postMessage({type:'studio-apply-style',style:event.data.style},location.origin);
+            }
             if(event.data?.type === 'studio-open-api-settings' && event.source === document.getElementById('frame-atlas')?.contentWindow) {
                 if(!currentStudioAccount?.is_admin) window.alert(window.StudioRuntime.providerHint('chat'));
                 else if(window.StudioRuntime.has('platform.admin_console')) openAdminConsoleModule('providers');

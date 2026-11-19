@@ -4147,8 +4147,25 @@
     }
 
     let selectedPlatformStyle = null;
-    window.PlatformStylePicker?.mount(document.getElementById('platformStyleMount'),null,value=>{
+    const platformStyleElement=document.getElementById('platformStyleMount');
+    let pendingStyle=null;
+    try{
+        pendingStyle=JSON.parse(sessionStorage.getItem('platform.pending_style')||'null');
+        sessionStorage.removeItem('platform.pending_style');
+    }catch(_){}
+    selectedPlatformStyle=pendingStyle;
+    window.PlatformStylePicker?.mount(platformStyleElement,pendingStyle,value=>{
         selectedPlatformStyle=value;
+    });
+    window.addEventListener('message',event=>{
+        if(event.origin===location.origin&&event.source===window.parent&&event.data?.type==='studio-apply-style'){
+            const style=event.data.style;
+            if(!style?.template_id||!style.version)return;
+            void window.StudioRuntime?.ready().then(()=>{
+                sessionStorage.removeItem('platform.pending_style');
+                platformStyleElement?.dispatchEvent(new CustomEvent('platform-style-selected',{detail:style}));
+            });
+        }
     });
 
     function ecommerceTaskPayload(parentTaskId=''){

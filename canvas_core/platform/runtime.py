@@ -15,6 +15,7 @@ from .case_import import CaseImporter
 from .config import PlatformConfig
 from .feedback import FeedbackService
 from .jobs import JobQueue
+from .showcase import Showcase
 from .media import PlatformMedia
 from .store import PlatformStore
 from .styles import StyleLibrary
@@ -42,6 +43,7 @@ class PlatformRuntime:
         self.case_importer = CaseImporter(self)
         self.assessments = AssessmentService(self, resolve_work)
         self.feedback = FeedbackService(self)
+        self.showcase = Showcase(self)
         self.ready = False
         self._maintenance = None
         self._settings_lock = RLock()

@@ -132,10 +132,14 @@
                 {title:'作品',key:'work_id'},{title:'SKU',key:'sku'},{title:'渠道',key:'channel'},
                 {title:'销量',render:item=>item.metrics.sales??'—'},{title:'档位',key:'label'},
                 {title:'进度',render:item=>ui.badge(item.status==='ready'?'succeeded':'pending')},
-                {title:'操作',render:item=>ui.button('更新数据',guard(ctx,async()=>{
-                    const {report}=await api(root+'/viral/assessments/'+item.assessment_id);
-                    await edit(report,ctx);
-                }))},
+                {title:'操作',render:item=>{
+                    const actions=ui.node('div',null,'platform-actions');
+                    actions.append(ui.button('更新数据',guard(ctx,async()=>{
+                        const {report}=await api(root+'/viral/assessments/'+item.assessment_id);
+                        await edit(report,ctx);
+                    })),ui.button('加入爆款展示',guard(ctx,()=>window.PlatformShowcase.edit(ctx,{launch_result_id:item.id}))));
+                    return actions;
+                }},
             ]});
             content.replaceChildren(importButton,table);
         },

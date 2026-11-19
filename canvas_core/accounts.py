@@ -311,6 +311,20 @@ class AccountStore:
                     token_hash TEXT NOT NULL,
                     token_encrypted BLOB NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS agent_tokens (
+                    id TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    prefix TEXT NOT NULL,
+                    scopes TEXT NOT NULL,
+                    expires_at INTEGER,
+                    last_used_at INTEGER,
+                    last_used_ip TEXT,
+                    revoked_at INTEGER,
+                    created_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_agent_tokens_account ON agent_tokens(account_id);
                 """
             )
             account_columns = {
@@ -429,22 +443,29 @@ class AccountStore:
         return AccountIdentity(account_id, clean_account, role, folder_name, clean_account,
                                verified_password_hash=password_hash)
 
-    def authenticate(self, account: str, password: str) -> Optional[AccountIdentity]:
+    def authenticate(self, account: str, password: str, *, record_login: bool = True) -> Optional[AccountIdentity]:
         clean_account = validate_account(account)
         clean_password = validate_password(password)
         clean_account_key = account_lookup_key(clean_account)
         with self.connect() as connection:
             row = connection.execute("SELECT * FROM accounts WHERE account_key=?", (clean_account_key,)).fetchone()
-            if not row or row["deleted_at"] or row["disabled"] or not _password_matches(clean_password, row["password_hash"]):
-                return None
-            connection.execute("UPDATE accounts SET last_login_at=? WHERE id=?", (now_ms(), row["id"]))
+        # 先关闭读连接再执行密码校验，避免并发登录时将长时间持有的读连接升级为写连接。
+        if not row or row["deleted_at"] or row["disabled"] or not _password_matches(clean_password, row["password_hash"]):
+            return None
+        if record_login:
+            with self._lock, self.connect() as connection:
+                connection.execute(
+                    "UPDATE accounts SET last_login_at=? WHERE id=? AND password_hash=? AND disabled=0 AND deleted_at IS NULL",
+                    (now_ms(), row["id"], row["password_hash"]),
+                )
         return AccountIdentity.from_row(row, authenticated=True)
 
-    def create_session(self, identity: AccountIdentity, ttl_seconds: int = SESSION_TTL_SECONDS, *, persistent: bool = False) -> str:
+    def create_session(self, identity: AccountIdentity, ttl_seconds: int = SESSION_TTL_SECONDS, *,
+                       persistent: bool = False, record_login: bool = False) -> str:
         token = secrets.token_urlsafe(32)
         timestamp = now_ms()
         expires_at = 0 if persistent else timestamp + max(60, int(ttl_seconds)) * 1000
-        with self.connect() as connection:
+        with self._lock, self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             account = connection.execute("SELECT * FROM accounts WHERE id=?", (identity.account_id,)).fetchone()
             if (not account or account["disabled"] or account["deleted_at"] or account["role"] != identity.role
@@ -454,6 +475,8 @@ class AccountStore:
                 "INSERT INTO sessions(token_hash,account_id,role,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?,?)",
                 (session_hash(token), identity.account_id, identity.role, timestamp, expires_at, timestamp),
             )
+            if record_login:
+                connection.execute("UPDATE accounts SET last_login_at=? WHERE id=?", (timestamp,identity.account_id))
         return token
 
     def resolve_session(self, token: str) -> Optional[AccountIdentity]:
@@ -637,6 +660,9 @@ class AccountStore:
                 raise ValueError("账号已存在") from exc
             if password is not None or disabled or (role is not None and role != row["role"]):
                 self._revoke_sessions(connection, account_id)
+            if disabled or role == "user":
+                connection.execute("UPDATE agent_tokens SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL",
+                                   (now_ms(),account_id))
         # 改密码/禁用会删除会话；改名或启用不删会话但缓存里的身份字段已过时，统一按账号失效。
         self.invalidate_session_cache(account_id=str(account_id or ""))
         record = self.account_by_id(account_id)

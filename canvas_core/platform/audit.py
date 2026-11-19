@@ -21,18 +21,19 @@ class AuditLog:
         self.brand_id = brand_id
 
     def record_request(self, request: Request, status: int, address: str) -> None:
-        if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
+        agent = getattr(request.state,"agent_principal",None)
+        if not agent and request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
             return
         identity = getattr(request.state, "audit_identity", None) or getattr(request.state, "account_identity", None)
         path = request.url.path.rstrip("/")
-        if path not in self.auth_paths and (not isinstance(identity, AccountIdentity) or not identity.is_admin):
+        if not agent and path not in self.auth_paths and (not isinstance(identity, AccountIdentity) or not identity.is_admin):
             return
         route = getattr(request.scope.get("route"), "path", None)
         action = f"{request.method} {route or (path if path in self.auth_paths else '<未匹配路由>')}"
         detail = {key: str(value)[:200] for key, value in request.path_params.items() if key in self.allowed_params}
         self.record(
-            f"account:{identity.account_id}" if identity else "anonymous", action,
-            actor_name=identity.account if identity else None, address=address, status=status, detail=detail,
+            agent.actor if agent else f"account:{identity.account_id}" if identity else "anonymous", action,
+            actor_name=agent.name if agent else identity.account if identity else None, address=address, status=status, detail=detail,
         )
 
     def record(self, actor: str, action: str, *, actor_name: str | None = None,

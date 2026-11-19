@@ -136,6 +136,17 @@ class AssessmentService:
             ).fetchall()
         return {row["work_id"]:{"id":row["id"],"grade":row["grade"],"score":row["overall"]} for row in rows}
 
+    def agent_list(self,account_id:str,since:int,min_score:float,sort:str,limit:int) -> list[dict]:
+        order={"-overall":"overall DESC,created_at DESC","overall":"overall,created_at DESC",
+               "latest":"created_at DESC"}[sort]
+        with self.store.read() as db:
+            rows=db.execute(
+                "SELECT * FROM assessments WHERE brand_id=? AND (?='' OR account_id=?) AND created_at>=? "
+                f"AND status='succeeded' AND overall>=? ORDER BY {order},id DESC LIMIT ?",
+                (self.brand,account_id,account_id,since,min_score,limit),
+            ).fetchall()
+        return [expose(row,True) for row in rows]
+
     def pending_usage(self) -> list[int]:
         with self.store.write() as db:
             db.execute("UPDATE assessments SET status='failed',error='评估任务未完成登记' "

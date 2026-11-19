@@ -12,6 +12,7 @@
 
     function has(flag) {
         if (flag === 'personal') return !pathValue('platform.enabled');
+        if (flag === 'server') return capabilities.runtime_mode === 'server';
         if (capabilities.runtime_mode === 'server' && ['local_assets','shared_folders','kling_cli','worker_status'].includes(flag)) {
             return Boolean(account?.is_admin);
         }

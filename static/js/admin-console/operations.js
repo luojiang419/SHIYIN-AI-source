@@ -101,7 +101,7 @@
         id:'audit',group:'system',order:61,title:'审计日志',icon:'shield-check',
         async mount(content,ctx) {
             const {api,ui,signal}=ctx;
-            const actor=ui.input('search','',{placeholder:'操作者 ID',maxLength:120});
+            const actor=ui.input('search',ctx.route.query.get('actor')||'',{placeholder:'操作者 ID',maxLength:120});
             const action=ui.input('search','',{placeholder:'操作名称',maxLength:160});
             const from=ui.input('date',dateAt(-29)),to=ui.input('date',dateAt());
             let rows=[];

@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import RLock
 
 from ..accounts import AccountStore, now_ms
+from .agent_tokens import AgentTokens
 from .assessment import AssessmentService
 from .assets import AssetLibrary
 from .analysis import AnalysisEngine
@@ -28,6 +29,7 @@ class PlatformRuntime:
                  *, resolve_analysis, call_analysis, model_traits, resolve_work) -> None:
         self.config = config
         self.accounts = accounts
+        self.agent_tokens = AgentTokens(accounts)
         self.store = PlatformStore(Path(accounts.data_root))
         self.jobs = JobQueue(self.store, config.analysis_concurrency, brand_id=config.brand_id,
                              notify=lambda job: self._notify(job, notify_job))

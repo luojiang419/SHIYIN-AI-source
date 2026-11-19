@@ -98,6 +98,7 @@ from canvas_core.accounts import (
 )
 from canvas_core.account_storage import ScopedPath, account_scope, current_account_id, reset_current_account, set_current_account
 from canvas_core.platform.accounts_admin import AdminAccounts, QuotaSettings
+from canvas_core.platform.agent_api import failure as agent_failure, is_agent_header, is_agent_path
 from canvas_core.platform.api import PlatformDependencies, register_platform_routes
 from canvas_core.platform.asset_api import upload_public_files
 from canvas_core.platform.assessment import AssessmentStart
@@ -408,11 +409,15 @@ app.mount("/api/cutout", cutout_api_app)
 @app.exception_handler(Exception)
 async def report_unhandled_error(request: Request, error: Exception):
     logging.exception("Unhandled backend error: %s", error)
+    if is_agent_path(request.url.path):
+        return agent_failure(500,"平台接口处理失败")
     return JSONResponse({"detail": "软件运行出错，请稍后重试"}, status_code=500)
 
 
 @app.exception_handler(HTTPException)
 async def platform_http_exception(request: Request, error: HTTPException):
+    if is_agent_path(request.url.path):
+        return agent_failure(error.status_code,error.detail,error.headers)
     identity = getattr(request.state, "account_identity", None)
     if PLATFORM_CONFIG.enabled and identity and not identity.is_admin:
         detail = error.detail
@@ -509,6 +514,12 @@ register_platform_routes(app, PlatformDependencies(
     PLATFORM_CONFIG, RUNTIME_OPTIONS.mode, ADMIN_ACCOUNTS, request_identity, require_admin, request_account_token, PLATFORM,
     lambda: load_asset_library(), lambda url: output_file_from_url(url),
     lambda *args: trial_generate_platform_style(*args),
+    CLIENT_CONNECTION,
+    lambda kind,q,cursor,limit: list_generated_works_sync(kind=kind,search=q,cursor=cursor,limit=limit),
+    lambda identity: DATABASE.get_work_item(identity),
+    lambda: public_api_providers(),
+    lambda identity,values,request: save_agent_provider(identity,values,request),
+    lambda identity: test_agent_provider(identity),
 ))
 
 
@@ -596,6 +607,10 @@ def http_not_modified(etag: str, last_modified: str, if_none_match: str = "", if
 @app.middleware("http")
 async def account_authentication_middleware(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
+    if is_agent_path(path):
+        return await call_next(request)
+    if is_agent_header(request.headers.get("authorization","")):
+        return agent_failure(401,"个人访问令牌只适用于智能体接口")
     if SERVER_MODE and server_endpoint_unavailable(path):
         return JSONResponse({"detail": "服务端模式不提供此功能"}, status_code=404)
     if SERVER_MODE and request.method in {"POST", "PUT", "PATCH", "DELETE"} and not CLIENT_CONNECTION.origin_allowed(request):
@@ -681,7 +696,7 @@ if PLATFORM_CONFIG.enabled:
             status = response.status_code
             return response
         finally:
-            if PLATFORM.ready and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            if PLATFORM.ready and (is_agent_path(request.url.path) or request.method in {"POST", "PUT", "PATCH", "DELETE"}):
                 try:
                     await asyncio.to_thread(PLATFORM.audit.record_request, request, status, request_remote_address(request))
                 except sqlite3.Error:
@@ -1492,6 +1507,8 @@ def friendly_validation_error(errors):
 
 @app.exception_handler(RequestValidationError)
 async def request_validation_exception_handler(request: Request, exc: RequestValidationError):
+    if is_agent_path(request.url.path):
+        return agent_failure(422,"智能体请求参数不正确")
     if request.url.path.startswith(("/api/account/", "/api/admin/accounts/")):
         # 验证错误可能含用户提交的原值。账号接口只返回通用错误。
         return JSONResponse(status_code=422, content={"detail": "账号请求参数不正确"})
@@ -3574,7 +3591,7 @@ def account_setup_status(request: Request):
 def start_account_session(identity: AccountIdentity, request: Request, *, status_code: int = 200):
     persistent = is_desktop_account_request(request)
     ttl = PLATFORM_CONFIG.session_ttl_days * 86400 if SERVER_MODE else SESSION_TTL_SECONDS
-    token = ACCOUNT_STORE.create_session(identity, ttl_seconds=ttl, persistent=persistent)
+    token = ACCOUNT_STORE.create_session(identity, ttl_seconds=ttl, persistent=persistent,record_login=True)
     if persistent:
         ACCOUNT_STORE.remember_desktop_session(token)
     request.state.audit_identity = identity
@@ -3615,15 +3632,22 @@ def register_account(payload: AccountRegistrationRequest, request: Request):
 def login_account(payload: AccountCredentialsRequest, request: Request):
     remote_address = request_remote_address(request)
     key = f"login:{remote_address}:{account_lookup_key(payload.account)}"
-    ACCOUNT_STORE.rate_limiter.check(key)
     try:
-        identity = ACCOUNT_STORE.authenticate(payload.account, payload.password)
+        ACCOUNT_STORE.rate_limiter.check(key)
+    except PermissionError as exc:
+        raise HTTPException(429,str(exc)) from exc
+    try:
+        identity = ACCOUNT_STORE.authenticate(payload.account, payload.password,record_login=False)
         if not identity:
             raise PermissionError("账号或密码错误")
         response = start_account_session(identity, request)
     except (PermissionError, ValueError) as exc:
         ACCOUNT_STORE.rate_limiter.fail(key)
         raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except sqlite3.OperationalError as exc:
+        if not is_account_database_busy(exc):
+            raise
+        raise HTTPException(503,"账号服务正忙，请稍后重试",headers={"Retry-After":"1"}) from exc
     ACCOUNT_STORE.rate_limiter.success(key)
     return response
 
@@ -18146,6 +18170,14 @@ def save_api_card(provider_id: str, payload: ApiProviderPayload, request: Reques
     return {"provider": public_provider(candidate)}
 
 
+def save_agent_provider(provider_id: str, values: dict, request: Request):
+    try:
+        payload = ApiProviderPayload.model_validate({**values,"id":provider_id})
+    except Exception as exc:
+        raise HTTPException(422,"供应商配置格式不正确") from exc
+    return save_api_card(provider_id,payload,request)
+
+
 @app.delete("/api/providers/cards/{provider_id}")
 def delete_api_card(provider_id: str, request: Request):
     require_admin(request)
@@ -18815,6 +18847,18 @@ async def _test_provider_connection(payload: TestConnectionPayload):
 async def test_provider_connection(payload: TestConnectionPayload):
     filter_model_listing({}, payload.model_type)
     return filter_model_listing(await _test_provider_connection(payload), payload.model_type)
+
+
+async def test_agent_provider(provider_id: str):
+    provider = get_api_provider_exact(provider_id)
+    payload = TestConnectionPayload(provider_id=provider_id, base_url=provider.get("base_url",""),
+                                    protocol=provider.get("protocol","openai"),
+                                    image_request_mode=provider.get("image_request_mode","openai"))
+    try:
+        outcome = await test_provider_connection(payload)
+    except (HTTPException,httpx.HTTPError) as exc:
+        raise HTTPException(502,"供应商连接测试失败") from exc
+    return {"provider_id":provider_id,"status":outcome.get("status") or "ok"}
 
 
 @app.post("/api/providers/probe-async")

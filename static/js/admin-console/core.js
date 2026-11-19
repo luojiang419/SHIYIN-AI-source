@@ -14,7 +14,8 @@
 
     function route() {
         const [page='overview',search='']=location.hash.replace(/^#\/?/,'').split('?');
-        return {id:modules.has(page)?page:'overview',query:new URLSearchParams(search)};
+        const module=modules.get(page);
+        return {id:module&&(!module.visible||module.visible())?page:'overview',query:new URLSearchParams(search)};
     }
 
     function go(id, query={}) {
@@ -37,7 +38,8 @@
 
     function nav(active) {
         const list=$('#console-navigation');
-        const ordered=[...modules.values()].sort((a,b)=>(a.order||0)-(b.order||0));
+        const ordered=[...modules.values()].filter(module=>!module.visible||module.visible())
+            .sort((a,b)=>(a.order||0)-(b.order||0));
         let group;
         list.replaceChildren();
         for(const module of ordered){

@@ -87,8 +87,9 @@ class AssetLibrary:
                     "ORDER BY status ASC LIMIT 1", values,
                 ).fetchone()
                 if existing:
-                    result.append(self._public(existing, identity, owner_name=identity.display_name or identity.account
-                                               if existing["owner_account_id"] == identity.account_id else None))
+                    duplicate=self._public(existing, identity, owner_name=identity.display_name or identity.account
+                                           if existing["owner_account_id"] == identity.account_id else None)
+                    result.append({**duplicate,"duplicate":True})
                     continue
                 asset_id = uuid.uuid4().hex
                 status = "approved" if identity.is_admin else "pending"

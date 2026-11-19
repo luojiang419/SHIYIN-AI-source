@@ -11,11 +11,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..accounts import AccountIdentity
+from .agent_api import include_agent_routes
 from .accounts_admin import AdminAccounts, QuotaSettings
 from .asset_api import include_asset_routes
 from .config import PlatformConfig
 from .feedback_api import include_feedback_routes
 from .runtime import PlatformRuntime
+from .proxy import ClientConnection
 from .setup import RegistrationLimiter
 from .style_api import include_style_routes
 from .showcase import VisibilityKey
@@ -62,6 +64,12 @@ class PlatformDependencies:
     load_personal_assets: Callable
     resolve_asset_url: Callable
     trial_generate_style: Callable
+    client_connection: ClientConnection
+    agent_works: Callable
+    agent_work: Callable
+    agent_providers: Callable
+    agent_save_provider: Callable
+    agent_test_provider: Callable
 
 
 def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
@@ -238,4 +246,5 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
     include_viral_routes(router, deps, live_platform)
     include_feedback_routes(router, deps, live_platform)
     include_showcase_routes(router, deps, live_platform)
+    include_agent_routes(router,deps,live_platform,PlatformSettingsChange)
     app.include_router(router)

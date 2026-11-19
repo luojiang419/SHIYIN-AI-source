@@ -388,6 +388,7 @@ window.addEventListener('message', event => {
     if(event.origin && event.origin !== location.origin) return;
     if(event.data?.type === 'studio-route-active') setCanvasRouteActive(event.data.active);
     if(event.data?.type === 'studio-lang') applyLanguage(event.data.lang);
+    if(event.data?.type === 'canvas-quick-search' && canvasRouteActive && !window.CanvasSearch?.isQuickOpen()) openCanvasQuickSearch();
     if(event.data?.type === 'canvas_updated' || (event.data?.type === 'entity.changed' && event.data.topic === 'canvas')) handleCanvasUpdatedMessage(event.data);
     if(event.data?.type === 'entity.changed' && event.data.topic === 'platform') refreshCanvasConfigFromSettings();
     if(event.data?.type === 'providers-changed'){
@@ -420,6 +421,7 @@ window.addEventListener('canvas-realtime-message', event => {
     const data = event.detail || {};
     if(data.type === 'entity.changed' && data.topic === 'canvas') handleCanvasUpdatedMessage(data);
     if(data.type === 'entity.changed' && ['platform','workflow'].includes(data.topic)) refreshCanvasConfigFromSettings();
+    if(data.type === 'entity.changed' && data.topic === 'shared-work' && canvasSharedWorks.loaded) void loadCanvasSharedWorks(true).then(refreshOutputShareButton);
     if(data.type === 'sync.reconnected' && canvas) syncRemoteCanvasNow();
 });
 window.addEventListener('studio-lang-change', refreshCanvasLanguage);
@@ -511,6 +513,10 @@ const outputGroupNumber = document.getElementById('outputGroupNumber');
 const outputCopyImageBtn = document.getElementById('outputCopyImageBtn');
 const outputDownloadBtn = document.getElementById('outputDownloadBtn');
 const outputDownloadAllBtn = document.getElementById('outputDownloadAllBtn');
+document.getElementById('outputShareBtn')?.addEventListener('click', event => {
+    event.stopPropagation();
+    if(currentOutputLightboxUrl) void toggleCanvasWorkShare({url:currentOutputLightboxUrl, name:outputImageName(currentOutputLightboxUrl), mediaKind:isVideoUrl(currentOutputLightboxUrl) ? 'video' : 'image'});
+});
 const outputLightboxVideo = document.getElementById('outputLightboxVideo');
 const videoLightboxActions = document.getElementById('videoLightboxActions');
 const outputPromptPanel = document.getElementById('outputPromptPanel');
@@ -1018,6 +1024,8 @@ let canvasAssetSaveTarget = null;
 let activeCanvasAssetCategoryId = '';
 const LOCAL_CANVAS_ASSET_LIBRARY_ID = '__local_assets__';
 let localCanvasAssetLibrary = {items:[], tree:null};
+const SHARED_CANVAS_ASSET_LIBRARY_ID = '__shared_works__';
+let sharedCanvasAssetLibrary = {items:[]};
 let assetManagerTab = 'assets';
 let managerSelectedAssetIds = new Set();
 let managerSelectedWorkflowIds = new Set();
@@ -1212,6 +1220,7 @@ const CLASSIC_MEDIA_TOOLBAR_DEFS = [
     {id:'depthMap', label:'深度图', icon:'scan'},
     {id:'resultCompare', label:'结果对比', icon:'columns-2'},
     {id:'addAsset', label:'添加为素材', icon:'library-big'},
+    {id:'share', label:'共享作品', icon:'share-2'},
     {id:'download', label:'下载', icon:'download'},
     {id:'run', label:'运行', icon:'play'},
     {id:'connect', label:'连接', icon:'workflow'}
@@ -4424,11 +4433,37 @@ function handleCanvasUpdatedMessage(data){
     setStatus('Syncing...');
 }
 async function returnToCanvasManager(){
-    const project = canvas?.project || requestedCanvasListProject() || rememberedCanvasListProject();
-    try { if(window.parent !== window && window.parent.CanvasSessionHost?.back(window, project)) return; }
-    catch(e) {}
-    window.location.href = canvasListUrlForProject(project);
+    return returnToCanvasManagerWith(null);
 }
+async function returnToCanvasManagerWith(sharedAction){
+    const project = canvas?.project || requestedCanvasListProject() || rememberedCanvasListProject();
+    try { if(window.parent !== window && window.parent.CanvasSessionHost?.back(window, project, sharedAction ? {sharedAction} : undefined)) return; }
+    catch(e) {}
+    window.location.href = canvasListUrlForProject(project) + (sharedAction ? `&shared=${encodeURIComponent(JSON.stringify(sharedAction))}` : '');
+}
+// Ctrl+F：弹出工程快捷搜索（与工作台顶部搜索同一组件），并阻止 WebView 默认的页内查找。
+function openCanvasFromSearch(item){
+    if(!item?.id || item.id === canvas?.id) return;
+    const url = `/static/canvas.html?id=${encodeURIComponent(item.id)}&project=${encodeURIComponent(item.project || 'default')}&v=2026.08.14.canvas-neutral-no-blue.1&feature=shortcuts-runtime.2`;
+    try { if(window.parent !== window && window.parent.CanvasSessionHost?.open(url)) return; } catch(e) {}
+    window.location.href = url;
+}
+function openCanvasQuickSearch(){
+    if(!window.CanvasSearch) return false;
+    window.CanvasSearch.openQuick({
+        personal:item => openCanvasFromSearch(item),
+        shared:item => { void returnToCanvasManagerWith({type:'browse', id:item.id}); },
+        owner:owner => { void returnToCanvasManagerWith({type:'owner', id:owner.owner_id, name:owner.owner_name}); },
+    });
+    return true;
+}
+document.addEventListener('keydown', event => {
+    if(!window.CanvasSearch?.isFindShortcut(event) || !canvasRouteActive) return;
+    // 提示词输入框内同样拦截：WebView 默认查找对用户没有用处。
+    event.preventDefault();
+    event.stopPropagation();
+    if(!window.CanvasSearch.isQuickOpen()) openCanvasQuickSearch();
+}, true);
 function requestDeleteCanvas(id, event){
     event?.preventDefault();
     event?.stopPropagation();
@@ -6211,6 +6246,7 @@ function mediaToolbarItemsForNode(node){
     if(hasUsableUrl && ['image','video'].includes(kind)){
         available.add('preview');
         available.add('addAsset');
+        available.add('share');
     }
     if(kind === 'image') available.add('generator');
     if(hasUsableUrl && kind === 'image'){
@@ -6225,6 +6261,11 @@ function mediaToolbarItemsForNode(node){
     if(available.has('addAsset') && !items.some(item => item.id === 'addAsset')){
         const downloadIndex = items.findIndex(item => item.id === 'download');
         items.splice(downloadIndex >= 0 ? downloadIndex : items.length, 0, definitions.get('addAsset'));
+    }
+    // “共享作品”同样是固定能力：推送到所有账号可见的共享作品区。
+    if(available.has('share') && !items.some(item => item.id === 'share')){
+        const downloadIndex = items.findIndex(item => item.id === 'download');
+        items.splice(downloadIndex >= 0 ? downloadIndex : items.length, 0, definitions.get('share'));
     }
     // 结果对比是图片节点的公共能力；为已有用户补入，避免旧的菜单偏好看不到新入口。
     if(available.has('resultCompare') && !items.some(item => item.id === 'resultCompare')){
@@ -6263,6 +6304,7 @@ function runClassicMediaToolbarAction(nodeId, action){
     const kind = mediaKindForNode(node);
     if(action === 'preview') openImageNodePreview(node.id);
     else if(action === 'addAsset' && node.url) openCanvasAssetSaveDialog({url:node.url, name:node.name || outputImageName(node.url), mediaKind:kind});
+    else if(action === 'share' && node.url) void toggleCanvasWorkShare({url:node.url, name:node.name || outputImageName(node.url), mediaKind:kind});
     else if(action === 'edit' && kind === 'image') openImageEditor(node.id);
     else if(action === 'replace') pickImageForNode(node.id);
     else if(action === 'generator' && !node.url) runImageNodeQuickGenerate(node.id);
@@ -6491,7 +6533,10 @@ function requestDesktopCanvasDownload(items){
     });
 }
 async function saveCanvasItemsToDirectory(title, items){
-    const list = (items || []).filter(item => item?.url);
+    // 一次批量保存共用一个时间戳，第 2 个起追加 _02、_03；目录/压缩包名不再使用 -selected、canvas-log- 等前缀。
+    const stamp = new Date();
+    const usable = (items || []).filter(item => item?.url);
+    const list = usable.map((item, index) => ({...item, name:canvasResourceFileName(item.url, item.name, index + 1, usable.length, stamp)}));
     if(!list.length){
         alert(tr('canvas.outputDownloadEmpty'));
         return false;
@@ -6683,7 +6728,7 @@ async function downloadGroupNodeImages(groupId){
     }
     try {
         await saveCanvasItemsToDirectory(
-            `${canvas?.title || 'canvas-group'}-${group.id}`,
+            canvas?.title || '',
             items.map((item, index) => ({url:item.url, name:downloadNameForGroupImage(item, index)}))
         );
     } catch(err) {
@@ -7380,7 +7425,7 @@ function canvasAssetDropPayload(dataTransfer){
     try {
         const asset = JSON.parse(raw);
         if(!asset?.url || String(asset.kind || '').toLowerCase() === 'workflow') return null;
-        return {url:String(asset.url), name:String(asset.name || outputImageName(asset.url)), kind:String(asset.kind || 'image').toLowerCase()};
+        return {url:String(asset.url), name:String(asset.name || outputImageName(asset.url)), kind:String(asset.kind || 'image').toLowerCase(), sharedWorkId:String(asset.sharedWorkId || '')};
     } catch(_) {
         return null;
     }
@@ -7398,6 +7443,7 @@ function imageDropPayload(dataTransfer){
 }
 async function resolveImageDropPayload(dataTransfer){
     const payload = imageDropPayload(dataTransfer);
+    if(payload.type === 'asset' && payload.asset.sharedWorkId) payload.asset = await importCanvasSharedAsset(payload.asset);
     if(payload.type !== 'none') return payload;
     if(hasImageFiles(dataTransfer?.items)){
         const files = await uploadFilesFromDataTransfer(dataTransfer);
@@ -10768,7 +10814,7 @@ async function downloadSelectedCanvasNodes(){
         return false;
     }
     try {
-        return await saveCanvasItemsToDirectory(`${canvas?.title || 'canvas'}-selected`, items);
+        return await saveCanvasItemsToDirectory(canvas?.title || '', items);
     } catch(err) {
         alert(err.message || tr('canvas.outputDownloadEmpty'));
         return false;
@@ -13327,7 +13373,7 @@ function renderNode(node){
     }
     if(node.type === 'prompt') {
         const templateActive = promptTemplateModal?.classList.contains('open') && promptTemplateNodeId === node.id;
-        body.innerHTML = `<div class="prompt-editor prompt-node-text-layout"><div class="prompt-node-text prompt-node-control" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="${escapeAttr(tr('canvas.promptPlaceholder'))}" spellcheck="false">${escapeHtml(node.text || '')}</div><div class="prompt-node-footer"><div class="prompt-counter-wrap">${promptCounterHtml(node.text || '')}</div><div class="prompt-node-actions"><button class="prompt-template-btn ${templateActive ? 'active' : ''}" type="button" data-prompt-template-open data-prompt-template-node-id="${escapeAttr(node.id)}" aria-pressed="${templateActive ? 'true' : 'false'}" title="${escapeAttr(tr('canvas.promptTemplateLibrary'))}"><i data-lucide="library"></i><span>${escapeHtml(tr('canvas.promptTemplateShort'))}</span></button><button class="prompt-template-btn" type="button" data-prompt-expand title="${escapeAttr(tr('canvas.promptExpandTitle'))}"><i data-lucide="maximize-2"></i><span>${escapeHtml(tr('canvas.promptExpandTitle'))}</span></button></div></div></div>`;
+        body.innerHTML = `<div class="prompt-editor prompt-node-text-layout"><div class="prompt-node-text prompt-node-control" data-text-focus-fill contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="${escapeAttr(tr('canvas.promptPlaceholder'))}" spellcheck="false">${escapeHtml(node.text || '')}</div><div class="prompt-node-footer"><div class="prompt-counter-wrap">${promptCounterHtml(node.text || '')}</div><div class="prompt-node-actions"><button class="prompt-template-btn ${templateActive ? 'active' : ''}" type="button" data-prompt-template-open data-prompt-template-node-id="${escapeAttr(node.id)}" aria-pressed="${templateActive ? 'true' : 'false'}" title="${escapeAttr(tr('canvas.promptTemplateLibrary'))}"><i data-lucide="library"></i><span>${escapeHtml(tr('canvas.promptTemplateShort'))}</span></button><button class="prompt-template-btn" type="button" data-prompt-expand title="${escapeAttr(tr('canvas.promptExpandTitle'))}"><i data-lucide="maximize-2"></i><span>${escapeHtml(tr('canvas.promptExpandTitle'))}</span></button></div></div></div>`;
         const textarea = body.querySelector('.prompt-node-text');
         const templateBtn = body.querySelector('[data-prompt-template-open]');
         const expandBtn = body.querySelector('[data-prompt-expand]');
@@ -14275,17 +14321,39 @@ function localCanvasAssetFolderCategories(){
     walk(localCanvasAssetLibrary.tree || {id:'__root__', name:'全部上传', items:localCanvasAssetLibrary.items || [], children:[]});
     return result.filter(cat => cat.id === '__root__' || cat.items.length || (localCanvasAssetLibrary.tree?.children || []).length);
 }
+// “共享作品”是只读来源：其他账号共享的图片/视频，拖入画布时先复制到本账号目录，画布不会引用 /shared-media/。
+function canvasAssetLibraryIsShared(){
+    return activeCanvasAssetLibraryId === SHARED_CANVAS_ASSET_LIBRARY_ID;
+}
+function sharedCanvasAssetFolderCategories(){
+    const items = (sharedCanvasAssetLibrary.items || []).map(work => ({
+        id:`shared-work-${work.id}`, sharedWorkId:work.id, url:work.url, name:work.name || 'work', kind:work.kind,
+        thumbnail:work.kind === 'image' ? work.url : '',
+    }));
+    return [
+        {id:'shared-image', name:'图片', type:'image', items:items.filter(item => item.kind === 'image'), readonly:true, source:'shared'},
+        {id:'shared-video', name:'视频', type:'media', items:items.filter(item => item.kind === 'video'), readonly:true, source:'shared'},
+    ];
+}
+async function importCanvasSharedAsset(asset){
+    if(!asset?.sharedWorkId) return asset;
+    const response = await fetch(`/api/shared/works/${encodeURIComponent(asset.sharedWorkId)}/import`, {method:'POST'});
+    if(!response.ok) throw new Error(await responseErrorMessage(response, langIsEn() ? 'Could not add the shared work' : '共享作品导入失败'));
+    const data = await response.json();
+    return {...asset, url:data.url, kind:data.kind || asset.kind, sharedWorkId:''};
+}
 function canvasAssetLibraryIsLocal(){
-    return activeCanvasAssetLibraryId === LOCAL_CANVAS_ASSET_LIBRARY_ID;
+    return activeCanvasAssetLibraryId === LOCAL_CANVAS_ASSET_LIBRARY_ID || canvasAssetLibraryIsShared();
 }
 function canvasAssetSourceLibraries(){
     return [
         ...canvasAssetLibraries(),
-        {id:LOCAL_CANVAS_ASSET_LIBRARY_ID, name:'本地素材', categories:localCanvasAssetFolderCategories(), readonly:true, source:'local'}
+        {id:LOCAL_CANVAS_ASSET_LIBRARY_ID, name:'本地素材', categories:localCanvasAssetFolderCategories(), readonly:true, source:'local'},
+        {id:SHARED_CANVAS_ASSET_LIBRARY_ID, name:'共享作品', categories:sharedCanvasAssetFolderCategories(), readonly:true, source:'shared'}
     ];
 }
 function activeCanvasAssetLibrary(){
-    if(canvasAssetLibraryIsLocal()) return canvasAssetSourceLibraries().find(lib => lib.id === LOCAL_CANVAS_ASSET_LIBRARY_ID);
+    if(canvasAssetLibraryIsLocal()) return canvasAssetSourceLibraries().find(lib => lib.id === activeCanvasAssetLibraryId);
     const libs = canvasAssetLibraries();
     return libs.find(lib => lib.id === activeCanvasAssetLibraryId) || libs[0] || null;
 }
@@ -14579,15 +14647,17 @@ async function deleteCanvasAssetItem(itemId){
 }
 async function loadCanvasAssetLibrary({renderPanel=true}={}){
     try {
-        const [data, localData] = await Promise.all([
+        const [data, localData, sharedData] = await Promise.all([
             fetch('/api/asset-library').then(r => r.json()),
-            fetch('/api/local-assets').then(r => r.ok ? r.json() : {items:[], tree:null}).catch(() => ({items:[], tree:null}))
+            fetch('/api/local-assets').then(r => r.ok ? r.json() : {items:[], tree:null}).catch(() => ({items:[], tree:null})),
+            fetch('/api/shared/works?limit=200').then(r => r.ok ? r.json() : {items:[]}).catch(() => ({items:[]}))
         ]);
+        sharedCanvasAssetLibrary = {items:Array.isArray(sharedData.items) ? sharedData.items : []};
         canvasAssetLibrary = data.library || canvasAssetLibrary;
         localCanvasAssetLibrary = {items:Array.isArray(localData.items) ? localData.items : [], tree:localData.tree || null};
         const libs = canvasAssetLibraries();
         if(!activeCanvasAssetLibraryId) activeCanvasAssetLibraryId = canvasAssetLibrary.active_library_id || libs[0]?.id || '';
-        if(activeCanvasAssetLibraryId !== LOCAL_CANVAS_ASSET_LIBRARY_ID && !libs.some(lib => lib.id === activeCanvasAssetLibraryId)) activeCanvasAssetLibraryId = libs[0]?.id || '';
+        if(activeCanvasAssetLibraryId !== LOCAL_CANVAS_ASSET_LIBRARY_ID && activeCanvasAssetLibraryId !== SHARED_CANVAS_ASSET_LIBRARY_ID && !libs.some(lib => lib.id === activeCanvasAssetLibraryId)) activeCanvasAssetLibraryId = libs[0]?.id || '';
         const cats = canvasAssetCategories();
         if(!cats.some(cat => cat.id === activeCanvasAssetCategoryId)) activeCanvasAssetCategoryId = cats[0]?.id || '';
         if(renderPanel) renderCanvasAssetLibrary();
@@ -14621,27 +14691,32 @@ function renderCanvasAssetLibrary(){
     }
     const items = cat?.items || [];
     canvasAssetGrid.innerHTML = items.length ? items.map(item => `
-        <div class="canvas-asset-item" draggable="true" data-asset-id="${escapeAttr(item.id || '')}" data-url="${escapeAttr(item.url)}" data-name="${escapeAttr(item.name || 'asset')}" data-kind="${escapeAttr(canvasAssetItemKind(item))}">
+        <div class="canvas-asset-item" draggable="true" data-asset-id="${escapeAttr(item.id || '')}" data-shared-work-id="${escapeAttr(item.sharedWorkId || '')}" data-url="${escapeAttr(item.url)}" data-name="${escapeAttr(item.name || 'asset')}" data-kind="${escapeAttr(canvasAssetItemKind(item))}">
             ${canvasAssetThumbHtml(item)}
             <div class="canvas-asset-meta">
                 <span class="canvas-asset-name" title="双击编辑：${escapeAttr(item.name || '')}">${escapeHtml(item.name || 'asset')}</span>
                 ${localMode
-                    ? `<span class="canvas-asset-local-tag">本地</span>`
+                    ? `<span class="canvas-asset-local-tag">${canvasAssetLibraryIsShared() ? '共享' : '本地'}</span>`
                     : `<button class="canvas-asset-action" type="button" data-canvas-asset-rename="${escapeAttr(item.id || '')}" title="重命名" aria-label="重命名"><i data-lucide="pencil" class="w-4 h-4"></i></button>
                        <button class="canvas-asset-action danger" type="button" data-canvas-asset-delete="${escapeAttr(item.id || '')}" title="删除" aria-label="删除"><i data-lucide="trash-2" class="w-4 h-4"></i></button>`}
             </div>
         </div>
-    `).join('') : `<div class="canvas-asset-empty">${escapeHtml(localMode ? '暂无本地素材，请在素材库管理中上传' : '当前分组还没有服装素材')}</div>`;
+    `).join('') : `<div class="canvas-asset-empty">${escapeHtml(canvasAssetLibraryIsShared() ? '暂无共享作品，可在悬浮工具条或预览中共享你的作品' : localMode ? '暂无本地素材，请在素材库管理中上传' : '当前分组还没有服装素材')}</div>`;
     bindCanvasPreviewImageFallbacks(canvasAssetGrid);
     canvasAssetGrid.querySelectorAll('.canvas-asset-item').forEach(card => {
         card.addEventListener('dragstart', event => {
             event.dataTransfer.effectAllowed = 'copy';
-            event.dataTransfer.setData('application/x-canvas-asset', JSON.stringify({url:card.dataset.url, name:card.dataset.name, kind:card.dataset.kind || ''}));
+            event.dataTransfer.setData('application/x-canvas-asset', JSON.stringify({url:card.dataset.url, name:card.dataset.name, kind:card.dataset.kind || '', sharedWorkId:card.dataset.sharedWorkId || ''}));
             event.dataTransfer.setData('text/plain', card.dataset.url || '');
         });
         card.addEventListener('dblclick', event => {
             if(event.target.closest('.canvas-asset-name,.canvas-asset-name-input,.canvas-asset-action')) return;
             if(card.dataset.kind === 'workflow') importWorkflowAssetUrl(card.dataset.url, card.dataset.name || 'workflow');
+            else if(card.dataset.sharedWorkId){
+                importCanvasSharedAsset({url:card.dataset.url, name:card.dataset.name, kind:card.dataset.kind, sharedWorkId:card.dataset.sharedWorkId})
+                    .then(asset => createImageCardFromUrl(asset.url, defaultPoint(0, 0), asset.name || 'asset'))
+                    .catch(error => setStatus(error.message || '共享作品导入失败'));
+            }
             else createImageCardFromUrl(card.dataset.url, defaultPoint(0, 0), card.dataset.name || 'asset');
         });
         const item = items.find(entry => entry.id === card.dataset.assetId);
@@ -14684,7 +14759,7 @@ async function addUrlToCanvasAssetLibrary(url, name='', options={}){
     const categoryId = options.categoryId || activeCanvasAssetCategoryId;
     const categories = options.categoryId ? canvasAssetSaveCategories(libraryId) : canvasAssetCategories();
     const cat = categories.find(item => item.id === categoryId) || (!options.categoryId ? activeCanvasAssetCategory() : null);
-    if(libraryId === LOCAL_CANVAS_ASSET_LIBRARY_ID) throw new Error('本地素材请在素材库管理中上传');
+    if(libraryId === LOCAL_CANVAS_ASSET_LIBRARY_ID || libraryId === SHARED_CANVAS_ASSET_LIBRARY_ID) throw new Error('本地素材和共享作品是只读来源，请选择普通素材库');
     if(!cat) throw new Error('请先创建资产分组');
     if(String(cat.type || 'image').toLowerCase() === 'workflow') throw new Error('当前分组不可保存媒体，请切换到素材分组');
     const data = await fetch('/api/asset-library/items', {
@@ -20333,10 +20408,78 @@ function deleteConnection(id, event){
     render();
     scheduleSave();
 }
+// ===== 共享作品：把本账号的图片/视频推送到所有账号可见的“共享作品”区（任务336） =====
+const canvasSharedWorks = {keys:{}, loaded:false, loading:null};
+function canvasWorkShareKey(url){
+    return String(canvasOriginalMediaUrl(url) || url || '').split(/[?#]/)[0];
+}
+function isCanvasWorkShared(url){
+    return Boolean(canvasSharedWorks.keys[canvasWorkShareKey(url)]);
+}
+function canvasWorkShareLabel(url){
+    const shared = isCanvasWorkShared(url);
+    return langIsEn() ? (shared ? 'Stop sharing' : 'Share work') : (shared ? '取消共享' : '共享作品');
+}
+function loadCanvasSharedWorks(force = false){
+    if(canvasSharedWorks.loaded && !force) return Promise.resolve(canvasSharedWorks.keys);
+    if(canvasSharedWorks.loading) return canvasSharedWorks.loading;
+    canvasSharedWorks.loading = fetch('/api/shared/works/mine-index', {cache:'no-store'})
+        .then(response => response.ok ? response.json() : {keys:{}})
+        .then(data => { canvasSharedWorks.keys = data.keys || {}; canvasSharedWorks.loaded = true; return canvasSharedWorks.keys; })
+        .catch(() => canvasSharedWorks.keys)
+        .finally(() => { canvasSharedWorks.loading = null; });
+    return canvasSharedWorks.loading;
+}
+async function toggleCanvasWorkShare(target){
+    const key = canvasWorkShareKey(target?.url);
+    if(!key.startsWith('/assets/') && !key.startsWith('/output/')){
+        setStatus(langIsEn() ? 'Only local images and videos can be shared' : '只有本地图片和视频可以共享');
+        return false;
+    }
+    await loadCanvasSharedWorks();
+    try {
+        const workId = canvasSharedWorks.keys[key];
+        if(workId){
+            const response = await fetch(`/api/shared/works/${encodeURIComponent(workId)}`, {method:'DELETE'});
+            if(!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || `HTTP ${response.status}`);
+            delete canvasSharedWorks.keys[key];
+            setStatus(langIsEn() ? 'Sharing stopped' : '已取消共享');
+        } else {
+            const response = await fetch('/api/shared/works', {method:'POST', headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({url:key, name:String(target?.name || '').slice(0, 160), source_canvas_id:canvas?.id || ''})});
+            const data = await response.json().catch(() => ({}));
+            if(!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+            canvasSharedWorks.keys[key] = data.work?.id || true;
+            setStatus(langIsEn() ? 'Shared to Shared works' : '已共享到“共享作品”，其他账号可在项目工作台查看');
+        }
+        refreshOutputShareButton();
+        return true;
+    } catch(error) {
+        setStatus((langIsEn() ? 'Share failed: ' : '共享失败：') + (error.message || error));
+        return false;
+    }
+}
+function refreshOutputShareButton(){
+    const button = document.getElementById('outputShareBtn');
+    if(!button) return;
+    const url = currentOutputLightboxUrl;
+    const local = /^\/(assets|output)\//.test(canvasWorkShareKey(url));
+    button.style.display = url && local ? 'flex' : 'none';
+    const shared = isCanvasWorkShared(url);
+    button.style.color = shared ? '#34d399' : '';
+    button.title = button.ariaLabel = canvasWorkShareLabel(url);
+}
+// 下载与保存统一命名：画布工程名 + 时间（无连字符）[+ _序号] + 后缀；规则见 resource-naming.js。
+window.canvasResourceTitle = () => canvas?.title || '';
+function canvasResourceFileName(url, hint = '', index = 1, total = 1, date = null){
+    const naming = window.ShiyinResourceNaming;
+    const clean = String(url || '').split(/[?#]/)[0];
+    const ext = (naming?.extensionOf(hint) || naming?.extensionOf(clean) || '').toLowerCase();
+    if(!naming) return `${canvas?.title || 'canvas'}-${Date.now()}${ext ? '.' + ext : ''}`;
+    return naming.build({title:canvas?.title, ext, date:date || new Date(), index, total});
+}
 function outputDownloadName(url){
-    const clean = (url || '').split('?')[0];
-    const ext = clean.includes('.') ? clean.split('.').pop() : 'png';
-    return `canvas-output-${Date.now()}.${ext || 'png'}`;
+    return canvasResourceFileName(url);
 }
 function isVideoUrl(url){
     const clean = canvasOriginalMediaUrl(url).split('?')[0].toLowerCase();
@@ -20488,7 +20631,7 @@ async function downloadCanvasLogOutputs(log){
         await downloadUrl(items[0].url, items[0].name || outputDownloadName(items[0].url));
         return;
     }
-    await saveCanvasItemsToDirectory(`canvas-log-${log.id || Date.now()}`, items);
+    await saveCanvasItemsToDirectory(canvas?.title || '', items);
 }
 function renderCanvasLog(){
     const list = document.getElementById('logList') || (typeof logList !== 'undefined' ? logList : null);
@@ -22232,6 +22375,7 @@ function hideSelectionHubForLightbox(){
     closeImageNodeMenu();
 }
 function openOutputLightbox(url, out, itemNodeId=''){
+    queueMicrotask(() => { void loadCanvasSharedWorks().then(refreshOutputShareButton); refreshOutputShareButton(); });
     if(!url) return;
     hideSelectionHubForLightbox();
     resetOutputPreviewZoom();
@@ -23549,6 +23693,7 @@ function renderSelectionHub(options={}){
         {id:'preview', label:langIsEn() ? 'Preview' : '预览', icon:'eye'},
         {id:'replace', label:langIsEn() ? 'Replace' : '替换', icon:'image-plus'},
         {id:'addAsset', label:langIsEn() ? 'Add to assets' : '添加为素材', icon:'library-big'},
+        {id:'share', label:canvasWorkShareLabel(target.url), icon:'share-2'},
         {id:'download', label:tr('canvas.download'), icon:'download'}
     ] : [
         ...(target.url ? [] : [{id:'upload', label:langIsEn() ? 'Upload image' : '上传图片', icon:'upload'}, {id:'generator', label:tr('canvas.apiGenerate'), icon:'wand-sparkles'}]),
@@ -23567,6 +23712,7 @@ function renderSelectionHub(options={}){
         {id:'dwpose', label:langIsEn() ? 'Extract Pose' : '动作提取', icon:'person-standing'},
         ...(target.kind === 'output' && node.poseReplicateSourceId ? [{id:'resultCompareFullscreen', label:'结果对比', icon:'columns-2'}] : []),
         {id:'addAsset', label:langIsEn() ? 'Add to assets' : '添加为素材', icon:'library-big'},
+        {id:'share', label:canvasWorkShareLabel(target.url), icon:'share-2'},
         {id:'download', label:tr('canvas.download'), icon:'download'}
         ] : [])
     ];
@@ -24075,6 +24221,10 @@ function runMediaQuickAction(action, target){
         openCanvasResultCompare(original.url, target.url, {before:'目标图片', after:'生成图片'});
         return;
     }
+    if(action === 'share'){
+        if(target?.url) void toggleCanvasWorkShare({url:target.url, name:target.name || outputImageName(target.url), mediaKind:target.mediaKind || (sourceNode ? mediaKindForNode(sourceNode) : 'image')});
+        return;
+    }
     if(action === 'addAsset'){
         if(!target?.url) return;
         openCanvasAssetSaveDialog({...target, mediaKind:target.mediaKind || (sourceNode ? mediaKindForNode(sourceNode) : 'image')});
@@ -24577,6 +24727,8 @@ function downloadBlob(blob, filename){
 function downloadUrl(url, filename='download'){
     if(!url) return Promise.resolve(false);
     const raw = canvasOriginalMediaUrl(url);
+    // 工作流导出（.json/.zip）属于工程文件，不套用资源命名；其余媒体统一按“工程名+时间”命名。
+    if(!/\.(json|zip)$/i.test(String(filename || ''))) filename = canvasResourceFileName(raw, filename);
     const href = (raw.startsWith('data:') || raw.startsWith('blob:') || raw.startsWith('/api/download-output'))
         ? raw
         : `/api/download-output?url=${encodeURIComponent(raw)}&name=${encodeURIComponent(filename || outputDownloadName(raw))}`;
@@ -26294,7 +26446,7 @@ board.addEventListener('drop', async e => {
     const uploadTarget = canvasAssetDropPayload(e.dataTransfer) && canvasImageUploadDropTarget(e.target);
     if(uploadTarget){
         try {
-            await applyCanvasAssetToUploadTarget(uploadTarget, canvasAssetDropPayload(e.dataTransfer));
+            await applyCanvasAssetToUploadTarget(uploadTarget, await importCanvasSharedAsset(canvasAssetDropPayload(e.dataTransfer)));
         } catch(err) {
             showErrorModal(err.message || '素材导入失败', '素材导入失败');
         }
@@ -26307,7 +26459,8 @@ board.addEventListener('drop', async e => {
     }
     if(Array.from(e.dataTransfer?.types || []).includes('application/x-canvas-asset')){
         try {
-            const payload = JSON.parse(e.dataTransfer.getData('application/x-canvas-asset') || '{}');
+            let payload = JSON.parse(e.dataTransfer.getData('application/x-canvas-asset') || '{}');
+            if(payload?.sharedWorkId) payload = await importCanvasSharedAsset(payload);
             if(payload?.url) {
                 if(String(payload.kind || '').toLowerCase() === 'workflow') await importWorkflowAssetUrl(payload.url, payload.name || 'workflow');
                 else createImageCardFromUrl(payload.url, screenToWorld(e.clientX, e.clientY), payload.name || 'asset');

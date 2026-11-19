@@ -13,6 +13,8 @@
     <link rel="icon" href="/static/images/logo.png" type="image/png">
     <title>无限画布</title>
     <script defer src="/static/js/quick-save.js?v=2026.09.13.browser-download.1"></script>
+    <script defer src="/static/js/resource-naming.js?v=20261120.naming.1"></script>
+    <script defer src="/static/js/canvas-search.js?v=20261120.search.1"></script>
     <script>
         (function(){
             try {
@@ -273,6 +275,7 @@
                     </div>
                     <div class="output-preview-actions">
                         <button id="outputCopyImageBtn" class="preview-icon-btn" type="button" title="复制图片" aria-label="复制图片"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                        <button id="outputShareBtn" class="preview-icon-btn" type="button" title="共享作品" aria-label="共享作品" style="display:none"><i data-lucide="share-2" class="w-4 h-4"></i></button>
                         <button id="outputDownloadBtn" class="preview-icon-btn" type="button" title="下载" aria-label="下载" data-i18n-title="canvas.download"><i data-lucide="download" class="w-4 h-4"></i></button>
                         <button id="outputDownloadAllBtn" class="preview-icon-btn" type="button" title="下载全部图片" aria-label="下载全部图片" data-i18n-title="canvas.outputDownloadAllImages" style="display:none"><i data-lucide="archive" class="w-4 h-4"></i></button>
                         <button class="preview-icon-btn" type="button" title="关闭" aria-label="关闭" onclick="closeOutputLightbox()" data-i18n-title="common.close"><i data-lucide="x" class="w-4 h-4"></i></button>

@@ -1,0 +1,244 @@
+{
+ "build": [
+  {
+   "name": "基本",
+   "title": "夏季新品",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "夏季新品20261120153045.png"
+  },
+  {
+   "name": "后缀带点并改jpeg",
+   "title": "夏季新品",
+   "ext": ".JPEG",
+   "date": [
+    2026,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "夏季新品20260102030405.jpg"
+  },
+  {
+   "name": "批量第二个",
+   "title": "夏季新品",
+   "ext": "mp4",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 2,
+   "total": 3,
+   "expected": "夏季新品20261120153045_02.mp4"
+  },
+  {
+   "name": "批量超过99用三位",
+   "title": "A",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 5,
+   "total": 150,
+   "expected": "A20261120153045_005.png"
+  },
+  {
+   "name": "非法字符替换",
+   "title": "a/b:c*d?e\"f<g>h|i\\j",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "a_b_c_d_e_f_g_h_i_j20261120153045.png"
+  },
+  {
+   "name": "空标题",
+   "title": "",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "未命名画布20261120153045.png"
+  },
+  {
+   "name": "仅空格和点",
+   "title": "  ..  ",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "未命名画布20261120153045.png"
+  },
+  {
+   "name": "末尾的点被去掉",
+   "title": "方案v2.",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "方案v220261120153045.png"
+  },
+  {
+   "name": "保留名加下划线",
+   "title": "con",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "con_20261120153045.png"
+  },
+  {
+   "name": "保留名LPT9",
+   "title": "LPT9",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "LPT9_20261120153045.png"
+  },
+  {
+   "name": "非保留名COM10",
+   "title": "COM10",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "COM1020261120153045.png"
+  },
+  {
+   "name": "超长标题截断到80字符",
+   "title": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字20261120153045.png"
+  },
+  {
+   "name": "无后缀",
+   "title": "工程",
+   "ext": "",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "工程20261120153045"
+  },
+  {
+   "name": "后缀过滤非法字符",
+   "title": "工程",
+   "ext": "p/n g",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "工程20261120153045.png"
+  },
+  {
+   "name": "整体不超过220字符",
+   "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "ext": "png",
+   "date": [
+    2026,
+    11,
+    20,
+    15,
+    30,
+    45
+   ],
+   "index": 1,
+   "total": 1,
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx20261120153045.png"
+  }
+ ]
+}

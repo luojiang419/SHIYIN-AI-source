@@ -15,6 +15,8 @@ EVENT_TOPICS = {
     "history",
     "session",
     "task",
+    "shared-project",
+    "shared-work",
 }
 
 

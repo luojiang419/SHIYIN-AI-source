@@ -4146,6 +4146,11 @@
         }).map(item => ({url:item.url, name:item.name || '', role:item.role, kind:'image', mime:item.mime || ''}));
     }
 
+    let selectedPlatformStyle = null;
+    window.PlatformStylePicker?.mount(document.getElementById('platformStyleMount'),null,value=>{
+        selectedPlatformStyle=value;
+    });
+
     function ecommerceTaskPayload(parentTaskId=''){
         const payload = {
             operation:state.operation,
@@ -4161,6 +4166,7 @@
             parent_task_id:parentTaskId || '',
         };
         if(IS_FREE_CREATION) payload.options.prompt_policy = 'free';
+        if(selectedPlatformStyle)payload.style=window.PlatformStylePicker.ref(selectedPlatformStyle);
         return payload;
     }
 

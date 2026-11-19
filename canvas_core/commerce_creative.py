@@ -17,6 +17,8 @@ from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from .platform.style_schema import StyleRef
+
 KIND = "commerce_creative"
 ACTIVE = {"planning", "running", "stopping"}
 MATERIAL_ROLES = {"product", "feature", "detail", "dimensions", "interaction", "accessory", "spec", "style"}
@@ -39,6 +41,7 @@ class CreativeDraft(BaseModel):
 
 class CreativePlanRequest(BaseModel):
     template_only: bool = False
+    style: StyleRef | None = None
 
 
 class CreativeGenerateRequest(BaseModel):
@@ -51,6 +54,7 @@ class CreativeGenerateRequest(BaseModel):
     material_ids: list[str] = Field(default_factory=list, max_length=8)
     aspect_ratio: str = "auto"
     edit_mode: Literal["free", "replace"] = "free"
+    style: StyleRef | None = None
 
 
 class CreativeFeedback(BaseModel):
@@ -314,7 +318,8 @@ def register_commerce_creative(app, ctx):
             options={"prompt_policy": "free", "instruction": prompt,
                      "creative_project_id": project["id"], "creative_slot_id": slot["id"]},
             provider_id=route.get("provider_id", ""), model=route.get("model", ""),
-            aspect_ratio=slot["aspect_ratio"], resolution=route["resolution"], quality=route["quality"], count=1)
+            aspect_ratio=slot["aspect_ratio"], resolution=route["resolution"], quality=route["quality"], count=1,
+            style=project.get("brand_style"))
 
     async def run_plan(project_id, template_only):
         try:
@@ -340,6 +345,9 @@ def register_commerce_creative(app, ctx):
                     f"\n简报：{json.dumps(project['brief'], ensure_ascii=False)}"
                     f"\n分类参考：{json.dumps(project['materials'], ensure_ascii=False)}"
                     f"\n图位：{json.dumps([{k:v for k,v in slot.items() if k in {'id','kind','title','aspect_ratio','requirement','material_ids'}} for slot in slots], ensure_ascii=False)}")
+                if project.get("brand_style"):
+                    style = ctx["PLATFORM"].styles.public_template(project["brand_style"]["template_id"])
+                    message += "\n规划风格：" + style["summary"]
                 result = await ctx["canvas_llm"](ctx["CanvasLLMRequest"](provider=route["provider_id"], model=route["model"],
                     message=message, images=[item["url"] for item in project["materials"]],
                     image_labels=[f"{item['category']}: {item['name']}" for item in project["materials"]],
@@ -475,6 +483,8 @@ def register_commerce_creative(app, ctx):
             if not request.template_only and project["brief"]["mode"] != "ultra" and not ctx["configured_ecommerce_vision_route"]():
                 raise HTTPException(400, "请先配置 AI 助手，或点击“基础方案”")
             project.update(status="planning", error="", stop_requested=False)
+            if "style" in request.model_fields_set:
+                project["brand_style"] = request.style.model_dump() if request.style else None
             write(project)
             runners[key(project_id)] = asyncio.create_task(run_plan(project_id, request.template_only))
             return public(project)
@@ -486,6 +496,8 @@ def register_commerce_creative(app, ctx):
             if request.request_id in project.get("request_ids", []) or project.get("last_request_id") == request.request_id:
                 return public(project)
             idle(project)
+            if "style" in request.model_fields_set:
+                project["brand_style"] = request.style.model_dump() if request.style else None
             if request.action == "generate":
                 require_brief(project)
                 if (project["brief"]["mode"] != "ultra" and not project.get("plan_source")) or project.get("plan_signature") != plan_signature(project):

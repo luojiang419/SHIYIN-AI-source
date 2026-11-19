@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from datetime import date, datetime, time, timedelta
 from dataclasses import dataclass
 from typing import Annotated, Callable, Literal
@@ -14,6 +16,7 @@ from .asset_api import include_asset_routes
 from .config import PlatformConfig
 from .runtime import PlatformRuntime
 from .setup import RegistrationLimiter
+from .style_api import include_style_routes
 
 
 class PasswordChange(BaseModel):
@@ -35,6 +38,8 @@ class PlatformSettingsChange(BaseModel):
     session_ttl_days: int | None = Field(default=None, ge=1, le=365)
     upload_max_mb: int | None = Field(default=None, ge=1, le=200)
     analysis_concurrency: int | None = Field(default=None, ge=1, le=32)
+    analysis_provider_id: str | None = Field(default=None, max_length=100)
+    analysis_model: str | None = Field(default=None, max_length=200)
     default_quotas: QuotaSettings | None = None
 
 
@@ -49,6 +54,7 @@ class PlatformDependencies:
     platform: PlatformRuntime
     load_personal_assets: Callable
     resolve_asset_url: Callable
+    trial_generate_style: Callable
 
 
 def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
@@ -174,7 +180,10 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
         job = queue.get(job_id)
         if job is None or not (identity.is_admin or identity.account_id == job["account_id"]):
             raise HTTPException(404, "任务不存在")
-        return {"job": queue.public(job)}
+        result = queue.public(job)
+        if job["result_json"]:
+            result["result"] = json.loads(job["result_json"])
+        return {"job": result}
 
     @router.post("/api/platform/provider-errors", status_code=202)
     def report_provider_error(request: Request):
@@ -218,4 +227,5 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
         return get_settings(request)
 
     include_asset_routes(router, deps, live_platform)
+    include_style_routes(router, deps, live_platform)
     app.include_router(router)

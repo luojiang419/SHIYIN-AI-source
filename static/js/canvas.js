@@ -16234,6 +16234,7 @@ function renderGeneratorBody(node){
                 <select class="select-lite provider-select">${providerOptions(node.apiProvider)}</select>
                 <select class="select-lite model-select">${imageModelOptions(node.model, node.apiProvider)}</select>
             </div>
+            ${window.StudioRuntime?.has('platform.enabled') ? '<div class="platform-style-row" data-platform-style-picker hidden></div>' : ''}
             <div class="gen-settings-row api-size-row">
                 <select class="select-lite resolution compact-select" data-field="resolution">
                     <option value="auto">自动</option>
@@ -16298,6 +16299,11 @@ function renderGeneratorBody(node){
     `;
     const providerSelect = wrap.querySelector('.provider-select');
     const modelSelect = wrap.querySelector('.model-select');
+    const styleMount=wrap.querySelector('[data-platform-style-picker]');
+    if(styleMount)window.PlatformStylePicker.mount(styleMount,node.brandStyle,value=>{
+        node.brandStyle=value;
+        scheduleSave();
+    });
     providerSelect.onmousedown = e => e.stopPropagation();
     providerSelect.onclick = e => e.stopPropagation();
     providerSelect.onchange = e => {
@@ -18550,6 +18556,9 @@ async function runGenerator(genId, opts={}){
     };
     const quality = normalizedImageQuality(gen.quality);
     if(quality) payload.quality = quality;
+    if(gen.brandStyle && window.StudioRuntime?.has('platform.enabled')){
+        payload.style=window.PlatformStylePicker.ref(gen.brandStyle);
+    }
     run.image_request = JSON.parse(JSON.stringify(payload));
     let pendingIds = out ? Array.from({length:count}, () => uid('p')) : [];
     pendingIds.forEach(id => activeCanvasImagePendingIds.add(id));

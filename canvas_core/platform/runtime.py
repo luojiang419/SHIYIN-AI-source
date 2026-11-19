@@ -8,16 +8,19 @@ from threading import RLock
 
 from ..accounts import AccountStore, now_ms
 from .assets import AssetLibrary
+from .analysis import AnalysisEngine
 from .audit import AuditLog
 from .config import PlatformConfig
 from .jobs import JobQueue
 from .media import PlatformMedia
 from .store import PlatformStore
+from .styles import StyleLibrary
 from .usage import UsageMeter
 
 
 class PlatformRuntime:
-    def __init__(self, config: PlatformConfig, accounts: AccountStore, notify_job, asset_specs) -> None:
+    def __init__(self, config: PlatformConfig, accounts: AccountStore, notify_job, asset_specs,
+                 *, resolve_analysis, call_analysis, model_traits) -> None:
         self.config = config
         self.accounts = accounts
         self.store = PlatformStore(Path(accounts.data_root))
@@ -27,6 +30,9 @@ class PlatformRuntime:
         self._asset_specs = asset_specs
         self.audit = AuditLog(self.store, brand_id=config.brand_id)
         self.usage = UsageMeter(self.store, accounts, config.default_quotas, brand_id=config.brand_id)
+        self.analysis = AnalysisEngine(self.store, self.usage, resolve=resolve_analysis, call=call_analysis,
+                                       brand_id=config.brand_id)
+        self.styles = StyleLibrary(self.store, self.media, self.analysis, model_traits=model_traits)
         self.ready = False
         self._maintenance = None
         self._settings_lock = RLock()

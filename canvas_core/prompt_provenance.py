@@ -26,7 +26,7 @@ from . import image_generation_metadata as image_metadata
 LOG = logging.getLogger(__name__)
 CURRENT_RECORD = contextvars.ContextVar('shiyin_prompt_record', default=None)
 CURRENT_IMAGE = contextvars.ContextVar('shiyin_image_record', default=None)
-PARAMETERS = {'provider_id','model','size','quality','n','seed','negative_prompt','duration','fps','resolution','aspect_ratio','ratio','operation','reference_images','image_urls','prompt_context','auto_optimize_prompt','strength','steps','sampler','cfg_scale','options','parameters','composition_mode','style_reference_url'}
+PARAMETERS = {'provider_id','model','size','quality','n','seed','negative_prompt','duration','fps','resolution','aspect_ratio','ratio','operation','reference_images','image_urls','prompt_context','auto_optimize_prompt','strength','steps','sampler','cfg_scale','options','parameters','composition_mode','style_reference_url','style_ref','style_surface'}
 
 
 def request_parameters(payload):
@@ -358,6 +358,9 @@ def register_prompt_provenance(app,ctx):
             url=entry.get('url','') if isinstance(entry,dict) else entry;urls.append(url)
             specific=entries.get(url,{}).get('generation')
             image_value=specific if isinstance(specific,dict) and specific.get('record_id') else value
+            if value['parameters'].get('style_ref'):
+                image_value = {**image_value, 'parameters': {**(image_value.get('parameters') or {}),
+                    'style_ref': value['parameters']['style_ref'], 'style_surface': value['parameters'].get('style_surface', '')}}
             image_record=image_value.get('record_id') or record_id
             if url in entries:entries[url]['generation']=image_value
             path=ctx['output_file_from_url'](url)

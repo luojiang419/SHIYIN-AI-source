@@ -36,6 +36,8 @@ class PlatformConfig(BaseModel):
     platform_name: str = Field(default="SHIYING全域创作平台", min_length=1, max_length=80)
     analysis_concurrency: int = Field(default=3, ge=1, le=32)
     upload_max_mb: int = Field(default=30, ge=1, le=200)
+    analysis_provider_id: str = Field(default="", max_length=100)
+    analysis_model: str = Field(default="", max_length=200)
     default_quotas: dict[str, int] = Field(default_factory=lambda: {
         "image_daily": 200, "video_daily": 20, "assessment_daily": 50,
     })

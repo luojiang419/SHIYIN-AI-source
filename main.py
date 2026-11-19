@@ -106,6 +106,7 @@ from canvas_core.platform.proxy import ClientConnection, SERVER_ADMIN_PREFIXES, 
 from canvas_core.platform.provider_access import allowed_model, require_visible_model, restrict_catalog
 from canvas_core.platform.runtime import PlatformRuntime
 from canvas_core.platform.setup import RegistrationLimiter, SetupToken
+from canvas_core.platform.style_schema import StyleRef
 from canvas_core.sharing_service import SharingHost, SharingService
 from canvas_core.sharing_snapshot import SnapshotHost
 from canvas_core.sharing_store import normalize_text as normalize_share_text
@@ -395,7 +396,10 @@ SETUP_TOKEN = SetupToken(ACCOUNT_STORE)
 REGISTRATION_LIMITER = RegistrationLimiter()
 ADMIN_ACCOUNTS = AdminAccounts(ACCOUNT_STORE, lambda: SHARING_SERVICE, ACCOUNT_STORAGE.forget)
 PLATFORM = PlatformRuntime(PLATFORM_CONFIG, ACCOUNT_STORE, lambda job: platform_job_changed(job),
-                           lambda: ECOMMERCE_ASSET_CATEGORY_SPECS)
+                           lambda: ECOMMERCE_ASSET_CATEGORY_SPECS,
+                           resolve_analysis=lambda *args: resolve_platform_analysis(*args),
+                           call_analysis=lambda *args: call_platform_analysis(*args),
+                           model_traits=lambda model: platform_model_traits(model))
 from canvas_core.cutout_api import app as cutout_api_app
 app.mount("/api/cutout", cutout_api_app)
 
@@ -502,6 +506,7 @@ def require_local_admin(request: Request) -> AccountIdentity:
 register_platform_routes(app, PlatformDependencies(
     PLATFORM_CONFIG, RUNTIME_OPTIONS.mode, ADMIN_ACCOUNTS, request_identity, require_admin, request_account_token, PLATFORM,
     lambda: load_asset_library(), lambda url: output_file_from_url(url),
+    lambda *args: trial_generate_platform_style(*args),
 ))
 
 
@@ -5125,6 +5130,7 @@ class AIReference(BaseModel):
 
 class OnlineImageRequest(BaseModel):
     _effective_prompt_optimization: Optional[bool] = PrivateAttr(default=None)
+    _style_surface: str = PrivateAttr(default="online")
     prompt: str = Field(min_length=1, max_length=ONLINE_IMAGE_PROMPT_MAX_LENGTH)
     # 画布特殊编辑节点用于选择性增强风格连续性；普通图片生成保持空值兼容。
     operation: str = ""
@@ -5142,6 +5148,7 @@ class OnlineImageRequest(BaseModel):
     optimizer_web_search: Optional[bool] = None
     prompt_context: Dict[str, Any] = Field(default_factory=dict)
     generation_parameters: Dict[str, Any] = Field(default_factory=dict)
+    style: StyleRef | None = None
 
 
 class ColorFidelityFitRequest(BaseModel):
@@ -5245,6 +5252,7 @@ class EcommerceTaskRequest(BaseModel):
     quality: str = "auto"
     count: int = Field(default=0, ge=0, le=LOOKBOOK_MAX_COUNT)
     parent_task_id: str = ""
+    style: StyleRef | None = None
 
 class EcommerceAnalyzeRequest(BaseModel):
     """生成前的电商视觉分析请求。
@@ -5644,6 +5652,8 @@ class ChatRequest(BaseModel):
     reference_images: List[AIReference] = []
     provider: str = ""
     ms_model: str = ""
+    style: StyleRef | None = None
+    style_tool: Literal["", "list_styles", "apply_style"] = ""
 
 
 class ChatReferencePrepareRequest(BaseModel):
@@ -6059,6 +6069,11 @@ def save_to_history(record, export_generated_files_first=True):
         DATABASE.prepend_history(record, limit=5000)
     # 生成写入路径预先保存元数据；后续冷启动列表无需重新打开历史图片。
     history_id = str(record.get('id') or '')
+    params = record.get("params") or {}
+    style_ref = params.get("style_ref")
+    if PLATFORM.ready and style_ref and history_id:
+        for index, url in enumerate(_history_images(record)):
+            PLATFORM.styles.record_use(style_ref, work_item_id(history_id, index, url), params.get("style_surface") or "online")
     for index, url in enumerate(_history_images(record)):
         item = DATABASE.get_work_item(work_item_id(history_id, index, url))
         if item:
@@ -7100,6 +7115,59 @@ def resolve_chat_transport(provider: str, model: str, ms_model: str):
     raise assistant_unavailable_error(attempts)
 
 
+def resolve_platform_analysis(has_images: bool, model_override: str = ""):
+    vision = configured_ecommerce_vision_route() or {}
+    provider = PLATFORM_CONFIG.analysis_provider_id or vision.get("provider_id", "")
+    model = model_override or PLATFORM_CONFIG.analysis_model or (vision.get("model", "") if not PLATFORM_CONFIG.analysis_provider_id else "")
+    if has_images and not provider:
+        raise HTTPException(503, "请在管理控制台配置视觉解析模型")
+    return resolve_chat_transport(provider, model, "")
+
+
+async def call_platform_analysis(transport, system: str, user: str, media: list[dict]):
+    parts = [{"type": "text", "text": user}]
+    for image in media:
+        url = f"{PLATFORM_MEDIA_PREFIX}{image['sha']}.{image['ext']}"
+        path = output_file_from_url(url)
+        if not path:
+            raise HTTPException(404, "解析引用的图片不存在")
+        data_url = await asyncio.to_thread(image_path_to_data_url, path, 1024)
+        parts.append({"type": "image_url", "image_url": {"url": data_url}})
+    result = await request_llm_json(transport, [
+        {"role": "system", "content": system},
+        {"role": "user", "content": parts if media else user},
+    ])
+    return text_from_llm_response(result, transport["protocol"])
+
+
+def platform_model_traits(model: str) -> tuple[bool, int]:
+    lower = model.lower()
+    keywords = any(marker in lower for marker in ("stable-diffusion", "sdxl", "pony", "danbooru"))
+    if keywords:
+        return True, 1
+    return False, ONLINE_IMAGE_REFERENCE_MAX
+
+
+async def trial_generate_platform_style(prompt: str, provider_id: str, model: str, references: list, count: int):
+    selection = resolve_image_generation_selection(provider_id, model)
+    _, limit = platform_model_traits(selection["model"])
+    batch = await execute_ai_image_batch(prompt=prompt, provider_id=selection["provider_id"], model=selection["model"],
+                                        size="1024x1024", quality="auto", references=references[:limit],
+                                        count=count, prefix="style_trial_")
+    return [path for url in batch["images"] if (path := output_file_from_url(url))]
+
+
+def apply_platform_style(style: StyleRef, prompt: str, operation: str, model: str, references: list,
+                         *, surface: str, reference_limit: int | None = None) -> dict:
+    if not PLATFORM.ready:
+        raise HTTPException(404, "平台功能未开启")
+    applied = PLATFORM.styles.apply(style, prompt, operation, model, references, surface=surface,
+                                    permit_archived=True, reference_limit=reference_limit)
+    if applied["negative"]:
+        applied["prompt"] += "\n\n避免：" + applied["negative"]
+    return applied
+
+
 def provider_supports_builtin_web_search(provider) -> bool:
     """判断 Responses 上游是否适合附加 OpenAI 内置 web_search 工具。
 
@@ -7396,6 +7464,8 @@ async def _request_llm_json_once(transport, messages, retry_524=2, on_text_delta
     """执行一次文本请求；Responses 使用 SSE，旧协议保持原有 JSON POST。"""
     use_responses_stream = str(transport.get("protocol") or "").strip().lower() == "responses"
     body = build_llm_request_body(transport, messages, stream=use_responses_stream)
+    if transport.get("temperature") == 0 and not use_responses_stream:
+        body.setdefault("temperature", 0)
     try:
         body_size = len(json.dumps(body, ensure_ascii=False, separators=(",", ":")))
     except Exception:
@@ -19576,6 +19646,21 @@ async def prepare_online_image_workflow(payload: OnlineImageRequest):
 
 async def build_online_image_result(payload: OnlineImageRequest):
     selection, parameters = await prepare_online_image_workflow(payload)
+    style_applied = None
+    submitted_prompt = payload.prompt
+    if payload.style:
+        style_applied = await asyncio.to_thread(
+            apply_platform_style, payload.style, payload.prompt, payload.operation, selection["model"],
+            [ref.model_dump() for ref in payload.reference_images], surface=payload._style_surface,
+        )
+        payload = payload.model_copy(update={
+            "prompt": style_applied["prompt"],
+            "reference_images": [AIReference.model_validate(item) for item in style_applied["refs"]],
+        })
+        if payload.quality == "auto" and style_applied["params"].get("quality") in {"low", "medium", "high"}:
+            payload.quality = style_applied["params"]["quality"]
+        if len(payload.prompt) > ONLINE_IMAGE_PROMPT_MAX_LENGTH:
+            raise HTTPException(400, "应用品牌风格后的提示词超出长度限制")
     prompt_result = await prepare_image_generation_prompt(payload, selection)
     generation_prompt = prompt_result["prompt"] or str(payload.prompt or "").strip()
     batch = await execute_ai_image_batch(
@@ -19622,6 +19707,11 @@ async def build_online_image_result(payload: OnlineImageRequest):
         "params": {"provider_id": provider["id"], "model": model, "size": payload.size, "quality": payload.quality, "n": count, "reference_images": refs, "operation": payload.operation, "style_reference_url": style_reference_url, "style_calibrated": style_calibrated, "generation_elapsed_seconds": generation_elapsed_seconds, "prompt_original": prompt_result.get("original_prompt") or payload.prompt, "prompt_optimization": prompt_result.get("metadata") or {}, "prompt_context": dict(payload.prompt_context or {})},
         "raw_usage": raw.get("usage") if isinstance(raw, dict) else None,
     }
+    if style_applied:
+        result["prompt_original"] = submitted_prompt
+        result["params"]["style_ref"] = style_applied["style_ref"]
+        result["params"]["style_surface"] = payload._style_surface
+        result["style_notes"] = style_applied["notes"]
     if 'fabric_enhancement' in batch:
         result['fabric_enhancement'] = batch['fabric_enhancement']
         result['original_images'] = batch['original_images']
@@ -19674,6 +19764,7 @@ def online_image_request_snapshot(payload: OnlineImageRequest) -> Dict[str, Any]
         "optimizer_web_search": payload.optimizer_web_search,
         "prompt_context": dict(payload.prompt_context or {}),
         "generation_parameters": dict(payload.generation_parameters or {}),
+        **({"style": payload.style.model_dump()} if payload.style else {}),
     }
 
 def write_online_image_tasks_locked(task: Optional[Dict[str, Any]] = None):
@@ -21057,6 +21148,7 @@ def prepare_ecommerce_request(payload: EcommerceTaskRequest) -> Dict[str, Any]:
         **generation,
         "prompt": prompt,
         "route_candidates": [public_ecommerce_route(route) for route in candidates],
+        **({"brand_style": payload.style.model_dump()} if payload.style else {}),
     }
 
 LOOKBOOK_SEARCH_TIMEOUT_SECONDS = 30
@@ -23706,6 +23798,19 @@ async def execute_ecommerce_task(task_id: str, snapshot: Dict[str, Any]):
                     })
 
                 generation_prompts = lookbook_generation_prompts(snapshot) if lookbook_agent else []
+                style_applied = None
+                if snapshot.get("brand_style") and not story_mode:
+                    style = StyleRef.model_validate(snapshot["brand_style"])
+                    style_applied = await asyncio.to_thread(
+                        apply_platform_style, style, generation_prompt, snapshot["operation"], route["model"],
+                        generation_refs, surface="ecommerce", reference_limit=route.get("max_reference_images"),
+                    )
+                    generation_prompt = style_applied["prompt"]
+                    generation_refs = style_applied["refs"]
+                    if generation_prompts:
+                        generation_prompts = [apply_platform_style(
+                            style, text, snapshot["operation"], route["model"], [], surface="ecommerce",
+                        )["prompt"] for text in generation_prompts]
                 if story_mode:
                     update_lookbook_agent_stage(task_id, "generation", f"智能体正在生成连续故事镜头（0/{snapshot['count']}）…", 58)
                     batch = await execute_lookbook_story_batch(snapshot, route, publish_ecommerce_partial)
@@ -23814,6 +23919,9 @@ async def execute_ecommerce_task(task_id: str, snapshot: Dict[str, Any]):
                 if 'fabric_enhancement' in batch:
                     result['fabric_enhancement'] = batch['fabric_enhancement']
                     result['original_images'] = batch['original_images']
+                if style_applied:
+                    result["params"].update(style_ref=style_applied["style_ref"], style_surface="ecommerce")
+                    result["style_notes"] = style_applied["notes"]
                 if lookbook_agent:
                     timings = dict(snapshot.get("lookbook_stage_timings") or {})
                     timings["generation"] = {"elapsed_seconds": batch.get("generation_elapsed_seconds", 0)}
@@ -24596,6 +24704,7 @@ async def create_canvas_image_task(payload: OnlineImageRequest):
         "provider_id": selection["provider_id"],
         "model": selection["model"],
     })
+    resolved_payload._style_surface = "canvas"
     task_id = f"canvas_img_{outfit_key or uuid.uuid4().hex}"
     request_snapshot = online_image_request_snapshot(resolved_payload)
     with CANVAS_TASK_LOCK:
@@ -31060,6 +31169,21 @@ async def chat(payload: ChatRequest, request: Request, x_user_id: str = Header(d
 @app.post("/api/chat/agent")
 async def chat_agent(payload: ChatRequest, request: Request, x_user_id: str = Header(default="")):
     user_id = safe_user_id(x_user_id, request)
+    if payload.style_tool:
+        if not PLATFORM.ready:
+            raise HTTPException(404, "平台功能未开启")
+        if payload.style_tool == "list_styles":
+            catalog = await asyncio.to_thread(PLATFORM.styles.catalog, limit=30)
+            return {"tool": "list_styles", **catalog}
+        if not payload.style:
+            raise HTTPException(400, "请选择品牌风格")
+        applied = await asyncio.to_thread(
+            PLATFORM.styles.apply, payload.style, payload.message, "", payload.image_model,
+            [ref.model_dump() for ref in payload.reference_images], surface="assistant",
+        )
+        if not request_identity(request).is_admin and not applied["disclose_prompt"]:
+            applied.update(prompt=payload.message, negative="")
+        return {"tool": "apply_style", "result": applied}
     conversation = (
         load_conversation(user_id, payload.conversation_id)
         if payload.conversation_id
@@ -31130,6 +31254,14 @@ async def chat_agent(payload: ChatRequest, request: Request, x_user_id: str = He
         image_size = prompt_size or inherited_size or payload.size
         requested_count = 1 if action == "edit_image" else chat_requested_image_count(payload.message)
         prompts = chat_split_parallel_prompts(prompt, requested_count)
+        style_applied = None
+        if payload.style:
+            applied_prompts = [await asyncio.to_thread(
+                apply_platform_style, payload.style, item, "", model, tool_refs, surface="assistant",
+            ) for item in prompts]
+            style_applied = applied_prompts[0]
+            prompts = [item["prompt"] for item in applied_prompts]
+            tool_refs = style_applied["refs"]
         local_urls = []
         raw_items = []
         try:
@@ -31169,6 +31301,14 @@ async def chat_agent(payload: ChatRequest, request: Request, x_user_id: str = He
             ),
             "raw_usage": raw_items[0].get("usage") if raw_items and isinstance(raw_items[0], dict) else None,
         }
+        if style_applied and local_urls:
+            style_ref = style_applied["style_ref"]
+            assistant_message["style_ref"] = style_ref
+            await asyncio.to_thread(save_to_history, {
+                "id": assistant_message_id, "type": "chat", "images": local_urls, "prompt": prompts[0],
+                "prompt_original": prompt, "provider_id": image_provider["id"], "model": model,
+                "params": {"style_ref": style_ref, "style_surface": "assistant", "reference_images": tool_refs},
+            })
     else:
         assistant_message = await build_chat_text_reply(payload, conversation)
         assistant_message["agent_action"] = "chat"

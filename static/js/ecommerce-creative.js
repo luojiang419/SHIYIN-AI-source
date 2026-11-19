@@ -10,7 +10,7 @@
     const slotRenderState=new WeakMap();
     const state={active:false,root:null,project:null,capabilities:null,account:'',loaded:false,dirty:false,busy:false,
         saveTimer:0,pollTimer:0,writeChain:Promise.resolve(),selected:new Set(),versions:new Map(),
-        history:[],epoch:0,polling:false,loading:false,dockSelection:{},uploadTarget:{category:'product',replaceId:''}};
+        history:[],epoch:0,polling:false,loading:false,dockSelection:{},brandStyle:null,uploadTarget:{category:'product',replaceId:''}};
     const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     const uid=()=>global.crypto?.randomUUID?.() || `id_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const q=selector=>state.root?.querySelector(selector);
@@ -122,12 +122,13 @@
                             <div class="cd-section-title"><h2>参考图</h2><div class="cd-actions"><small id="cdDockCount">0 / 8</small>${button('dock-upload','上传图片')}${button('dock-library','素材库')}</div></div>
                             <div id="cdDockSlots" class="cd-reference-slots" aria-label="参考图槽位"></div>
                         </fieldset></section>
-                        <footer class="cd-footer"><div><small id="cdSaved">草稿仅保存在本机</small><br><small id="cdProgress"></small></div><div class="cd-actions">${button('feedback','评价')}${button('export-json','项目 JSON')}${button('export','整套下载')}${button('stop','停止后续')}${button('generate','生成所选图位')}</div></footer>
+                        <footer class="cd-footer"><div><div id="cdBrandStyle" class="platform-style-row" hidden></div><small id="cdSaved">草稿仅保存在本机</small><br><small id="cdProgress"></small></div><div class="cd-actions">${button('feedback','评价')}${button('export-json','项目 JSON')}${button('export','整套下载')}${button('stop','停止后续')}${button('generate','生成所选图位')}</div></footer>
                     </div>
                 </section>
             </div><input id="cdUpload" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><input id="cdImport" type="file" accept="application/json,.json" hidden>`;
         global.CreativeWorkspace.adopt(state.root);
         document.getElementById('ecommercePage').appendChild(state.root);
+        global.PlatformStylePicker?.mount(q('#cdBrandStyle'),state.brandStyle,value=>{state.brandStyle=value;});
         q('[data-cd-action=generate]').classList.add('primary');q('[data-cd-action=stop]').hidden=true;
         state.root.addEventListener('click',handleClick);
         state.root.addEventListener('input',handleInput);
@@ -442,7 +443,9 @@
         await save();
         const previous=state.project.slots.some(slot=>slot.versions?.length);
         if(previous&&!confirm('重新规划会替换当前图位的设计指令，已有同编号图片保留在历史版本中。继续？'))return;
-        state.project=await post(`${API}/projects/${state.project.id}/plan`,{template_only:templateOnly});
+        state.project=await post(`${API}/projects/${state.project.id}/plan`,{
+            template_only:templateOnly,style:global.PlatformStylePicker?.ref(state.brandStyle),
+        });
         state.selected.clear();renderSlots();message(templateOnly?'正在建立基础方案…':'助手正在分析素材并构思整套方案…');schedulePoll();
     }
     function validatePlanInputs(templateOnly){
@@ -470,7 +473,9 @@
         if(!selection.length)throw new Error('请至少勾选一个图位');
         if(selection.length>14)throw new Error('一次最多生成 14 个图位');
         if(selection.length>1&&!confirm(`将使用当前图片 API 生成 ${selection.length} 张图片，按该平台实际计费。确认生成？`))return;
-        state.project=await post(`${API}/projects/${state.project.id}/generate`,{request_id:uid(),slot_ids:selection});
+        state.project=await post(`${API}/projects/${state.project.id}/generate`,{
+            request_id:uid(),slot_ids:selection,style:global.PlatformStylePicker?.ref(state.brandStyle),
+        });
         renderSlots();message(`已提交 ${selection.length} 个图位，切换标签或刷新后仍可回到项目查看。`);schedulePoll();
     }
     async function mobile(slot){

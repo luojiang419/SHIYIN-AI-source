@@ -190,6 +190,8 @@
                 ['platform_name','平台名称','text',{maxLength:80}],['session_ttl_days','会话有效期（天）','number',{min:'1',max:'365'}],
                 ['upload_max_mb','单个上传上限（MB）','number',{min:'1',max:'200'}],
                 ['analysis_concurrency','解析并发数','number',{min:'1',max:'32'}],
+                ['analysis_provider_id','解析平台 ID','text',{maxLength:100,required:false}],
+                ['analysis_model','解析模型','text',{maxLength:200,required:false}],
             ]){
                 const field=ui.input(type,data[key],{required:true,...attrs});
                 fields.set(key,field);

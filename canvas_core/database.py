@@ -135,6 +135,7 @@ def _work_rows_from_history(record: dict[str, Any], history_id: str = "") -> lis
     references_json = _json(references)
     source_url = _history_source_url(record)
     params = _history_params(record)
+    style_ref = params.get("style_ref")
     rows = []
     for output_index, url in enumerate(images):
         item_meta = image_items[output_index] if output_index < len(image_items) and isinstance(image_items[output_index], dict) else {}
@@ -169,6 +170,7 @@ def _work_rows_from_history(record: dict[str, Any], history_id: str = "") -> lis
                 _text(params.get("operation"), 120), url,
             ]).lower()[:4000],
             "references_json": references_json,
+            "style_ref_json": _json(style_ref) if isinstance(style_ref, dict) else "",
         })
     return rows
 
@@ -711,6 +713,7 @@ class CanvasDatabase:
             CREATE INDEX IF NOT EXISTS idx_media_objects_category ON media_objects(category, ref_count, last_seen_at);
             """
         )
+        self._add_column(connection, "work_items", "style_ref_json", "TEXT NOT NULL DEFAULT ''")
 
     @staticmethod
     def _has_work_items_fts(connection: sqlite3.Connection) -> bool:
@@ -1320,8 +1323,8 @@ class CanvasDatabase:
                 """INSERT OR REPLACE INTO work_items(
                        id,history_id,output_index,url,kind,operation,created_at,prompt,provider_id,provider_name,
                        model,width,height,task_id,source_url,original_name,name,favorite,favorite_updated_at,
-                       trashed,trashed_at,metadata_updated_at,search_text,references_json
-                   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       trashed,trashed_at,metadata_updated_at,search_text,references_json,style_ref_json
+                   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     row["id"], row["history_id"], int(row["output_index"]), row["url"], row["kind"],
                     row["operation"], float(row["created_at"]), row["prompt"], row["provider_id"],
@@ -1330,6 +1333,7 @@ class CanvasDatabase:
                     int(row.get("favorite") or 0), float(row.get("favorite_updated_at") or 0),
                     int(row.get("trashed") or 0), float(row.get("trashed_at") or 0),
                     float(row.get("metadata_updated_at") or 0), row["search_text"], row["references_json"],
+                    row.get("style_ref_json") or "",
                 ),
             )
 
@@ -1635,6 +1639,7 @@ class CanvasDatabase:
             "metadata_updated_at": float(row["metadata_updated_at"] or 0),
             "references": references if isinstance(references, list) else [],
             "_media_metadata": _payload(row['media_metadata_json'], {}),
+            **({"style_ref": _payload(row["style_ref_json"], {})} if row["style_ref_json"] else {}),
         }
 
     def upsert_local_asset_item(self, item: dict[str, Any]) -> None:

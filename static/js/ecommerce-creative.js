@@ -10,7 +10,8 @@
     const slotRenderState=new WeakMap();
     const state={active:false,root:null,project:null,capabilities:null,account:'',loaded:false,dirty:false,busy:false,
         saveTimer:0,pollTimer:0,writeChain:Promise.resolve(),selected:new Set(),versions:new Map(),
-        history:[],epoch:0,polling:false,loading:false,dockSelection:{},brandStyle:null,uploadTarget:{category:'product',replaceId:''}};
+        history:[],epoch:0,polling:false,loading:false,dockSelection:{},brandStyle:null,pendingUpload:null,
+        uploadTarget:{category:'product',replaceId:''}};
     const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     const uid=()=>global.crypto?.randomUUID?.() || `id_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const q=selector=>state.root?.querySelector(selector);
@@ -187,14 +188,21 @@
         const vision=state.capabilities?.vision_analysis;
         q('#cdAssistantRoute').textContent=vision?.enabled?`构思助手：${vision.route?.provider_name||vision.route?.provider_id} / ${vision.route?.model}`:'未配置构思助手，可使用基础方案；图片生成使用上方所选平台。';
     }
+    function referenceThumbnail(url){
+        const platformPreview=global.StudioRuntime?.imagePreviewUrl?.(url);
+        if(platformPreview)return platformPreview;
+        return /^\/(assets|output)\//.test(url)?`/api/media-preview?w=384&url=${encodeURIComponent(url)}`:url;
+    }
     function renderReferenceDock(){
         const materials=state.project.materials;
         setText(q('#cdDockCount'),`${materials.length} / 8`);
         q('#cdDockSlots').innerHTML=Object.entries(CATEGORIES).map(([category,label])=>{
             const items=materials.filter(item=>item.category===category);
             const item=items.find(entry=>entry.id===state.dockSelection[category])||items[0];
+            const pending=state.pendingUpload?.category===category?state.pendingUpload:null;
+            const uploadPreview=pending?`<span class="ec-upload-image-trigger cd-reference-preview" aria-busy="true"><img src="${esc(pending.url)}" alt="${esc(pending.name)}" decoding="async"></span><span class="cd-reference-index">上传中</span>`:'';
             return `<article class="cd-reference-slot${item?'':' cd-reference-add'}" data-dock-preset="${category}"${item?` data-dock-id="${esc(item.id)}"`:''} aria-label="${label}参考图槽位">
-                <div class="ec-upload-slot cd-reference-upload">${item?`<button type="button" class="ec-upload-image-trigger cd-reference-preview" data-cd-preview="${esc(item.url)}" title="${esc(item.name)}"><img src="${esc(item.url)}" alt="${esc(item.name)}" decoding="async"></button><span class="cd-reference-index">${items.length} 张</span><button type="button" class="cd-reference-remove" data-cd-action="remove-material" data-id="${esc(item.id)}" aria-label="移除${label}当前图片">×</button><div class="cd-reference-actions">${button('dock-replace','替换')}${button('dock-library','素材库')}</div>`:`<button type="button" class="ec-upload-empty cd-reference-empty" data-cd-action="dock-upload" data-dock-add aria-label="上传${label}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg><b>点击上传</b><small>或拖入图片</small></button><div class="cd-reference-actions">${button('dock-library','素材库','data-dock-add')}</div>`}</div>
+                <div class="ec-upload-slot cd-reference-upload">${uploadPreview||(item?`<button type="button" class="ec-upload-image-trigger cd-reference-preview" data-cd-preview="${esc(item.url)}" title="${esc(item.name)}"><img src="${esc(referenceThumbnail(item.url))}" alt="${esc(item.name)}" decoding="async"></button><span class="cd-reference-index">${items.length} 张</span><button type="button" class="cd-reference-remove" data-cd-action="remove-material" data-id="${esc(item.id)}" aria-label="移除${label}当前图片">×</button><div class="cd-reference-actions">${button('dock-replace','替换')}${button('dock-library','素材库')}</div>`:`<button type="button" class="ec-upload-empty cd-reference-empty" data-cd-action="dock-upload" data-dock-add aria-label="上传${label}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg><b>点击上传</b><small>或拖入图片</small></button><div class="cd-reference-actions">${button('dock-library','素材库','data-dock-add')}</div>`)}</div>
                 <div class="cd-reference-label">${item?`<button type="button" class="cd-reference-type cd-reference-category" data-cd-action="dock-category" data-id="${esc(item.id)}" title="更改当前图片用途">${label}</button>`:`<span class="cd-reference-type">${label}</span>`}${items.length>1?`<select data-dock-material="${category}" aria-label="选择${label}图片">${items.map((entry,index)=>option(entry.id,`${index+1}/${items.length} · ${entry.name}`,item.id)).join('')}</select>`:''}</div>
             </article>`;
         }).join('');
@@ -514,21 +522,33 @@
         if(replacing&&images.length!==1)throw new Error('替换参考图时请只选择一张图片');
         if(state.project.materials.length+images.length-Number(Boolean(replacing))>8)throw new Error('最多 8 张参考图，请先移除不需要的素材');
         message(images.length>1?`正在上传 ${images.length} 张图片…`:`正在上传 ${images[0].name}…`);
-        // 压缩与上传并行进行，完成后仍按选择顺序加入素材。
-        const uploads=await Promise.all(images.map(async file=>{
-            const input=await compressed(file);const form=new FormData();form.append('files',input,input.name);
-            const response=await json('/api/ai/upload',{method:'POST',body:form});const item=response.files?.[0];
-            if(!item?.url)throw new Error('上传未返回图片地址');
-            return {file,item};
-        }));
-        for(const {file,item} of uploads){
-            const material={id:replacing?replaceId:uid(),url:item.url,name:item.name||file.name,category};
-            if(replacing)state.project.materials[state.project.materials.findIndex(entry=>entry.id===replaceId)]=material;
-            else state.project.materials.push(material);
-            state.dockSelection[category]=material.id;
-            renderReferenceDock();renderSlots();markDirty();
+        const lastImage=images.at(-1);
+        const pending={url:URL.createObjectURL(lastImage),name:lastImage.name,category};
+        const epoch=state.epoch;
+        state.pendingUpload=pending;
+        renderReferenceDock();
+        try{
+            // 压缩与上传并行进行，完成后仍按选择顺序加入素材。
+            const uploads=await Promise.all(images.map(async file=>{
+                const input=await compressed(file);const form=new FormData();form.append('files',input,input.name);
+                const response=await json('/api/ai/upload',{method:'POST',body:form});const item=response.files?.[0];
+                if(!item?.url)throw new Error('上传未返回图片地址');
+                return {file,item};
+            }));
+            if(epoch!==state.epoch)return;
+            for(const {file,item} of uploads){
+                const material={id:replacing?replaceId:uid(),url:item.url,name:item.name||file.name,category};
+                if(replacing)state.project.materials[state.project.materials.findIndex(entry=>entry.id===replaceId)]=material;
+                else state.project.materials.push(material);
+                state.dockSelection[category]=material.id;
+            }
+            renderSlots();
+            markDirty();
+            message('素材已添加，可以按实际用途更改分类。');
+        }finally{
+            if(state.pendingUpload===pending){state.pendingUpload=null;renderReferenceDock();}
+            URL.revokeObjectURL(pending.url);
         }
-        message('素材已添加，可以按实际用途更改分类。');
     }
     function dialog(title,className=''){
         const node=document.createElement('dialog');node.className=`cd-dialog ${className}`;

@@ -3242,8 +3242,15 @@
     function waitForImage(url){
         return new Promise((resolve, reject) => {
             const image = new Image();
-            image.onload = () => resolve(url);
-            image.onerror = () => reject(new Error(t('ecommerce.uploadFailed')));
+            const timer = setTimeout(() => image.onerror(), 10000);
+            image.onload = () => {
+                clearTimeout(timer);
+                resolve(url);
+            };
+            image.onerror = () => {
+                clearTimeout(timer);
+                reject(new Error(t('ecommerce.uploadFailed')));
+            };
             image.src = url;
         });
     }
@@ -3336,7 +3343,7 @@
         return activePair;
     }
 
-    async function uploadedInputFor(file, role, uploaded, existing){
+    async function prepareUploadedInput(uploaded){
         const dimensions = await uploadedImageDimensions(uploaded);
         let previewUrl = String(uploaded.preview_url || '');
         // 先完成服务端缩略图解码，再替换仍在展示的本地 blob，避免大图上传完成时闪空白。
@@ -3344,9 +3351,13 @@
             try { await waitForImage(previewUrl); }
             catch(error) { previewUrl = ''; }
         }
+        return {...uploaded, ...dimensions, preview_url:previewUrl};
+    }
+
+    function uploadedInputFor(file, role, uploaded, existing){
         const nextInput = stripUploadPreviewFields({
-            ...existing, ...uploaded, preview_url:previewUrl, role:existing.reference_type || role, reference_id:existing.reference_id || role, reference_type:existing.reference_type || (role === 'source' ? 'source' : role), ...dimensions,
-            original_url:uploaded.url, original_name:uploaded.name || file.name, original_width:dimensions.width, original_height:dimensions.height,
+            ...existing, ...uploaded, role:existing.reference_type || role, reference_id:existing.reference_id || role, reference_type:existing.reference_type || (role === 'source' ? 'source' : role),
+            original_url:uploaded.url, original_name:uploaded.name || file.name, original_width:uploaded.width, original_height:uploaded.height,
             crop_history:[],
         });
         if(state.operation === 'try_on' || currentConfig()?.universal) {
@@ -3356,7 +3367,7 @@
         return nextInput;
     }
 
-    async function applyUploadedInput(pair, uploaded){
+    function applyUploadedInput(pair, uploaded){
         const {file, role, upload_token:token, preview_url:previewUrl} = pair;
         if(state.operation === 'try_on' && isTryOnReferenceRole(role)) {
             const existing = state.inputs[role] || {};
@@ -3366,13 +3377,10 @@
                 if(isLocalPreviewUrl(previewUrl)) URL.revokeObjectURL(previewUrl);
                 return;
             }
-            const uploadedCandidate = await uploadedInputFor(file, role, uploaded, {...existing, ...candidates[candidateIndex]});
-            if(state.inputs[role] !== existing) return;
+            const uploadedCandidate = uploadedInputFor(file, role, uploaded, {...existing, ...candidates[candidateIndex]});
+            const selectedIndex = tryOnSelectedReferenceIndex(existing, candidates);
             revokeReferencePreviewUrl(candidates[candidateIndex]);
             candidates[candidateIndex] = cleanInputCandidate(uploadedCandidate);
-            const selectedIndex = existing.upload_token === token || candidates[tryOnSelectedReferenceIndex(existing, candidates)]?.upload_token === token
-                ? candidateIndex
-                : tryOnSelectedReferenceIndex(existing, candidates);
             state.inputs[role] = buildTryOnInput(role, existing, candidates, selectedIndex);
         } else {
             const existing = state.inputs[role] || {};
@@ -3380,8 +3388,7 @@
                 if(isLocalPreviewUrl(previewUrl)) URL.revokeObjectURL(previewUrl);
                 return;
             }
-            const uploadedInput = await uploadedInputFor(file, role, uploaded, existing);
-            if(state.inputs[role] !== existing) return;
+            const uploadedInput = uploadedInputFor(file, role, uploaded, existing);
             revokeReferencePreviewUrl(existing);
             state.inputs[role] = uploadedInput;
             if(state.operation === 'pose_transfer' && role === 'source') window.PoseTransferCalibration?.reconcileSource?.(uploadedInput, true);
@@ -3425,30 +3432,32 @@
         const activePairs = uploadPairs.map(applyPreviewInput);
         renderInputs();
         validateForm(false);
-        try {
-            const results = await Promise.allSettled(activePairs.map(pair => uploadReferenceFile(pair.file)));
-            // 多张参考图并行等待服务端缩略图；下面逐张替换时直接命中已解码的缓存，不再串行等待。
-            await Promise.allSettled(results.map(result => result.status === 'fulfilled' && result.value?.preview_url ? waitForImage(result.value.preview_url) : null));
-            const failures = [];
-            for(let index=0; index<activePairs.length; index += 1) {
-                const result = results[index];
-                if(result.status === 'fulfilled') {
-                    try {
-                        await applyUploadedInput(activePairs[index], result.value);
-                    } catch(error) {
-                        applyUploadFailure(activePairs[index], error);
-                        failures.push(error);
-                    }
-                } else {
-                    applyUploadFailure(activePairs[index], result.reason);
-                    failures.push(result.reason);
-                }
-            }
+        let renderFrame = 0;
+        const refresh = () => {
+            renderFrame = 0;
             renderInputs();
             validateForm(false);
             persistSettings();
+        };
+        try {
+            const results = await Promise.allSettled(activePairs.map(async pair => {
+                try {
+                    const uploaded = await uploadReferenceFile(pair.file);
+                    applyUploadedInput(pair, await prepareUploadedInput(uploaded));
+                } catch(error) {
+                    applyUploadFailure(pair, error);
+                    throw error;
+                } finally {
+                    if(!renderFrame) renderFrame = requestAnimationFrame(refresh);
+                }
+            }));
+            if(renderFrame) {
+                cancelAnimationFrame(renderFrame);
+                refresh();
+            }
+            const failures = results.filter(result => result.status === 'rejected');
             if(failures.length) {
-                const detail = String(failures[0]?.message || t('ecommerce.uploadFailed'));
+                const detail = String(failures[0].reason?.message || t('ecommerce.uploadFailed'));
                 showFormError(`${t('ecommerce.uploadFailed')}（${failures.length}/${activePairs.length}）：${detail}`);
             }
         } finally {
@@ -3876,34 +3885,54 @@
             <img src="${escapeHtml(item.thumbnail_url || item.preview_url || item.url)}" alt="${escapeHtml(item.name || '')}" loading="lazy">
             <span>${escapeHtml(item.name || item.url)}</span>
         </button>`).join('');
+        let latestSelection = 0;
         el.assetGrid.querySelectorAll('[data-asset-index]').forEach(button => {
             button.addEventListener('click', async () => {
                 const item = items[Number(button.dataset.assetIndex)];
                 if(!item) return;
+                const selection = ++latestSelection;
+                const role = state.activeUploadRole;
+                const operation = state.operation;
                 try {
-                    const dimensions = await imageDimensions(item.url);
-                    const existing = state.inputs[state.activeUploadRole] || {};
-                    const nextInput = {
+                    const platformPreview = window.StudioRuntime?.imagePreviewUrl?.(item.url);
+                    let dimensions;
+                    if(platformPreview) {
+                        // 服务端读取原图宽高和 EXIF 方向，选入槽位只需使用已显示的缩略图。
+                        const metadata = await fetchJson(`/api/media-metadata?url=${encodeURIComponent(item.url)}`);
+                        dimensions = {width:metadata.width, height:metadata.height};
+                    } else if(Number(item.width) > 0 && Number(item.height) > 0) {
+                        dimensions = {width:Number(item.width), height:Number(item.height)};
+                    } else {
+                        dimensions = await imageDimensions(item.url);
+                    }
+                    if(selection !== latestSelection || !button.isConnected || !el.assetDialog.open
+                        || state.operation !== operation || state.activeUploadRole !== role) return;
+                    const existing = state.inputs[role] || {};
+                    const nextInput = stripUploadPreviewFields({
                         ...existing,
                         url:item.url,
+                        preview_url:platformPreview || item.thumbnail_url || item.preview_url || '',
                         name:item.name || item.url.split('/').pop(),
                         kind:'image',
                         mime:item.mime || '',
-                        role:existing.reference_type || state.activeUploadRole,
-                        reference_id:existing.reference_id || state.activeUploadRole,
+                        role:existing.reference_type || role,
+                        reference_id:existing.reference_id || role,
                         original_url:item.url,
                         original_name:item.name || item.url.split('/').pop(),
                         original_width:dimensions.width,
                         original_height:dimensions.height,
                         crop_history:[],
                         ...dimensions,
-                    };
+                    });
                     if(state.operation === 'try_on' || currentConfig()?.universal) {
                         applySlotTypeToInput(nextInput, el.assetReferenceTypeSelect?.value || selectedSlotTypeId(existing, activeAssetReferenceFallbackRole()), activeAssetReferenceFallbackRole());
                     }
-                    if(state.operation === 'try_on' && isTryOnReferenceRole(state.activeUploadRole)) setTryOnInputCandidate(state.activeUploadRole, nextInput);
-                    else state.inputs[state.activeUploadRole] = nextInput;
-                    if(state.operation === 'pose_transfer' && state.activeUploadRole === 'pose') {
+                    if(operation === 'try_on' && isTryOnReferenceRole(role)) setTryOnInputCandidate(role, nextInput);
+                    else {
+                        revokeInputPreviewUrls(existing);
+                        state.inputs[role] = nextInput;
+                    }
+                    if(operation === 'pose_transfer' && role === 'pose') {
                         currentOptions().pose_source = 'reference';
                         renderOperationControls();
                         preparePoseDepthInBackground();

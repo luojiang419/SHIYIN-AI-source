@@ -60,6 +60,8 @@ function canvasMediaCacheRevision(url){
 function canvasMediaPreviewUrl(url, size=512){
     const raw = canvasOriginalMediaUrl(url);
     if(!raw || raw.startsWith('data:') || raw.startsWith('blob:')) return raw;
+    const platformPreview = window.StudioRuntime?.imagePreviewUrl?.(raw, size);
+    if(platformPreview) return platformPreview;
     if(!raw.startsWith('/output/') && !raw.startsWith('/assets/')) return canvasDisplayMediaUrl(raw);
     if(!/\.(png|jpe?g|webp|gif|bmp|avif|tiff?|mp4|webm|mov|m4v|avi|mkv|flv)(\?|#|$)/i.test(raw)) return raw;
     const requested = Math.max(64, Math.min(2048, Math.round(Number(size) || 512)));
@@ -7898,6 +7900,11 @@ function canvasImageUploadDropTarget(target){
     return input && !input.disabled ? input : null;
 }
 async function applyCanvasAssetToUploadTarget(input, asset){
+    if(asset.kind === 'image' && window.StudioRuntime?.imagePreviewUrl?.(asset.url)){
+        // 支持服务器引用的槽位可直接使用原素材地址。
+        const accepted = !input.dispatchEvent(new CustomEvent('canvas-asset-reference', {cancelable:true, detail:asset}));
+        if(accepted) return;
+    }
     const file = await assetFileForCanvasUpload(asset);
     const transfer = new DataTransfer();
     transfer.items.add(file);

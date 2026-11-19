@@ -492,6 +492,8 @@ function assetKindLabel(item){
 function assetPreviewUrl(url, w=256){
     const raw = String(url || '');
     if(!raw || raw.startsWith('data:') || raw.startsWith('blob:')) return raw;
+    const platformPreview = window.StudioRuntime?.imagePreviewUrl?.(raw, w);
+    if(platformPreview) return platformPreview;
     let path = raw;
     if(/^https?:\/\//i.test(raw)){
         try { path = new URL(raw).pathname; } catch(e) { return raw; }

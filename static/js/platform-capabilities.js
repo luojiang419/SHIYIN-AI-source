@@ -92,7 +92,14 @@
         try {sessionStorage.removeItem(cacheKey);} catch (_) {}
     }
 
-    window.StudioRuntime = {ready, has, apply, allowed, invalidate, providerHint, isAdmin:() => Boolean(account?.is_admin)};
+    function imagePreviewUrl(url, size = 400) {
+        const path = String(url || '').split(/[?#]/, 1)[0];
+        if (!/^\/platform-media\/[a-f0-9]{64}\.[a-z0-9]{1,8}$/.test(path)) return '';
+        const width = size <= 512 ? 400 : size <= 1024 ? 1024 : 2048;
+        return `${path}?w=${width}`;
+    }
+
+    window.StudioRuntime = {ready, has, apply, allowed, invalidate, providerHint, imagePreviewUrl, isAdmin:() => Boolean(account?.is_admin)};
     if (window.parent !== window || !['/', '/static/index.html'].includes(location.pathname)) {
         document.addEventListener('DOMContentLoaded', () => void ready(), {once:true});
     }

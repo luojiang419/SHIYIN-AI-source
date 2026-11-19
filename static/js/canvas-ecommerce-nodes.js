@@ -126,7 +126,7 @@
         if(!items.length) return `<div class="ecom-node-empty"><i data-lucide="image-plus"></i><span>${esc(emptyText)}</span></div>`;
         return `<div class="ecom-node-grid">${items.map((item,index) => `
             <div class="ecom-node-thumb" title="${esc(item.name || '')}">
-                <img src="${esc(item.url)}" alt="" loading="lazy">
+                <img src="${esc(item.preview_url || window.StudioRuntime?.imagePreviewUrl?.(item.url) || item.url)}" alt="" loading="lazy">
                 <button type="button" data-ecom-remove="${index}" title="移除"><i data-lucide="x"></i></button>
                 <span>${index + 1}</span>
             </div>`).join('')}</div>`;
@@ -210,10 +210,21 @@
             });
         });
         const fileInput = root.querySelector('[data-ecom-file]');
+        const limit = node.type === 'ecom-model' ? 2 : node.type === 'ecom-product' ? 8 : 1;
+        function applyItems(items){
+            node.ecomItems = node.type === 'ecom-scene' ? items.slice(0,1) : [...node.ecomItems,...items].slice(0,limit);
+            node.runError = '';
+            notify(options,node,true);
+        }
+        fileInput?.addEventListener('canvas-asset-reference', event => {
+            const item = normalizeItem(event.detail);
+            if(!item.url) return;
+            event.preventDefault();
+            applyItems([item]);
+        });
         if(fileInput) fileInput.addEventListener('change',async event => {
             let preview;
             try {
-                const limit=node.type==='ecom-model'?2:node.type==='ecom-product'?8:1;
                 const files=[...(fileInput.files||[])].filter(file=>String(file.type||'').startsWith('image/')||IMAGE_NAME_PATTERN.test(file.name||'')).slice(0,limit);
                 preview=window.CanvasUploadPreview?.replace(root,'.ecom-node-grid,.ecom-node-empty',files,urls=>{
                     const local=urls.map((url,index)=>({url,name:files[index]?.name||''}));
@@ -222,9 +233,8 @@
                 });
                 fileInput.disabled=true;
                 const uploaded=await uploadFiles(files,limit);
-                await Promise.all(uploaded.map(item=>window.CanvasUploadPreview?.preload(item.url)));
-                node.ecomItems=node.type==='ecom-scene'?uploaded.slice(0,1):[...node.ecomItems,...uploaded].slice(0,limit);
-                node.runError='';notify(options,node,true);
+                await Promise.all(uploaded.map(item=>window.CanvasUploadPreview?.preload(item.preview_url || item.url)));
+                applyItems(uploaded);
                 preview?.finish();
             }catch(error){preview?.finish(true);options.toast?.(error.message||'图片上传失败');}
             finally{fileInput.value='';fileInput.disabled=false;}

@@ -1,0 +1,39 @@
+html,body{min-height:100%;margin:0;background:var(--studio-bg);color:var(--studio-text)}
+body{font:14px Inter,"Microsoft YaHei",sans-serif;display:grid;grid-template-columns:190px minmax(0,1fr)}
+body.console-collapsed{grid-template-columns:56px minmax(0,1fr)}
+[hidden]{display:none!important}
+#console-side{min-height:100vh;border-right:1px solid var(--studio-border);background:var(--studio-panel);padding:12px 8px;box-sizing:border-box}
+.console-brand{display:flex;align-items:center;gap:8px;min-height:38px;margin-bottom:16px;font-weight:700;white-space:nowrap}
+.console-brand button{display:grid;place-items:center;width:34px;padding:0}
+.console-brand svg,.console-module svg{width:16px;height:16px;flex:none}
+#console-navigation{display:grid;gap:5px}
+.console-group{margin:12px 7px 2px;color:var(--studio-muted);font-size:11px}
+.console-module{display:flex;align-items:center;gap:8px;min-height:38px;padding:8px 9px;border:1px solid transparent;border-radius:var(--studio-radius-sm,8px);text-decoration:none;color:var(--studio-text);font-size:13px;white-space:nowrap}
+.console-module:hover{background:var(--studio-panel-raised)}
+.console-module[aria-current=page]{color:var(--studio-text);border-color:var(--studio-border-strong);background:var(--studio-accent-soft);font-weight:700}
+.console-module .platform-badge{margin-left:auto}
+.console-collapsed :is(.console-brand span,.console-module span,.console-group){display:none}
+.console-collapsed .console-module{justify-content:center;padding:8px}
+main{min-width:0}
+.console-header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid var(--studio-border);background:var(--studio-panel)}
+.console-header h1{margin:0;font:600 21px "Space Grotesk","Microsoft YaHei",sans-serif}
+#console-tabs{display:flex;gap:8px;padding:12px 20px 0}
+#console-content{padding:18px 20px;display:grid;align-content:start;gap:15px}
+.console-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.console-metric,.console-card{padding:14px 16px;background:var(--studio-panel-raised);border:1px solid var(--studio-border);border-radius:var(--studio-radius-sm,8px);min-width:0}
+.console-metric strong{display:block;font:650 25px "Space Grotesk","Microsoft YaHei",sans-serif;margin-bottom:5px}
+.console-metric span{color:var(--studio-muted);font-size:12px}
+.console-card h2{margin:0 0 12px;font-size:15px}
+.console-card h3{margin:12px 0 6px;font-size:13px}
+.console-charts{display:grid;grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:12px}
+.console-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;padding:16px;max-width:850px}
+.console-form .platform-actions{grid-column:1/-1}
+.console-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.console-module-page{width:100%;height:calc(100vh - 112px);min-height:320px;border:0;background:var(--studio-panel)}
+.console-resource-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:9px;margin:0 0 14px}
+.console-resource-grid a{display:grid;gap:4px;box-sizing:border-box;color:var(--studio-text);text-decoration:none;overflow-wrap:anywhere}
+.console-resource-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--studio-radius-sm,8px);background:var(--studio-panel-soft)}
+.console-summary{font:12px "JetBrains Mono",monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+@media(min-width:1380px){.console-metrics{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:740px){body{grid-template-columns:56px minmax(0,1fr)}.console-brand span,.console-module span,.console-group{display:none}.console-module{justify-content:center;padding:8px}.console-charts{grid-template-columns:1fr}.console-header,#console-content{padding:11px}}
+@media(max-width:520px){.console-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

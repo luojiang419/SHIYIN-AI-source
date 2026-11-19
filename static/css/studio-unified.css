@@ -2789,3 +2789,4 @@ html body .chat-shell .system-prompt-actions .primary {
     border-color:var(--chat-strong) !important;
     color:var(--chat-strong-text) !important;
 }
+[data-capability][hidden] { display: none !important; }

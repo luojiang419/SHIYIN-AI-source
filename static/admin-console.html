@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>管理控制台</title>
+    <script src="/static/js/studio-page-state.js"></script>
+    <script src="/static/js/platform-capabilities.js?v=337.1"></script>
+    <script>
+        try {
+            const theme=localStorage.getItem('studio_theme') || 'light';
+            if(theme!=='light')document.documentElement.classList.add('studio-theme-'+theme,'theme-'+theme);
+        } catch (_) {}
+    </script>
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/focus-guard.js"></script>
+    <script src="/static/js/media-cache-client.js"></script>
+    <script src="/static/js/i18n.js"></script>
+    <script defer src="/static/vendor/js/lucide.js"></script>
+    <script defer src="/static/js/platform-ui.js?v=337.1"></script>
+    <script defer src="/static/js/admin-console/core.js?v=337.1"></script>
+    <script defer src="/static/js/admin-console/overview.js?v=337.1"></script>
+    <script defer src="/static/js/admin-console/users.js?v=337.1"></script>
+    <script defer src="/static/js/admin-console/operations.js?v=337.1"></script>
+    <link rel="stylesheet" href="/static/css/theme.css">
+    <link rel="stylesheet" href="/static/css/studio-unified.css">
+    <link rel="stylesheet" href="/static/css/platform.css?v=337.1">
+    <link rel="stylesheet" href="/static/css/admin-console.css?v=337.1">
+</head>
+<body>
+    <aside id="console-side">
+        <div class="console-brand">
+            <button id="console-collapse" type="button" class="platform-button" aria-label="折叠模块导航" aria-expanded="true"><i data-lucide="panel-left-close"></i></button>
+            <span data-i18n="nav.adminConsole">管理控制台</span>
+        </div>
+        <nav id="console-navigation" aria-label="管理模块"></nav>
+    </aside>
+    <main>
+        <header class="console-header">
+            <h1 id="console-title">概览</h1>
+            <div class="platform-actions">
+                <form id="console-search-form">
+                    <label class="platform-sr-only" for="console-search">搜索账号</label>
+                    <input class="platform-input" id="console-search" type="search" placeholder="搜索账号">
+                </form>
+                <button type="button" id="console-refresh" class="platform-button">刷新</button>
+            </div>
+        </header>
+        <nav id="console-tabs" aria-label="模块标签页" hidden></nav>
+        <section id="console-content" aria-labelledby="console-title" aria-live="polite"></section>
+    </main>
+</body>
+</html>

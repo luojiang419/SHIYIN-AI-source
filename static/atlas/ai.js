@@ -203,7 +203,7 @@
     fillGenerationModels(settings.model);
     $('#generationResolution').value=settings.resolution;
     $('#generationAdaptive').checked=settings.adaptiveResolution;
-    $('#generationSettingsStatus').textContent=!options.length?'没有配置图片模型。请先在 API 设置中添加图片平台和模型。'
+    $('#generationSettingsStatus').textContent=!options.length?(window.StudioRuntime?.providerHint('image', '没有配置图片模型。请先在 API 设置中添加图片平台和模型。') || '没有配置图片模型。请先在 API 设置中添加图片平台和模型。')
       :settings.preferredUnavailable?'个人偏好的图片平台当前不可用，已选用可用的图片平台。'
       :'画幅比例由原图和槽位决定；模型、分辨率会保存到任务并用于实际生成，请选择支持参考图编辑的图片模型。';
     $('#generationSave').disabled=!options.length;
@@ -543,7 +543,7 @@
     if(!doc)throw new Error('原设计尚未载入');
     await loadGenerationSettings();
     const generation=options.generation||effectiveGenerationSettings();
-    if(!generation.providerId)throw new Error('没有可用的图片平台，请先在 API 设置中配置');
+    if(!generation.providerId)throw new Error((window.StudioRuntime?.providerHint('image', '没有可用的图片平台，请先在 API 设置中配置') || '没有可用的图片平台，请先在 API 设置中配置'));
     const bindings={};
     for(const [index,file] of Object.entries(state.files)){
       const s=slots[Number(index)];if(!s)continue;

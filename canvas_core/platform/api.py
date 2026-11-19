@@ -9,9 +9,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..accounts import AccountIdentity
-from .accounts_admin import AdminAccounts
+from .accounts_admin import AdminAccounts, QuotaSettings
 from .config import PlatformConfig
 from .runtime import PlatformRuntime
+from .setup import RegistrationLimiter
 
 
 class PasswordChange(BaseModel):
@@ -28,6 +29,14 @@ class PurgeAccount(BaseModel):
     account: str = Field(min_length=1, max_length=4096)
 
 
+class PlatformSettingsChange(BaseModel):
+    platform_name: str | None = Field(default=None, min_length=1, max_length=80)
+    session_ttl_days: int | None = Field(default=None, ge=1, le=365)
+    upload_max_mb: int | None = Field(default=None, ge=1, le=200)
+    analysis_concurrency: int | None = Field(default=None, ge=1, le=32)
+    default_quotas: QuotaSettings | None = None
+
+
 @dataclass(frozen=True)
 class PlatformDependencies:
     config: PlatformConfig
@@ -41,6 +50,7 @@ class PlatformDependencies:
 
 def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
     router = APIRouter()
+    provider_error_limiter = RegistrationLimiter(attempts=6, period=60)
 
     def live_platform() -> PlatformRuntime:
         if not deps.config.enabled:
@@ -61,7 +71,8 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
         server = deps.runtime_mode == "server"
         return {
             "runtime_mode": deps.runtime_mode,
-            "platform": {"enabled": deps.config.enabled},
+            "platform": {"enabled": deps.config.enabled, "showcase": deps.config.enabled,
+                         "admin_console": deps.config.enabled},
             "platform_name": deps.config.platform_name if deps.config.enabled else "SHIYIN AI",
             "desktop_updater": not server,
             "quick_save": not server,
@@ -148,9 +159,10 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
 
     @router.get("/api/admin/platform/jobs")
     def list_jobs(request: Request, status: Literal["queued", "running", "succeeded", "failed", "cancelled"] | None = None,
+                  kind: Annotated[str | None, Query(max_length=80)] = None,
                   limit: Annotated[int, Query(ge=1, le=200)] = 100):
         deps.require_admin(request)
-        return {"items": live_platform().jobs.list(status=status, limit=limit)}
+        return {"items": live_platform().jobs.list(status=status, kind=kind, limit=limit)}
 
     @router.get("/api/platform/jobs/{job_id}")
     def get_job(job_id: str, request: Request):
@@ -161,11 +173,45 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
             raise HTTPException(404, "任务不存在")
         return {"job": queue.public(job)}
 
+    @router.post("/api/platform/provider-errors", status_code=202)
+    def report_provider_error(request: Request):
+        identity = deps.identity(request)
+        platform = live_platform()
+        provider_error_limiter.check_and_record(identity.account_id)
+        platform.audit.record(f"account:{identity.account_id}", "provider_error",
+                              actor_name=identity.account, status=503)
+        return {"ok": True}
+
     @router.post("/api/admin/platform/jobs/{job_id}/cancel")
     def cancel_job(job_id: str, request: Request):
         deps.require_admin(request)
         if not live_platform().jobs.cancel(job_id):
             raise HTTPException(409, "任务不存在或已结束")
         return {"ok": True}
+
+    @router.post("/api/admin/platform/jobs/{job_id}/retry")
+    def retry_job(job_id: str, request: Request):
+        deps.require_admin(request)
+        if not live_platform().jobs.retry(job_id):
+            raise HTTPException(409, "任务不存在、状态不可重试或已有同类任务")
+        return {"ok": True}
+
+    @router.get("/api/admin/platform/overview")
+    def overview(request: Request):
+        deps.require_admin(request)
+        return live_platform().overview()
+
+    @router.get("/api/admin/platform/settings")
+    def get_settings(request: Request):
+        deps.require_admin(request)
+        platform = live_platform()
+        return {**platform.config.model_dump(include=set(PlatformSettingsChange.model_fields)),
+                "running_concurrency": platform.jobs.concurrency}
+
+    @router.put("/api/admin/platform/settings")
+    def change_settings(payload: PlatformSettingsChange, request: Request):
+        deps.require_admin(request)
+        live_platform().update_settings(payload.model_dump(exclude_none=True))
+        return get_settings(request)
 
     app.include_router(router)

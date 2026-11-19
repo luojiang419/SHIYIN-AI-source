@@ -1814,7 +1814,7 @@ function youyunH3ConnectionNote(){
     if(youyunH3State.error && points !== 0) return youyunH3State.error;
     if(typeof points === 'number' && Number.isFinite(points) && points >= 0)
         return `优云智算H3 · 可用积分 ${points.toLocaleString('zh-CN')}${youyunH3State.generationEnabled ? ' · 已就绪' : ''}`;
-    return youyunH3State.error || '优云智算H3 不可用，请检查 API 设置。';
+    return youyunH3State.error || (window.StudioRuntime?.providerHint('video', '优云智算H3 不可用，请检查 API 设置。') || '优云智算H3 不可用，请检查 API 设置。');
 }
 function ensureKlingCapabilities(){
     if(klingCliState.loaded || klingCliState.loading) return;
@@ -2116,7 +2116,7 @@ function applyMiniMaxH3VideoDefaults(node, {force=false}={}){
 function videoModelOptions(selectedModel, providerId){
     const models = providerVideoModels(providerId);
     if(!models.length){
-        return `<option value="" disabled selected>${tr('canvas.noModelsHint') || '暂无模型，请到 API 设置添加'}</option>`;
+        return `<option value="" disabled selected>${window.StudioRuntime?.providerHint('image', tr('canvas.noModelsHint') || '暂无模型，请到 API 设置添加') || tr('canvas.noModelsHint') || '暂无模型，请到 API 设置添加'}</option>`;
     }
     const selected = selectedModel || models[0];
     return uniqueModels([selected, ...models]).filter(Boolean).map(model => `<option value="${escapeHtml(model)}" ${model === selected ? 'selected' : ''}>${escapeHtml(model)}</option>`).join('');
@@ -2422,11 +2422,11 @@ function normalizeApiNodeLayout(node){
 }
 function imageModelOptions(selectedModel, providerId){
     if(!imageApiProviders().length){
-        return `<option value="" disabled selected>${tr('canvas.noApiProvidersHint') || '暂无 API 平台，请到 API 设置添加'}</option>`;
+        return `<option value="" disabled selected>${window.StudioRuntime?.providerHint('image', tr('canvas.noApiProvidersHint') || '暂无 API 平台，请到 API 设置添加') || tr('canvas.noApiProvidersHint') || '暂无 API 平台，请到 API 设置添加'}</option>`;
     }
     const models = allImageModels(providerId);
     if(!models.length){
-        return `<option value="" disabled selected>${tr('canvas.noImageModelsHint') || '暂无生图模型，请到 API 设置添加'}</option>`;
+        return `<option value="" disabled selected>${window.StudioRuntime?.providerHint('image', tr('canvas.noImageModelsHint') || '暂无生图模型，请到 API 设置添加') || tr('canvas.noImageModelsHint') || '暂无生图模型，请到 API 设置添加'}</option>`;
     }
     const selectedValue = resolveImageModel(selectedModel);
     const options = models.map(model => `<option value="${escapeHtml(model)}" ${model === selectedValue ? 'selected' : ''}>${escapeHtml(model)}</option>`).join('');
@@ -2436,7 +2436,7 @@ function imageModelOptions(selectedModel, providerId){
 function chatModelOptions(selectedModel, providerId=''){
     const models = providerId ? providerChatModels(providerId) : allChatModels();
     if(!models.length){
-        return `<option value="" disabled selected>${tr('canvas.noModelsHint') || '暂无模型，请到 API 设置添加'}</option>`;
+        return `<option value="" disabled selected>${window.StudioRuntime?.providerHint('image', tr('canvas.noModelsHint') || '暂无模型，请到 API 设置添加') || tr('canvas.noModelsHint') || '暂无模型，请到 API 设置添加'}</option>`;
     }
     const selectedValue = resolveChatModel(selectedModel, providerId);
     const options = models.map(model => `<option value="${escapeHtml(model)}" ${model === selectedValue ? 'selected' : ''}>${escapeHtml(model)}</option>`).join('');
@@ -3582,7 +3582,7 @@ function msChatModelOptions(selected){
     const msProvider = apiProviders.find(p => p.id === 'modelscope');
     const list = uniqueModels(msProvider?.chat_models || []);
     if(!list.length){
-        return `<option value="" disabled selected>${tr('canvas.noModelsHint') || '暂无模型，请到 API 设置添加'}</option>`;
+        return `<option value="" disabled selected>${window.StudioRuntime?.providerHint('image', tr('canvas.noModelsHint') || '暂无模型，请到 API 设置添加') || tr('canvas.noModelsHint') || '暂无模型，请到 API 设置添加'}</option>`;
     }
     const sel = selected && list.includes(selected) ? selected : list[0];
     return list.map(m => `<option value="${escapeHtml(m)}" ${m === sel ? 'selected' : ''}>${escapeHtml(m.split('/').pop().split(':')[0])}</option>`).join('');
@@ -10904,7 +10904,7 @@ function classicSpecialInputImages(node, inputRole=''){
 async function generateClassicPanorama(node, prompt){
     const providerId = imageApiProviders()[0]?.id || '';
     const model = allImageModels(providerId)[0] || '';
-    if(!providerId || !model) throw new Error('请先在 API 设置中配置图片生成模型');
+    if(!providerId || !model) throw new Error((window.StudioRuntime?.providerHint('image', '请先在 API 设置中配置图片生成模型') || '请先在 API 设置中配置图片生成模型'));
     const payload = {
         prompt,
         provider_id:resolveImageProviderId(providerId),
@@ -10927,7 +10927,7 @@ async function generateClassicPanorama(node, prompt){
 async function generateClassicSpecialEdit(node, prompt, source, kind){
     const providerId = imageApiProviders()[0]?.id || '';
     const model = allImageModels(providerId)[0] || '';
-    if(!providerId || !model) throw new Error('请先在 API 设置中配置图片生成模型');
+    if(!providerId || !model) throw new Error((window.StudioRuntime?.providerHint('image', '请先在 API 设置中配置图片生成模型') || '请先在 API 设置中配置图片生成模型'));
     let width = Number(source?.natural_w || 0), height = Number(source?.natural_h || 0);
     if((!width || !height) && source?.url){
         try { const dimensions = await getImageDimensions(source.url); width = dimensions.width; height = dimensions.height; } catch(_) {}
@@ -11626,7 +11626,7 @@ async function completeClassicBuildingMissingViews(node, inputRefs, startedAt=0)
         classicBuildingCompleteRun(node, startedAt);
         return [];
     }
-    if(!classicBuildingHasImageModel(node)) throw new Error('请先在 API 设置中配置图片生成模型');
+    if(!classicBuildingHasImageModel(node)) throw new Error((window.StudioRuntime?.providerHint('image', '请先在 API 设置中配置图片生成模型') || '请先在 API 设置中配置图片生成模型'));
     classicBuildingSetStage(node, 'views-generating');
     refreshRunNodes(node, classicBuildingEnsureOutputNode(node));
     scheduleSave();
@@ -11657,7 +11657,7 @@ async function runClassicBuildingNode(node){
     const missingRealViews = ['front','side','back','top'].filter(view => !outputUrlValue(inputRefs[view]));
     const needsImageGeneration = !realViews.length || missingRealViews.length > 0;
     if(needsImageGeneration && !classicBuildingHasImageModel(node)){
-        showErrorModal('请先在 API 设置中配置图片生成模型','建筑三视图');
+        showErrorModal((window.StudioRuntime?.providerHint('image', '请先在 API 设置中配置图片生成模型') || '请先在 API 设置中配置图片生成模型'),'建筑三视图');
         return;
     }
     const startedAt = nowMs();
@@ -11724,7 +11724,7 @@ async function handleClassicBuildingAction(nodeId, action){
     try {
         if(action === 'confirm-sketch' || action === 'regenerate-sketch'){
             if(action === 'regenerate-sketch'){
-                if(!classicBuildingHasImageModel(node)) throw new Error('请先在 API 设置中配置图片生成模型');
+                if(!classicBuildingHasImageModel(node)) throw new Error((window.StudioRuntime?.providerHint('image', '请先在 API 设置中配置图片生成模型') || '请先在 API 设置中配置图片生成模型'));
                 node.buildingOutputs[0] = null;
                 classicBuildingSetStage(node, 'sketch-generating');
                 refreshRunNodes(node, classicBuildingSyncOutputs(node));
@@ -11747,7 +11747,7 @@ async function handleClassicBuildingAction(nodeId, action){
             return;
         }
         if(action === 'regenerate-front'){
-            if(!classicBuildingHasImageModel(node)) throw new Error('请先在 API 设置中配置图片生成模型');
+            if(!classicBuildingHasImageModel(node)) throw new Error((window.StudioRuntime?.providerHint('image', '请先在 API 设置中配置图片生成模型') || '请先在 API 设置中配置图片生成模型'));
             node.buildingOutputs[1] = null;
             classicBuildingSetStage(node, 'front-generating');
             refreshRunNodes(node, classicBuildingSyncOutputs(node));
@@ -11806,7 +11806,7 @@ async function runClassicMultiViewNode(nodeId){
     sanitizeClassicMultiViewSettings(node);
     const providerId = node.apiProvider;
     const model = node.model;
-    if(!providerId || !model){ showErrorModal('请先在 API 设置中配置图片生成模型','创建三视图'); return; }
+    if(!providerId || !model){ showErrorModal((window.StudioRuntime?.providerHint('image', '请先在 API 设置中配置图片生成模型') || '请先在 API 设置中配置图片生成模型'),'创建三视图'); return; }
     const resolution = node.resolution || '2k';
     const quality = normalizedImageQuality(node.quality || 'high');
     const outputPlan = window.CanvasBuildingMultiView.personOutputPlan(node);
@@ -12737,7 +12737,7 @@ async function runFilmLineArtNode(node, opts={}){
     const models=allImageModels(providerId);
     const model=models.includes(node.model) ? node.model : (models[0] || '');
     if(!providerId || !model){
-        if(!opts.cascade) showErrorModal('请先在 API 设置中配置图片生成模型','生成线稿分镜');
+        if(!opts.cascade) showErrorModal((window.StudioRuntime?.providerHint('image', '请先在 API 设置中配置图片生成模型') || '请先在 API 设置中配置图片生成模型'),'生成线稿分镜');
         return;
     }
     const transformOptions={
@@ -17325,7 +17325,7 @@ function ensureRhNodeSelection(node){
 function rhEntryOptions(selected){
     const apps = runningHubEntries('app');
     const workflows = runningHubEntries('workflow');
-    if(!apps.length && !workflows.length) return `<option value="">请先在 API 设置里添加 RunningHub 配置</option>`;
+    if(!apps.length && !workflows.length) return `<option value="">${window.StudioRuntime?.providerHint('image', '请先在 API 设置里添加 RunningHub 配置') || '请先在 API 设置里添加 RunningHub 配置'}</option>`;
     const group = (kind, entries, label) => entries.length ? `
         <optgroup label="${label}">
             ${entries.map(entry => {
@@ -17871,12 +17871,12 @@ async function runRhNode(nodeId, opts={}){
     if(mode === 'app' && !String(node.webappId || '').trim()){ alert(tr('canvas.rhNeedWebappId')); return; }
     const selectedEntry = rhCurrentEntry(node);
     if(!selectedEntry){
-        alert(mode === 'workflow' ? '请先在 API 设置里添加 RunningHub 工作流' : '请先在 API 设置里添加 RunningHub 应用');
+        alert(mode === 'workflow' ? (window.StudioRuntime?.providerHint('image', '请先在 API 设置里添加 RunningHub 工作流') || '请先在 API 设置里添加 RunningHub 工作流') : (window.StudioRuntime?.providerHint('image', '请先在 API 设置里添加 RunningHub 应用') || '请先在 API 设置里添加 RunningHub 应用'));
         return;
     }
     if(mode === 'workflow') await ensureRunningHubWorkflowConfigForNode(node);
     if(!rhActiveFields(node).length){
-        alert(mode === 'workflow' ? '请先在 API 设置里编辑并保存这个 RunningHub 工作流参数' : '请先在 API 设置里编辑并保存这个 RunningHub 应用参数');
+        alert(mode === 'workflow' ? (window.StudioRuntime?.providerHint('image', '请先在 API 设置里编辑并保存这个 RunningHub 工作流参数') || '请先在 API 设置里编辑并保存这个 RunningHub 工作流参数') : (window.StudioRuntime?.providerHint('image', '请先在 API 设置里编辑并保存这个 RunningHub 应用参数') || '请先在 API 设置里编辑并保存这个 RunningHub 应用参数'));
         return;
     }
     const media = rhMediaSources(node);
@@ -23234,7 +23234,7 @@ async function runGroupTransformation(operation, groupId, options={}){
     const providerId = resolveImageProviderId(options.providerId || defaults.providerId);
     const providerModels = allImageModels(providerId);
     const model = providerModels.includes(options.model) ? options.model : (providerModels[0] || '');
-    if(!providerId || !model){ showErrorModal('请先在 API 设置中配置图片生成模型', '生成衍生分镜'); return; }
+    if(!providerId || !model){ showErrorModal((window.StudioRuntime?.providerHint('image', '请先在 API 设置中配置图片生成模型') || '请先在 API 设置中配置图片生成模型'), '生成衍生分镜'); return; }
     const transformOptions = {
         ratio:['source','16:9','1:1','9:16','3:2','2:3','4:5'].includes(options.ratio)
             ? options.ratio
@@ -23298,7 +23298,7 @@ function openStoryboardTransformPanel(operation, groupId){
     const defaults = defaultImageGenerationSelection();
     storyboardTransformState = {operation, groupId};
     if(storyboardTransformTitle) storyboardTransformTitle.textContent = storyboardTransformLabel(operation);
-    if(storyboardTransformSummary) storyboardTransformSummary.textContent = `${frames.length} 个视频帧 · 默认使用 API 设置中的首选平台`;
+    if(storyboardTransformSummary) storyboardTransformSummary.textContent = `${frames.length} 个视频帧 · 默认使用首选图片平台`;
     if(storyboardTransformProvider){
         storyboardTransformProvider.innerHTML = providerOptions(defaults.providerId);
         storyboardTransformProvider.value = defaults.providerId;
@@ -23308,7 +23308,7 @@ function openStoryboardTransformPanel(operation, groupId){
     if(storyboardTransformRatio) storyboardTransformRatio.value = operation === 'line-art' ? 'source' : '16:9';
     if(storyboardTransformResolution) storyboardTransformResolution.value = '2k';
     if(storyboardTransformQuality) storyboardTransformQuality.value = 'high';
-    setStoryboardTransformStatus(defaults.providerId ? '' : '暂无可用的图片生成 API，请先到 API 设置中配置平台和模型。', !defaults.providerId);
+    setStoryboardTransformStatus(defaults.providerId ? '' : (window.StudioRuntime?.providerHint('image', '暂无可用的图片生成 API，请先到 API 设置中配置平台和模型。') || '暂无可用的图片生成 API，请先到 API 设置中配置平台和模型。'), !defaults.providerId);
     storyboardTransformModal?.classList.add('open');
     storyboardTransformModal?.setAttribute('aria-hidden', 'false');
     refreshIcons();

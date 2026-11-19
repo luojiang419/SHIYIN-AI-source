@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import sqlite3
 import threading
 import uuid
 from dataclasses import dataclass
@@ -104,12 +105,12 @@ class JobQueue:
             job = db.execute("SELECT * FROM jobs WHERE id=? AND brand_id=?", (job_id, self.brand_id)).fetchone()
         return dict(job) if job is not None else None
 
-    def list(self, *, status: str | None = None, limit: int = 100) -> list[dict]:
+    def list(self, *, status: str | None = None, kind: str | None = None, limit: int = 100) -> list[dict]:
         with self.store.read() as db:
             rows = db.execute(
-                "SELECT * FROM jobs WHERE brand_id=? AND (? IS NULL OR status=?) "
+                "SELECT * FROM jobs WHERE brand_id=? AND (? IS NULL OR status=?) AND (? IS NULL OR kind=?) "
                 "ORDER BY created_at DESC,id DESC LIMIT ?",
-                (self.brand_id, status, status, min(200, max(1, limit))),
+                (self.brand_id, status, status, kind, kind, min(200, max(1, limit))),
             ).fetchall()
         return [self.public(row) for row in rows]
 
@@ -128,6 +129,23 @@ class JobQueue:
                 (self.clock(), job_id, self.brand_id),
             ).fetchone()
         self._emit(job)
+        return job is not None
+
+    def retry(self, job_id: str) -> bool:
+        try:
+            with self.store.write() as db:
+                job = db.execute(
+                    "UPDATE jobs SET status='queued', attempts=0, available_at=?, started_at=NULL, "
+                    "finished_at=NULL, progress=0, progress_text=NULL, error=NULL, cancel_requested=0 "
+                    "WHERE id=? AND brand_id=? AND status='failed' RETURNING *",
+                    (self.clock(), job_id, self.brand_id),
+                ).fetchone()
+        except sqlite3.IntegrityError:
+            return False
+        self._emit(job)
+        if job is not None:
+            with self._wake:
+                self._wake.notify()
         return job is not None
 
     def set_progress(self, job_id: str, fraction: float, text: str) -> None:

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN" data-studio-scale="off">
 <head>
+    <script src="/static/js/platform-capabilities.js?v=337.1"></script>
     <meta charset="UTF-8">
     <script src="/static/js/studio-page-state.js?v=2026.09.10.1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -56,7 +57,7 @@
             <button id="assetTabPrompts" type="button" data-tab="prompts"><i data-lucide="text-cursor-input"></i><span>提示词库</span></button>
             <button id="assetTabReferenceTypes" type="button" data-tab="reference-types"><i data-lucide="tags"></i><span>参考类型</span></button>
             <button id="assetTabCanvasAssets" type="button" data-tab="canvas-assets"><i data-lucide="layout-dashboard"></i><span>画布资产</span></button>
-            <button id="assetTabLocal" type="button" data-tab="local"><i data-lucide="folder-open"></i><span>本地素材</span></button>
+            <button id="assetTabLocal" type="button" data-tab="local" data-capability="local_assets" hidden><i data-lucide="folder-open"></i><span>本地素材</span></button>
             <button id="assetTabRoleStudio" type="button" data-tab="role-studio"><i data-lucide="scan-face"></i><span>角色合成</span></button>
         </div>
 

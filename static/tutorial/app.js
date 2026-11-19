@@ -1,6 +1,11 @@
-(() => {
+(async () => {
   'use strict';
-  const {categories, lessons, featured, paths} = window.TutorialCatalog;
+    await window.StudioRuntime?.ready();
+    const catalog = window.TutorialCatalog;
+    const restricted = window.StudioRuntime?.has('platform.enabled') && !window.StudioRuntime.isAdmin();
+    const {categories, featured} = catalog;
+    const lessons = restricted ? catalog.lessons.filter(item=>item.id!=='api') : catalog.lessons;
+    const paths = restricted ? catalog.paths.map(path=>({...path,ids:path.ids.filter(id=>id!=='api')})) : catalog.paths;
   const $ = selector => document.querySelector(selector);
   const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const getLesson = id => lessons.find(item => item.id === id);
@@ -199,7 +204,7 @@
     {id:'depth',lesson:'depthMap',title:'深度控制',icon:'layers',heading:'理解空间，再控制画面',description:'拖动对比滑块认识“原图 / 结构参考”的关系。右侧是灰度示意，不是 AI 深度估计。',options:[]},
     {id:'batch',lesson:'batchGenerator',title:'批量换装',icon:'bag',heading:'一次配置，逐项组织',description:'切换任务数量，看共享参考如何传入每个任务；真实结果需要在软件中生成。',options:['2 个任务','4 个任务','6 个任务']},
     {id:'film',lesson:'workflow',title:'影视工作流',icon:'film',heading:'从镜头顺序开始讲故事',description:'调整镜头顺序，再走一遍“资产 → 分镜 → 视频”的工作流程。',options:[]},
-    {id:'atlas',lesson:'atlas-slots',title:'Atlas 标定',icon:'grid',heading:'让替换素材各就其位',description:'点击编号选区，填入示例素材，再查看标定区域与输入插槽如何对应。',options:['选区 01','选区 02','选区 03','选区 04']}
+    {id:'atlas',lesson:'atlas-slots',title:'重构视界标定',icon:'grid',heading:'让替换素材各就其位',description:'点击编号选区，填入示例素材，再查看标定区域与输入插槽如何对应。',options:['选区 01','选区 02','选区 03','选区 04']}
   ];
   let demo = {type:'replica',step:0,selected:new Set(),choice:0,range:50,shots:['建立场景','人物行动','细节特写'],slots:new Set()};
   const demoTabs = $('#demoTabs');

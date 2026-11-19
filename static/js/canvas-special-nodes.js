@@ -2686,7 +2686,7 @@
             menu.querySelector('[data-platform-list]').append(button);
         });
         if(providers.length) showModels(providers.find(provider => provider.id === node.poseReplicateProvider) || providers[0]);
-        else menu.querySelector('[data-model-list]').textContent = '请先在 API 设置中配置图片平台和模型';
+        else menu.querySelector('[data-model-list]').textContent = (window.StudioRuntime?.providerHint('image', '请先在 API 设置中配置图片平台和模型') || '请先在 API 设置中配置图片平台和模型');
         menu.addEventListener('pointerdown', event => event.stopPropagation());
         document.addEventListener('pointerdown', event => { if(!menu.contains(event.target) && !trigger.contains(event.target)) close(); }, {signal:listeners.signal});
         document.addEventListener('keydown', event => { if(event.key === 'Escape'){event.stopPropagation();close(true);} }, {signal:listeners.signal});

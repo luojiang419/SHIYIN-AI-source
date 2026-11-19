@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+from datetime import date, timedelta
 from pathlib import Path
+from threading import RLock
 
-from ..accounts import AccountStore
+from ..accounts import AccountStore, now_ms
 from .audit import AuditLog
 from .config import PlatformConfig
 from .jobs import JobQueue
@@ -15,12 +17,14 @@ from .usage import UsageMeter
 class PlatformRuntime:
     def __init__(self, config: PlatformConfig, accounts: AccountStore, notify_job) -> None:
         self.config = config
+        self.accounts = accounts
         self.store = PlatformStore(Path(accounts.data_root))
         self.jobs = JobQueue(self.store, config.analysis_concurrency, brand_id=config.brand_id, notify=notify_job)
         self.audit = AuditLog(self.store, brand_id=config.brand_id)
         self.usage = UsageMeter(self.store, accounts, config.default_quotas, brand_id=config.brand_id)
         self.ready = False
         self._maintenance = None
+        self._settings_lock = RLock()
 
     def _initialize(self) -> None:
         self.store.initialize()
@@ -62,3 +66,42 @@ class PlatformRuntime:
                 return function
             return self.usage.instrument(kind, metadata)(function)
         return decorate
+
+    def update_settings(self, values: dict) -> None:
+        with self._settings_lock:
+            if "default_quotas" in values:
+                values = {**values, "default_quotas": {**self.config.default_quotas, **values["default_quotas"]}}
+            candidate = self.config.model_copy(update=values)
+            candidate.save(self.accounts.system_root)
+            for key, value in values.items():
+                setattr(self.config, key, value)
+            self.usage.defaults = self.config.default_quotas
+
+    def overview(self) -> dict:
+        today = date.today()
+        day = today.isoformat()
+        weekly_start = (today - timedelta(days=6)).isoformat()
+        monthly_start = (today - timedelta(days=29)).isoformat()
+        timestamp = now_ms()
+        accounts = self.accounts.list_accounts()
+        days = self.usage.summarize(monthly_start, day, "day")
+        models = self.usage.summarize(weekly_start, day, "model")
+        current = {item["kind"]: item["units"] for item in days if item["label"] == day and item["status"] == "succeeded"}
+        errors = self.audit.list(action="provider_error", since=timestamp - 86_400_000, limit=10)["items"]
+        with self.store.read() as db:
+            error_count = db.execute(
+                "SELECT count(*) FROM audit_events WHERE brand_id=? AND action='provider_error' AND created_at>=?",
+                (self.config.brand_id, timestamp - 86_400_000),
+            ).fetchone()[0]
+        return {
+            "registered_users": len(accounts),
+            "active_users_7d": sum(max(item["last_login_at"], item["created_at"]) >= timestamp - 7 * 86_400_000
+                                   for item in accounts),
+            "today": current,
+            "queued_jobs": self.jobs.backlog(),
+            "provider_errors_24h": error_count,
+            "recent_errors": errors,
+            "failed_jobs": self.jobs.list(status="failed", limit=10),
+            "usage_by_day": days,
+            "usage_by_model": models,
+        }

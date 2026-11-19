@@ -2925,7 +2925,7 @@ async function runLocalUploadCaptionSelected(){
     if(!images.length || localCaptionBusy) return;
     normalizeLocalCaptionSettings();
     if(!localCaptionProvider || !localCaptionModel){
-        setStatus('请先在 API 设置中配置可用的聊天/视觉模型');
+        setStatus((window.StudioRuntime?.providerHint('chat', '请先在 API 设置中配置可用的聊天/视觉模型') || '请先在 API 设置中配置可用的聊天/视觉模型'));
         return;
     }
     localCaptionBusy = true;
@@ -2960,7 +2960,7 @@ async function runLocalUploadCaptionOne(id){
     if(!item || assetKind(item) !== 'image' || localCaptionBusy || localClassifyBusy) return;
     normalizeLocalCaptionSettings();
     if(!localCaptionProvider || !localCaptionModel){
-        setStatus('请先在 API 设置中配置可用的聊天/视觉模型');
+        setStatus((window.StudioRuntime?.providerHint('chat', '请先在 API 设置中配置可用的聊天/视觉模型') || '请先在 API 设置中配置可用的聊天/视觉模型'));
         return;
     }
     localCaptionBusy = true;
@@ -3008,7 +3008,7 @@ async function runLocalUploadClassifySelected(){
     if(!images.length || localClassifyBusy) return;
     normalizeLocalCaptionSettings();
     if(!localCaptionProvider || !localCaptionModel){
-        setStatus('请先在 API 设置中配置可用的聊天/视觉模型');
+        setStatus((window.StudioRuntime?.providerHint('chat', '请先在 API 设置中配置可用的聊天/视觉模型') || '请先在 API 设置中配置可用的聊天/视觉模型'));
         return;
     }
     localClassifyBusy = true;
@@ -3042,7 +3042,7 @@ async function runAssetClassifySelected(){
     if(!images.length || assetClassifyBusy) return;
     normalizeLocalCaptionSettings();
     if(!localCaptionProvider || !localCaptionModel){
-        setStatus('请先在 API 设置中配置可用的聊天/视觉模型');
+        setStatus((window.StudioRuntime?.providerHint('chat', '请先在 API 设置中配置可用的聊天/视觉模型') || '请先在 API 设置中配置可用的聊天/视觉模型'));
         return;
     }
     assetClassifyBusy = true;
@@ -4755,9 +4755,11 @@ document.addEventListener('visibilitychange', () => {
     if(!document.hidden && activeTab === 'canvas-assets' && canvasAssetsLoadedToken !== canvasAssetsChangeToken) scheduleCanvasAssetsRefresh(0);
 });
 document.addEventListener('DOMContentLoaded', async () => {
+    await window.StudioRuntime?.ready();
     assetPageSession?.watch(captureAssetPage);
     await assetPageSession?.restore(saved=>{
         ({activeTab, assetLibrary, promptLibrary, referenceSlotTypes, apiProviders, activeAssetLibraryId, activeAssetCategoryId, activeAssetClassFilter, openAssetClassGroup, activeWorkflowLibraryId, activeWorkflowCategoryId, activePromptLibraryId, activePromptCategory, assetTreeFocus, promptTreeFocus, selectedAssetId, selectedWorkflowId, selectedPromptId, selectedReferenceTypeId, selectedAssetIds, selectedWorkflowIds, selectedPromptIds, assetQuery, workflowQuery, promptQuery, sharedFolders, activeSharedFolderId, activeSharedFolderName, localFolders, localFolderMap, localItemMap, activeLocalFolderId, selectedLocalId, selectedLocalIds, localQuery, localAssets, localAssetsLoaded, localUploadTree, activeLocalUploadFolder, activeLocalUploadClassFilter, selectedLocalUploadId, selectedLocalUploadIds, localUploadQuery, canvasAssetsData, canvasAssetsLoaded, activeCanvasAssetCategory, activeCanvasAssetCanvasId, selectedCanvasAssetId, selectedCanvasAssetIds, canvasAssetQuery, canvasAssetSort, canvasAssetSortOrder, canvasAssetMediaType} = {...captureAssetPage(),...saved});
+        if(activeTab === 'local' && window.StudioRuntime && !window.StudioRuntime.has('local_assets'))activeTab='assets';
         render();
         requestAnimationFrame(()=>document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll').forEach((el,index)=>{el.scrollTop=saved.scroll?.[index] || 0;}));
     });

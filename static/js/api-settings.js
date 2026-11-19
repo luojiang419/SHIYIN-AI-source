@@ -3380,8 +3380,25 @@ function renderModels(kind){
             ${modelProtocolSelectHtml(kind, index, model, item)}
             <button class="icon-btn" type="button" onclick="removeModel('${kind}', ${index})" title="删除"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
         </div>
+        <label class="model-user-visibility" data-capability="platform.enabled" hidden>
+            <input type="checkbox" onchange="updateModelUserVisibility('${kind}', ${index}, this.checked)"
+                   ${!Array.isArray(item.user_visible_models) || item.user_visible_models.includes(model) ? 'checked' : ''}>
+            对普通用户可见
+        </label>
     `).join('');
     refreshIcons();
+    if(window.StudioRuntime?.has('platform.enabled'))window.StudioRuntime.apply(list);
+}
+
+function updateModelUserVisibility(kind, index, checked){
+    const item = provider();
+    const model = String(item?.[`${kind}_models`]?.[index] || '').trim();
+    if(!model)return;
+    const all = unique(['image_models','video_models','chat_models'].flatMap(key=>item[key]||[]).map(value=>value.trim()).filter(Boolean));
+    const visible = new Set(item.user_visible_models || all);
+    if(checked)visible.add(model);else visible.delete(model);
+    item.user_visible_models = [...visible];
+    scheduleProviderAutoSave(0);
 }
 function msLoraTargetOptions(selected){
     const item = provider();
@@ -3552,6 +3569,13 @@ function updateModel(kind, index, value){
     const oldName = String(item[key][index] || '').trim();
     const newName = String(value || '').trim();
     item[key][index] = value;
+    if(Array.isArray(item.user_visible_models) && oldName !== newName){
+        const wasVisible = !oldName || item.user_visible_models.includes(oldName);
+        if(oldName && !modelProtocolStillUsed(item, oldName)){
+            item.user_visible_models = item.user_visible_models.filter(model=>model!==oldName);
+        }
+        if(newName && wasVisible)item.user_visible_models = unique([...item.user_visible_models,newName]);
+    }
     // 重命名时迁移该模型的协议覆盖
     if(item.model_protocols && typeof item.model_protocols === 'object' && oldName && oldName !== newName){
         if(Object.prototype.hasOwnProperty.call(item.model_protocols, oldName)){
@@ -3585,6 +3609,9 @@ function removeModel(kind, index){
     const key = kind === 'image' ? 'image_models' : kind === 'video' ? 'video_models' : 'chat_models';
     const removed = String(item[key][index] || '').trim();
     item[key].splice(index, 1);
+    if(Array.isArray(item.user_visible_models) && !modelProtocolStillUsed(item, removed)){
+        item.user_visible_models = item.user_visible_models.filter(model=>model!==removed);
+    }
     // 清理不再使用的协议覆盖
     if(removed && item.model_protocols && typeof item.model_protocols === 'object' && !modelProtocolStillUsed(item, removed)){
         delete item.model_protocols[removed];
@@ -3821,6 +3848,7 @@ async function persistProviders(options={}){
                 image_models:item.image_models || [],
                 chat_models:item.chat_models || [],
                 video_models:item.video_models || [],
+                user_visible_models:item.user_visible_models ?? null,
                 model_protocols:(item.model_protocols && typeof item.model_protocols === 'object') ? item.model_protocols : {},
                 ms_loras:item.id === 'modelscope' ? (item.ms_loras || []) : [],
                 ms_defaults_version:item.id === 'modelscope' ? (item.ms_defaults_version || 1) : 0,

@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+    <script src="/static/js/platform-capabilities.js?v=337.1"></script>
+    <script>if(new URLSearchParams(location.search).get('embedded')==='platform')document.documentElement.classList.add('platform-embedded')</script>
+    <style>
+        .model-user-visibility{display:flex;gap:6px;align-items:center;color:var(--studio-muted);font-size:12px;margin:0 0 8px}
+        .platform-embedded .page-head :is(h1,h2){display:none}
+    </style>
     <meta charset="UTF-8">
     <script src="/static/js/studio-page-state.js?v=20260922101959"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">

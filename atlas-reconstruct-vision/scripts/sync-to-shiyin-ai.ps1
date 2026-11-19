@@ -28,7 +28,7 @@ foreach ($webRoot in $webRoots) {
     $index = Join-Path $webRoot 'index.html'
     $content = Get-Content -LiteralPath $index -Raw -Encoding utf8
     $content = $content.Replace("switchUI(this, 'gpt-chat')", "switchUI(this, 'atlas')")
-    $content = $content -replace '<span class="nav-text"\s*>AI助手</span>', '<span class="nav-text">Atlas · 重构视界</span>'
+    $content = $content -replace '<span class="nav-text"\s*>AI助手</span>', '<span class="nav-text">重构视界</span>'
     $content = $content.Replace('data-i18n="nav.gpt"'.Replace('\', ''), '')
     $content = $content.Replace("'gpt-chat'", "'atlas'")
     $content = $content.Replace('id="frame-gpt-chat" data-src="/static/gpt-chat.html', 'id="frame-atlas" data-src="/static/atlas/index.html')

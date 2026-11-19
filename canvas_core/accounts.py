@@ -546,7 +546,7 @@ class AccountStore:
         return [self.public_account(row) for row in rows]
 
     def page_accounts(self, *, query: str, disabled: bool | None, cursor: str, limit: int,
-                      include_deleted: bool = False) -> tuple[list[dict], str | None]:
+                      include_deleted: bool = False, role: str | None = None) -> tuple[list[dict], str | None]:
         query = account_lookup_key(query.strip())
         sort_key = (0, "")
         with self.connect() as connection:
@@ -557,9 +557,10 @@ class AccountStore:
                 sort_key = tuple(row)
             rows = connection.execute(
                 "SELECT * FROM accounts WHERE (? OR deleted_at IS NULL) AND (? IS NULL OR disabled=?) "
+                "AND (? IS NULL OR role=?) "
                 "AND (?='' OR instr(account_key,?)>0 OR instr(lower(display_name),?)>0) "
                 "AND (created_at,id)>(?,?) ORDER BY created_at,id LIMIT ?",
-                (include_deleted, disabled, disabled, query, query, query, *sort_key, limit + 1),
+                (include_deleted, disabled, disabled, role, role, query, query, query, *sort_key, limit + 1),
             ).fetchall()
         return [self.public_account(row) for row in rows[:limit]], rows[limit - 1]["id"] if len(rows) > limit else None
 

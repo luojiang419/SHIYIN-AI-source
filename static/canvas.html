@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN" data-studio-scale="off">
-<head><script src="/static/js/route-activity.js?v=20261119.1"></script>
+<head>
+    <script src="/static/js/platform-capabilities.js?v=337.1"></script><script src="/static/js/route-activity.js?v=20261119.1"></script>
     <meta charset="UTF-8">
     <script src="/static/js/assistant-recovery.js?v=20261026.1"></script>
     <script src="/static/js/canvas-startup.js?v=2026.09.05.startup-lifecycle.2&entry-fixes=20260910.2&resource-ready=20260910.1&cold-entry=20260911.1&cold-dispatch=20260913.1"></script>
@@ -615,7 +616,7 @@
                     </div>
                     <button class="preview-icon-btn" type="button" title="关闭" aria-label="关闭" onclick="closeStoryboardTransformPanel()"><i data-lucide="x"></i></button>
                 </div>
-                <div class="storyboard-transform-note">选择本次生成使用的平台和模型，默认读取 API 设置中的首选图片生成平台。</div>
+                <div class="storyboard-transform-note">选择本次生成使用的平台和模型，默认使用已配置的首选图片生成平台。</div>
                 <div class="storyboard-transform-settings">
                     <label><span>生成 API 平台</span><select id="storyboardTransformProvider"></select></label>
                     <label><span>生成模型</span><select id="storyboardTransformModel"></select></label>

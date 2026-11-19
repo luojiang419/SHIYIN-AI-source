@@ -26,11 +26,25 @@
             if(window.top!==window && window.top.AssistantRecovery){window.top.AssistantRecovery.show(detail);return;}
         }catch(_){}
         if(dialog) return;
+        await window.StudioRuntime?.ready();
+        if(dialog) return;
         previousFocus=document.activeElement;
         dialog=element('dialog');
         dialog.setAttribute('aria-labelledby','assistant-recovery-title');
         dialog.style.cssText='padding:24px;border:1px solid var(--line,#d9d5ce);border-radius:18px;background:var(--panel,#faf9f6);color:var(--text,#262523);width:min(500px,calc(100vw - 32px));max-height:90vh;box-sizing:border-box;box-shadow:0 24px 90px #0005;';
         const heading=element('h2','AI助手暂不可用',dialog);heading.id='assistant-recovery-title';heading.style.cssText='font-size:20px;margin:0 0 12px';
+        if(window.StudioRuntime?.has('platform.enabled') && !window.StudioRuntime.isAdmin()){
+            element('p',window.StudioRuntime.providerHint('chat'),dialog);
+            const status=element('p','',dialog);
+            status.setAttribute('role','status');
+            const retry=element('button','返回重试',dialog);
+            retry.type='button';retry.onclick=close;
+            dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+            document.body.appendChild(dialog);dialog.showModal();
+            const response=await originalFetch('/api/platform/provider-errors',{method:'POST'}).catch(()=>null);
+            if(response?.ok)status.textContent='已通知管理员';
+            return;
+        }
         element('p',detail.message || '选定的助手和备用配置均不可用，请更新 API Key 或添加新的 API 配置。',dialog);
         const summary=element('div','',dialog);summary.style.cssText='font-size:13px;opacity:.8;max-height:100px;overflow:auto;margin-bottom:16px';
         for(const attempt of (detail.attempts||[]).slice(0,12)) element('div',`${attempt.provider_id || '未配置'} · ${attempt.model || '无模型'}：${attempt.reason || '不可用'}`,summary);

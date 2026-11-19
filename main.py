@@ -43,6 +43,7 @@ from PIL import Image, ImageFilter, ImageOps
 from io import BytesIO
 from fastapi import BackgroundTasks, FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, PrivateAttr
@@ -100,6 +101,7 @@ from canvas_core.platform.accounts_admin import AdminAccounts, QuotaSettings
 from canvas_core.platform.api import PlatformDependencies, register_platform_routes
 from canvas_core.platform.config import PlatformConfig
 from canvas_core.platform.proxy import ClientConnection, SERVER_ADMIN_PREFIXES, server_endpoint_unavailable
+from canvas_core.platform.provider_access import allowed_model, require_visible_model, restrict_catalog
 from canvas_core.platform.runtime import PlatformRuntime
 from canvas_core.platform.setup import RegistrationLimiter, SetupToken
 from canvas_core.sharing_service import SharingHost, SharingService
@@ -399,6 +401,16 @@ async def report_unhandled_error(request: Request, error: Exception):
     logging.exception("Unhandled backend error: %s", error)
     return JSONResponse({"detail": "软件运行出错，请稍后重试"}, status_code=500)
 
+
+@app.exception_handler(HTTPException)
+async def platform_http_exception(request: Request, error: HTTPException):
+    identity = getattr(request.state, "account_identity", None)
+    if PLATFORM_CONFIG.enabled and identity and not identity.is_admin:
+        detail = error.detail
+        if isinstance(detail, str) and re.search(r"API\s*(?:设置|Key)|Base URL|Access Key|Secret Access", detail, re.I):
+            error = HTTPException(error.status_code, "该能力暂未开通，请联系管理员", headers=error.headers)
+    return await http_exception_handler(request, error)
+
 PUBLIC_HTTP_PATHS = {
     "/login",
     "/favicon.ico",
@@ -439,6 +451,7 @@ ADMIN_ONLY_HTTP_PATHS = {
     "/static/api-settings.html",
     "/static/app-settings.html",
     "/static/admin.html",
+    "/static/admin-console.html",
 }
 
 ADMIN_ONLY_HTTP_PREFIXES = (
@@ -617,6 +630,8 @@ async def account_authentication_middleware(request: Request, call_next):
              or (SERVER_MODE and path.startswith(SERVER_ADMIN_PREFIXES)))
     ):
         return JSONResponse({"detail": "普通账号无权查看或修改本机配置"}, status_code=403)
+    if PLATFORM_CONFIG.enabled and path == "/static/admin.html":
+        return RedirectResponse("/static/admin-console.html#/users", status_code=303)
     context_token = set_current_account(identity.account_id)
     # /assets、/output 路由签名不带 Request（安装版补丁按函数体替换，不能改参数），
     # 条件请求头经上下文交给 account_file_response 判断 304，避免丢弃整文件响应体。
@@ -2499,6 +2514,8 @@ def normalize_provider(item):
         "image_edit_endpoint": image_edit_endpoint,
         "enabled": bool(item.get("enabled", True)),
         "primary": bool(item.get("primary", False)),
+        **({"user_visible_models": model_list_from_values(item["user_visible_models"])}
+           if isinstance(item.get("user_visible_models"), list) else {}),
         "image_models": [] if provider_id in {"local-vision", "minimax-h3", "youyun-h3", "kling-cli"} else model_list_from_values(item.get("image_models") or []),
         "chat_models": [] if provider_id in {"minimax-h3", "youyun-h3", "kling-cli"} else model_list_from_values(item.get("chat_models") or []),
         "video_models": [] if provider_id == "local-vision" else model_list_from_values(
@@ -2794,10 +2811,11 @@ def public_provider(provider):
         except Exception:
             pass
     key = provider_env_key_value(provider["id"])
+    preview = (lambda secret: "••••••••" if secret else "") if PLATFORM_CONFIG.enabled else mask_secret
     item = {
         **provider,
         "has_key": bool(key),
-        "key_preview": mask_secret(key),
+        "key_preview": preview(key),
         "key_env": provider_key_env(provider["id"]),
     }
     readiness = image_generation_readiness(provider)
@@ -2809,7 +2827,7 @@ def public_provider(provider):
         wallet_key = runninghub_wallet_key_value()
         item.update({
             "has_wallet_key": bool(wallet_key),
-            "wallet_key_preview": mask_secret(wallet_key),
+            "wallet_key_preview": preview(wallet_key),
             "wallet_key_env": runninghub_wallet_key_env(),
         })
     if provider.get("id") == "volcengine":
@@ -2817,10 +2835,10 @@ def public_provider(provider):
         sk = volcengine_secret_key_value()
         item.update({
             "has_volcengine_access_key": bool(ak),
-            "volcengine_access_key_preview": mask_secret(ak),
+            "volcengine_access_key_preview": preview(ak),
             "volcengine_access_key_env": volcengine_access_key_env(),
             "has_volcengine_secret_key": bool(sk),
-            "volcengine_secret_key_preview": mask_secret(sk),
+            "volcengine_secret_key_preview": preview(sk),
             "volcengine_secret_key_env": volcengine_secret_key_env(),
             "volcengine_project_name": provider.get("volcengine_project_name") or VOLCENGINE_DEFAULT_PROJECT_NAME,
             "volcengine_region": provider.get("volcengine_region") or VOLCENGINE_DEFAULT_REGION,
@@ -2855,6 +2873,20 @@ RUNTIME_PROVIDER_FIELDS = (
 )
 
 
+def platform_nonadmin() -> bool:
+    if not PLATFORM_CONFIG.enabled:
+        return False
+    account = ACCOUNT_STORE.account_by_id(current_account_id())
+    return bool(account and account["role"] != "admin")
+
+
+def ensure_platform_model_access(provider, model: str) -> None:
+    if SERVER_MODE and is_codex_provider(provider):
+        raise HTTPException(404, "服务端模式不提供 Codex CLI")
+    if platform_nonadmin():
+        require_visible_model(provider, model)
+
+
 def runtime_api_provider(provider: Dict[str, Any]) -> Dict[str, Any]:
     from canvas_core.image_workflow_provider import enriched
     provider = enriched(provider, provider_env_key_value(provider['id']))
@@ -2873,7 +2905,7 @@ def runtime_api_provider(provider: Dict[str, Any]) -> Dict[str, Any]:
     })
     if provider.get('image_model_details'):
         item['image_model_details'] = provider['image_model_details']
-    return item
+    return restrict_catalog(item, provider) if platform_nonadmin() else item
 
 
 def runtime_api_providers() -> List[Dict[str, Any]]:
@@ -2883,7 +2915,8 @@ def runtime_api_providers() -> List[Dict[str, Any]]:
     items = [
         runtime_api_provider(provider)
         for provider in load_api_providers()
-        if provider.get("enabled", True) or provider["id"] in selected_ids
+        if (provider.get("enabled", True) or provider["id"] in selected_ids)
+        and not (SERVER_MODE and is_codex_provider(provider))
     ]
     if defaults.get("video") == "linkfox" and "linkfox" not in api_card_removal_ids() and not any(p["id"] == "linkfox" for p in items):
         items.append(linkfox_default_api_provider())
@@ -3611,13 +3644,15 @@ def admin_account_payload(account_id: str) -> Dict[str, Any]:
 @app.get("/api/admin/accounts")
 def admin_list_accounts(request: Request, q: str = Query(default="", max_length=80),
                         disabled: bool | None = None, cursor: str = Query(default="", max_length=64),
-                        limit: int = Query(default=100, ge=1, le=200), include_deleted: bool = False):
+                        limit: int = Query(default=100, ge=1, le=200), include_deleted: bool = False,
+                        role: Literal["admin", "user"] | None = None):
     require_admin(request)
     next_cursor = None
     if PLATFORM.ready:
         try:
             accounts, next_cursor = ACCOUNT_STORE.page_accounts(
                 query=q, disabled=disabled, cursor=cursor, limit=limit, include_deleted=include_deleted,
+                role=role,
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -5575,6 +5610,7 @@ class ApiProviderPayload(BaseModel):
     image_models: List[str] = []
     chat_models: List[str] = []
     video_models: List[str] = []
+    user_visible_models: list[str] | None = Field(default=None, max_length=2000)
     model_protocols: Dict[str, str] = {}
     ms_loras: List[Dict[str, Any]] = []
     ms_defaults_version: int = 0
@@ -7011,15 +7047,18 @@ def resolve_chat_transport(provider: str, model: str, ms_model: str):
     providers = load_api_providers()
     requested = str(provider or default_api_provider_id("chat", providers) or "").strip().lower()
     primary = next((item for item in providers if item.get("id") == requested), {})
-    first_model = str(ms_model if requested == "modelscope" and ms_model else model or "").strip()
-    first_model = first_model or (preferred_chat_model(primary) if primary else "")
-    choices = [(requested, first_model)]
+    requested_model = str(ms_model if requested == "modelscope" and ms_model else model or "").strip()
+    restrict = platform_nonadmin()
+    if restrict and requested_model and primary:
+        require_visible_model(primary, requested_model)
+    first_model = requested_model or (preferred_chat_model(primary) if primary else "")
+    choices = [(requested, first_model)] if not (restrict and not allowed_model(primary, first_model)) else []
     for item in providers:
-        if not item.get("enabled", True):
+        if not item.get("enabled", True) or (SERVER_MODE and is_codex_provider(item)):
             continue
         for value in item.get("chat_models") or []:
             pair = (str(item["id"]), str(value).strip())
-            if pair[1] and pair not in choices:
+            if pair[1] and pair not in choices and (not restrict or allowed_model(item, pair[1])):
                 choices.append(pair)
     attempts = []
     for index, (provider_id, candidate_model) in enumerate(choices):
@@ -7027,6 +7066,7 @@ def resolve_chat_transport(provider: str, model: str, ms_model: str):
             config = next((item for item in providers if item.get("id") == provider_id), None)
             if not config or not config.get("enabled", True) or not config.get("chat_models"):
                 raise HTTPException(400, "AI助手配置不可用")
+            ensure_platform_model_access(config, candidate_model)
             if is_codex_provider(config):
                 transport = {"provider": config, "protocol": "codex", "model": candidate_model}
             else:
@@ -7330,6 +7370,8 @@ async def request_responses_stream_json(client, transport, body, on_text_delta=N
     str((transport.get("provider") or {}).get("id") or ""), str(transport.get("model") or ""), "",
 ))
 async def _request_llm_json_once(transport, messages, retry_524=2, on_text_delta=None):
+    if PLATFORM_CONFIG.enabled:
+        ensure_platform_model_access(transport.get("provider") or {}, str(transport.get("model") or ""))
     """执行一次文本请求；Responses 使用 SSE，旧协议保持原有 JSON POST。"""
     use_responses_stream = str(transport.get("protocol") or "").strip().lower() == "responses"
     body = build_llm_request_body(transport, messages, stream=use_responses_stream)
@@ -14372,6 +14414,7 @@ async def generate_ai_image(
     generation_parameters=None,
 ):
     provider = get_api_provider(provider_id, kind="image")
+    ensure_platform_model_access(provider, model)
     from canvas_core.image_workflow_provider import prepare, multipart_parameters
     generation_parameters = prepare(provider, model, generation_parameters or {}, len(reference_images or []))
     if provider["id"] == "modelscope":
@@ -15144,6 +15187,8 @@ async def login_page(request: Request):
 @app.get("/admin")
 async def admin_page(request: Request):
     require_admin(request)
+    if PLATFORM_CONFIG.enabled:
+        return RedirectResponse("/static/admin-console.html#/users", status_code=303)
     return static_html_response("admin.html")
 
 
@@ -17648,6 +17693,22 @@ async def runtime_ai_config():
     """普通创作页面使用的无密钥、无地址模型目录。"""
     preferred_chat_model = next((m for m in CHAT_MODELS if m == "gpt-5.5"), CHAT_MODELS[0] if CHAT_MODELS else CHAT_MODEL)
     providers = await asyncio.to_thread(runtime_api_providers)
+    if platform_nonadmin():
+        models = visible_runtime_models(providers)
+        defaults = api_default_provider_ids()
+        for kind in ("image", "video", "chat"):
+            usable = [item["id"] for item in providers if item.get("enabled") and item.get(f"{kind}_models")]
+            if defaults.get(kind) not in usable:
+                defaults[kind] = usable[0] if usable else ""
+        return {
+            **models,
+            "chat_model": (models["chat_models"] or [""])[0],
+            "image_model": (models["image_models"] or [""])[0],
+            "api_providers": providers,
+            "primary_provider_id": defaults["chat"],
+            "default_provider_ids": defaults,
+            "ms_chat_models": next((item["chat_models"] for item in providers if item["id"] == "modelscope"), []),
+        }
     return {
         "chat_model": preferred_chat_model,
         "image_model": IMAGE_MODEL,
@@ -17662,7 +17723,15 @@ async def runtime_ai_config():
 
 @app.get("/api/models")
 async def ai_models():
+    if platform_nonadmin():
+        return visible_runtime_models(await asyncio.to_thread(runtime_api_providers))
     return {"chat_models": CHAT_MODELS, "image_models": IMAGE_MODELS, "video_models": VIDEO_MODELS}
+
+
+def visible_runtime_models(providers):
+    return {key: list(dict.fromkeys(model for item in providers if item.get("enabled")
+                                    for model in item.get(key) or []))
+            for key in ("chat_models", "image_models", "video_models")}
 
 @app.get("/api/providers")
 async def api_providers():
@@ -18046,6 +18115,8 @@ async def runtime_providers():
 async def runtime_image_models(provider_id: str):
     from canvas_core.image_workflow_provider import discover
     provider = get_api_provider_exact(provider_id)
+    if SERVER_MODE and is_codex_provider(provider):
+        raise HTTPException(404, "服务端模式不提供 Codex CLI")
     if provider_protocol(provider) != 'openai':
         return {'provider': runtime_api_provider(provider)}
     try:
@@ -26501,6 +26572,7 @@ def update_canvas_video_task(task_id: str, changes: Dict[str, Any]) -> Dict[str,
     str(provider.get("id") or ""), str(payload.model or ""), str(getattr(payload, "task_id", "") or ""),
 ))
 async def submit_canvas_video_upstream(payload: CanvasVideoRequest, provider: Dict[str, Any]):
+    ensure_platform_model_access(provider, payload.model)
     if payload.provider_id == 'linkfox':
         key, gateway = linkfox_configured_key(), linkfox_tool_gateway()
         try:
@@ -26686,6 +26758,7 @@ async def create_canvas_video_task(payload: CanvasVideoTaskRequest):
     if PLATFORM.ready:
         await asyncio.to_thread(PLATFORM.usage.check, "video")
     provider = get_api_provider(payload.provider_id)
+    ensure_platform_model_access(provider, payload.model)
     if not (payload.provider_id == 'linkfox' or is_kling_cli_provider(provider) or is_minimax_h3_provider(provider, payload.model) or is_youyun_h3_provider(provider)):
         raise HTTPException(status_code=400, detail="只有 LinkFox、H3 和可灵视频任务支持重启后自动续查")
     if payload.provider_id == 'linkfox' and not linkfox_configured_key():
@@ -27492,6 +27565,7 @@ async def generate_canvas_video(payload: CanvasVideoRequest):
     if not payload.provider_id or payload.provider_id != provider["id"]:
         payload.provider_id = provider["id"]
         payload.model = (provider.get("video_models") or [payload.model])[0]
+    ensure_platform_model_access(provider, payload.model)
     if payload.provider_id == 'linkfox':
         try:
             request_data = linkfox_unified_request(payload.model_dump())
@@ -31649,7 +31723,7 @@ def atlas_generated_work_items(metadata: Optional[Dict[str, Dict[str, Any]]] = N
                 "prompt": "",
                 "provider_id": "shiying",
                 "provider_name": "SHIYIN",
-                "model": "Atlas · 重构视界",
+                "model": "重构视界",
                 "width": int((job.get("canvas") or {}).get("width") or 0),
                 "height": int((job.get("canvas") or {}).get("height") or 0),
                 "task_id": job_id,
@@ -31963,10 +32037,14 @@ async def list_generated_works(
     favorite: Optional[bool] = None, kind: str = "", search: str = "", limit: int = 500,
     cursor: str = "", include_trashed: bool = False, sort_order: str = "desc", media_type: str = "all", trashed_only: bool = False,
 ):
-    return await asyncio.to_thread(
+    result = await asyncio.to_thread(
         list_generated_works_sync, favorite, kind, search, limit, cursor,
         include_trashed, sort_order, media_type, trashed_only,
     )
+    for item in result.get("works", []):
+        if item.get("model") == "Atlas · 重构视界":
+            item["model"] = "重构视界"
+    return result
 
 
 @app.get("/api/works/revision")

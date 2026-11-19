@@ -105,6 +105,7 @@ class SnapshotHost:
     collect_urls: Callable[[Any], list[str]]
     resolve_path: Callable[[str], Optional[str]]
     is_allowed: Callable[[str], bool]
+    external_media: Callable[[str], Optional[dict]] = lambda _url: None
 
 
 @dataclass
@@ -135,7 +136,9 @@ def collect_live(canvas: dict[str, Any], host: SnapshotHost) -> tuple[dict[str, 
     拉取副本时用它，保证拿到的是此刻最新内容；不登记、不复制任何文件。"""
     cleaned = sanitize_canvas(canvas)
     sources: list[tuple[str, str, int]] = []
-    for url in host.collect_urls(candidate_urls(cleaned)):
+    candidates = candidate_urls(cleaned)
+    external = {url: item for url in candidates if (item := host.external_media(url)) is not None}
+    for url in host.collect_urls([url for url in candidates if url not in external]):
         path = host.resolve_path(url)
         if not path or not os.path.isfile(path) or not host.is_allowed(path):
             continue
@@ -143,7 +146,8 @@ def collect_live(canvas: dict[str, Any], host: SnapshotHost) -> tuple[dict[str, 
             sources.append((url, path, os.path.getsize(path)))
         except OSError:
             continue
-    return cleaned, sources
+    hidden = {url: "" for url, item in external.items() if not item}
+    return replace_urls(cleaned, hidden) if hidden else cleaned, sources
 
 
 def build_snapshot(
@@ -153,7 +157,9 @@ def build_snapshot(
     max_resource_bytes: int = MAX_RESOURCE_BYTES, max_total_bytes: int = MAX_TOTAL_BYTES,
 ) -> Snapshot:
     cleaned = sanitize_canvas(canvas)
-    urls = host.collect_urls(candidate_urls(cleaned))
+    candidates = candidate_urls(cleaned)
+    external = {url: item for url in candidates if (item := host.external_media(url)) is not None}
+    urls = host.collect_urls([url for url in candidates if url not in external])
     result = Snapshot(node_count=len(cleaned["nodes"]))
     allowed: list[tuple[str, str, os.stat_result]] = []
     for url in urls:
@@ -172,13 +178,15 @@ def build_snapshot(
     digest = hashlib.sha1(json.dumps(cleaned, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
     for url, path, info in allowed:
         digest.update(f"|{url}|{info.st_size}|{info.st_mtime_ns}".encode("utf-8"))
+    for url, item in external.items():
+        digest.update(f"|{url}|{bool(item)}".encode("utf-8"))
     result.content_hash = digest.hexdigest()
     if previous_hash and previous_hash == result.content_hash:
         result.unchanged = True
         return result
 
-    mapping: dict[str, str] = {}
-    by_url: dict[str, dict[str, Any]] = {}
+    mapping: dict[str, str] = {url: item.get("url", "") for url, item in external.items()}
+    by_url: dict[str, dict[str, Any]] = {url: item for url, item in external.items() if item}
     total = 0
     plan: list[tuple[str, str]] = []
     for index, (url, path, info) in enumerate(allowed):
@@ -234,9 +242,9 @@ def build_snapshot(
                 "duration": stored["duration"], "size": stored["size"], "node_id": node_id,
             })
     # 未归属到任何节点（例如只出现在顶层设置里）的媒体也要进入引用，避免被回收。
-    result.shas = list(dict.fromkeys([item["sha"] for item in by_url.values()]))
+    result.shas = list(dict.fromkeys(item["sha"] for url, item in by_url.items() if url not in external))
     result.media = list({item["sha"]: {key: item[key] for key in ("sha", "ext", "kind", "size", "url")}
-                         for item in by_url.values()}.values())
+                         for url, item in by_url.items() if url not in external}.values())
     result.image_count = sum(1 for item in result.resources if item["kind"] == "image")
     result.video_count = sum(1 for item in result.resources if item["kind"] == "video")
     first_image = next((item for item in result.resources if item["kind"] == "image"), None)

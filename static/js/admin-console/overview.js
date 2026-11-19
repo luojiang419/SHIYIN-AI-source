@@ -12,7 +12,7 @@
                 ['注册账号',state.registered_users],['7 日活跃',state.active_users_7d],
                 ['今日生成',(state.today.image||0)+(state.today.video||0)],
                 ['今日评估',state.today.assessment||0],['队列积压',state.queued_jobs],
-                ['24 小时服务错误',state.provider_errors_24h],
+                ['待审核素材',state.pending_assets],['24 小时服务错误',state.provider_errors_24h],
             ]){
                 const card=ui.node('div',null,'console-metric');
                 card.append(ui.node('strong',value),ui.node('span',label));

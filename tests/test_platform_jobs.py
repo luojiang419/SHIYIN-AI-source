@@ -19,7 +19,8 @@ def test_store_uses_wal_and_migration_is_idempotent(store):
     with store.read() as db:
         assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         assert db.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
-        assert [row[0] for row in db.execute("SELECT version FROM schema_migrations")] == ["0001"]
+        versions = [row[0] for row in db.execute("SELECT version FROM schema_migrations ORDER BY version")]
+        assert versions == sorted({path.name.split("_", 1)[0] for path in store.migrations.glob("*.sql")})
 
 
 def test_dedupe_and_account_scope(store):

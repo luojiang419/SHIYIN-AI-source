@@ -34,6 +34,13 @@ main{min-width:0}
 .console-resource-grid a{display:grid;gap:4px;box-sizing:border-box;color:var(--studio-text);text-decoration:none;overflow-wrap:anywhere}
 .console-resource-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--studio-radius-sm,8px);background:var(--studio-panel-soft)}
 .console-summary{font:12px "JetBrains Mono",monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+.asset-review-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+.asset-review-card{position:relative;display:grid;align-content:start;gap:6px;padding:10px;background:var(--studio-panel-raised);border:1px solid var(--studio-border);border-radius:var(--studio-radius-sm,8px);min-width:0}
+.asset-review-card img,.asset-review-large{width:100%;object-fit:contain;background:var(--studio-panel-soft);border-radius:var(--studio-radius-sm,8px)}
+.asset-review-card img{aspect-ratio:1;object-fit:cover;cursor:zoom-in}
+.asset-review-card span{color:var(--studio-muted);font-size:12px;overflow-wrap:anywhere}
+.asset-review-card input[type=checkbox]{position:absolute;left:14px;top:14px;accent-color:var(--studio-accent)}
+.asset-review-large{max-height:62vh}
 @media(min-width:1380px){.console-metrics{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media(max-width:740px){body{grid-template-columns:56px minmax(0,1fr)}.console-brand span,.console-module span,.console-group{display:none}.console-module{justify-content:center;padding:8px}.console-charts{grid-template-columns:1fr}.console-header,#console-content{padding:11px}}
 @media(max-width:520px){.console-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -7,19 +7,24 @@ from pathlib import Path
 from threading import RLock
 
 from ..accounts import AccountStore, now_ms
+from .assets import AssetLibrary
 from .audit import AuditLog
 from .config import PlatformConfig
 from .jobs import JobQueue
+from .media import PlatformMedia
 from .store import PlatformStore
 from .usage import UsageMeter
 
 
 class PlatformRuntime:
-    def __init__(self, config: PlatformConfig, accounts: AccountStore, notify_job) -> None:
+    def __init__(self, config: PlatformConfig, accounts: AccountStore, notify_job, asset_specs) -> None:
         self.config = config
         self.accounts = accounts
         self.store = PlatformStore(Path(accounts.data_root))
         self.jobs = JobQueue(self.store, config.analysis_concurrency, brand_id=config.brand_id, notify=notify_job)
+        self.media = PlatformMedia(self.store, config)
+        self.assets = AssetLibrary(self.store, self.media, accounts)
+        self._asset_specs = asset_specs
         self.audit = AuditLog(self.store, brand_id=config.brand_id)
         self.usage = UsageMeter(self.store, accounts, config.default_quotas, brand_id=config.brand_id)
         self.ready = False
@@ -28,6 +33,7 @@ class PlatformRuntime:
 
     def _initialize(self) -> None:
         self.store.initialize()
+        self.assets.seed(self._asset_specs())
         self.usage.recover()
         self.audit.prune()
         self.jobs.start()
@@ -99,6 +105,7 @@ class PlatformRuntime:
                                    for item in accounts),
             "today": current,
             "queued_jobs": self.jobs.backlog(),
+            "pending_assets": self.assets.pending_count(),
             "provider_errors_24h": error_count,
             "recent_errors": errors,
             "failed_jobs": self.jobs.list(status="failed", limit=10),

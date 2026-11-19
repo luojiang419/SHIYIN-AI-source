@@ -99,7 +99,9 @@ from canvas_core.accounts import (
 from canvas_core.account_storage import ScopedPath, account_scope, current_account_id, reset_current_account, set_current_account
 from canvas_core.platform.accounts_admin import AdminAccounts, QuotaSettings
 from canvas_core.platform.api import PlatformDependencies, register_platform_routes
-from canvas_core.platform.config import PlatformConfig
+from canvas_core.platform.asset_api import upload_public_files
+from canvas_core.platform.config import PlatformConfig, normalize_origin
+from canvas_core.platform.media import PREFIX as PLATFORM_MEDIA_PREFIX
 from canvas_core.platform.proxy import ClientConnection, SERVER_ADMIN_PREFIXES, server_endpoint_unavailable
 from canvas_core.platform.provider_access import allowed_model, require_visible_model, restrict_catalog
 from canvas_core.platform.runtime import PlatformRuntime
@@ -392,7 +394,8 @@ CLIENT_CONNECTION = ClientConnection(PLATFORM_CONFIG, server=SERVER_MODE)
 SETUP_TOKEN = SetupToken(ACCOUNT_STORE)
 REGISTRATION_LIMITER = RegistrationLimiter()
 ADMIN_ACCOUNTS = AdminAccounts(ACCOUNT_STORE, lambda: SHARING_SERVICE, ACCOUNT_STORAGE.forget)
-PLATFORM = PlatformRuntime(PLATFORM_CONFIG, ACCOUNT_STORE, lambda job: platform_job_changed(job))
+PLATFORM = PlatformRuntime(PLATFORM_CONFIG, ACCOUNT_STORE, lambda job: platform_job_changed(job),
+                           lambda: ECOMMERCE_ASSET_CATEGORY_SPECS)
 from canvas_core.cutout_api import app as cutout_api_app
 app.mount("/api/cutout", cutout_api_app)
 
@@ -498,6 +501,7 @@ def require_local_admin(request: Request) -> AccountIdentity:
 
 register_platform_routes(app, PlatformDependencies(
     PLATFORM_CONFIG, RUNTIME_OPTIONS.mode, ADMIN_ACCOUNTS, request_identity, require_admin, request_account_token, PLATFORM,
+    lambda: load_asset_library(), lambda url: output_file_from_url(url),
 ))
 
 
@@ -6153,7 +6157,22 @@ def sharing_snapshot_host() -> SnapshotHost:
         collect_urls=_canvas_package_collect_urls,
         resolve_path=output_file_from_url,
         is_allowed=lambda path: any(_canvas_package_path_under(root, path) for root in roots),
+        external_media=platform_shared_reference if PLATFORM.ready else lambda _url: None,
     )
+
+
+def platform_shared_reference(url: str):
+    path = internal_media_request_path(url)
+    if not path.startswith(PLATFORM_MEDIA_PREFIX):
+        return None
+    image_path = PLATFORM.media.resolve(path, public_only=True)
+    if image_path is None:
+        return {}
+    from canvas_core.shared_media import image_dimensions
+    width, height, extension = image_dimensions(str(image_path))
+    return {"url": path, "sha": image_path.stem, "ext": extension, "kind": "image",
+            "width": width, "height": height, "size": image_path.stat().st_size, "duration": 0,
+            "source_name": image_path.name}
 
 
 async def broadcast_shared_event(topic: str, entity_id: str, revision: int = 0):
@@ -6514,6 +6533,8 @@ def build_canvas_package_archive(source: Dict[str, Any]) -> Tuple[bytes, Dict[st
                 os.path.realpath(os.fspath(LOCAL_UPLOAD_DIR)),
                 os.path.realpath(os.fspath(OUTPUT_DIR)),
             ]
+            if PLATFORM.ready:
+                allowed_roots.append(os.fspath(PLATFORM.media.root))
             if not any(_canvas_package_path_under(root, real_path) for root in allowed_roots):
                 skipped.append({"url": url, "reason": "文件路径不在账号目录内"})
                 continue
@@ -9271,6 +9292,7 @@ def register_internal_media_object(url: str, category: str = "output", kind: str
 
 
 INTERNAL_MEDIA_PATH_PREFIXES = (
+    PLATFORM_MEDIA_PREFIX,
     "/assets/input/",
     "/assets/output/",
     "/assets/library/",
@@ -9288,7 +9310,10 @@ def internal_media_request_path(value: Any, *, keep_query: bool = False) -> str:
         return ""
     parsed = urllib.parse.urlparse(text)
     if parsed.scheme or parsed.netloc:
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname or not is_loopback_address(parsed.hostname):
+        origin = normalize_origin(f"{parsed.scheme}://{parsed.netloc}")
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+                or not (is_loopback_address(parsed.hostname)
+                        or (PLATFORM.ready and origin and origin == PLATFORM_CONFIG.public_base_url))):
             return ""
         path = parsed.path or ""
         query = parsed.query
@@ -9325,6 +9350,14 @@ def output_file_from_url(url):
     if not url:
         return None
     clean = urllib.parse.unquote(url).replace("\\", "/")
+    if clean.startswith(PLATFORM_MEDIA_PREFIX):
+        if not PLATFORM.ready:
+            return None
+        account = ACCOUNT_STORE.account_by_id(current_account_id())
+        if not account or account["disabled"] or account["deleted_at"]:
+            return None
+        selected = PLATFORM.media.resolve(clean, account_id=account["id"], admin=account["role"] == "admin")
+        return os.fspath(selected) if selected is not None else None
     mappings = (
         ("/assets/input/", OUTPUT_INPUT_DIR),
         ("/assets/output/", OUTPUT_OUTPUT_DIR),
@@ -11591,7 +11624,7 @@ def attachment_text_blocks(refs, limit_each=MAX_ATTACHMENT_TEXT_CHARS):
 def media_reference_to_url(value, max_image_size=None):
     if not isinstance(value, str) or not value:
         return ""
-    if value.startswith("/output/") or value.startswith("/assets/") or value.startswith("/static/assets/"):
+    if value.startswith(("/output/", "/assets/", "/static/assets/", PLATFORM_MEDIA_PREFIX)):
         return reference_to_data_url({"url": value}, max_size=max_image_size)
     return value
 
@@ -11606,7 +11639,7 @@ def volcengine_media_reference_url(value, max_image_size=1536):
         return ""
     if is_private_asset_url(value):
         return value
-    if value.startswith("/output/") or value.startswith("/assets/"):
+    if value.startswith(("/output/", "/assets/", PLATFORM_MEDIA_PREFIX)):
         return reference_to_data_url({"url": value}, max_size=max_image_size)
     return value
 
@@ -29897,7 +29930,55 @@ def update_reference_slot_types(payload: ReferenceSlotTypesRequest):
 
 @app.get("/api/asset-library")
 async def get_asset_library():
-    return await asyncio.to_thread(load_asset_library_with_media_versions)
+    def load():
+        result = load_asset_library_with_media_versions()
+        if PLATFORM.ready:
+            result["library"] = PLATFORM.assets.merged(result["library"], platform_asset_actor())
+        return result
+    return await asyncio.to_thread(load)
+
+
+def platform_asset_actor(*, admin: bool = False) -> AccountIdentity:
+    record = ACCOUNT_STORE.account_by_id(current_account_id())
+    if not record or record["disabled"] or record["deleted_at"]:
+        raise HTTPException(401, "请先登录")
+    identity = AccountIdentity.from_row(record)
+    if admin and not identity.is_admin:
+        raise HTTPException(403, "仅管理员可以修改公共素材库")
+    return identity
+
+
+def platform_asset_library_view():
+    personal = load_asset_library()
+    return PLATFORM.assets.merged(personal, platform_asset_actor()) if PLATFORM.ready else personal
+
+
+def platform_asset_category(library_id: str, category_id: str = "") -> bool:
+    return PLATFORM.ready and (library_id == "public" or category_id.startswith("public_"))
+
+
+def copy_platform_asset_to_personal(source: str, name: str, personal: dict, category_id: str = "", library_id: str = ""):
+    category = find_asset_category_in_library(personal, category_id, library_id) if category_id else None
+    if category is None:
+        library = find_asset_library(personal, library_id) or find_asset_library(personal, "")
+        category = next((cat for cat in (library or {}).get("categories", []) if cat.get("type", "image") == "image"), None)
+    if category is None or category.get("type", "image") != "image":
+        raise HTTPException(404, "个人素材分组不存在")
+    _, item = make_asset_library_item(source, name, subdir=category.get("dir") or "")
+    category.setdefault("items", []).append(item)
+    return item
+
+
+def save_platform_asset_sources(sources, category_id: str):
+    identity = platform_asset_actor()
+    prepared = []
+    for source in sources:
+        path = output_file_from_url(source.url)
+        if not path or not os.path.isfile(path):
+            raise HTTPException(404, "素材文件不存在")
+        with open(path, "rb") as handle:
+            prepared.append(PLATFORM.assets.prepare(handle, source.name or os.path.basename(path)))
+    return PLATFORM.assets.submit(prepared, identity, category_id)
 
 @app.get("/api/prompt-libraries")
 async def get_prompt_libraries():
@@ -30125,6 +30206,10 @@ async def delete_asset_library(library_id: str):
 
 @app.post("/api/asset-library/categories")
 async def create_asset_library_category(payload: AssetLibraryCategoryRequest):
+    if platform_asset_category(payload.library_id):
+        platform_asset_actor(admin=True)
+        category = await asyncio.to_thread(PLATFORM.assets.update_category, name=payload.name)
+        return {"library": await asyncio.to_thread(platform_asset_library_view), "category": category}
     lib = load_asset_library()
     library = find_asset_library(lib, payload.library_id)
     if not library:
@@ -30145,6 +30230,10 @@ async def create_asset_library_category(payload: AssetLibraryCategoryRequest):
 
 @app.patch("/api/asset-library/categories/{category_id}")
 async def rename_asset_library_category(category_id: str, payload: AssetLibraryRenameRequest):
+    if platform_asset_category(payload.library_id, category_id):
+        platform_asset_actor(admin=True)
+        category = await asyncio.to_thread(PLATFORM.assets.update_category, category_id, name=payload.name)
+        return {"library": await asyncio.to_thread(platform_asset_library_view), "category": category}
     lib = load_asset_library()
     _, cat = find_asset_category_with_library(lib, category_id, payload.library_id)
     if not cat:
@@ -30155,6 +30244,10 @@ async def rename_asset_library_category(category_id: str, payload: AssetLibraryR
 
 @app.delete("/api/asset-library/categories/{category_id}")
 async def delete_asset_library_category(category_id: str, library_id: str = ""):
+    if platform_asset_category(library_id, category_id):
+        platform_asset_actor(admin=True)
+        await asyncio.to_thread(PLATFORM.assets.update_category, category_id, archived=True)
+        return {"library": await asyncio.to_thread(platform_asset_library_view)}
     lib = load_asset_library()
     library, cat = find_asset_category_with_library(lib, category_id, library_id)
     if not cat:
@@ -30178,6 +30271,9 @@ async def delete_asset_library_category(category_id: str, library_id: str = ""):
 
 @app.post("/api/asset-library/items")
 async def add_asset_library_item(payload: AssetLibraryAddRequest, background_tasks: BackgroundTasks):
+    if platform_asset_category(payload.library_id, payload.category_id):
+        items = await asyncio.to_thread(save_platform_asset_sources, [payload], payload.category_id)
+        return {"library": await asyncio.to_thread(platform_asset_library_view), "item": items[0]}
     lib = load_asset_library()
     cat = find_asset_category_in_library(lib, payload.category_id, payload.library_id)
     if not cat:
@@ -30195,6 +30291,11 @@ async def add_asset_library_item(payload: AssetLibraryAddRequest, background_tas
 
 @app.post("/api/asset-library/items/batch")
 async def batch_add_asset_library_items(payload: AssetLibraryBatchAddRequest, background_tasks: BackgroundTasks):
+    if platform_asset_category(payload.library_id, payload.category_id):
+        if not 1 <= len(payload.items) <= 200:
+            raise HTTPException(400, "每次可以提交 1 到 200 项素材")
+        items = await asyncio.to_thread(save_platform_asset_sources, payload.items, payload.category_id)
+        return {"library": await asyncio.to_thread(platform_asset_library_view), "items": items}
     added = []
     lib = load_asset_library()
     cat = find_asset_category_in_library(lib, payload.category_id, payload.library_id)
@@ -30221,8 +30322,13 @@ async def upload_asset_library_items(
     files: List[UploadFile] = File(...),
     library_id: str = Form(""),
     category_id: str = Form(""),
+    note: str = Form("", max_length=500),
 ):
     """外部拖拽直传素材库：文件直接落到当前库/分组目录，避免先写入临时 input 再复制。"""
+    if platform_asset_category(library_id, category_id):
+        identity = await asyncio.to_thread(platform_asset_actor)
+        items = await upload_public_files(PLATFORM.assets, files, identity, category_id, note=note)
+        return {"library": await asyncio.to_thread(platform_asset_library_view), "items": items}
     lib = load_asset_library()
     cat = find_asset_category_in_library(lib, category_id, library_id)
     if not cat:
@@ -30393,6 +30499,11 @@ async def caption_image_with_provider(abs_path, prompt, provider_id, model, ms_m
 
 @app.patch("/api/asset-library/items/{item_id}")
 async def rename_asset_library_item(item_id: str, payload: AssetLibraryRenameRequest):
+    if PLATFORM.ready and (payload.library_id == "public" or re.fullmatch(r"[a-f0-9]{32}", item_id)):
+        platform_asset_actor(admin=True)
+        if not await asyncio.to_thread(PLATFORM.assets.update_items, [item_id], name=payload.name):
+            raise HTTPException(404, "公共素材不存在")
+        return {"library": await asyncio.to_thread(platform_asset_library_view)}
     lib = load_asset_library()
     for library in lib.get("libraries", []):
         for cat in library.get("categories", []):
@@ -30415,6 +30526,31 @@ def find_asset_item_in_library(lib, item_id, library_id=""):
 
 @app.post("/api/asset-library/items/classify")
 async def classify_asset_library_items(payload: AssetLibraryClassifyRequest):
+    if platform_asset_category(payload.library_id):
+        identity = platform_asset_actor()
+        personal = load_asset_library()
+        results = []
+        for item_id in dict.fromkeys(payload.ids[:80]):
+            try:
+                original = await asyncio.to_thread(PLATFORM.assets.get, item_id, identity)
+                path = output_file_from_url(original["url"])
+                if not path:
+                    raise HTTPException(404, "素材文件不存在")
+                classification = await classify_image_with_provider(path, payload.provider, payload.model,
+                                                                   payload.ms_model, payload.prompt)
+                save_id = item_id
+                if identity.is_admin:
+                    await asyncio.to_thread(PLATFORM.assets.save_classification, item_id, classification)
+                else:
+                    copy_item = await asyncio.to_thread(copy_platform_asset_to_personal, path, original["name"], personal)
+                    copy_item["classification"] = classification
+                    save_asset_library(personal)
+                    save_id = copy_item["id"]
+                results.append({"id": item_id, "copy_id": save_id, "ok": True, "classification": classification})
+            except HTTPException as exc:
+                results.append({"id": item_id, "ok": False, "error": str(exc.detail)})
+        return {"library": await asyncio.to_thread(platform_asset_library_view),
+                "items": results, "count": sum(item["ok"] for item in results)}
     lib = load_asset_library()
     results = []
     changed = False
@@ -30535,6 +30671,9 @@ async def check_asset_library_avatar(item_id: str, payload: AssetAvatarRegisterR
 
 @app.delete("/api/asset-library/items/{item_id}")
 async def delete_asset_library_item(item_id: str):
+    if PLATFORM.ready and re.fullmatch(r"[a-f0-9]{32}", item_id):
+        await asyncio.to_thread(PLATFORM.assets.archive, [item_id], platform_asset_actor())
+        return {"library": await asyncio.to_thread(platform_asset_library_view)}
     lib = load_asset_library()
     removed = None
     for library in lib.get("libraries", []):
@@ -30557,6 +30696,9 @@ async def batch_delete_asset_library_items(payload: AssetLibraryBatchDeleteReque
     ids = {str(item) for item in (payload.ids or []) if str(item)}
     if not ids:
         raise HTTPException(status_code=400, detail="没有选择资产")
+    if platform_asset_category(payload.library_id):
+        await asyncio.to_thread(PLATFORM.assets.archive, list(ids), platform_asset_actor())
+        return {"library": await asyncio.to_thread(platform_asset_library_view), "removed": len(ids)}
     lib = load_asset_library()
     removed = 0
     removed_items = []
@@ -30582,6 +30724,10 @@ async def batch_move_asset_library_items(payload: AssetLibraryBatchMoveRequest):
     ids = {str(item) for item in (payload.ids or []) if str(item)}
     if not ids:
         raise HTTPException(status_code=400, detail="没有选择资产")
+    if platform_asset_category(payload.library_id) and platform_asset_category(payload.target_library_id, payload.target_category_id):
+        platform_asset_actor(admin=True)
+        moved = await asyncio.to_thread(PLATFORM.assets.update_items, list(ids), category_id=payload.target_category_id)
+        return {"library": await asyncio.to_thread(platform_asset_library_view), "moved": moved}
     lib = load_asset_library()
     target_cat = find_asset_category_in_library(lib, payload.target_category_id, payload.target_library_id)
     if not target_cat:
@@ -30614,6 +30760,38 @@ async def batch_crop_asset_library_items(payload: AssetLibraryBatchCropRequest):
     ids = {str(item) for item in (payload.ids or []) if str(item)}
     if not ids:
         raise HTTPException(status_code=400, detail="没有选择资产")
+    if platform_asset_category(payload.library_id):
+        def crop():
+            identity = platform_asset_actor()
+            personal = load_asset_library()
+            added = []
+            for item_id in sorted(ids)[:200]:
+                item = PLATFORM.assets.get(item_id, identity)
+                source = output_file_from_url(item["url"])
+                if not source:
+                    raise HTTPException(404, "素材文件不存在")
+                with Image.open(source) as opened:
+                    image = ImageOps.exif_transpose(opened).convert("RGBA")
+                    width, height = image.size
+                    side = min(width, height)
+                    left, top = (width - side) // 2, (height - side) // 2
+                    image = image.crop((left, top, left + side, top + side))
+                    if identity.is_admin:
+                        buffer = BytesIO()
+                        image.save(buffer, format="PNG")
+                        buffer.seek(0)
+                        PLATFORM.assets.replace_image(item_id, PLATFORM.media.store_image(buffer, "image/png"))
+                        added.append(PLATFORM.assets.get(item_id, identity))
+                    else:
+                        with tempfile.TemporaryDirectory(dir=DATA_LAYOUT.temp) as directory:
+                            path = os.path.join(directory, "crop.png")
+                            image.save(path)
+                            added.append(copy_platform_asset_to_personal(path, item["name"], personal,
+                                                                        payload.target_category_id, payload.target_library_id))
+            if added and not identity.is_admin:
+                save_asset_library(personal)
+            return {"library": platform_asset_library_view(), "items": added, "count": len(added)}
+        return await asyncio.to_thread(crop)
     lib = load_asset_library()
     target_cat = None
     if payload.target_category_id:

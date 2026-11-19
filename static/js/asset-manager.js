@@ -1174,7 +1174,7 @@ async function loadAll(){
     apiProviders = Array.isArray(providerData.providers) ? providerData.providers : [];
     canvasAssetsData = canvasAssetsLoaded ? canvasAssetsData : {categories:[], canvases:[], items:[]};
     const libs = assetLibraries();
-    if(!libs.some(lib=>lib.id===activeAssetLibraryId)) activeAssetLibraryId=(libs.find(lib=>lib.id==='default') || libs[0])?.id || '';
+    if(!libs.some(lib=>lib.id===activeAssetLibraryId)) activeAssetLibraryId=(libs.find(lib=>lib.id===assetLibrary.active_library_id) || libs[0])?.id || '';
     if(!libs.some(lib=>lib.id===activeWorkflowLibraryId)) activeWorkflowLibraryId=activeAssetLibraryId;
     if(before!==JSON.stringify([assetLibrary,promptLibrary,referenceSlotTypes,apiProviders])) render();
     assetPageSession?.checkpoint();
@@ -1899,6 +1899,7 @@ function renderAssetManager(){
     const items = currentAssetItems();
     const detail = selectedAsset();
     const imageCount = selectedAssetImageItems().length;
+    const publicReadOnly = lib?.id === 'public' && !window.StudioRuntime?.isAdmin();
     root.innerHTML = `
         <aside class="asset-panel asset-nav">
             <div class="panel-head">
@@ -1921,6 +1922,7 @@ function renderAssetManager(){
                     <span>${assetViewSubtitle(items)}</span>
                 </div>
                 <div class="asset-tools">
+                    ${window.StudioRuntime?.has('platform.enabled') ? '<button class="asset-btn" type="button" data-platform-my-uploads>我的上传</button>' : ''}
                     <label class="asset-search-wrap"><i data-lucide="search"></i><input id="assetSearch" class="asset-search" type="search" value="${escapeAttr(assetQuery)}" placeholder="搜索 SKU / 款式 / 颜色 / 场景"></label>
                     <button class="asset-btn ${assetManageMode ? 'primary' : ''}" type="button" data-asset-manage><i data-lucide="list-checks"></i><span>${assetManageMode ? '完成管理' : '批量管理'}</span></button>
                 </div>
@@ -1934,11 +1936,11 @@ function renderAssetManager(){
                     <div class="asset-tools">
                         <button class="asset-btn" type="button" data-asset-select-all ${items.length ? '' : 'disabled'}><i data-lucide="check-square"></i><span>全选</span></button>
                         <button class="asset-btn" type="button" data-asset-clear-selection ${selectedAssetIds.size ? '' : 'disabled'}><i data-lucide="square"></i><span>清空</span></button>
-                        <button class="asset-btn" type="button" data-asset-cut-selected ${selectedAssetIds.size ? '' : 'disabled'}><i data-lucide="scissors"></i><span>剪切</span></button>
+                        ${publicReadOnly ? '' : `<button class="asset-btn" type="button" data-asset-cut-selected ${selectedAssetIds.size ? '' : 'disabled'}><i data-lucide="scissors"></i><span>剪切</span></button>`}
                         <button class="asset-btn" type="button" data-asset-copy-selected ${selectedAssetIds.size ? '' : 'disabled'}><i data-lucide="copy"></i><span>复制</span></button>
                         <button class="asset-btn" type="button" data-asset-download-selected ${selectedAssetIds.size ? '' : 'disabled'}><i data-lucide="download"></i><span>下载所选</span></button>
                         <button class="asset-btn" type="button" data-asset-copy-to-canvas ${selectedAssetIds.size ? '' : 'disabled'}><i data-lucide="clipboard-paste"></i><span>复制到画布</span></button>
-                        <button class="asset-btn danger" type="button" data-asset-delete-selected ${selectedAssetIds.size ? '' : 'disabled'}><i data-lucide="trash-2"></i><span>删除所选</span></button>
+                        ${publicReadOnly ? '' : `<button class="asset-btn danger" type="button" data-asset-delete-selected ${selectedAssetIds.size ? '' : 'disabled'}><i data-lucide="trash-2"></i><span>删除所选</span></button>`}
                     </div>
                 </div>
                 <div class="manage-group manage-ai-group">
@@ -2159,6 +2161,10 @@ function renderAssetTreeBranch(lib){
     </div>`;
 }
 function renderAssetTreeActionBar(kind){
+    if(activeAssetLibraryId === 'public'){
+        if(!window.StudioRuntime?.isAdmin()) return '';
+        if(kind === 'library' && !assetTreeEdit) return '<div class="tree-action-bar"><button type="button" data-asset-cat-new><i data-lucide="folder-plus"></i><span>新分组</span></button></div>';
+    }
     const editHtml = renderAssetTreeInlineEdit(kind);
     if(editHtml) return editHtml;
     const deleteKey = kind === 'library' ? `asset-lib:${activeAssetLibraryId}` : `asset-cat:${activeAssetCategoryId}`;
@@ -2190,9 +2196,11 @@ function renderAssetTreeInlineEdit(kind){
     </div>`;
 }
 function renderAssetCard(item){
+    const status = item.review_status;
+    const badge = status === 'pending' ? '待审核' : status === 'rejected' ? '未通过' : '';
     return `<article class="asset-card ${item.id === selectedAssetId ? 'active' : ''}" data-asset-card="${escapeAttr(item.id)}">
         <input class="asset-card-check" type="checkbox" data-asset-check="${escapeAttr(item.id)}" ${selectedAssetIds.has(item.id) ? 'checked' : ''}>
-        <div class="asset-thumb">${assetThumb(item)}</div>
+        <div class="asset-thumb">${assetThumb(item)}${badge ? `<span class="platform-badge asset-review-badge" data-status="${status}" title="${escapeAttr(item.review_note || '')}">${badge}</span>` : ''}</div>
         <div class="asset-card-body">
             <div class="asset-card-name" title="${escapeAttr(item.name || '')}">${escapeHtml(item.name || 'asset')}</div>
             <div class="asset-card-meta">${escapeHtml(assetKindLabel(item))} · ${escapeHtml(formatDate(item.created_at))}</div>
@@ -2272,6 +2280,8 @@ function renderAvatarSection(item){
 function renderAssetDetail(item){
     if(!item) return `<div class="panel-head"><div class="panel-title"><strong>素材预览</strong><span>选择一个素材查看详情</span></div></div><div class="detail-scroll"><div class="detail-empty"><i data-lucide="image"></i><span>暂无可预览素材</span></div></div>`;
     const isImage = assetKind(item) === 'image';
+    const publicLibrary = activeAssetLibraryId === 'public';
+    const editable = !publicLibrary || window.StudioRuntime?.isAdmin();
     if(assetEditMode && item.id === selectedAssetId){
         return `
             <div class="panel-head">
@@ -2299,14 +2309,16 @@ function renderAssetDetail(item){
             <div class="panel-title"><strong>素材预览</strong><span>${escapeHtml(assetKindLabel(item))}</span></div>
             <div class="panel-actions">
                 <button class="asset-icon-btn" type="button" data-asset-download="${escapeAttr(item.id)}" title="下载素材"><i data-lucide="download"></i></button>
-                <button class="asset-icon-btn" type="button" data-asset-edit-start="${escapeAttr(item.id)}" title="编辑"><i data-lucide="pencil"></i></button>
-                <button class="asset-icon-btn danger ${pendingDeleteAssetId === item.id ? 'detail-confirm' : ''}" type="button" data-asset-delete="${escapeAttr(item.id)}" title="${pendingDeleteAssetId === item.id ? '再次点击确认删除' : '删除'}"><i data-lucide="trash-2"></i></button>
+                ${editable ? `<button class="asset-icon-btn" type="button" data-asset-edit-start="${escapeAttr(item.id)}" title="编辑"><i data-lucide="pencil"></i></button>` : ''}
+                ${editable || item.can_withdraw ? `<button class="asset-icon-btn danger ${pendingDeleteAssetId === item.id ? 'detail-confirm' : ''}" type="button" data-asset-delete="${escapeAttr(item.id)}" title="${item.can_withdraw ? '撤回提交' : pendingDeleteAssetId === item.id ? '再次点击确认删除' : '删除'}"><i data-lucide="trash-2"></i></button>` : ''}
             </div>
         </div>
         <div class="detail-scroll">
             <div class="detail-media"><button class="detail-media-frame detail-media-zoomable" type="button" data-asset-preview="${escapeAttr(item.id)}" title="点击放大预览">${assetThumb(item)}</button></div>
             <div class="detail-body">
-                <input class="detail-name-input" data-asset-inline-name="${escapeAttr(item.id)}" type="text" value="${escapeAttr(item.name || 'asset')}" title="直接修改名称">
+                <input class="detail-name-input" ${editable ? `data-asset-inline-name="${escapeAttr(item.id)}" title="直接修改名称"` : 'readonly'} type="text" value="${escapeAttr(item.name || 'asset')}">
+                ${!publicLibrary && isImage && window.StudioRuntime?.has('platform.enabled') ? `<button class="asset-btn" type="button" data-platform-submit-item="${escapeAttr(item.id)}">提交到公共库</button>` : ''}
+                ${publicLibrary && item.review_note ? `<p>${escapeHtml(item.review_note)}</p>` : ''}
                 <div class="detail-meta-grid">
                     <div class="detail-meta"><span>类型</span><strong>${escapeHtml(assetKindLabel(item))}</strong></div>
                     <div class="detail-meta"><span>创建时间</span><strong>${escapeHtml(formatDate(item.created_at))}</strong></div>
@@ -2318,7 +2330,7 @@ function renderAssetDetail(item){
                     <div class="detail-caption-head"><strong>智能分类</strong></div>
                     <div class="detail-classification-body">${renderClassificationChips(item, 32, {kind:'asset', libraryId:activeAssetLibraryId}) || '<span class="classification-empty">暂无智能分类，可以选中图片后点击“智能分类”。</span>'}</div>
                 </div>` : ''}
-                ${renderAvatarSection(item)}
+                ${publicLibrary ? '' : renderAvatarSection(item)}
             </div>
         </div>
     `;
@@ -2522,12 +2534,21 @@ function renderPromptDetail(item, readonly){
     `;
 }
 async function uploadFiles(files){
+    const queuedFiles = [...files];
     const cat = activeAssetCategory();
     if(!cat) throw new Error('请先创建图片分组');
     const form = new FormData();
     form.append('library_id', activeAssetLibraryId || '');
     form.append('category_id', activeAssetCategoryId || '');
-    [...files].forEach(file => form.append('files', file));
+    if(activeAssetLibraryId === 'public' && !window.StudioRuntime?.isAdmin()){
+        const ui = window.PlatformUI;
+        const note = ui.input('text','',{maxLength:500,placeholder:'选填'});
+        const text = ui.node('div');
+        text.append(ui.node('p','上传后将提交管理员审核，审核通过前仅你自己可见。'),ui.field('提交说明',note));
+        if(!await ui.confirm({title:'提交公共素材',body:text}))return {count:0,items:[]};
+        form.append('note',note.value.trim());
+    }
+    queuedFiles.forEach(file => form.append('files', file));
     const data = await apiJson('/api/asset-library/items/upload', {method:'POST', body:form});
     assetLibrary = data.library || assetLibrary;
     selectedAssetIds.clear();
@@ -2536,6 +2557,55 @@ async function uploadFiles(files){
     setStatus(`已上传 ${data.items?.length || 0} 个素材`);
     return {count:data.items?.length || 0, items:data.items || []};
 }
+
+async function submitPersonalAsset(itemId){
+    const ui = window.PlatformUI;
+    const {items} = await apiJson('/api/platform/assets/categories');
+    if(!items.length)throw Error('公共库暂无可提交分类');
+    const category = ui.select(items.map(item=>[item.id,item.name]),items[0].id);
+    const note = ui.input('text','',{maxLength:500,placeholder:'选填'});
+    const body = ui.node('div',null,'platform-actions');
+    body.append(ui.field('公共分类',category),ui.field('提交说明',note));
+    if(!await ui.confirm({title:'提交到公共素材库',body}))return;
+    const result = await apiJson('/api/platform/assets/submit',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({item_ids:[itemId],category_id:category.value,note:note.value.trim()}),
+    });
+    ui.toast(result.items?.[0]?.review_status==='pending'?'已提交管理员审核':'公共素材已可用');
+    await loadAll();
+}
+
+async function showMyPlatformUploads(){
+    const ui = window.PlatformUI;
+    const content = ui.node('div');
+    const state = ui.select([['','全部状态'],['pending','待审核'],['approved','已通过'],['rejected','未通过'],['archived','已撤回或归档']],'');
+    const grid = ui.node('div'),pager = ui.node('div');
+    let rows = [];
+    async function load(cursor=''){
+        const params = new URLSearchParams({status:state.value,cursor});
+        const result = await apiJson('/api/platform/assets/mine?'+params);
+        if(!content.isConnected)return;
+        rows = cursor ? [...rows,...result.items] : result.items;
+        ui.table(grid,{rows,columns:[
+            {title:'名称',key:'name'},{title:'状态',render:item=>ui.badge(item.review_status)},
+            {title:'审核结果',key:'review_note'},{title:'时间',render:item=>ui.formatDate(item.created_at)},
+        ]});
+        pager.replaceChildren();
+        ui.more(pager,result.next_cursor,load);
+    }
+    state.onchange = () => void load().catch(error=>ui.toast(error.message,{type:'error'}));
+    content.append(state,grid,pager);
+    ui.drawer({title:'我的上传',content});
+    await load();
+}
+
+document.addEventListener('click', event=>{
+    const submit = event.target.closest?.('[data-platform-submit-item]');
+    const history = event.target.closest?.('[data-platform-my-uploads]');
+    if(!submit && !history)return;
+    const action = submit ? submitPersonalAsset(submit.dataset.platformSubmitItem) : showMyPlatformUploads();
+    void action.catch(error=>window.PlatformUI.toast(error.message,{type:'error'}));
+});
 async function uploadWorkflowFiles(files){
     const cat = activeWorkflowCategory();
     if(!cat) throw new Error('请先创建工作流分组');

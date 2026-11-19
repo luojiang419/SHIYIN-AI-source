@@ -44,3 +44,4 @@
 .platform-chart .fill{fill:var(--studio-accent);stroke:none}
 .platform-chart .mark{stroke:var(--studio-accent);fill:color-mix(in srgb,var(--studio-accent) 22%,transparent)}
 .platform-chart-values{margin-top:6px;color:var(--studio-muted);font-size:12px}
+.asset-thumb .asset-review-badge{position:absolute;top:8px;left:8px;z-index:1}

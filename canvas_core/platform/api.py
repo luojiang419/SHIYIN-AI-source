@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from ..accounts import AccountIdentity
 from .accounts_admin import AdminAccounts, QuotaSettings
+from .asset_api import include_asset_routes
 from .config import PlatformConfig
 from .runtime import PlatformRuntime
 from .setup import RegistrationLimiter
@@ -46,6 +47,8 @@ class PlatformDependencies:
     require_admin: Callable[[Request], AccountIdentity]
     account_token: Callable[[Request], str]
     platform: PlatformRuntime
+    load_personal_assets: Callable
+    resolve_asset_url: Callable
 
 
 def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
@@ -214,4 +217,5 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
         live_platform().update_settings(payload.model_dump(exclude_none=True))
         return get_settings(request)
 
+    include_asset_routes(router, deps, live_platform)
     app.include_router(router)

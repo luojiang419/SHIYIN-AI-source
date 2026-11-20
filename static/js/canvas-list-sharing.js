@@ -48,8 +48,8 @@
     }
     function mediaThumb(url, width = 480, alt = ''){
         if(!url) return `<span class="wsh-cover-empty"><i data-lucide="image-off"></i></span>`;
-        if(isVideo(url)) return `<video src="${esc(url)}#t=0.1" muted preload="metadata" playsinline></video><span class="wsh-play"><i data-lucide="play"></i></span>`;
-        return `<img loading="lazy" decoding="async" alt="${esc(alt)}" src="/api/media-preview?url=${enc(url)}&w=${width}">`;
+        // 列表和只读浏览只请求图片封面；视频原文件留给用户点击预览或下载。
+        return `<img loading="lazy" decoding="async" alt="${esc(alt)}" src="/api/media-preview?url=${enc(url)}&w=${width}">${isVideo(url) ? '<span class="wsh-play"><i data-lucide="play"></i></span>' : ''}`;
     }
     function downloadName(title, url, index = 1, total = 1, date){
         const naming = root.ShiyinResourceNaming;

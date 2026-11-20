@@ -60,7 +60,9 @@ function canvasMediaCacheRevision(url){
 function canvasMediaPreviewUrl(url, size=512){
     const raw = canvasOriginalMediaUrl(url);
     if(!raw || raw.startsWith('data:') || raw.startsWith('blob:')) return raw;
-    if(!raw.startsWith('/output/') && !raw.startsWith('/assets/')) return canvasDisplayMediaUrl(raw);
+    const local = raw.startsWith('/output/') || raw.startsWith('/assets/') || raw.startsWith('/shared-media/');
+    const remoteVideo = /^https?:\/\//i.test(raw) && /\.(mp4|webm|mov|m4v|avi|mkv|flv)(\?|#|$)/i.test(raw);
+    if(!local && !remoteVideo) return canvasDisplayMediaUrl(raw);
     if(!/\.(png|jpe?g|webp|gif|bmp|avif|tiff?|mp4|webm|mov|m4v|avi|mkv|flv)(\?|#|$)/i.test(raw)) return raw;
     const requested = Math.max(64, Math.min(2048, Math.round(Number(size) || 512)));
     const width = requested <= 256 ? 256 : requested <= 512 ? 512 : requested <= 1024 ? 1024 : 2048;
@@ -132,8 +134,9 @@ function canvasVideoPreviewHtml(url, size=512, attrs=''){
 }
 function canvasVideoFallbackHtml(url, attrs=''){
     const original = canvasOriginalMediaUrl(url);
-    const src = canvasDisplayMediaUrl(original);
-    return `<video src="${escapeAttr(src)}" data-url="${escapeAttr(original)}" muted preload="metadata" playsinline disablepictureinpicture controlslist="nodownload noplaybackrate noremoteplayback"${attrs ? ` ${attrs}` : ''}></video>`;
+    // 封面失败时保留可点击的静态占位，不能为每个节点自动预加载 MP4/MOV 原文件。
+    const poster = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" fill="#202127"/><path d="M145 68v44l38-22z" fill="#b8bcc8"/></svg>');
+    return `<img src="${escapeAttr(poster)}" data-original-src="${escapeAttr(original)}" data-url="${escapeAttr(original)}" data-preview-kind="video" alt="${escapeAttr(langIsEn() ? 'Click to play video' : '点击播放视频')}"${attrs ? ` ${attrs}` : ''}>`;
 }
 function canvasVideoPlayerHtml(url, attrs=''){
     const original = canvasOriginalMediaUrl(url);
@@ -196,14 +199,11 @@ function replaceCanvasVideoPreviewWithFallback(img){
     if(!img?.isConnected) return false;
     const original = img.dataset.originalSrc || img.dataset.url || '';
     if(!original) return false;
-    const nodeEl = img.closest?.('.image-node');
-    const node = classicPreviewNodeForImage(img);
     const video = document.createElement('template');
     video.innerHTML = canvasVideoFallbackHtml(original, img.dataset.videoFallbackAttrs || '');
     const fallback = video.content.firstElementChild;
     if(!fallback) return false;
     img.replaceWith(fallback);
-    fallback.addEventListener('loadedmetadata', () => syncClassicMediaNodeOrientation(nodeEl, node, fallback), {once:true});
     return true;
 }
 const CANVAS_SELECTED_HIGH_RES_DELAY = 320;
@@ -7088,6 +7088,8 @@ async function probeVideoReferenceDuration(url){
                 if(Number.isFinite(seconds) && seconds > 0) return seconds;
             }
         } catch {}
+        // 本地资源只由服务端探测，失败保留未知时长，避免隐藏 video 反复请求原件。
+        return 0;
     }
     if(!/^(?:https?:\/\/|\/|blob:|data:video\/)/i.test(url)) return 0;
     return new Promise(resolve => {

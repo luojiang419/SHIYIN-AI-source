@@ -7,6 +7,7 @@ ADMIN_SESSION_COOKIE = "shiying_admin_session"
 ADMIN_PAGES = frozenset({
     "/static/admin-console.html", "/static/admin.html", "/static/api-settings.html",
     "/static/app-settings.html", "/static/login.html",
+    "/static/asset-manager.html",  # 素材库由美工端和管理端共用，身份仍由各监听端口鉴权。
 })
 
 

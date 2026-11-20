@@ -4,6 +4,16 @@
     const parseTags=value=>value.split(/[，,]/).map(tag=>tag.trim()).filter(Boolean).slice(0,30);
 
     window.AdminConsole.register({
+        id:'asset-library', group:'content', order:19, title:'素材库', icon:'folder-open',
+        mount(content,{ui}) {
+            const iframe=ui.node('iframe',null,'console-module-page');
+            iframe.title='素材库';
+            iframe.src='/static/asset-manager.html';
+            content.replaceChildren(iframe);
+        },
+    });
+
+    window.AdminConsole.register({
         id:'asset-review', group:'content', order:20, title:'素材审核', icon:'images',
         badge:async()=> (await window.AdminConsole.api(prefix+'/pending-count')).count,
         async mount(content,ctx) {

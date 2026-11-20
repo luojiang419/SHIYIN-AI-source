@@ -74,6 +74,13 @@ def test_platform_uses_two_listeners_and_separate_sessions(tmp_path):
                 for path in ("/static/admin-console.html", "/api/providers", "/api/admin/platform/overview", "/api/agent/v1/health"):
                     assert browser.get(user_origin + path).status_code == 404, path
                 assert browser.get(admin_origin + "/static/ecommerce.html").status_code == 404
+                # 共用素材库页面在管理端使用管理会话；同一浏览器的美工身份保持独立。
+                assert browser.get(admin_origin + "/static/asset-manager.html").status_code == 200
+                assert browser.get(user_origin + "/static/asset-manager.html").status_code == 200
+                for origin in (admin_origin, user_origin):
+                    library = browser.get(origin + "/api/asset-library")
+                    assert library.status_code == 200, library.text
+                    assert any(item["id"] == "public" for item in library.json()["library"]["libraries"])
                 assert browser.get(admin_origin + "/api/admin/platform/overview").status_code == 200
                 # Host 和转发头不能把用户监听端伪装成管理监听端。
                 assert browser.get(user_origin + "/api/providers", headers={

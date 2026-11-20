@@ -7992,16 +7992,21 @@ async function fillImageNode(nodeId, files, opts={}){
     }
     const kind = mediaKindForUpload(imgs[0]);
     const target = nodes.find(n => n.id === nodeId);
-    // 上传节点立即显示本机预览，服务端返回后再无缝替换。
+    let pending;
     if(target?.type === 'image'){
         beginCanvasNodeUpload(target, imgs[0], kind);
-        refreshCanvasNodeUploadPreview(target);
+        pending = target._uploadPending;
     }
     let data;
     try {
         const form = new FormData();
         form.append('files', imgs[0]);
-        const response = await fetch('/api/ai/upload', {method:'POST', body:form});
+        const request = fetch('/api/ai/upload', {method:'POST', body:form});
+        // 先发请求，让原生文件选择的 change 回调结束，再在下一帧准备本机预览。
+        if(pending) requestAnimationFrame(() => {
+            if(target._uploadPending === pending && !pending.uploaded) refreshCanvasNodeUploadPreview(target);
+        });
+        const response = await request;
         if(!response.ok) throw new Error(await responseErrorMessage(response, '媒体上传失败'));
         data = await response.json();
     } catch(error) {

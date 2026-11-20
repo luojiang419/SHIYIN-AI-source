@@ -48,8 +48,19 @@ function samplePath(){
             // 填充已有空白上传节点。
             const blank={id:'upload-blank',type:'image',x:900,y:200,url:'',name:''};eval('nodes').push(blank);render();
             const originalRender=window.render;
+            const originalFetch=window.fetch;
+            const originalRefresh=window.refreshCanvasNodeUploadPreview;
+            const fillSteps=[];
             let fillRenders=0;
             window.render=(...args)=>{fillRenders++;return originalRender(...args);};
+            window.fetch=(url,...args)=>{
+                if(url==='/api/ai/upload')fillSteps.push('request');
+                return originalFetch(url,...args);
+            };
+            window.refreshCanvasNodeUploadPreview=(...args)=>{
+                fillSteps.push('preview');
+                return originalRefresh(...args);
+            };
             const startFill=performance.now();
             const fill=fillImageNode('upload-blank',files);
             const fillLocal=await until(()=>document.querySelector('.node[data-id="upload-blank"] img[src^="blob:"]'));
@@ -60,7 +71,10 @@ function samplePath(){
             const fillSwapped=await until(()=>document.querySelector('.node[data-id="upload-blank"] img[src*="/api/media-preview"]'));
             out.fillSwapped=Boolean(fillSwapped);
             out.fillRenders=fillRenders;
+            out.fillSteps=fillSteps;
             window.render=originalRender;
+            window.fetch=originalFetch;
+            window.refreshCanvasNodeUploadPreview=originalRefresh;
             return out;
         });
         await page.waitForTimeout(1500);
@@ -74,6 +88,7 @@ function samplePath(){
         assert.equal(timing.fillSwapped,true,'上传节点未换成服务端缩略图');
         assert.equal(timing.rendersBeforeCommit,0,'本机预览触发全画布重绘');
         assert.equal(timing.fillRenders,1,'全画布刷新应只由原图提交触发');
+        assert.deepEqual(timing.fillSteps.slice(0,2),['request','preview'],'文件选择回调应先发出上传请求');
         assert.ok(saves.length>0&&saves.every(body=>!body.includes('blob:')),'保存请求包含 blob 地址');
         assert.deepEqual(errors,[],'页面脚本错误');
         console.log(JSON.stringify({ok:true,sample:path.basename(sample),...timing}));

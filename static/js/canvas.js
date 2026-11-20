@@ -7565,6 +7565,20 @@ function beginCanvasNodeUpload(node, file, kind){
 function canvasNodeUploadDisplayUrl(node){
     return node?._uploadPending?.local || '';
 }
+function refreshCanvasNodeUploadPreview(node){
+    if(!nodes.includes(node)) return;
+    // 本地预览与缩略图交接只影响当前节点。原图提交仍负责刷新关联节点。
+    if(canvasSessionSuspended && !canvasEntryPreparing){
+        refreshNodes([node.id]);
+        return;
+    }
+    if(window.StudioFocusGuard?.shouldDeferDomUpdate?.(nodesEl)){
+        window.StudioFocusGuard.deferDomUpdate(`canvas-upload-preview-${node.id}`, () => refreshCanvasNodeUploadPreview(node));
+        return;
+    }
+    patchCanvasNodeCreates([], [node.id]);
+    if(selected.has(node.id)) syncCanvasSelectedImageResolution(nodesEl, selected);
+}
 function restoreCanvasNodeUploadFields(target, pending){
     const previous = pending?.previous || {};
     target.url = previous.url || '';
@@ -7655,7 +7669,7 @@ function settleCanvasNodeUpload(node, file, kind){
     void preloadCanvasUploadDisplay(canvasUploadedDisplayTarget(file, node.mediaKind)).then(() => {
         if(node._uploadPending !== pending) return;
         delete node._uploadPending;
-        if(nodes.includes(node)) refreshNodes([node.id]);
+        refreshCanvasNodeUploadPreview(node);
         // 新缩略图替换后再释放本机预览，避免旧元素仍在绘制时失效。
         if(pending.local) setTimeout(() => (window.CanvasUploadPreview?.release || URL.revokeObjectURL.bind(URL))(pending.local), 2000);
     });
@@ -7981,7 +7995,7 @@ async function fillImageNode(nodeId, files, opts={}){
     // 上传节点立即显示本机预览，服务端返回后再无缝替换。
     if(target?.type === 'image'){
         beginCanvasNodeUpload(target, imgs[0], kind);
-        refreshNodes([target.id]);
+        refreshCanvasNodeUploadPreview(target);
     }
     let data;
     try {
@@ -7993,7 +8007,7 @@ async function fillImageNode(nodeId, files, opts={}){
     } catch(error) {
         if(target?._uploadPending){
             failCanvasNodeUpload(target);
-            if(nodes.includes(target)) refreshNodes([target.id]);
+            refreshCanvasNodeUploadPreview(target);
         }
         throw error;
     }
@@ -8006,7 +8020,7 @@ async function fillImageNode(nodeId, files, opts={}){
         scheduleSave();
     } else if(target?._uploadPending){
         failCanvasNodeUpload(target);
-        if(nodes.includes(target)) refreshNodes([target.id]);
+        refreshCanvasNodeUploadPreview(target);
     }
 }
 function setImageNodeFromOutput(nodeId, url){

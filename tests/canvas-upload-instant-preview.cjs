@@ -47,12 +47,20 @@ function samplePath(){
             out.serverPreview=swapped?Math.round(performance.now()-start):null;
             // 填充已有空白上传节点。
             const blank={id:'upload-blank',type:'image',x:900,y:200,url:'',name:''};eval('nodes').push(blank);render();
+            const originalRender=window.render;
+            let fillRenders=0;
+            window.render=(...args)=>{fillRenders++;return originalRender(...args);};
             const startFill=performance.now();
             const fill=fillImageNode('upload-blank',files);
             const fillLocal=await until(()=>document.querySelector('.node[data-id="upload-blank"] img[src^="blob:"]'));
             out.fillLocalPreview=fillLocal?Math.round(performance.now()-startFill):null;
+            out.rendersBeforeCommit=fillRenders;
             await fill;
             out.fillUrl=eval('nodes').find(item=>item.id==='upload-blank')?.url||'';
+            const fillSwapped=await until(()=>document.querySelector('.node[data-id="upload-blank"] img[src*="/api/media-preview"]'));
+            out.fillSwapped=Boolean(fillSwapped);
+            out.fillRenders=fillRenders;
+            window.render=originalRender;
             return out;
         });
         await page.waitForTimeout(1500);
@@ -63,6 +71,9 @@ function samplePath(){
         assert.ok(timing.serverPreview!==null,'未换成服务端缩略图');
         assert.ok(timing.fillLocalPreview!==null&&timing.fillLocalPreview<1500,'上传节点未立即显示本机预览');
         assert.match(timing.fillUrl,/^\/assets\/input\/ai_ref_/,'上传节点未写回服务端地址');
+        assert.equal(timing.fillSwapped,true,'上传节点未换成服务端缩略图');
+        assert.equal(timing.rendersBeforeCommit,0,'本机预览触发全画布重绘');
+        assert.equal(timing.fillRenders,1,'全画布刷新应只由原图提交触发');
         assert.ok(saves.length>0&&saves.every(body=>!body.includes('blob:')),'保存请求包含 blob 地址');
         assert.deepEqual(errors,[],'页面脚本错误');
         console.log(JSON.stringify({ok:true,sample:path.basename(sample),...timing}));

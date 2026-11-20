@@ -19,6 +19,7 @@ from .feedback_api import include_feedback_routes
 from .runtime import PlatformRuntime
 from .proxy import ClientConnection
 from .setup import RegistrationLimiter
+from .surfaces import surface_metadata
 from .style_api import include_style_routes
 from .showcase import VisibilityKey
 from .showcase_api import include_showcase_routes
@@ -91,10 +92,11 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
         return start, end
 
     @router.get("/api/runtime/capabilities")
-    def capabilities():
+    def capabilities(request: Request):
         server = deps.runtime_mode == "server"
         return {
             "runtime_mode": deps.runtime_mode,
+            **surface_metadata(request.scope, deps.config.admin_base_url),
             "platform": {"enabled": deps.config.enabled, "showcase": deps.config.enabled,
                          "admin_console": deps.config.enabled},
             "platform_name": deps.config.platform_name if deps.config.enabled else "SHIYIN AI",

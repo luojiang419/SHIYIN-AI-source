@@ -6,6 +6,7 @@ from starlette.requests import HTTPConnection
 
 from ..accounts import is_loopback_address
 from .config import PlatformConfig, normalize_origin
+from .surfaces import request_surface
 
 
 def canonical_ip(value: str) -> str:
@@ -20,6 +21,7 @@ class ClientConnection:
     def __init__(self, config: PlatformConfig, *, server: bool) -> None:
         self.server = server
         self.public_origin = config.public_base_url
+        self.admin_origin = config.admin_base_url
         self.trusted = frozenset(canonical_ip(value) for value in config.trusted_proxies)
 
     @staticmethod
@@ -62,7 +64,8 @@ class ClientConnection:
             return False
         origin = normalize_origin(origins[0])
         local = normalize_origin(f"{self.client_scheme(request)}://{request.url.netloc}")
-        return bool(origin and origin in (local, self.public_origin))
+        configured = self.admin_origin if request_surface(request.scope) == "admin" else self.public_origin
+        return bool(origin and origin in (local, configured))
 
 
 SERVER_UNAVAILABLE_PREFIXES = (

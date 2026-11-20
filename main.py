@@ -108,6 +108,7 @@ from canvas_core.platform.proxy import ClientConnection, SERVER_ADMIN_PREFIXES, 
 from canvas_core.platform.provider_access import allowed_model, require_visible_model, restrict_catalog
 from canvas_core.platform.runtime import PlatformRuntime
 from canvas_core.platform.setup import RegistrationLimiter, SetupToken
+from canvas_core.platform.surfaces import ADMIN_PAGES, ADMIN_SESSION_COOKIE, request_surface
 from canvas_core.platform.style_schema import StyleRef
 from canvas_core.sharing_service import SharingHost, SharingService
 from canvas_core.sharing_snapshot import SnapshotHost
@@ -481,6 +482,8 @@ def request_remote_address(request: Request) -> str:
 
 
 def request_account_token(request: Request) -> str:
+    if request_surface(request.scope) == "admin":
+        return str(request.cookies.get(ADMIN_SESSION_COOKIE, "") or "")
     desktop = is_desktop_account_request(request)
     if not SERVER_MODE and not desktop and DESKTOP_ACCOUNT_SESSION_COOKIE in request.cookies:
         # 宿主重启后运行凭据失效，必须重新 bootstrap，不能回退为混入的 Web 身份。
@@ -607,13 +610,22 @@ def http_not_modified(etag: str, last_modified: str, if_none_match: str = "", if
 @app.middleware("http")
 async def account_authentication_middleware(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
+    surface = request_surface(request.scope)
+    if surface == "user" and (
+        path in ADMIN_ONLY_HTTP_PATHS or path.startswith(ADMIN_ONLY_HTTP_PREFIXES)
+        or path.startswith(SERVER_ADMIN_PREFIXES) or is_agent_path(path)
+    ):
+        return JSONResponse({"detail": "请通过独立管理端口访问管理后台"}, status_code=404)
+    if surface == "admin" and path.endswith(".html") and path not in ADMIN_PAGES:
+        return JSONResponse({"detail": "此端口仅提供管理后台"}, status_code=404)
     if is_agent_path(path):
         return await call_next(request)
     if is_agent_header(request.headers.get("authorization","")):
         return agent_failure(401,"个人访问令牌只适用于智能体接口")
     if SERVER_MODE and server_endpoint_unavailable(path):
         return JSONResponse({"detail": "服务端模式不提供此功能"}, status_code=404)
-    if SERVER_MODE and request.method in {"POST", "PUT", "PATCH", "DELETE"} and not CLIENT_CONNECTION.origin_allowed(request):
+    if SERVER_MODE and (request.method in {"POST", "PUT", "PATCH", "DELETE"}
+                        or (surface and request.headers.get("origin"))) and not CLIENT_CONNECTION.origin_allowed(request):
         return JSONResponse({"detail": "请求来源不受信任"}, status_code=403)
     if request.method == "OPTIONS" or path in PUBLIC_HTTP_PATHS:
         return await call_next(request)
@@ -646,6 +658,8 @@ async def account_authentication_middleware(request: Request, call_next):
             return RedirectResponse("/login", status_code=303)
         return JSONResponse({"detail": "请先登录或注册账号"}, status_code=401)
     request.state.account_identity = identity
+    if surface == "admin" and not identity.is_admin:
+        return JSONResponse({"detail": "管理后台仅允许管理员登录"}, status_code=403)
     if identity.must_change_password and path not in {"/api/account/password", "/api/account/me", "/api/account/logout"}:
         if not path.startswith(("/api/", "/assets/", "/output/", "/shared-media/")) and "text/html" in request.headers.get("accept", ""):
             return RedirectResponse("/login", status_code=303)
@@ -1082,6 +1096,9 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str = None):
         identity = ACCOUNT_STORE.resolve_session(session_token)
         if not identity:
             await websocket.close(code=4401, reason="请先登录")
+            return
+        if request_surface(websocket.scope) == "admin" and not identity.is_admin:
+            await websocket.close(code=4403, reason="管理后台仅允许管理员登录")
             return
         if identity.must_change_password:
             await websocket.close(code=4403, reason="请先修改临时密码")
@@ -3546,12 +3563,13 @@ def auth_status(request: Request):
 
 def account_session_response(identity: AccountIdentity, token: str, status_code: int = 200, *,
                              persistent: bool = False, redirect: bool = False,
-                             secure: bool = False, ttl: int = SESSION_TTL_SECONDS):
+                             secure: bool = False, ttl: int = SESSION_TTL_SECONDS,
+                             cookie_name: str = ACCOUNT_SESSION_COOKIE):
     response = (RedirectResponse("/", status_code=303, headers=DESKTOP_BOOTSTRAP_RESPONSE_HEADERS)
                 if redirect else JSONResponse({"ok": True, "account": identity.public()}, status_code=status_code,
                                               headers={"Cache-Control": "no-store"}))
     response.set_cookie(
-        DESKTOP_ACCOUNT_SESSION_COOKIE if persistent else ACCOUNT_SESSION_COOKIE,
+        DESKTOP_ACCOUNT_SESSION_COOKIE if persistent else cookie_name,
         token,
         max_age=DESKTOP_COOKIE_TTL_SECONDS if persistent else ttl,
         httponly=True,
@@ -3559,7 +3577,7 @@ def account_session_response(identity: AccountIdentity, token: str, status_code:
         samesite="strict",
         path="/",
     )
-    if not persistent:
+    if not persistent and cookie_name == ACCOUNT_SESSION_COOKIE:
         # 用户主动在浏览器登录时清除过期的桌面标记，避免旧 Cookie 阻止本次手动登录。
         response.delete_cookie(DESKTOP_ACCOUNT_SESSION_COOKIE, path="/")
         response.delete_cookie(SESSION_COOKIE, path="/")
@@ -3583,6 +3601,7 @@ def account_setup_status(request: Request):
         "can_setup": SERVER_MODE or CLIENT_CONNECTION.is_local_request(request),
         "needs_setup_token": SERVER_MODE and needs_setup,
         "server_mode": SERVER_MODE,
+        "admin_login": request_surface(request.scope) == "admin",
         "platform_name": PLATFORM_CONFIG.platform_name if PLATFORM_CONFIG.enabled else "",
         "persistent_login": is_desktop_account_request(request),
     }, headers={"Cache-Control": "no-store"})
@@ -3598,11 +3617,14 @@ def start_account_session(identity: AccountIdentity, request: Request, *, status
     return account_session_response(
         identity, token, status_code=status_code, persistent=persistent, ttl=ttl,
         secure=SERVER_MODE and CLIENT_CONNECTION.client_scheme(request) == "https",
+        cookie_name=ADMIN_SESSION_COOKIE if request_surface(request.scope) == "admin" else ACCOUNT_SESSION_COOKIE,
     )
 
 
 @app.post("/api/account/register")
 def register_account(payload: AccountRegistrationRequest, request: Request):
+    if request_surface(request.scope) == "admin" and not ACCOUNT_STORE.needs_setup():
+        raise HTTPException(403, "管理端不提供用户注册，请在美工端注册")
     remote_address = request_remote_address(request)
     key = f"register:{remote_address}:{account_lookup_key(payload.account)}"
     if SERVER_MODE:
@@ -3640,6 +3662,8 @@ def login_account(payload: AccountCredentialsRequest, request: Request):
         identity = ACCOUNT_STORE.authenticate(payload.account, payload.password,record_login=False)
         if not identity:
             raise PermissionError("账号或密码错误")
+        if request_surface(request.scope) == "admin" and not identity.is_admin:
+            raise HTTPException(403, "管理后台仅允许管理员登录")
         response = start_account_session(identity, request)
     except (PermissionError, ValueError) as exc:
         ACCOUNT_STORE.rate_limiter.fail(key)
@@ -3662,6 +3686,8 @@ def logout_account(request: Request):
     ACCOUNT_STORE.logout(request_account_token(request))
     response = JSONResponse({"ok": True})
     cookie = DESKTOP_ACCOUNT_SESSION_COOKIE if is_desktop_account_request(request) else ACCOUNT_SESSION_COOKIE
+    if request_surface(request.scope) == "admin":
+        cookie = ADMIN_SESSION_COOKIE
     response.delete_cookie(cookie, path="/", httponly=True, samesite="strict",
                            secure=SERVER_MODE and CLIENT_CONNECTION.client_scheme(request) == "https")
     return response
@@ -15411,7 +15437,9 @@ def account_asset_file(relative_path: str):
 
 
 @app.get("/")
-async def index():
+async def index(request: Request):
+    if request_surface(request.scope) == "admin":
+        return RedirectResponse("/static/admin-console.html#/overview", status_code=303)
     return static_html_response("index.html")
 
 @app.get("/api/view")

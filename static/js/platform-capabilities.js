@@ -99,7 +99,17 @@
         return `${path}?w=${width}`;
     }
 
-    window.StudioRuntime = {ready, has, apply, allowed, invalidate, providerHint, imagePreviewUrl, isAdmin:() => Boolean(account?.is_admin)};
+    function openAdmin(route = 'overview') {
+        if (!account?.is_admin || capabilities.runtime_mode !== 'server' || !capabilities.admin_port) return false;
+        const target = new URL(capabilities.admin_base_url || location.origin);
+        if (!capabilities.admin_base_url) target.port = String(capabilities.admin_port);
+        target.pathname = '/static/admin-console.html';
+        target.hash = '#/' + String(route || 'overview').replace(/^#?\/?/, '');
+        window.open(target.href, '_blank', 'noopener');
+        return true;
+    }
+
+    window.StudioRuntime = {ready, has, apply, allowed, invalidate, providerHint, imagePreviewUrl, openAdmin, isAdmin:() => Boolean(account?.is_admin)};
     if (window.parent !== window || !['/', '/static/index.html'].includes(location.pathname)) {
         document.addEventListener('DOMContentLoaded', () => void ready(), {once:true});
     }

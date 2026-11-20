@@ -31,6 +31,7 @@ def normalize_origin(value: str) -> str:
 class PlatformConfig(BaseModel):
     enabled: bool = False
     public_base_url: str = ""
+    admin_base_url: str = ""
     trusted_proxies: tuple[str, ...] = ("127.0.0.1", "::1")
     session_ttl_days: int = Field(default=14, ge=1, le=365)
     brand_id: str = Field(default="default", pattern=r"^[a-zA-Z0-9_-]{1,64}$")
@@ -54,14 +55,14 @@ class PlatformConfig(BaseModel):
             raise ValueError("默认配额不正确")
         return values
 
-    @field_validator("public_base_url")
+    @field_validator("public_base_url", "admin_base_url")
     @classmethod
     def validate_public_origin(cls, value: str) -> str:
         if not value:
             return ""
         origin = normalize_origin(value)
         if not origin:
-            raise ValueError("public_base_url 必须是 HTTP 或 HTTPS 源")
+            raise ValueError("入口地址必须是 HTTP 或 HTTPS 源")
         return origin
 
     @field_validator("trusted_proxies")

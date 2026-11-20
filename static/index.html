@@ -6,7 +6,7 @@
     <meta name="shiyin-onboarding-revision" content="20261112-ccswitch-verify">
     <script src="/static/js/assistant-recovery.js?v=20261026.1"></script>
     <script src="/static/js/studio-page-state.js?v=2026.09.10.1&cold-dispatch=20260913.1&recovery-hotfix=20260913.1"></script>
-    <script src="/static/js/platform-capabilities.js?v=337.1"></script>
+    <script src="/static/js/platform-capabilities.js?v=340.3"></script>
     <style>[data-capability][hidden]{display:none!important}</style>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/images/logo.png" type="image/png">
@@ -3397,6 +3397,7 @@
         }
 
         function switchUI(el, id, options = {}) {
+            if(id === 'admin-console' && window.StudioRuntime.openAdmin()) return;
             resetStudioRootScroll();
             if(!PAGE_IDS.includes(id)) id = DEFAULT_PAGE_ID;
             if(ADMIN_PAGE_IDS.has(id) && !currentStudioAccount?.is_admin) id = DEFAULT_PAGE_ID;
@@ -3674,6 +3675,7 @@
         }
 
         function openAdminConsoleModule(route) {
+            if(window.StudioRuntime.openAdmin(route)) return;
             const trigger = document.querySelector("[data-capability='platform.admin_console']");
             switchUI(trigger, 'admin-console');
             const frame = document.getElementById('frame-admin-console');

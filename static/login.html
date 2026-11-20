@@ -196,10 +196,16 @@ body{background:var(--bg)}main{box-shadow:none}.brand,.steps,.note{display:none}
         document.getElementById('description').textContent=first?'输入服务器上的一次性安装令牌。':'登录后可以访问自己的画布、素材和作品。';
         document.getElementById('persistence').hidden=true;
       }
+      if(setup.admin_login){
+        document.getElementById('authTabs').hidden=!first;
+        document.getElementById('heading').textContent=first?'设置管理员账号':'管理后台登录';
+        document.getElementById('description').textContent='使用管理员账号登录管理控制台。';
+      }
       submit.textContent=registering?(first?'创建管理员并继续':'注册并进入'):'登录并进入';
       submit.disabled=!ready||(registering&&first&&!setup.can_setup);
       password.autocomplete=registering?'new-password':'current-password';
       note.textContent=first&&!setup.can_setup?'请先在安装软件的本机注册管理员账号，再使用其他设备注册或登录。':registering?'账号支持中文、英文字母和数字，英文字母不区分大小写。请自行设置并妥善保存密码。':'输入你设置的账号密码。需要多人使用时，可注册新账号分别保存数据。';
+      if(setup.admin_login&&!first)note.textContent='普通用户请从美工端口登录。';
       message.textContent='';
     }
     document.querySelectorAll('.tab').forEach(tab=>tab.addEventListener('click',()=>renderMode(tab.dataset.mode)));

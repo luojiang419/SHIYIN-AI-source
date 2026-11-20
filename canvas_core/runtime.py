@@ -26,6 +26,7 @@ class RuntimeOptions:
     parent_pid: int
     mode: str
     create_admin: Optional[str] = None
+    admin_port: Optional[int] = None
 
 
 def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
@@ -34,6 +35,7 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--host", default=os.getenv("CANVAS_HOST"))
     parser.add_argument("--port", type=int, default=int(os.getenv("CANVAS_PORT", "3000")))
+    parser.add_argument("--admin-port", type=int, default=os.getenv("CANVAS_ADMIN_PORT"))
     parser.add_argument("--data-dir", default=os.getenv("CANVAS_DATA_DIR", ""))
     parser.add_argument("--app-root", default=os.getenv("CANVAS_APP_ROOT", ""))
     parser.add_argument("--portable-root", default=os.getenv("CANVAS_PORTABLE_ROOT", ""))
@@ -49,6 +51,11 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
     # 其他调用方仍可继续使用显式的 1-65535 端口。
     if not (0 <= parsed.port <= 65535):
         raise ValueError(f"端口必须位于 0-65535：{parsed.port}")
+    admin_port = None
+    if parsed.runtime_mode == "server":
+        admin_port = parsed.admin_port if parsed.admin_port is not None else parsed.port + 1
+        if not 1 <= parsed.port <= 65535 or not 1 <= admin_port <= 65535 or admin_port == parsed.port:
+            raise ValueError("服务端模式的美工端口和管理端口必须是不同的 1-65535 端口")
 
     env_updates = {
         "CANVAS_HOST": host,
@@ -74,6 +81,7 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
         parent_pid=max(0, int(parsed.parent_pid)),
         mode=str(parsed.runtime_mode or "source"),
         create_admin=parsed.create_admin,
+        admin_port=admin_port,
     )
 
 
@@ -160,6 +168,7 @@ def _write_runtime_state(status: str, port: Optional[int] = None) -> None:
         "parent_pid": RUNTIME_OPTIONS.parent_pid,
         "host": RUNTIME_OPTIONS.host,
         "port": RUNTIME_OPTIONS.port if port is None else port,
+        "admin_port": RUNTIME_OPTIONS.admin_port,
         "mode": RUNTIME_OPTIONS.mode,
         "status": status,
         "updated_at": int(time.time() * 1000),
@@ -402,10 +411,22 @@ def run_uvicorn(app) -> None:
                     _write_runtime_state("running", _ACTIVE_PORT)
                     return
 
+    sockets = []
     try:
+        if RUNTIME_OPTIONS.admin_port is not None:
+            # 同一个 ASGI 生命周期和任务队列，两个真实监听端口。先绑定全部端口，
+            # 任一端口冲突即整体失败，不启动只有一端可用的半成品服务。
+            sockets.append(config.bind_socket())
+            config.port = RUNTIME_OPTIONS.admin_port
+            try:
+                sockets.append(config.bind_socket())
+            finally:
+                config.port = RUNTIME_OPTIONS.port
         threading.Thread(target=publish_bound_port, name="canvas-port-publish", daemon=True).start()
-        server.run()
+        server.run(sockets=sockets or None)
     finally:
+        for bound_socket in sockets:
+            bound_socket.close()
         run_shutdown_callbacks()
         _clear_runtime_files()
         _ACTIVE_PORT = RUNTIME_OPTIONS.port

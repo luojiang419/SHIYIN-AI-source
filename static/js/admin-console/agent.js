@@ -6,7 +6,7 @@
         '[mcp_servers.shiying]',
         'command = "python"',
         'args = ["<工作树>/tools/mcp/shiying-platform-mcp/server.py"]',
-        'env = { SHIYING_BASE_URL = "https://studio.example.com", SHIYING_TOKEN_FILE = "C:/Users/<you>/.shiying/token" }',
+        `env = { SHIYING_BASE_URL = ${JSON.stringify(location.origin)}, SHIYING_TOKEN_FILE = "C:/Users/<you>/.shiying/token" }`,
     ];
     window.AdminConsole.register({
         id:'agent-tokens',group:'system',order:58,title:'智能体接入',icon:'bot',

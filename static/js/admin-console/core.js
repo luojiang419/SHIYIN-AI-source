@@ -74,10 +74,14 @@
         requestController=controller;
         current=module;
         $('#console-title').textContent=module.title;
+        const headingIcon=ui.node('i');
+        headingIcon.dataset.lucide=module.icon||'layout-grid';
+        $('.console-heading-icon').replaceChildren(headingIcon);
         nav(module.id);
         const tabs=$('#console-tabs');
         tabs.replaceChildren();
         tabs.hidden=true;
+        content.setAttribute('aria-busy','true');
         content.replaceChildren(ui.node('p','正在加载…','platform-empty'));
         try {
             await module.mount(content,{
@@ -93,6 +97,8 @@
         } catch(error) {
             if(controller.signal.aborted)return;
             content.replaceChildren(ui.node('p',error.message,'platform-empty'),ui.button('重新加载',mount));
+        } finally {
+            if(!controller.signal.aborted)content.setAttribute('aria-busy','false');
         }
     }
 

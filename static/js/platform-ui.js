@@ -22,10 +22,154 @@
         Object.assign(element, {type, value}, attrs);
         return element;
     };
+    const pickerDisposers = new WeakMap();
+    const t = (key, values = {}) => Object.entries(values).reduce(
+        (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
+        window.StudioI18n?.t(key) || key,
+    );
     function field(label, inputElement) {
+        if (inputElement.type === 'file') {
+            const element = node('div', null, 'platform-field');
+            inputElement.setAttribute('aria-label', label);
+            element.append(node('span', label), filePicker(inputElement));
+            return element;
+        }
         const element = node('label', label, 'platform-field');
         element.append(inputElement);
         return element;
+    }
+    function filePicker(picker) {
+        const container = node('div', null, 'platform-file-picker');
+        const images = picker.accept.includes('image/');
+        const folder = picker.hasAttribute('webkitdirectory');
+        const staged = !picker.onchange;
+        const maximum = Number(picker.dataset.maxFiles) || (folder ? 200 : picker.multiple ? 100 : 1);
+        const choose = button('', () => picker.click(), 'platform-file-zone');
+        const glyph = node('i');
+        glyph.dataset.lucide = images ? 'image-plus' : folder ? 'folder-up' : 'file-up';
+        glyph.setAttribute('aria-hidden', 'true');
+        const heading = node('strong');
+        const hint = node('span', t(folder ? 'upload.folderHint' : 'upload.dropHint'));
+        const summary = node('div', null, 'platform-file-summary');
+        const count = node('span');
+        const clear = button(t('upload.clear'), () => replace([]));
+        const previews = node('div', null, 'platform-file-previews');
+        const error = node('p', null, 'platform-file-error');
+        error.id = `file-error-${crypto.randomUUID()}`;
+        error.setAttribute('role', 'status');
+        error.hidden = true;
+        picker.setAttribute('aria-describedby', error.id);
+        picker.classList.add('platform-sr-only');
+        picker.tabIndex = -1;
+        picker.hidden = true;
+        choose.append(glyph, heading, hint);
+        summary.append(count, clear);
+        container.append(picker, choose, summary, previews, error);
+        let selected = [...picker.files];
+        let urls = [];
+        function release() {
+            urls.forEach(url => URL.revokeObjectURL(url));
+            urls = [];
+        }
+        function assign(files) {
+            const transfer = new DataTransfer();
+            files.forEach(file => transfer.items.add(file));
+            picker.files = transfer.files;
+        }
+        function replace(files) {
+            selected = files;
+            assign(files);
+            picker.dispatchEvent(new Event('change', {bubbles:true}));
+        }
+        function message(text) {
+            error.textContent = text;
+            error.hidden = !text;
+        }
+        function render() {
+            release();
+            choose.classList.toggle('has-files', Boolean(selected.length));
+            heading.textContent = t(folder ? 'upload.chooseFolder' : selected.length && picker.multiple
+                ? 'upload.addMore' : images ? 'upload.chooseImages' : 'upload.chooseFiles');
+            summary.hidden = !selected.length;
+            count.textContent = t('upload.selected', {count:selected.length, max:maximum});
+            previews.replaceChildren();
+            // 即时上传的文件已有队列和进度视图；只有待提交文件需要本地缩略图。
+            if (!staged) return;
+            for (const [index, file] of selected.entries()) {
+                const card = node('div', null, 'platform-file-preview');
+                if (images && file.type.startsWith('image/')) {
+                    const image = node('img');
+                    image.alt = file.name;
+                    image.src = URL.createObjectURL(file);
+                    urls.push(image.src);
+                    card.append(image);
+                } else {
+                    card.classList.add('is-document');
+                    card.append(node('span', file.name.split('.').at(-1).toUpperCase(), 'platform-file-extension'));
+                }
+                const name = node('span', file.name, 'platform-file-name');
+                name.title = file.name;
+                const remove = button('×', () => replace(selected.filter((_, position) => position !== index)), 'platform-file-remove');
+                remove.setAttribute('aria-label', t('upload.remove', {name:file.name}));
+                card.append(name, remove);
+                previews.append(card);
+            }
+        }
+        function matches(file) {
+            const rules = picker.accept.toLowerCase().split(',').map(rule => rule.trim()).filter(Boolean);
+            return !rules.length || rules.some(rule => rule.startsWith('.') ? file.name.toLowerCase().endsWith(rule)
+                : rule.endsWith('/*') ? file.type.toLowerCase().startsWith(rule.slice(0, -1))
+                : file.type.toLowerCase() === rule);
+        }
+        picker.addEventListener('change', () => {
+            const offered = [...picker.files];
+            const valid = offered.filter(matches);
+            const merged = staged && picker.multiple ? [...selected, ...valid] : valid;
+            const unique = new Map(merged.map(file => [
+                `${file.webkitRelativePath || file.name}:${file.size}:${file.lastModified}`, file,
+            ]));
+            selected = [...unique.values()].slice(0, maximum);
+            assign(selected);
+            render();
+            message(valid.length !== offered.length ? t('upload.unsupported')
+                : unique.size > maximum ? t('upload.limit', {max:maximum}) : '');
+        });
+        picker.addEventListener('invalid', event => {
+            event.preventDefault();
+            message(t('upload.required'));
+            choose.focus();
+        });
+        let dragDepth = 0;
+        container.addEventListener('dragenter', event => {
+            if (!event.dataTransfer?.types.includes('Files')) return;
+            event.preventDefault();
+            dragDepth++;
+            container.classList.add('is-dragging');
+        });
+        container.addEventListener('dragover', event => {
+            if (event.dataTransfer?.types.includes('Files')) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+        });
+        container.addEventListener('dragleave', () => {
+            dragDepth = Math.max(0, dragDepth - 1);
+            if (!dragDepth) container.classList.remove('is-dragging');
+        });
+        container.addEventListener('drop', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            dragDepth = 0;
+            container.classList.remove('is-dragging');
+            const files = [...event.dataTransfer.files].filter(matches);
+            assign(files);
+            picker.dispatchEvent(new Event('change', {bubbles:true}));
+            if (files.length !== event.dataTransfer.files.length) message(t('upload.unsupported'));
+        });
+        pickerDisposers.set(container, release);
+        render();
+        queueMicrotask(() => {if (container.isConnected) window.lucide?.createIcons();});
+        return container;
     }
     function select(items, value = '') {
         const element = node('select', null, 'platform-input');
@@ -62,22 +206,26 @@
         dialog.setAttribute('aria-labelledby', headingId);
         dialog.append(heading, content);
         if (dismiss) dialog.append(button('关闭', () => dialog.close()));
-        dialog.addEventListener('close', () => dialog.remove(), {once:true});
+        dialog.addEventListener('close', () => {
+            dialog.querySelectorAll('.platform-file-picker').forEach(picker => pickerDisposers.get(picker)?.());
+            dialog.remove();
+        }, {once:true});
         document.body.append(dialog);
+        window.lucide?.createIcons();
         dialog.showModal();
         return dialog;
     }
-    function confirm({title, body, danger = false, typeToConfirm = ''}) {
+    function confirm({title, body, danger = false, typeToConfirm = '', className = '', confirmText = '确认', validate}) {
         return new Promise(resolve => {
             const form = node('form');
             form.method = 'dialog';
             if (body instanceof Node) form.append(body);
             else if (body) form.append(node('p', body));
             const actions = node('div', null, 'platform-actions');
-            const accept = button('确认', () => {}, danger ? 'is-danger' : 'is-primary');
+            const accept = button(confirmText, () => {}, danger ? 'is-danger' : 'is-primary');
             accept.type = 'submit';
             form.append(actions);
-            const dialog = openDialog(title, form, '', false);
+            const dialog = openDialog(title, form, className, false);
             actions.append(button('取消', () => dialog.close()), accept);
             if (typeToConfirm) {
                 const text = input('text');
@@ -87,7 +235,7 @@
             }
             form.onsubmit = event => {
                 event.preventDefault();
-                if (!accept.disabled) dialog.close('accept');
+                if (!accept.disabled && (!validate || validate())) dialog.close('accept');
             };
             dialog.addEventListener('close', () => resolve(dialog.returnValue === 'accept'), {once:true});
         });
@@ -332,6 +480,6 @@
         donut:(el,labels,values,{title='占比'}={})=>circles(el,labels,values,title),
         gauge:(el,value,{title='评分',maximum=100}={})=>circles(el,['当前数值','余量'],[value,Math.max(0,maximum-value)],title),
     };
-    window.PlatformUI = {node,button,input,field,select,badge,toast,confirm,drawer,dialog:openDialog,table,more,csv,formatDate,uploader,jobProgress};
+    window.PlatformUI = {node,button,input,field,select,badge,toast,confirm,drawer,dialog:openDialog,table,more,csv,formatDate,uploader,jobProgress,t};
     window.PlatformCharts = charts;
 })();

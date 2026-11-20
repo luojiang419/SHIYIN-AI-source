@@ -39,15 +39,37 @@
                 else if(job?.status==='failed')ui.toast(job.error||'解析失败',{type:'error'});
             }
             async function pushSource(){
-                const form=ui.node('div');
-                const title=ui.input('text','',{required:true,maxLength:80});
+                const form=ui.node('div',null,'console-source-body');
+                const layout=ui.node('div',null,'console-source-layout');
+                const textFields=ui.node('div',null,'console-source-fields');
+                const title=ui.input('text','',{required:true,maxLength:80,placeholder:ui.t('styleSource.namePlaceholder')});
                 const prompt=textarea(ui,'',5);
-                const note=ui.input('text','',{maxLength:1000});
+                prompt.maxLength=20000;
+                prompt.placeholder=ui.t('styleSource.promptPlaceholder');
+                const note=ui.input('text','',{maxLength:1000,placeholder:ui.t('styleSource.notePlaceholder')});
                 const files=ui.input('file');
                 files.accept='image/*';files.multiple=true;
-                form.append(ui.field('来源名称',title),ui.field('参考图片（最多 12 张）',files),
-                            ui.field('原始提示词',prompt),ui.field('备注',note));
-                if(!await ui.confirm({title:'提交风格来源',body:form}))return;
+                files.dataset.maxFiles='12';
+                const warning=ui.node('p',null,'console-source-error');
+                warning.setAttribute('role','alert');warning.hidden=true;
+                const clearWarning=()=>{warning.hidden=true;title.setCustomValidity('');};
+                title.addEventListener('input',clearWarning);
+                prompt.addEventListener('input',clearWarning);
+                files.addEventListener('change',clearWarning);
+                textFields.append(ui.field(ui.t('styleSource.name'),title),ui.field(ui.t('styleSource.prompt'),prompt),
+                                  ui.field(ui.t('styleSource.note'),note));
+                layout.append(ui.field(ui.t('styleSource.images'),files),textFields);
+                form.append(ui.node('p',ui.t('styleSource.intro'),'console-source-intro'),layout,warning);
+                if(!await ui.confirm({title:ui.t('styleSource.title'),body:form,className:'console-source-dialog',
+                    confirmText:ui.t('styleSource.submit'),validate:()=>{
+                        if(!title.value.trim()){
+                            title.setCustomValidity(ui.t('styleSource.nameRequired'));title.reportValidity();return false;
+                        }
+                        if(!files.files.length&&!prompt.value.trim()){
+                            warning.textContent=ui.t('styleSource.contentRequired');warning.hidden=false;prompt.focus();return false;
+                        }
+                        return true;
+                    }}))return;
                 const data=new FormData();
                 data.append('title',title.value.trim());data.append('prompt',prompt.value.trim());data.append('note',note.value.trim());
                 for(const file of files.files)data.append('files',file);

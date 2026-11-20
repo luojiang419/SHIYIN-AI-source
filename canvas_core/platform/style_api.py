@@ -8,7 +8,7 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from .style_schema import Structured, StyleRef, Text
-from .styles import StyleDraft, style_image_url
+from .styles import StyleBrand, StyleDraft, style_image_url
 
 
 class AnalysisRequest(Structured):
@@ -40,11 +40,33 @@ def include_style_routes(router: APIRouter, deps, live_platform) -> None:
     def library():
         return live_platform().styles
 
+    @router.get("/api/admin/platform/styles/brands")
+    def list_brands(request: Request):
+        deps.require_admin(request)
+        return {"items":library().brands()}
+
+    @router.post("/api/admin/platform/styles/brands", status_code=201)
+    def create_brand(payload: StyleBrand, request: Request):
+        identity = deps.require_admin(request)
+        return {"brand":library().save_brand(payload, identity.account_id)}
+
+    @router.put("/api/admin/platform/styles/brands/{brand_id}")
+    def update_brand(brand_id: str, payload: StyleBrand, request: Request):
+        identity = deps.require_admin(request)
+        return {"brand":library().save_brand(payload, identity.account_id, brand_id)}
+
+    @router.get("/api/platform/style-brands")
+    def public_brands(request: Request):
+        deps.identity(request)
+        return {"items":library().brands(public=True)}
+
     @router.get("/api/platform/styles")
     def list_public(request: Request, category: str = "", q: str = "",
-                    cursor: str = "", limit: Annotated[int, Query(ge=1, le=100)] = 40):
+                    cursor: str = "", limit: Annotated[int, Query(ge=1, le=100)] = 40,
+                    style_brand_id: Annotated[str, Query(max_length=40)] = ""):
         deps.identity(request)
-        return library().catalog(category=category[:80], query=q[:120], cursor=cursor[:80], limit=limit)
+        return library().catalog(category=category[:80], query=q[:120], cursor=cursor[:80], limit=limit,
+                                 style_brand_id=style_brand_id)
 
     @router.get("/api/platform/styles/{template_id}")
     def show_public(template_id: str, request: Request):
@@ -66,22 +88,27 @@ def include_style_routes(router: APIRouter, deps, live_platform) -> None:
     async def source(request: Request, title: Annotated[str, Form(min_length=1, max_length=80)],
                      prompt: Annotated[str, Form(max_length=20_000)] = "",
                      note: Annotated[str, Form(max_length=1000)] = "",
+                     style_brand_id: Annotated[str, Form(max_length=40)] = "default",
                      files: Annotated[list[UploadFile] | None, File()] = None):
         identity = deps.require_admin(request)
         style = library()
+        style.style_brand(style_brand_id)
         items = files or []
         if len(items)>12:
             raise HTTPException(400, "每个风格来源最多 12 张图片")
         blobs = [await run_in_threadpool(style.media.store_image, file.file, file.content_type or "") for file in items]
-        return {"source": await run_in_threadpool(style.create_source, title, prompt, note, blobs, identity.account_id)}
+        return {"source": await run_in_threadpool(style.create_source, title, prompt, note, blobs, identity.account_id,
+                                                  style_brand_id)}
 
     @router.post("/api/admin/platform/styles/sources/{source_id}/analyze", status_code=202)
     def start_analysis(source_id: str, payload: AnalysisRequest, request: Request):
         identity = deps.require_admin(request)
         platform = live_platform()
-        platform.styles.source(source_id)
+        source = platform.styles.source(source_id)
         if payload.template_id:
-            platform.styles.admin_template(payload.template_id)
+            template = platform.styles.admin_template(payload.template_id)
+            if source["style_brand_id"] != template["style_brand_id"]:
+                raise HTTPException(400, "不能用其他品牌的来源覆盖当前风格")
         data = {"source_id": source_id, **payload.model_dump()}
         job_id = platform.jobs.enqueue("style_analysis", data, f"account:{identity.account_id}",
                                        identity.account_id, dedupe_key=json.dumps(data, sort_keys=True))
@@ -92,6 +119,7 @@ def include_style_routes(router: APIRouter, deps, live_platform) -> None:
                     files: Annotated[list[UploadFile], File()]):
         class Group(Structured):
             title: str = Field(min_length=1, max_length=80)
+            style_brand_id: str = Field(default="default", max_length=40)
             filenames: list[str] = Field(min_length=1, max_length=12)
         identity = deps.require_admin(request)
         platform = live_platform()
@@ -103,6 +131,8 @@ def include_style_routes(router: APIRouter, deps, live_platform) -> None:
         except (TypeError, ValueError) as exc:
             raise HTTPException(400, "批量风格分组无效") from exc
         by_name = {file.filename: file for file in files}
+        for group in groups:
+            platform.styles.style_brand(group.style_brand_id)
         file_ids = [name for group in groups for name in group.filenames]
         if len(set(file_ids)) != len(file_ids) or any(name not in by_name for name in file_ids):
             raise HTTPException(400, "请为每张图片提供唯一的清单文件名")
@@ -112,16 +142,18 @@ def include_style_routes(router: APIRouter, deps, live_platform) -> None:
             for name in group.filenames:
                 file = by_name[name]
                 blobs.append(await run_in_threadpool(platform.media.store_image, file.file, file.content_type or ""))
-            created = await run_in_threadpool(platform.styles.create_source, group.title, "", "", blobs, identity.account_id)
+            created = await run_in_threadpool(platform.styles.create_source, group.title, "", "", blobs, identity.account_id,
+                                             group.style_brand_id)
             job_id = platform.jobs.enqueue("style_analysis", {"source_id":created["id"]}, f"account:{identity.account_id}",
                                            identity.account_id, dedupe_key=created["id"])
             result.append({"source_id": created["id"], "job_id": job_id})
         return {"items": result}
 
     @router.get("/api/admin/platform/styles/templates")
-    def list_admin(request: Request, status: Literal["", "draft", "published", "archived"] = ""):
+    def list_admin(request: Request, status: Literal["", "draft", "published", "archived"] = "",
+                   style_brand_id: Annotated[str, Query(max_length=40)] = ""):
         deps.require_admin(request)
-        return {"items": library().admin_catalog(status)}
+        return {"items": library().admin_catalog(status, style_brand_id)}
 
     @router.post("/api/admin/platform/styles/templates", status_code=201)
     def create_draft(payload: StyleDraft, request: Request):

@@ -81,12 +81,18 @@
         const tabs=$('#console-tabs');
         tabs.replaceChildren();
         tabs.hidden=true;
+        $('#console-module-actions').replaceChildren();
         content.setAttribute('aria-busy','true');
         content.replaceChildren(ui.node('p','正在加载…','platform-empty'));
         try {
             await module.mount(content,{
                 api:(path,options={})=>api(path,{signal:controller.signal,...options}),
                 ui,route:destination,go,signal:controller.signal,refresh:mount,
+                setHeaderActions(...items){
+                    if(controller.signal.aborted)return;
+                    $('#console-module-actions').replaceChildren(...items);
+                    window.lucide?.createIcons();
+                },
                 setTabs(items,active,select){
                     if(controller.signal.aborted)return;
                     tabs.replaceChildren(...items.map(([key,label])=>

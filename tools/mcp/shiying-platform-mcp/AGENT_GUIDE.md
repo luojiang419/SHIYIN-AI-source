@@ -11,6 +11,7 @@
 
 ## 运营管理
 
+- 多品牌风格先用 `styles_brands_list` 查看分组，`styles_brands_create` 添加品牌，`styles_brands_update` 修改名称或简介。创建来源时向 `styles_create_from_files` 传入该品牌的 `style_brand_id`，用同一字段筛选 `styles_list`；未指定时兼容“默认品牌”。每个品牌可维护多套风格，已有模板的版本和作品引用不变。
 - 案例导入时用 `viral_cases_import` 预检 CSV 和本机图片目录。确认无效行和影响后，使用预检 ID 提交。
 - 使用 `jobs_wait` 查看进度。一次等待最多 120 秒，超时返回当前状态。
 - 禁用账号、重置密码、驳回素材、撤下展示、覆盖 API 配置或启用评分模型时先用 `dry_run`，收到操作者确认后传入 `confirm=true`。

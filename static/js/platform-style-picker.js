@@ -17,11 +17,13 @@
         const root=ui.node('div',null,'platform-style-picker');
         const search=ui.input('search','',{placeholder:'搜索风格名称或标签',maxLength:120});
         const category=ui.select([['','所有分类']],'');
+        const brand=ui.select([['',ui.t('brand.all')]],'');
+        brand.setAttribute('aria-label',ui.t('brand.filter'));
         category.setAttribute('aria-label','风格分类');
         const form=ui.node('form',null,'platform-actions');
         const searchButton=ui.button('查找',()=>{});
         searchButton.type='submit';
-        form.append(search,category,searchButton);
+        form.append(brand,search,category,searchButton);
         const grid=ui.node('div',null,'platform-style-grid');
         const detail=ui.node('div',null,'platform-style-detail');
         const pager=ui.node('div');
@@ -46,6 +48,7 @@
             for(const item of style.references.slice(0,8))references.append(photo(ui,item.url,'风格参考'));
             detail.append(references,ui.button('使用此风格',()=>{
                 onPick({template_id:style.id,version:style.version,strength:current?.strength||'standard',
+                        style_brand_id:style.style_brand_id,brand_name:style.brand_name,
                         name:style.name,cover_url:style.cover_url});
                 dialog.close();
             },'is-primary'));
@@ -53,7 +56,7 @@
         }
         async function load(cursor=''){
             const run=++serial;
-            const params=new URLSearchParams({q:search.value.trim(),category:category.value,cursor});
+            const params=new URLSearchParams({q:search.value.trim(),category:category.value,cursor,style_brand_id:brand.value});
             const response=await api('/api/platform/styles?'+params);
             if(run!==serial||!dialog.open)return;
             for(const value of response.items.map(item=>item.category).filter(Boolean)){
@@ -65,7 +68,7 @@
             grid.replaceChildren(...entries.map(item=>{
                 const card=ui.button('',()=>void open(item).catch(error=>ui.toast(error.message,{type:'error'})),'platform-style-card');
                 if(item.cover_url)card.append(photo(ui,item.cover_url,item.name));
-                card.append(ui.node('strong',item.name),ui.node('span',item.tags.join(' · ')));
+                card.append(ui.node('strong',item.name),ui.node('span',item.brand_name),ui.node('span',item.tags.join(' · ')));
                 return card;
             }));
             if(!entries.length)grid.append(ui.node('p','暂无已发布风格','platform-empty'));
@@ -75,6 +78,13 @@
         const query=()=>void load().catch(error=>ui.toast(error.message,{type:'error'}));
         form.onsubmit=event=>{event.preventDefault();query();};
         category.onchange=query;
+        brand.onchange=()=>{category.value='';detail.replaceChildren();query();};
+        const {items:brands}=await api('/api/platform/style-brands');
+        if(!dialog.open)return;
+        for(const item of brands){
+            const option=ui.node('option',item.name);option.value=item.id;brand.append(option);
+        }
+        if(brands.some(item=>item.id===current?.style_brand_id))brand.value=current.style_brand_id;
         await load();
     }
     function mount(element, initial, onChange) {

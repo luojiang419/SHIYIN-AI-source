@@ -17,7 +17,7 @@
     window.AdminConsole.register({
         id:'brand-styles',group:'content',title:'品牌风格库',icon:'palette',order:24,
         async mount(content,ctx) {
-            const {ui,api,route,go,signal,setTabs}=ctx;
+            const {ui,api,route,go,signal,setTabs,setHeaderActions}=ctx;
             function guard(action){
                 return async (...args)=>{
                     try{await action(...args);}
@@ -25,17 +25,51 @@
                 };
             }
             const status=route.query.get('status')||'';
+            const brandId=route.query.get('brand')||'';
+            const {items:brands}=await api(endpoint+'/brands');
+            if(signal.aborted)return;
+            const selectedBrand=brands.find(brand=>brand.id===brandId);
+            if(brandId&&!selectedBrand)throw Error(ui.t('brand.notFound'));
+            const navigate=values=>go('brand-styles',{...(brandId?{brand:brandId}:{}),...values});
             setTabs([['','全部'],['draft','草稿'],['published','已发布'],['archived','已归档']],status,
-                value=>go('brand-styles',{status:value}));
+                value=>navigate({status:value}));
             const controls=ui.node('div',null,'platform-actions');
             const table=ui.node('div');
             const feedback=ui.node('div',null,'platform-actions');
             const editId=route.query.get('style');
             const task=route.query.get('job');
-            content.replaceChildren(controls,feedback,table);
+            async function editBrand(brand=null){
+                const form=ui.node('div',null,'console-brand-form');
+                const name=ui.input('text',brand?.name||'',{required:true,maxLength:80,placeholder:ui.t('brand.namePlaceholder')});
+                name.oninput=()=>name.setCustomValidity('');
+                const description=textarea(ui,brand?.description||'',3);
+                description.maxLength=1000;description.placeholder=ui.t('brand.descriptionPlaceholder');
+                form.append(ui.field(ui.t('brand.name'),name),ui.field(ui.t('brand.description'),description));
+                if(!await ui.confirm({title:ui.t(brand?'brand.edit':'brand.add'),body:form,
+                    confirmText:ui.t(brand?'brand.save':'brand.create'),validate:()=>{
+                        if(name.value.trim())return true;
+                        name.setCustomValidity(ui.t('brand.nameRequired'));name.reportValidity();return false;
+                    }}))return;
+                const {brand:saved}=await api(endpoint+'/brands'+(brand?'/'+encodeURIComponent(brand.id):''),{
+                    method:brand?'PUT':'POST',body:{name:name.value.trim(),description:description.value.trim()},
+                });
+                ui.toast(ui.t(brand?'brand.saved':'brand.created'));
+                go('brand-styles',{brand:saved.id});
+            }
+            if(!editId&&!task)setHeaderActions(ui.button(ui.t('brand.add'),guard(()=>editBrand()),'is-primary'));
+            const brandGrid=ui.node('div',null,'console-brands-grid');
+            const allCount=brands.reduce((total,brand)=>total+brand.style_count,0);
+            for(const brand of [{id:'',name:ui.t('brand.all'),description:ui.t('brand.allDescription'),style_count:allCount},...brands]){
+                const card=ui.button('',()=>go('brand-styles',{...(brand.id?{brand:brand.id}:{}),...(status?{status}:{})}),'console-brand-card');
+                card.setAttribute('aria-pressed',String(brand.id===brandId));
+                card.append(ui.node('strong',brand.name),ui.node('span',brand.description||ui.t('brand.noDescription')),
+                            ui.node('small',ui.t('brand.styleCount',{count:brand.style_count})));
+                brandGrid.append(card);
+            }
+            content.replaceChildren(brandGrid,controls,feedback,table);
             async function processJob(jobId){
                 const job=await ui.jobProgress(feedback,jobId,{signal});
-                if(job?.status==='succeeded'&&job.result?.template_id)go('brand-styles',{style:job.result.template_id});
+                if(job?.status==='succeeded'&&job.result?.template_id)navigate({style:job.result.template_id});
                 else if(job?.status==='failed')ui.toast(job.error||'解析失败',{type:'error'});
             }
             async function pushSource(){
@@ -43,6 +77,7 @@
                 const layout=ui.node('div',null,'console-source-layout');
                 const textFields=ui.node('div',null,'console-source-fields');
                 const title=ui.input('text','',{required:true,maxLength:80,placeholder:ui.t('styleSource.namePlaceholder')});
+                const sourceBrand=ui.select(brands.map(brand=>[brand.id,brand.name]),brandId||'default');
                 const prompt=textarea(ui,'',5);
                 prompt.maxLength=20000;
                 prompt.placeholder=ui.t('styleSource.promptPlaceholder');
@@ -56,7 +91,7 @@
                 title.addEventListener('input',clearWarning);
                 prompt.addEventListener('input',clearWarning);
                 files.addEventListener('change',clearWarning);
-                textFields.append(ui.field(ui.t('styleSource.name'),title),ui.field(ui.t('styleSource.prompt'),prompt),
+                textFields.append(ui.field(ui.t('brand.belongsTo'),sourceBrand),ui.field(ui.t('styleSource.name'),title),ui.field(ui.t('styleSource.prompt'),prompt),
                                   ui.field(ui.t('styleSource.note'),note));
                 layout.append(ui.field(ui.t('styleSource.images'),files),textFields);
                 form.append(ui.node('p',ui.t('styleSource.intro'),'console-source-intro'),layout,warning);
@@ -72,10 +107,11 @@
                     }}))return;
                 const data=new FormData();
                 data.append('title',title.value.trim());data.append('prompt',prompt.value.trim());data.append('note',note.value.trim());
+                data.append('style_brand_id',sourceBrand.value);
                 for(const file of files.files)data.append('files',file);
                 const {source}=await api(endpoint+'/sources',{method:'POST',body:data});
                 const {job_id}=await api(endpoint+'/sources/'+source.id+'/analyze',{method:'POST',body:{}});
-                go('brand-styles',{job:job_id});
+                go('brand-styles',{brand:sourceBrand.value,job:job_id});
             }
             async function editor(id) {
                 const url=endpoint+'/templates/'+encodeURIComponent(id);
@@ -83,6 +119,7 @@
                 const draft=template.draft;
                 const form=ui.node('div',null,'console-form');
                 const name=ui.input('text',draft.name,{required:true,maxLength:80});
+                const brandName=ui.input('text',template.brand_name,{readOnly:true});
                 const category=ui.input('text',draft.category,{maxLength:80});
                 const tags=ui.input('text',draft.tags.join('，'));
                 const disclose=ui.input('checkbox','',{checked:draft.disclose_prompt});
@@ -152,23 +189,24 @@
                     ui.button('归档',guard(async()=>{
                         if(!await ui.confirm({title:'归档风格',body:name.value,danger:true}))return;
                         await api(url+'/archive',{method:'POST'});
-                        go('brand-styles',{status:'archived'});
+                        go('brand-styles',{brand:template.style_brand_id,status:'archived'});
                     }),'is-danger'));
-                form.append(ui.field('名称',name),ui.field('分类',category),ui.field('标签',tags),
+                form.append(ui.field(ui.t('brand.belongsTo'),brandName),ui.field('名称',name),ui.field('分类',category),ui.field('标签',tags),
                             ui.field('对用户公开提示词',disclose),ui.field('正面风格提示词',positive),
                             ui.field('负面提示词',negative),ui.field('多维解析 JSON',analysis),actions);
-                content.replaceChildren(ui.button('返回风格库',()=>go('brand-styles')),form,samples,result);
+                content.replaceChildren(ui.button('返回风格库',()=>go('brand-styles',{brand:template.style_brand_id})),form,samples,result);
             }
             if(editId){await editor(editId);return;}
             controls.append(ui.button('提交风格来源',guard(pushSource),'is-primary'));
+            if(selectedBrand)controls.append(ui.button(ui.t('brand.edit'),guard(()=>editBrand(selectedBrand))));
             if(task){await processJob(task);return;}
-            const {items}=await api(endpoint+'/templates?'+new URLSearchParams({status}));
+            const {items}=await api(endpoint+'/templates?'+new URLSearchParams({status,style_brand_id:brandId}));
             if(signal.aborted)return;
-            ui.table(table,{rows:items,columns:[
-                {title:'名称',key:'name'},{title:'状态',render:item=>ui.badge(item.status)},
+            ui.table(table,{rows:items,empty:ui.t(brandId?'brand.emptyBrand':'brand.emptyLibrary'),columns:[
+                {title:ui.t('brand.belongsTo'),key:'brand_name'},{title:'名称',key:'name'},{title:'状态',render:item=>ui.badge(item.status)},
                 {title:'当前版本',key:'current_version'},{title:'使用次数',key:'use_count'},
                 {title:'最近更新',render:item=>ui.formatDate(item.updated_at)},
-                {title:'操作',render:item=>ui.button('编辑',()=>go('brand-styles',{style:item.id}))},
+                {title:'操作',render:item=>ui.button('编辑',()=>go('brand-styles',{brand:item.style_brand_id,style:item.id}))},
             ]});
         },
     });

@@ -120,13 +120,31 @@ def assets_review(ids:list[str],action:str,note:str="",category_id:str|None=None
 
 
 @mcp.tool()
-def styles_list(status:str="") -> dict:
-    """读取品牌风格草稿和已发布模板。需要 styles:read。"""
-    return read("/styles",status=status)
+def styles_brands_list() -> dict:
+    """列出可管理的品牌和各品牌风格数量。需要 styles:read。"""
+    return read("/styles/brands")
 
 
 @mcp.tool()
-def styles_create_from_files(title:str,paths:list[str]|None=None,prompt:str="") -> dict:
+def styles_brands_create(name:str,description:str="") -> dict:
+    """添加品牌分组，名称不可重复。需要 styles:write。"""
+    return write("POST","/styles/brands",{"name":name,"description":description})
+
+
+@mcp.tool()
+def styles_brands_update(brand_id:str,name:str,description:str="") -> dict:
+    """修改品牌名称和简介，保留所属风格。需要 styles:write。"""
+    return write("PATCH","/styles/brands/"+part(brand_id),{"name":name,"description":description})
+
+
+@mcp.tool()
+def styles_list(status:str="",style_brand_id:str="") -> dict:
+    """读取品牌风格草稿和已发布模板。需要 styles:read。"""
+    return read("/styles",status=status,style_brand_id=style_brand_id)
+
+
+@mcp.tool()
+def styles_create_from_files(title:str,paths:list[str]|None=None,prompt:str="",style_brand_id:str="default") -> dict:
     """以本机图片和可选提示词创建风格来源并排队解析。需要 styles:write。"""
     from contextlib import ExitStack
     from tools.uploads import files_in
@@ -135,7 +153,7 @@ def styles_create_from_files(title:str,paths:list[str]|None=None,prompt:str="") 
         raise PlatformError("每个风格来源最多 12 张图片")
     with ExitStack() as stack:
         uploads=[("files",(file.name,stack.enter_context(file.open("rb")),"application/octet-stream")) for file in images]
-        source=client().request("POST","/styles/sources",data={"title":title,"prompt":prompt},files=uploads)["data"]
+        source=client().request("POST","/styles/sources",data={"title":title,"prompt":prompt,"style_brand_id":style_brand_id},files=uploads)["data"]
     return {**write("POST","/styles/sources/"+part(source["id"])+"/analyze"),"source_id":source["id"]}
 
 

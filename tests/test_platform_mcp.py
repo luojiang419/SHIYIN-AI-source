@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -20,9 +21,14 @@ def test_stdio_upload_and_top_assessment_query(tmp_path):
     data=tmp_path/"data"
     env={key:value for key,value in os.environ.items() if not key.startswith(("CANVAS_","API_PROVIDER_","SHIYING_"))}
     env.update(PYTHONUTF8="1",CANVAS_DWPOSE_AUTO_DOWNLOAD="0",CANVAS_DEPTH_AUTO_DOWNLOAD="0")
+    reservations=[socket.socket(),socket.socket()]
+    for reservation in reservations:reservation.bind(('127.0.0.1',0))
+    user_port,admin_port=[item.getsockname()[1] for item in reservations]
+    for reservation in reservations:reservation.close()
     with (tmp_path/"backend.log").open("wb") as log:
         process=subprocess.Popen(
-            [sys.executable,"backend_entry.py","--runtime-mode","server","--port","0","--data-dir",str(data)],
+            [sys.executable,"backend_entry.py","--runtime-mode","server","--port",str(user_port),
+             "--admin-port",str(admin_port),"--data-dir",str(data)],
             cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),
         )
@@ -39,12 +45,13 @@ def test_stdio_upload_and_top_assessment_query(tmp_path):
             time.sleep(.25)
         else:
             raise TimeoutError("隔离平台服务没有启动")
-        origin=f"http://127.0.0.1:{active['port']}"
+        origin=f"http://127.0.0.1:{active['admin_port']}"
         with httpx.Client(base_url=origin,headers={"Origin":origin},trust_env=False) as admin:
             setup=(data/"system/setup-token.txt").read_text().strip()
             response=admin.post("/api/account/register",json={"account":"Admin","password":"pw","setup_token":setup})
             assert response.status_code==201,response.text
-            with httpx.Client(base_url=origin,headers={"Origin":origin},trust_env=False) as creator:
+            user_origin=f"http://127.0.0.1:{active['port']}"
+            with httpx.Client(base_url=user_origin,headers={"Origin":user_origin},trust_env=False) as creator:
                 user=creator.post("/api/account/register",json={"account":"CreatorB","password":"pw"}).json()["account"]
             recorded=admin.post("/api/admin/platform/agent/tokens",json={"name":"stdio fixture","scopes":[
                 "users:read","assets:read","assets:write","assessments:read","audit:read",

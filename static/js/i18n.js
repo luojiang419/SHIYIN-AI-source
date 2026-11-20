@@ -10,7 +10,7 @@
         '/static/js/i18n/ecommerce.js',
         '/static/js/i18n/works.js',
     ];
-    const resourceUrl = src => src + '?v=' + (src.endsWith('/common.js') ? '340.4-file-picker' : src.endsWith('/api-settings.js') ? '20261105-connection-mode' : VERSION);
+    const resourceUrl = src => src + '?v=' + (src.endsWith('/common.js') ? '342.1-brands' : src.endsWith('/api-settings.js') ? '20261105-connection-mode' : VERSION);
     const tags = scripts.map(src => '<script src="' + resourceUrl(src) + '"></script>').join('');
     if(document.readyState === 'loading' && document.currentScript){
         document.write(tags);

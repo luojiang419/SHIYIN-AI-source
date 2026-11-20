@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
+import unicodedata
 import uuid
 from pathlib import Path
 
@@ -18,7 +20,13 @@ from .style_schema import CompiledStyle, Labels, ReferenceImage, Structured, Sty
 SCHEMA = "style_analysis.v1"
 
 
+class StyleBrand(Structured):
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=1000)
+
+
 class StyleDraft(Structured):
+    style_brand_id: str = Field(default="default", pattern=r"^(default|[a-f0-9]{32})$")
     name: str = Field(min_length=1, max_length=80)
     category: str = Field(default="", max_length=80)
     tags: Labels = Field(default_factory=list)
@@ -60,7 +68,54 @@ class StyleLibrary:
         self.brand = media.config.brand_id
         self.model_traits = model_traits
 
-    def create_source(self, title: str, prompt: str, note: str, blobs: list[MediaBlob], account_id: str) -> dict:
+    def initialize_brands(self) -> None:
+        with self.store.write() as db:
+            db.execute("INSERT OR IGNORE INTO style_brands(brand_id,id,name,name_key,created_by,created_at,updated_at) "
+                       "VALUES(?,'default','默认品牌','默认品牌','migration',0,0)", (self.brand,))
+
+    def _style_brand(self, db, identity: str):
+        row = db.execute("SELECT * FROM style_brands WHERE brand_id=? AND id=?", (self.brand, identity)).fetchone()
+        if row is None:
+            raise HTTPException(404, "品牌不存在")
+        return row
+
+    def style_brand(self, identity: str) -> dict:
+        with self.store.read() as db:
+            return dict(self._style_brand(db, identity))
+
+    def brands(self, *, public: bool = False) -> list[dict]:
+        with self.store.read() as db:
+            rows = db.execute(
+                "SELECT b.id,b.name,b.description,COUNT(t.id) AS style_count,"
+                "COALESCE(SUM(t.status='published'),0) AS published_count FROM style_brands b "
+                "LEFT JOIN style_templates t ON t.brand_id=b.brand_id AND t.style_brand_id=b.id "
+                "WHERE b.brand_id=? GROUP BY b.brand_id,b.id ORDER BY b.created_at,b.id", (self.brand,),
+            ).fetchall()
+        return [{**dict(row), **({"style_count":row["published_count"]} if public else {})}
+                for row in rows if not public or row["published_count"]]
+
+    def save_brand(self, payload: StyleBrand, actor: str, identity: str | None = None) -> dict:
+        timestamp = now_ms()
+        key = " ".join(unicodedata.normalize("NFKC", payload.name).casefold().split())
+        if not key:
+            raise HTTPException(400, "请填写品牌名称")
+        try:
+            with self.store.write() as db:
+                if identity is not None:
+                    self._style_brand(db, identity)
+                    db.execute("UPDATE style_brands SET name=?,name_key=?,description=?,updated_at=? "
+                               "WHERE brand_id=? AND id=?",
+                               (payload.name, key, payload.description, timestamp, self.brand, identity))
+                else:
+                    identity = uuid.uuid4().hex
+                    db.execute("INSERT INTO style_brands VALUES(?,?,?,?,?,?,?,?)",
+                               (self.brand, identity, payload.name, key, payload.description, actor, timestamp, timestamp))
+        except sqlite3.IntegrityError as error:
+            raise HTTPException(409, "已存在同名品牌") from error
+        return self.style_brand(identity)
+
+    def create_source(self, title: str, prompt: str, note: str, blobs: list[MediaBlob], account_id: str,
+                      style_brand_id: str = "default") -> dict:
         if not title.strip():
             raise HTTPException(400, "请填写风格来源名称")
         if not blobs and not prompt.strip():
@@ -71,9 +126,11 @@ class StyleLibrary:
         references = [{"sha": item.sha, "ext": item.ext, "width": item.width, "height": item.height}
                       for item in blobs]
         with self.store.write() as db:
-            db.execute("INSERT INTO style_sources VALUES(?,?,?,?,?,?,?,?)",
+            self._style_brand(db, style_brand_id)
+            db.execute("INSERT INTO style_sources(id,brand_id,title,media_json,prompt_text,note,created_by,created_at,"
+                       "style_brand_id) VALUES(?,?,?,?,?,?,?,?,?)",
                        (source_id, self.brand, title.strip(), json.dumps(references), prompt.strip(), note.strip(),
-                        account_id, now_ms()))
+                        account_id, now_ms(), style_brand_id))
             for item in blobs:
                 self.media.add_reference(db, f"style-source:{source_id}", item, account_id, "admin")
         return self.source(source_id)
@@ -85,12 +142,15 @@ class StyleLibrary:
             raise HTTPException(404, "风格来源不存在")
         source = dict(row)
         source["media"] = json.loads(source.pop("media_json"))
+        brand = self.style_brand(source["style_brand_id"])
+        source.update(brand_name=brand["name"], brand_description=brand["description"])
         return source
 
     def analyze_job(self, ctx, payload: dict) -> dict:
         source = self.source(payload["source_id"])
         videos = source["media"]
-        user = f"风格原始提示词：\n{source['prompt_text']}\n\n管理员备注：\n{source['note']}"
+        user = (f"所属品牌：{source['brand_name']}\n品牌说明：{source['brand_description']}\n"
+                f"风格原始提示词：\n{source['prompt_text']}\n\n管理员备注：\n{source['note']}")
         model = payload.get("model", "")
         async def run():
             if len(videos) > 4:
@@ -114,6 +174,7 @@ class StyleLibrary:
         result = asyncio.run(run())
         analysis = StyleAnalysis.model_validate(result["analysis"])
         draft = StyleDraft(
+            style_brand_id=source["style_brand_id"],
             name=source["title"], source_id=source["id"], tags=analysis.style.tags, analysis=analysis,
             compiled=render_strength(analysis, videos),
             cover=ReferenceImage(sha=videos[0]["sha"], ext=videos[0]["ext"]) if videos else None,
@@ -130,21 +191,28 @@ class StyleLibrary:
         return row
 
     def save_draft(self, draft: StyleDraft, actor: str, template_id: str | None = None) -> dict:
-        if draft.source_id:
-            self.source(draft.source_id)
+        source = self.source(draft.source_id) if draft.source_id else None
         timestamp = now_ms()
-        body = draft.model_dump_json()
         with self.store.write() as db:
+            current = self._template(db, template_id) if template_id else None
+            if "style_brand_id" not in draft.model_fields_set:
+                group = current["style_brand_id"] if current is not None else source["style_brand_id"] if source else "default"
+                draft = draft.model_copy(update={"style_brand_id":group})
+            self._style_brand(db, draft.style_brand_id)
+            if source and source["style_brand_id"] != draft.style_brand_id:
+                raise HTTPException(400, "风格来源与模板必须属于同一个品牌")
+            if current is not None and current["style_brand_id"] != draft.style_brand_id:
+                raise HTTPException(400, "已有风格不能跨品牌移动，请在目标品牌下创建新风格")
+            body = draft.model_dump_json()
             if template_id:
-                self._template(db, template_id)
                 db.execute("UPDATE style_templates SET draft_json=?,updated_at=? WHERE id=?", (body, timestamp, template_id))
             else:
                 template_id = uuid.uuid4().hex
                 db.execute(
                     "INSERT INTO style_templates(id,brand_id,name,category,tags_json,status,source_id,draft_json,created_by,"
-                    "created_at,updated_at) VALUES(?,?,?,?,?,'draft',?,?,?,?,?)",
+                    "created_at,updated_at,style_brand_id) VALUES(?,?,?,?,?,'draft',?,?,?,?,?,?)",
                     (template_id, self.brand, draft.name, draft.category, json.dumps(draft.tags), draft.source_id,
-                     body, actor, timestamp, timestamp),
+                     body, actor, timestamp, timestamp, draft.style_brand_id),
                 )
         return self.admin_template(template_id)
 
@@ -154,6 +222,8 @@ class StyleLibrary:
         result = dict(row)
         result["draft"] = json.loads(result.pop("draft_json"))
         result["tags"] = json.loads(result.pop("tags_json"))
+        result["draft"].setdefault("style_brand_id", result["style_brand_id"])
+        result["brand_name"] = self.style_brand(result["style_brand_id"])["name"]
         return result
 
     def publish(self, template_id: str, actor: str, note: str = "") -> dict:
@@ -217,6 +287,10 @@ class StyleLibrary:
         public = json.loads(version["public_json"])
         analysis = json.loads(version["analysis_json"])
         compiled = json.loads(version["compiled_json"])
+        with self.store.read() as db:
+            template = self._template(db, template_id)
+            brand = self._style_brand(db, template["style_brand_id"])
+            public.update(style_brand_id=brand["id"], brand_name=brand["name"])
         if not public["disclose_prompt"]:
             for key in ("positive_core", "keywords", "negative"):
                 analysis["generation"].pop(key, None)
@@ -226,30 +300,41 @@ class StyleLibrary:
             public["compiled"] = compiled
         return public
 
-    def catalog(self, *, category="", query="", cursor="", limit=60) -> dict:
+    def catalog(self, *, category="", query="", cursor="", limit=60, style_brand_id="") -> dict:
         with self.store.read() as db:
+            if style_brand_id:
+                self._style_brand(db, style_brand_id)
             cursor_key = (-1, "")
             if cursor:
                 key = self._template(db, cursor)
+                if style_brand_id and key["style_brand_id"] != style_brand_id:
+                    raise HTTPException(400, "分页位置不属于当前品牌")
                 cursor_key = (key["sort"], key["id"])
             rows = db.execute(
-                "SELECT t.id,t.use_count,v.version,v.public_json FROM style_templates t "
+                "SELECT t.id,t.style_brand_id,b.name AS brand_name,t.use_count,v.version,v.public_json FROM style_templates t "
                 "JOIN style_template_versions v ON v.template_id=t.id AND v.version=t.current_version "
+                "JOIN style_brands b ON b.brand_id=t.brand_id AND b.id=t.style_brand_id "
                 "WHERE t.brand_id=? AND t.status='published' AND (?='' OR t.category=?) "
+                "AND (?='' OR t.style_brand_id=?) "
                 "AND (?='' OR instr(lower(t.name),lower(?))>0 OR instr(lower(t.tags_json),lower(?))>0) "
                 "AND (t.sort,t.id)>(?,?) ORDER BY t.sort,t.id LIMIT ?",
-                (self.brand, category, category, query, query, query, *cursor_key, limit + 1),
+                (self.brand, category, category, style_brand_id, style_brand_id, query, query, query, *cursor_key, limit + 1),
             ).fetchall()
         return {"items": [{**json.loads(row["public_json"]), "id": row["id"], "version": row["version"],
-                           "use_count": row["use_count"]} for row in rows[:limit]],
+                           "use_count": row["use_count"], "style_brand_id":row["style_brand_id"],
+                           "brand_name":row["brand_name"]} for row in rows[:limit]],
                 "next_cursor": rows[limit - 1]["id"] if len(rows)>limit else None}
 
-    def admin_catalog(self, status: str = "") -> list[dict]:
+    def admin_catalog(self, status: str = "", style_brand_id: str = "") -> list[dict]:
         with self.store.read() as db:
+            if style_brand_id:
+                self._style_brand(db, style_brand_id)
             rows = db.execute(
-                "SELECT id,status,current_version,updated_at,use_count,draft_json FROM style_templates "
-                "WHERE brand_id=? AND (?='' OR status=?) ORDER BY updated_at DESC LIMIT 200",
-                (self.brand, status, status),
+                "SELECT t.id,t.style_brand_id,b.name AS brand_name,t.status,t.current_version,t.updated_at,t.use_count,t.draft_json "
+                "FROM style_templates t JOIN style_brands b ON b.brand_id=t.brand_id AND b.id=t.style_brand_id "
+                "WHERE t.brand_id=? AND (?='' OR t.status=?) AND (?='' OR t.style_brand_id=?) "
+                "ORDER BY t.updated_at DESC,t.id DESC LIMIT 200",
+                (self.brand, status, status, style_brand_id, style_brand_id),
             ).fetchall()
         return [{**{key: row[key] for key in row.keys() if key != "draft_json"},
                  "name": json.loads(row["draft_json"])["name"]} for row in rows]

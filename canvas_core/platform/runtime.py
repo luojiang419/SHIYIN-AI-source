@@ -52,6 +52,7 @@ class PlatformRuntime:
 
     def _initialize(self) -> None:
         self.store.initialize()
+        self.styles.initialize_brands()
         specs = self._asset_specs()
         self.assets.seed(specs)
         self.viral.seed([name for _,name in specs])

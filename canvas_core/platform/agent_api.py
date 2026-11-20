@@ -20,7 +20,7 @@ from .feedback import FeedbackEntry
 from .showcase import ShowcaseDraft
 from .style_api import AnalysisRequest, PublishNote, TrialGenerate
 from .style_schema import Structured
-from .styles import StyleDraft
+from .styles import StyleBrand, StyleDraft
 from .styles import style_image_url
 from .viral import CaseDraft
 
@@ -271,26 +271,42 @@ def include_agent_routes(router:APIRouter, deps, live_platform, settings_model) 
         return result({"items":runtime.assets.review(actor.owner,payload.ids,payload.action,category_id=payload.category_id,
                                                      note=payload.note,tags=payload.tags)})
 
+    @agent.get("/styles/brands",summary="读取品牌分组")
+    def style_brands(actor:AgentPrincipal=require_scope("styles:read")):
+        return result({"items":runtime.styles.brands()})
+
+    @agent.post("/styles/brands",summary="添加品牌")
+    def create_style_brand(payload:StyleBrand,actor:AgentPrincipal=require_scope("styles:write")):
+        return result(runtime.styles.save_brand(payload,actor.owner.account_id))
+
+    @agent.patch("/styles/brands/{brand_id}",summary="编辑品牌")
+    def update_style_brand(brand_id:str,payload:StyleBrand,actor:AgentPrincipal=require_scope("styles:write")):
+        return result(runtime.styles.save_brand(payload,actor.owner.account_id,brand_id))
+
     @agent.get("/styles",summary="读取品牌风格")
-    def styles(status:str="",actor:AgentPrincipal=require_scope("styles:read")):
-        return result({"items":runtime.styles.admin_catalog(status)})
+    def styles(status:str="",style_brand_id:str="",actor:AgentPrincipal=require_scope("styles:read")):
+        return result({"items":runtime.styles.admin_catalog(status,style_brand_id)})
 
     @agent.post("/styles/sources",summary="提交品牌风格来源")
     async def style_source(title:Annotated[str,Form(min_length=1,max_length=80)],
                            files:Annotated[list[UploadFile]|None,File()]=None,
                            prompt:Annotated[str,Form(max_length=20_000)]="",
+                           style_brand_id:Annotated[str,Form(max_length=40)]="default",
                            actor:AgentPrincipal=require_scope("styles:write")):
         runtime.agent_tokens.check_upload(actor.id)
+        runtime.styles.style_brand(style_brand_id)
         items=files or []
         if len(items)>12:
             raise HTTPException(400,"每组风格最多上传 12 张图片")
         blobs=[await run_in_threadpool(runtime.media.store_image,file.file,file.content_type or "") for file in items]
-        source=await run_in_threadpool(runtime.styles.create_source,title,prompt,"",blobs,actor.owner.account_id)
+        source=await run_in_threadpool(runtime.styles.create_source,title,prompt,"",blobs,actor.owner.account_id,style_brand_id)
         return result(source)
 
     @agent.post("/styles/sources/{source_id}/analyze",summary="排队解析风格来源")
     def analyze_style(source_id:str,payload:AnalysisRequest,actor:AgentPrincipal=require_scope("styles:write")):
-        runtime.styles.source(source_id)
+        source=runtime.styles.source(source_id)
+        if payload.template_id and runtime.styles.admin_template(payload.template_id)["style_brand_id"]!=source["style_brand_id"]:
+            raise HTTPException(400,"不能用其他品牌的来源覆盖当前风格")
         args={"source_id":source_id,**payload.model_dump()}
         job_id=runtime.jobs.enqueue("style_analysis",args,actor.actor,actor.owner.account_id,
                                     dedupe_key=json.dumps(args,sort_keys=True))

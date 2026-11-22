@@ -85,7 +85,7 @@ export async function initializeGallerySync(options,{automatic=true}={}){
     return loaded;
 }
 export async function localGalleryReference(reference){
-    if(!reference.url.startsWith('/api/pose-gallery/files/'))return reference;
+    if(!reference.url.startsWith('/api/pose-gallery/files/')&&!reference.url.startsWith('/api/pose-gallery/extended/files/'))return reference;
     const response=await fetch(reference.url,{cache:'no-store'});
     if(!response.ok)throw new Error('本地参考图片暂不可用，请同步图库后重试');
     const blob=await response.blob();

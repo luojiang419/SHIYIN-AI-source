@@ -465,6 +465,10 @@ def register_pose_gallery_cache(app, ctx):
     snapshot = json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.is_file() else None
     manager = GalleryCache(paths.data_root / 'reference-gallery/ai-pose-gallery', paths.web_root / 'assets/pose-gallery/library', snapshot_manifest=snapshot)
     app.state.pose_gallery_cache = manager
+    from .pose_gallery_sources import register_sources
+    register_sources(app, manager)
+    from .pose_gallery_pixai import register_pixai
+    register_pixai(app, ctx)
 
     @app.get('/api/pose-gallery/catalog/{kind}')
     def catalog(kind: str):

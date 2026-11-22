@@ -118,7 +118,9 @@ const web=process.argv[4]?path.resolve(process.argv[4]):path.join(root,'static')
         await page.reload();await page.locator('#assetTabRoleStudio').click();await page.waitForSelector('.pg-result');
         assert.equal(submitted.length,1);assert.equal(await page.locator('.pg-extra').count(),1);
         // 刷新未完成任务，只查询原ID，不重复付费POST。
-        mode='pending';nextStatus='running';await page.locator('[data-pg=generate]').click();
+        mode='pending';nextStatus='running';
+        const pendingSubmission=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/online-image-tasks'&&r.request().method()==='POST');
+        await page.locator('[data-pg=generate]').click();await pendingSubmission;
         await page.waitForSelector('.pg-generation-overlay svg');
         await page.reload();await page.locator('#assetTabRoleStudio').click();
         nextStatus='succeeded';await page.waitForFunction(()=>document.querySelector('.pg-output-panel')?.dataset.taskStatus==='succeeded'&&!document.querySelector('.pg-generation-overlay'));

@@ -2,19 +2,31 @@
 let currentViewer=null;
 const EASING='cubic-bezier(.22,1,.36,1)';
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
-export function openImageViewer({items,index=0,onSelect,onClose}){
+export function openImageViewer({items,index=0,onSelect,onClose,comparison=false}){
     if(!items.length)return;
     currentViewer?.destroy();
     let doc=document;
     try{if(window.top.document?.body)doc=window.top.document;}catch(_){}
     const view=doc.defaultView,abort=new view.AbortController(),signal=abort.signal;
     const reduced=view.matchMedia('(prefers-reduced-motion: reduce)');
-    if(!doc.querySelector('link[data-pg-viewer-style]')){
-        const link=doc.createElement('link');link.rel='stylesheet';link.href='/static/css/pose-gallery-viewer.css?v=20261102.4';link.dataset.pgViewerStyle='1';doc.head.append(link);
+    const existingStyle=doc.querySelector('link[data-pg-viewer-style]');
+    if(existingStyle&&!existingStyle.href.endsWith('v=20261122.1'))existingStyle.href='/static/css/pose-gallery-viewer.css?v=20261122.1';
+    if(!existingStyle){
+        const link=doc.createElement('link');link.rel='stylesheet';link.href='/static/css/pose-gallery-viewer.css?v=20261122.1';link.dataset.pgViewerStyle='1';doc.head.append(link);
     }
     const dialog=doc.createElement('dialog');dialog.className='pg-viewer';dialog.setAttribute('aria-label','图片全屏浏览');
     dialog.innerHTML=`<header class="pg-viewer-toolbar"><span data-viewer-count></span><div><button type="button" data-viewer-action="out" aria-label="缩小">−</button><button type="button" data-viewer-action="reset" aria-label="适合窗口" data-viewer-zoom>100%</button><button type="button" data-viewer-action="in" aria-label="放大">＋</button><button type="button" data-viewer-action="close" aria-label="退出全屏">×</button></div></header><div class="pg-viewer-stage" tabindex="0" aria-label="滚轮缩放，拖动平移"><div class="pg-viewer-frame"><div class="pg-viewer-transform"><img alt="合成作品" draggable="false"></div></div><div class="pg-viewer-loading" role="status">正在加载图片…</div></div><button class="pg-viewer-arrow previous" type="button" data-viewer-action="previous" aria-label="上一张">‹</button><button class="pg-viewer-arrow next" type="button" data-viewer-action="next" aria-label="下一张">›</button><footer>滚轮缩放 · 拖动平移 · ← → 循环切换 · Esc 退出</footer>`;
-    const stage=dialog.querySelector('.pg-viewer-stage'),frame=dialog.querySelector('.pg-viewer-frame'),transform=dialog.querySelector('.pg-viewer-transform'),image=dialog.querySelector('img'),loading=dialog.querySelector('.pg-viewer-loading');
+    if(comparison&&items.length>1){
+        dialog.classList.add('pg-viewer-compare');dialog.setAttribute('aria-label','生成结果与提交参考对比');
+        const wrapper=doc.createElement('main');wrapper.className='pg-viewer-comparison';
+        const result=doc.createElement('aside'),picture=doc.createElement('img'),label=doc.createElement('span');
+        picture.src=items[0].url;picture.alt='生成结果';label.textContent='生成结果';result.append(picture,label);
+        const stage=dialog.querySelector('.pg-viewer-stage');stage.before(wrapper);wrapper.append(result,stage);
+        const footer=dialog.querySelector('footer');footer.textContent='';
+        items.forEach((item,i)=>{const button=doc.createElement('button');button.type='button';button.dataset.viewerItem=String(i);button.textContent=item.name||'参考 '+i;footer.append(button);});
+        if(index===0)index=1;
+    }
+    const stage=dialog.querySelector('.pg-viewer-stage'),frame=dialog.querySelector('.pg-viewer-frame'),transform=dialog.querySelector('.pg-viewer-transform'),image=stage.querySelector('img'),loading=dialog.querySelector('.pg-viewer-loading');
     let zoom=1,x=0,y=0,drag=null,closing=false,disposed=false,switchAnimation,closeAnimation;
     const animate=(element,frames,duration=280)=>!reduced.matches&&element.animate?element.animate(frames,{duration,easing:EASING}):null;
     function bounds(){
@@ -44,6 +56,11 @@ export function openImageViewer({items,index=0,onSelect,onClose}){
         };
         image.onerror=()=>{loading.hidden=false;loading.textContent='图片暂时无法加载，请切换图片或稍后重试。';};
         image.src=items[index].url;dialog.querySelector('[data-viewer-count]').textContent=`${index+1} / ${items.length}`;
+        if(comparison){
+            image.alt=items[index].name||'提交参考';
+            dialog.querySelector('[data-viewer-count]').textContent=items[index].name||'提交参考';
+            for(const button of dialog.querySelectorAll('[data-viewer-item]'))button.setAttribute('aria-pressed',String(Number(button.dataset.viewerItem)===index));
+        }
         dialog.dataset.index=String(index);render();
         if(direction)onSelect?.(items[index]);
         // 提前解码相邻图片，连续按方向键时减少闪烁。
@@ -63,6 +80,8 @@ export function openImageViewer({items,index=0,onSelect,onClose}){
     dialog.addEventListener('cancel',e=>{e.preventDefault();close();},{signal});
     dialog.addEventListener('close',destroy,{signal});
     dialog.addEventListener('click',e=>{
+        const item=e.target.closest('[data-viewer-item]');
+        if(item){select(Number(item.dataset.viewerItem),1);return;}
         const action=e.target.closest('[data-viewer-action]')?.dataset.viewerAction;
         if(action==='close')close();
         if(action==='previous')select(index-1,-1);

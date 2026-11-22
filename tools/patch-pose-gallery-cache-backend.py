@@ -15,11 +15,15 @@ from PyInstaller.archive.readers import CArchiveReader
 from PyInstaller.archive.writers import CArchiveWriter
 
 MODULE = "canvas_core.pose_gallery_cache"
+MODULE_PATHS = {name: Path(__file__).resolve().parents[1] / (name.replace('.', '/') + '.py')
+                for name in (MODULE, 'canvas_core.pose_gallery_sources', 'canvas_core.pose_gallery_pixai')}
 
 
 def patch_pyz(data, source):
     if data[:4] != b"PYZ\0" or data[4:8] != importlib.util.MAGIC_NUMBER:
         raise ValueError("Python 与冻结后端字节码不兼容")
+    sources = {name: path.read_text(encoding='utf-8') for name, path in MODULE_PATHS.items()}
+    sources[MODULE] = source
     entries = dict(marshal.loads(data[struct.unpack("!i", data[8:12])[0]:]))
     output = io.BytesIO(data[:16])
     output.seek(16)
@@ -27,8 +31,8 @@ def patch_pyz(data, source):
     present = MODULE in entries
     for name, (kind, position, size) in entries.items():
         chunk = data[position:position + size]
-        if name == MODULE:
-            chunk = zlib.compress(marshal.dumps(compile(source, "canvas_core/pose_gallery_cache.py", "exec", optimize=1)), 6)
+        if name in sources:
+            chunk = zlib.compress(marshal.dumps(compile(sources[name], name.replace(".", "/") + ".py", "exec", optimize=1)), 6)
         elif name == "main" and not present:
             old = marshal.loads(zlib.decompress(chunk))
             wrapper = ("import marshal as _gallery_m, zlib as _gallery_z\n"
@@ -39,10 +43,11 @@ def patch_pyz(data, source):
             chunk = zlib.compress(marshal.dumps(compile(wrapper, "main.py", "exec", optimize=1)), 6)
         toc.append((name, (kind, output.tell(), len(chunk))))
         output.write(chunk)
-    if not present:
-        chunk = zlib.compress(marshal.dumps(compile(source, "canvas_core/pose_gallery_cache.py", "exec", optimize=1)), 6)
-        toc.append((MODULE, (0, output.tell(), len(chunk))))
-        output.write(chunk)
+    for name, text in sources.items():
+        if name not in entries:
+            chunk = zlib.compress(marshal.dumps(compile(text, name.replace('.', '/') + '.py', 'exec', optimize=1)), 6)
+            toc.append((name, (0, output.tell(), len(chunk))))
+            output.write(chunk)
     offset = output.tell()
     output.write(marshal.dumps(toc))
     output.seek(8)
@@ -89,7 +94,7 @@ def main():
     before_pyz, after_pyz = archive.open_embedded_archive("PYZ.pyz"), after.open_embedded_archive("PYZ.pyz")
     changed = {name for name in before_pyz.toc if before_pyz.extract(name, raw=True) != after_pyz.extract(name, raw=True)}
     added = set(after_pyz.toc) - set(before_pyz.toc)
-    assert changed <= {"main", MODULE} and added <= {MODULE}
+    assert changed <= {"main", *MODULE_PATHS} and added <= set(MODULE_PATHS)
     assert set(before_pyz.toc) <= set(after_pyz.toc)
     assert all(archive.extract(name) == after.extract(name) for name in archive.toc if name != "PYZ.pyz")
     print(json.dumps({"changed_modules": sorted(changed), "added_modules": sorted(added),

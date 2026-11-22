@@ -2,20 +2,23 @@ import {buildRecipePrompt, STYLE_PRESETS, stitchRecipeCanvas} from './upstream-r
 import {builtinPoses} from './poses';
 import {parameterMarkup, setParameter, capabilityError} from './model-parameters';
 import {openImageViewer} from './viewer';
+import {saveReferenceSnapshot,loadReferenceSnapshot,pruneReferenceSnapshots} from './reference-snapshots';
+import {COSTUME_SOURCES,SOURCE_INFO,EXTENDED,isGalleryUrl,selectCostumeView,recipeSnapshot,pixaiProvider,PIXAI_MODELS} from './extended-library';
 import {initializeGallerySync, gallerySyncMarkup, updateGallerySync, gallerySyncActive, startGallerySync, localGalleryReference} from './offline-library';
 import '../../static/js/canvas-generation-wait.js';
 
 const LIBRARY='/static/assets/pose-gallery/library/';
 const LABELS={portrait:'人物',costume:'服装',pose:'姿势',extra:'补充参考'};
 const ROLES={portrait:'subject',costume:'full_garment',pose:'pose',extra:'style'};
-const activeTask=()=>['submitting','queued','running','jimeng_pending','recovery_pending'].includes(state.task?.status);
+const activeTask=()=>['submitting','queued','running','jimeng_pending','recovery_pending'].includes(state.task?.status)||state.task?.pixai&&state.task.status==='failed';
 const empty=()=>({portrait:null,costume:null,pose:null,extraImages:[]});
 let host,ready=false,key='',providers=[],gallery={portrait:[],costume:[],pose:[]},media=[],poses=[];
 let state={recipe:empty(),uploads:[],style:'none',provider:'',model:'',parameters:{},ratio:'3:4',resolution:'1k',instruction:'',task:null,history:[],result:null};
 let role='portrait',source='gallery',category='',angle='',query='',page=0,busy=false,polling=false,uploading=false,message='',error=false,composing=false;
-let historyPage=0,outputSignature='',elapsedTimer=null;
+let historyPage=0,outputSignature='',elapsedTimer=null,costumeSource='',extendedErrors={},extendedLoading=false;
+const extendedRows={};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const safeUrl=v=>typeof v==='string'&&(/^(\/assets\/|\/output\/|\/static\/assets\/|\/api\/pose-gallery\/files\/)/.test(v)&&!v.includes('..')||/^data:image\/(png|jpeg|webp);base64,/.test(v));
+const safeUrl=v=>isGalleryUrl(v)||typeof v==='string'&&(/^(\/assets\/|\/output\/|\/static\/assets\/|\/api\/pose-gallery\/files\/)/.test(v)&&!v.includes('..')||/^data:image\/(png|jpeg|webp);base64,/.test(v));
 const url=v=>safeUrl(v)?v:'';
 async function api(path,options){
     const res=await fetch(path,options),data=await res.json().catch(()=>({}));
@@ -30,7 +33,7 @@ function selectedDetail(){
 async function discoverModels(providerId){
     if(!providerId)return;
     const provider=providers.find(p=>p.id===providerId);
-    if(provider?.protocol&&provider.protocol!=='openai')return;
+    if(pixaiProvider(provider)||provider?.protocol&&provider.protocol!=='openai')return;
     try{
         const data=await api('/api/runtime/image-models/'+encodeURIComponent(providerId),{signal:AbortSignal.timeout(7000)});
         if(data.provider){providers=providers.map(p=>p.id===providerId?data.provider:p);draw();}
@@ -43,7 +46,7 @@ function save(){
 }
 function notify(text,bad=false){message=text;error=bad;draw();}
 function normalize(item,type,offline=false){
-    const path=p=>p?(offline?'/api/pose-gallery/files/':LIBRARY)+p.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/'):'';
+    const path=p=>isGalleryUrl(p)?p:p?(offline?'/api/pose-gallery/files/':LIBRARY)+p.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/'):'';
     return {...item,url:path(item.原图),thumb:path(item.缩略图),name:item.标题||item.服装名称||item.姿势名称||item.id,
         category:item.体系||item.分类||item.分区||'',angle:item.角度||'',collection:type};
 }
@@ -75,6 +78,7 @@ async function reload(){
 async function loadGallery(){
     const local=await initializeGallerySync({api,root:()=>host,catalogs:data=>{
         for(const type of ['portrait','costume','pose'])if(data[type])gallery[type]=data[type].map(item=>normalize(item,type,true));
+        mergeExtended();
         for(const type of ['portrait','costume','pose'])if(state.recipe[type]?.collection){
             const updated=gallery[type].find(item=>item.id===state.recipe[type].id);
             if(updated){
@@ -89,7 +93,20 @@ async function loadGallery(){
         const data=await api(LIBRARY+'data/'+type+'-zh.json');gallery[type]=data.map(x=>normalize(x,type));
     }));
     if(results.some(r=>r.status==='rejected'))message='部分上游图库未安装，可使用本机素材、上传参考与原创姿势。';
-    drawLibrary();
+    mergeExtended();drawLibrary();
+    void loadExtended();
+}
+function mergeExtended(){gallery.costume=[...gallery.costume.filter(x=>!EXTENDED.includes(x.source)),...Object.values(extendedRows).flat()];}
+async function loadExtended(){
+    if(extendedLoading)return;extendedLoading=true;
+    await Promise.allSettled(EXTENDED.map(async id=>{
+        try{const rows=await api('/api/pose-gallery/extended/catalog/'+id,{signal:AbortSignal.timeout(85000)});
+            if(!Array.isArray(rows))throw new Error('扩展目录响应无效');
+            extendedRows[id]=rows.map(x=>normalize(x,'costume',true));delete extendedErrors[id];
+        }catch(e){extendedErrors[id]=e.message;}
+        mergeExtended();drawLibrary();
+    }));
+    extendedLoading=false;drawLibrary();
 }
 async function init(){
     try{
@@ -104,6 +121,7 @@ async function init(){
         // 图库无需等待作品扫描、模型或其他本机素材，先独立显示可用参考。
         await Promise.all([reload().catch(e=>notify(e.message,true)),loadGallery()]);
         ready=true;
+        if(state.task?.pixai&&state.task.status==='failed'){message='PixAI 原任务尚未确认保存，可恢复查询；请先核对云端任务再重新生成。';error=true;}
         if(state.task?.status==='submitting'){
             // POST响应丢失时只查持久任务列表，以本地请求标识找回任务；绝不自动重发。
             await recoverSubmission();
@@ -133,14 +151,15 @@ function choices(){
     if(source==='uploads')return state.uploads;
     return media.filter(x=>source==='media'||x.category===source);
 }
-function filtered(){return choices().filter(x=>(!category||x.category===category)&&(!angle||x.angle===angle)&&(!query||[x.name,x.category,x.检索,x.id].join(' ').toLowerCase().includes(query.toLowerCase())));}
+function filtered(){return choices().filter(x=>(role!=='costume'||source!=='gallery'||!costumeSource||(x.source||'gia')===costumeSource)&&(!category||x.category===category)&&(!angle||x.angle===angle)&&(!query||[x.name,x.category,x.检索,x.id].join(' ').toLowerCase().includes(query.toLowerCase())));}
 const btn=(action,label,extra='')=>`<button class="pg-btn" type="button" data-pg="${action}" ${extra}>${label}</button>`;
 const option=(value,label,selected)=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`;
 function libraryHtml(){
-    const all=choices(),categories=[...new Set(all.map(x=>x.category).filter(Boolean))];
+    const all=choices().filter(x=>role!=='costume'||!costumeSource||(x.source||'gia')===costumeSource),categories=[...new Set(all.map(x=>x.category).filter(Boolean))];
     const items=filtered(),pages=Math.max(1,Math.ceil(items.length/48));page=Math.min(page,pages-1);
     return `<div class="pg-tabs">${Object.entries(LABELS).map(([id,name])=>btn('role',name,`data-role="${id}" aria-pressed="${role===id}"`)).join('')}</div>
     <label class="pg-field">参考来源<select data-pg-field="source">${[['gallery','上游参考图库'],['media','全部本机素材'],['服装素材','服装素材'],['本地素材','本地素材'],['作品','已有作品'],['uploads','本工作台上传'],['poses','原创姿势示意']].map(([id,label])=>option(id,label,source)).join('')}</select></label>
+    ${role==='costume'&&source==='gallery'?`<label class="pg-field">服装来源<select data-pg-field="costumeSource">${option('','全部来源',costumeSource)}${COSTUME_SOURCES.map(([id,label])=>option(id,label,costumeSource)).join('')}</select></label>${costumeSource?`<p class="pg-muted"><a href="${SOURCE_INFO[costumeSource][0]}" target="_blank" rel="noopener noreferrer">${esc(SOURCE_INFO[costumeSource][1])}</a></p>`:''}${Object.keys(extendedErrors).length?`<p class="pg-message error">${esc(Object.keys(extendedErrors).map(id=>COSTUME_SOURCES.find(x=>x[0]===id)?.[1]).join('、'))} 暂未加载</p>${btn('retry-extended','重试扩展图库')}`:''}${extendedLoading?'<p class="pg-muted" role="status">正在加载扩展服装目录…</p>':''}`:''}
     <div class="pg-controls"><label class="pg-field">分类<select data-pg-field="category">${option('','全部分类',category)}${categories.map(x=>option(x,x,category)).join('')}</select></label>${role==='pose'?`<label class="pg-field">角度<select data-pg-field="angle">${['','正面','俯视','仰视','侧面','斜侧'].map(x=>option(x,x||'全部角度',angle)).join('')}</select></label>`:''}</div>
     <label class="pg-field" style="margin-top:12px">搜索<input data-pg-field="query" type="search" value="${esc(query)}" placeholder="名称、分类、关键词"></label>
     <div class="pg-actions">${role!=='extra'?btn('sync-gallery','同步上游图库',gallerySyncActive()?'disabled':''):''}${btn('upload',uploading?'上传中…':`上传${LABELS[role]}`,uploading?'disabled':'')}${btn('random','随机选取')}</div>
@@ -160,7 +179,7 @@ function updateElapsed(){
 function renderOutput(){
     const panel=host?.querySelector('.pg-output-panel');if(!panel)return;
     panel.dataset.taskStatus=state.task?.status||'idle';
-    const generating=busy||(activeTask()&&!(state.task?.status==='submitting'&&error));
+    const generating=busy||(activeTask()&&!error);
     const phase=window.CanvasGenerationWait.phase(state.task||{status:'running'});
     const pages=Math.max(1,Math.ceil(state.history.length/4));historyPage=Math.min(historyPage,pages-1);
     const html=`<div class="pg-output-body">
@@ -171,7 +190,8 @@ function renderOutput(){
     ${error?`<div class="pg-message error" role="alert">${esc(message)}</div>`:''}
     ${state.task?.status==='submitting'&&error?`<div class="pg-recovery-actions">${btn('recover','重新查询已提交任务')}${btn('acknowledge','已核对作品与任务，解除提交锁')}</div>`:''}
     ${state.task?.id&&['jimeng_pending','recovery_pending'].includes(state.task.status)||error&&activeTask()&&state.task?.id?`<div class="pg-recovery-actions">${btn('poll','查询任务进度')}</div>`:''}
-    ${state.result?.url?`<p class="pg-result-meta" title="${esc(state.result.provider||'')} · ${esc(state.result.model||'')}">${esc(state.result.provider||'')} · ${esc(state.result.model||'')}</p><div class="pg-result-actions"><a class="pg-btn" href="${esc(url(state.result.url))}" download>下载原图</a>${btn('reuse','用作人物参考')}${btn('works','打开作品管理')}</div>`:''}
+    ${state.task?.pixai&&error&&state.task.id?`<div class="pg-recovery-actions">${btn('pixai-recover','恢复 PixAI 原任务')}${btn('pixai-remote','输入云端编号恢复')}${btn('acknowledge','已核对云端，解除提交锁')}</div>`:''}
+    ${state.result?.url?`<p class="pg-result-meta" title="${esc(state.result.provider||'')} · ${esc(state.result.model||'')}">${esc(state.result.provider||'')} · ${esc(state.result.model||'')}</p><div class="pg-result-actions"><a class="pg-btn" href="${esc(url(state.result.url))}" download>下载原图</a>${btn('compare','对比提交参考',state.result.referenceKey||state.result.references?.length?'':'disabled')}${btn('reuse','用作人物参考')}${btn('works','打开作品管理')}</div>`:''}
     ${state.history.length?`<div class="pg-history-head"><h2>最近合成</h2>${pages>1?`<div>${btn('history-previous','‹','aria-label="上一页合成记录"')}<span>${historyPage+1}/${pages}</span>${btn('history-next','›','aria-label="下一页合成记录"')}</div>`:''}</div><div class="pg-history">${state.history.slice(historyPage*4,historyPage*4+4).map((x,i)=>`<button type="button" data-pg="history" data-index="${historyPage*4+i}" aria-pressed="${x.id===state.result?.id}" title="${esc(x.model)}"><img src="${esc(url(x.url))}" loading="lazy" alt="历史作品 ${historyPage*4+i+1}"></button>`).join('')}</div>`:''}
     </div>`;
     // 轮询只更新状态变化，保留相同SVG节点与预览，不周期性重启动画。
@@ -190,14 +210,17 @@ function draw(){
     host.innerHTML=`<div class="pg-layout">
     <section class="pg-panel pg-library-panel"><header><h2>参考图库</h2><span class="pg-muted">选材</span></header><div class="pg-scroll" data-pg-library>${libraryHtml()}</div></section>
     <section class="pg-panel"><header><h2>合成配方</h2><span class="pg-muted">${entries().length} 张参考</span></header><div class="pg-scroll">
-    <div class="pg-slots">${['portrait','costume','pose'].map(r=>{const x=state.recipe[r],label=`${x?'替换':'上传'}${LABELS[r]}图片`;return `<div class="pg-slot ${role===r?'active':''}" data-pg="upload" data-role="${r}"><button class="pg-slot-upload" type="button" data-pg="upload" data-role="${r}" aria-label="${label}" title="点击${label}" ${uploading?'disabled':''}><span class="pg-slot-title">${LABELS[r]}</span>${x?`<img src="${esc(url(x.thumb||x.url))}" alt="${esc(x.name)}">`:'<span class="pg-add">＋</span>'}</button>${x?`<button class="pg-remove" type="button" data-pg="remove" data-role="${r}">移除</button>`:''}</div>`;}).join('')}</div>
-    <div class="pg-actions">${btn('role','添加补充参考','data-role="extra"')}${btn('collage','下载参考拼图')}${state.recipe.pose?.collection==='pose'?btn('depth',state.recipe.pose.useDepth?'切回白模姿势':'使用姿势深度图'):''}</div>
+    <div class="pg-slots">${['portrait','costume','pose'].map(r=>{const x=state.recipe[r],label=`${x?'替换':'上传'}${LABELS[r]}图片`;return `<div class="pg-slot ${role===r?'active':''}" data-pg="upload" data-role="${r}"><button class="pg-slot-upload" type="button" data-pg="upload" data-role="${r}" aria-label="${label}" title="点击${label}" ${uploading?'disabled':''}><span class="pg-slot-title">${LABELS[r]}</span>${x?`<img src="${esc(url(x.thumb||x.url))}" alt="${esc(x.name)}">`:'<span class="pg-add">＋</span>'}</button>${btn('random-slot','随机'+LABELS[r],`data-role="${r}" aria-label="随机替换${LABELS[r]}"`)}${x?`<button class="pg-remove" type="button" data-pg="remove" data-role="${r}">移除</button>`:''}</div>`;}).join('')}</div>
+    <div class="pg-actions">${btn('role','添加补充参考','data-role="extra"')}${btn('random-recipe','随机整套')}${btn('collage','下载参考拼图')}${state.recipe.pose?.collection==='pose'?btn('depth',state.recipe.pose.useDepth?'切回白模姿势':'使用姿势深度图'):''}</div>
+    ${state.recipe.costume?.views?.length?`<label class="pg-field">服装视角<select data-pg-field="costumeView">${state.recipe.costume.views.map(v=>option(v.id,v.label,state.recipe.costume.selectedView||'front')).join('')}</select></label>`:''}
     <div class="pg-extras">${state.recipe.extraImages.map((x,i)=>`<div class="pg-extra"><img src="${esc(url(x.url))}" alt=""><span>图${entries().filter(x=>x.role!=='extra').length+i+1} ${esc(x.name)}</span><button type="button" data-pg="remove-extra" data-index="${i}" aria-label="移除补充参考">×</button></div>`).join('')}</div>
     <label class="pg-field">画面风格<select data-pg-field="style">${Object.entries(STYLE_PRESETS).map(([id,x])=>option(id,x.label,state.style)).join('')}</select></label>
     <label class="pg-field">图片 API<select data-pg-field="provider">${option('','跟随当前软件默认配置',state.provider)}${providers.map(p=>option(p.id,p.name+(p.image_generation_ready===false?'（未就绪）':''),state.provider)).join('')}</select></label>
-    <label class="pg-field">图片模型 / 工作流<select data-pg-field="model">${option('','使用平台默认模型',state.model)}${models.map(m=>{const d=p.image_model_details?.find(x=>x.id===m);return option(m,(d?.metadata.family?d.metadata.family+' · ':'')+(d?.display_name||m)+(d?.metadata.ready===false?'（资源未就绪）':''),state.model);}).join('')}</select></label>
+    <label class="pg-field">图片模型 / 工作流<select data-pg-field="model">${option('','使用平台默认模型',state.model)}${models.map(m=>{const d=p.image_model_details?.find(x=>x.id===m);return option(m,(d?.metadata.family?d.metadata.family+' · ':'')+(PIXAI_MODELS.includes(m)?['Tsubaki.3','Tsubaki.3 Flash'][PIXAI_MODELS.indexOf(m)]:d?.display_name||m)+(d?.metadata.ready===false?'（资源未就绪）':''),state.model);}).join('')}</select></label>
+    ${pixaiProvider(p)?'<p class="pg-muted">PixAI 需人物、服装、姿势各一张；支持 1K / 2K。任务与作品继续保存在当前账号。</p>':''}
     ${capability?`<p class="pg-message error" role="alert">${esc(capability)}</p>`:''}
     ${detail?.metadata.reference_mode==='style'?'<p class="pg-muted">此模型使用风格参考；人物、服装与姿势还原程度取决于模型能力。</p>':''}
+    ${pixaiProvider(p)?`<div class="pg-controls"><label class="pg-field">PixAI 模式<select data-pg-field="pixaiMode" ${(state.model||models[0])==='2050048243034896798'?'disabled':''}>${option('default','模型默认',state.pixaiMode||'default')}${option('ultra','Ultra（需账号支持）',state.pixaiMode)}</select></label><label class="pg-field">随机种子<input type="number" min="0" max="9007199254740991" step="1" data-pg-field="pixaiSeed" value="${esc(state.pixaiSeed||'')}" placeholder="留空随机"></label></div>${(state.model||models[0])==='2024383379556065549'?`<label class="pg-field">负向提示词<textarea data-pg-field="pixaiNegative" maxlength="4096">${esc(state.pixaiNegative||'')}</textarea></label>`:''}`:''}
     <div class="pg-controls"><label class="pg-field">画幅<select data-pg-field="ratio">${['1:1','3:4','4:3','9:16','16:9','2:3','3:2','custom'].map(x=>option(x,x==='custom'?'自定义尺寸':x,state.ratio)).join('')}</select></label>${state.ratio==='custom'?`<label class="pg-field">宽（像素）<input type="number" min="64" max="4096" step="1" data-pg-field="width" value="${esc(state.width||512)}"></label><label class="pg-field">高（像素）<input type="number" min="64" max="4096" step="1" data-pg-field="height" value="${esc(state.height||512)}"></label>`:`<label class="pg-field">分辨率<select data-pg-field="resolution">${['1k','2k','4k'].map(x=>option(x,x.toUpperCase(),state.resolution)).join('')}</select></label>`}</div>
     ${detail?.metadata.parameters?`<div class="pg-controls pg-model-parameters">${parameterMarkup(detail.metadata.parameters,state.parameters||{})}</div>`:''}
     <label class="pg-field" style="margin-top:12px">补充要求<textarea data-pg-field="instruction" maxlength="4000" placeholder="例如：米色摄影棚背景，保留人物面容及服装细节">${esc(state.instruction)}</textarea></label>
@@ -260,6 +283,9 @@ async function generate(){
     if(busy||uploading||!entries().length||activeTask())return;
     busy=true;notify('正在准备参考与生图任务…');
     try{
+        const selectedProvider=providers.find(p=>p.id===state.provider);
+        if(pixaiProvider(selectedProvider)&&(entries().length!==3||!state.recipe.portrait||!state.recipe.costume||!state.recipe.pose||!PIXAI_MODELS.includes(state.model||selectedProvider.image_models[0])||!['1k','2k'].includes(state.resolution)||state.ratio==='custom'))throw new Error('PixAI 请选择 Tsubaki.3 / Flash，人物、服装、姿势各一张，预设画幅和 1K / 2K');
+        if(pixaiProvider(selectedProvider)&&state.pixaiSeed!==''&&state.pixaiSeed!=null&&(!Number.isSafeInteger(Number(state.pixaiSeed))||Number(state.pixaiSeed)<0))throw new Error('随机种子须为非负安全整数');
         const capability=capabilityError(selectedDetail(),entries().length);
         if(capability)throw new Error(capability);
         if([...host.querySelectorAll('[data-pg-param]')].some(el=>!el.reportValidity()))throw new Error('请检查生成参数范围');
@@ -268,11 +294,12 @@ async function generate(){
         const generation={prompt:prompt(),provider_id:state.provider,model:state.model,size:dimensions(),quality:'auto',n:count,auto_optimize_prompt:false,generation_parameters:parameters};
         const generationContext={source:'pose-gallery-workbench',style:state.style,aspect_ratio:state.ratio,resolution:state.resolution};
         const references=await Promise.all(entries().map((x,i)=>localGalleryReference({url:x.url,name:x.name,role:ROLES[x.role],asset_index:i+1,role_label:LABELS[x.role]})));
-        const requestId=crypto.randomUUID();
-        state.task={status:'submitting',requestId,started:Date.now()};save();draw();
+        const requestId=crypto.randomUUID(),referenceKey=key+':'+requestId;
+        await saveReferenceSnapshot(referenceKey,recipeSnapshot(entries()).map((item,i)=>({...item,url:references[i].url})));
+        state.task={status:'submitting',requestId,started:Date.now(),referenceKey,references:recipeSnapshot(entries()),pixai:pixaiProvider(selectedProvider)};save();draw();
         const payload={...generation,
             reference_images:references,
-            prompt_context:{...generationContext,pose_gallery_request_id:requestId}};
+            prompt_context:{...generationContext,pose_gallery_request_id:requestId,pose_gallery_options:{ratio:state.ratio,resolution:state.resolution,mode:(state.model||selectedProvider?.image_models?.[0])==='2050048243034896798'?'default':state.pixaiMode||'default',seed:state.pixaiSeed===''||state.pixaiSeed==null?undefined:Number(state.pixaiSeed),negative:state.pixaiNegative||''}}};
         const task=await post('/api/online-image-tasks',payload);
         state.task={...state.task,id:task.task_id||task.id,status:task.status||'queued'};save();
         notify('任务已提交，生成期间可以切换标签或刷新页面。');void poll();
@@ -294,8 +321,9 @@ async function recoverSubmission(){
 function complete(task){
     const r=task.result||{},images=r.images||[];
     if(!images.length){notify('任务已结束但没有返回图片，请检查作品管理。',true);return;}
-    const history=images.filter(safeUrl).map((u,i)=>({id:(task.task_id||task.id)+'-'+i,url:u,model:r.model||task.model||'',provider:r.provider_name||r.provider_id||task.provider_id||'',created:Date.now()}));
+    const history=images.filter(safeUrl).map((u,i)=>({id:(task.task_id||task.id)+'-'+i,url:u,model:r.model||task.model||'',provider:r.provider_name||r.provider_id||task.provider_id||'',created:Date.now(),referenceKey:state.task?.referenceKey,references:state.task?.references||[]}));
     state.result=history[0];state.history=[...history,...state.history.filter(x=>!history.some(h=>h.id===x.id))].slice(0,24);historyPage=0;save();
+    void pruneReferenceSnapshots(key+':',state.history.map(x=>x.referenceKey).filter(Boolean)).catch(()=>{});
     notify('生成完成，已自动保存到作品管理。');
     try{window.parent.postMessage({type:'works-updated'},location.origin);}catch(_){}
 }
@@ -329,6 +357,14 @@ async function click(event){
         if(action==='remove-extra'){state.recipe.extraImages.splice(Number(el.dataset.index),1);save();draw();}
         if(action==='refresh')await refresh();
         if(action==='clear'){state.recipe=empty();state.instruction='';save();draw();}
+        if(action==='retry-extended')await loadExtended();
+        if(action==='random-slot'||action==='random-recipe'){
+            for(const target of action==='random-recipe'?['portrait','costume','pose']:[el.dataset.role]){
+                const list=(gallery[target]||[]).filter(x=>target!=='costume'||!costumeSource||(x.source||'gia')===costumeSource);
+                if(list.length)state.recipe[target]={...list[Math.floor(Math.random()*list.length)]};
+            }save();draw();
+        }
+        if(action==='retry-image'){const image=el.closest('.pg-card')?.querySelector('img');if(image){const original=image.dataset.originalSrc||image.src;image.src=original+(original.includes('?')?'&':'?')+'retry='+Date.now();el.remove();}return;}
         if(action==='random'){const list=filtered();if(list.length)select(list[Math.floor(Math.random()*list.length)]);}
         if(action==='depth'){
             const x=state.recipe.pose;x.useDepth=!x.useDepth;
@@ -353,6 +389,11 @@ async function click(event){
             if(ready)await startGallerySync(role);
         }
         if(action==='generate')await generate();
+        if(action==='pixai-recover'||action==='pixai-remote'){
+            const remote_id=action==='pixai-remote'?window.prompt('输入已在 PixAI 核对的云端任务编号（只查询，不创建新任务）')||'':'';
+            if(action==='pixai-remote'&&!remote_id)return;
+            await post('/api/pose-gallery/pixai-recover',{task_id:state.task.id,remote_id});error=false;state.task.status='queued';save();void poll();
+        }
         if(action==='poll')await poll();
         if(action==='recover')await recoverSubmission();
         if(action==='acknowledge'){state.task=null;busy=false;save();notify('已解除提交锁，可以手动发起新的生成。');}
@@ -364,6 +405,12 @@ async function click(event){
         if(action==='works'){
             const parent=window.parent,button=parent.document.querySelector('[onclick*="\'works\'"]');
             if(button)button.click();else window.open('/static/works.html','_blank','noopener');
+        }
+        if(action==='compare'){
+            const frozen=state.result.referenceKey?await loadReferenceSnapshot(state.result.referenceKey):state.result.references;
+            if(!frozen?.length)throw new Error('提交参考快照已被清理，当前结果仍可正常浏览和下载');
+            const items=[state.result,...frozen].filter(x=>x&&safeUrl(x.url)).map(x=>({...x,name:x===state.result?'合成结果':LABELS[x.role]+' · '+x.name}));
+            openImageViewer({items,index:0,comparison:true,onClose:()=>host.querySelector('[data-pg=compare]')?.focus({preventScroll:true})});
         }
         if(action==='preview'){
             const items=[...state.history,state.result].filter((x,i,list)=>x&&safeUrl(x.url)&&list.findIndex(y=>y?.url===x.url)===i);
@@ -383,7 +430,9 @@ function change(event){
     if(f==='instruction'){state.instruction=el.value;save();const pre=host.querySelector('[data-pg-prompt]');if(pre)pre.textContent=prompt();return;}
     if(f==='query'){query=el.value;page=0;if(composing||event.isComposing)return;const start=el.selectionStart;drawLibrary();const input=host.querySelector('[data-pg-field=query]');input.focus();if(start!==null)input.setSelectionRange(start,start);return;}
     if(event.type==='input')return;
-    if(f==='source'){source=el.value;category='';angle='';query='';page=0;}
+    if(f==='costumeView'){state.recipe.costume=selectCostumeView(state.recipe.costume,el.value);save();}
+    else if(f==='costumeSource'){costumeSource=el.value;category='';query='';page=0;}
+    else if(f==='source'){source=el.value;category='';angle='';query='';page=0;}
     else if(f==='category'){category=el.value;page=0;}
     else if(f==='angle'){angle=el.value;page=0;}
     else{state[f]=el.value;if(f==='provider'||f==='model')state.parameters={};if(f==='provider'){state.model='';void discoverModels(state.provider);}save();}
@@ -393,7 +442,8 @@ window.PoseGalleryWorkbench={
     mount(element){
         if(host)return;
         host=element;host.addEventListener('click',click);host.addEventListener('change',change);host.addEventListener('input',change);
-        host.addEventListener('keydown',e=>{if(e.target.matches('.pg-result')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click();}});
+        host.addEventListener('error',e=>{const image=e.target;if(image.tagName!=='IMG'||!image.closest('.pg-card')||image.parentElement.querySelector('[data-pg=retry-image]'))return;image.dataset.originalSrc=image.getAttribute('src');const retry=document.createElement('span');retry.className='pg-image-error';retry.dataset.pg='retry-image';retry.textContent='图片未加载 · 点击重试';retry.setAttribute('role','button');retry.tabIndex=0;image.after(retry);},true);
+        host.addEventListener('keydown',e=>{if(e.target.matches('.pg-result,.pg-image-error')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click();}});
         elapsedTimer=setInterval(updateElapsed,1000);window.addEventListener('pagehide',()=>clearInterval(elapsedTimer),{once:true});
         document.getElementById('poseGalleryHeaderActions')?.addEventListener('click',click);
         document.getElementById('refreshBtn')?.addEventListener('click',()=>{if(!host.hidden)void refresh().catch(e=>notify(e.message,true));});

@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261122111816",
+      "version": "20261122111816",
+      "kind": "hot",
+      "updated_at": "2026-11-22T11:18:16+08:00",
+      "record_status": "published",
+      "baseline": "",
+      "min_desktop_version": "2.0.0",
+      "items": [
+        {
+          "type": "update",
+          "text": "优化启动速度：缩短可选数据库检查的锁等待，缓存清理按周期复用并避开首屏加载；保留已部署的画布改名同步修复及2.0.28全部功能。"
+        }
+      ]
+    },
+    {
       "id": "baseline:2.0.28:20261120103242",
       "version": "2.0.28",
       "kind": "baseline",

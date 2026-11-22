@@ -57,13 +57,19 @@ def main():
             result = json.loads((data/'update/hot-cli-result.json').read_text('utf-8'))
             assert result.get('ok') and result['version'] == manifest['version'], result
             staged = data/'update/hot'/manifest['version']/'files'
+            reused = 0
             for item in manifest['files']:
                 target = staged/item['path']
-                assert target.stat().st_size == item['size'] and digest(target) == item['sha256'], item['path']
+                # 新版宿主按哈希跳过已有相同文件；缺少暂存文件时必须核对安装原件，
+                # 不能把正常复用误报为漏包，也不能跳过实际缺失或内容不同的文件。
+                if not target.is_file():
+                    target = install/item['path']
+                    reused += 1
+                assert target.is_file() and target.stat().st_size == item['size'] and digest(target) == item['sha256'], item['path']
             assert all((data/path).read_bytes() == content for path, content in preserved.items())
             assert digest(desktop) == digest(executable), 'prepare阶段不应改写旧程序'
             results.append({'exe': str(executable), 'prepared': True, 'files_verified': len(manifest['files']),
-                            'user_data_preserved': True, 'applied': False})
+                            'existing_files_verified': reused, 'user_data_preserved': True, 'applied': False})
             print(json.dumps(results[-1], ensure_ascii=False), flush=True)
     finally:
         server.shutdown()

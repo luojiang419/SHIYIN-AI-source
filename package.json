@@ -1,7 +1,7 @@
 {
   "name": "shiyin-ai-windows-desktop",
   "private": true,
-  "version": "2.0.28",
+  "version": "2.0.29",
   "scripts": {
     "ai-set:build": "node tools/build-ai-set.mjs",
     "ai-set:test": "node --test --test-concurrency=1 tests/ai-set-core.test.mjs tests/ai-set-agent-recovery.test.mjs tests/ai-set-assistant.test.mjs tests/ai-set-continuation.test.mjs tests/ai-set-program.test.mjs tests/ai-set-world.test.mjs tests/ai-set-motion.test.mjs tests/ai-set-motion-curves.test.mjs tests/ai-set-motion-insert.test.mjs tests/ai-set-camera.test.mjs tests/ai-set-multicam.test.mjs tests/ai-set-camera-preview.test.mjs tests/ai-set-optics.test.mjs tests/ai-set-navigation.test.mjs tests/ai-set-reference-view.test.mjs tests/ai-set-camera-editor.test.mjs tests/ai-set-appearance.test.mjs tests/ai-set-construction.test.mjs tests/ai-set-browser.test.mjs",

@@ -3359,6 +3359,18 @@ function queueClassicRenderMutation(mutation={}){
 function serializableCanvasNodes(list=nodes){
     return (list || []).map(serializableCanvasNode);
 }
+// 标题和图标以服务器为准（由 /meta 修改），整盘保存只是把它们原样带回。
+function adoptRemoteCanvasMeta(remote){
+    if(!remote || !canvas || remote.id !== canvas.id) return;
+    if(typeof remote.title === 'string' && remote.title) canvas.title = remote.title;
+    if(typeof remote.icon === 'string' && remote.icon) canvas.icon = remote.icon;
+    if(currentCanvasTitle) currentCanvasTitle.textContent = canvas.title || tr('canvas.untitled');
+}
+// 元数据修改不刷新 updated_at，只递增 revision，两者任一更新都视为远端有新版本。
+function remoteCanvasIsNewer(updatedAt, revision){
+    return Number(updatedAt || 0) > Number(lastCanvasUpdatedAt || 0)
+        || Number(revision || 0) > Number(canvas?.revision || 0);
+}
 function canvasSaveRequestBody(){
     return JSON.stringify({
         title:canvas.title,
@@ -3406,6 +3418,7 @@ async function saveCanvas(){
     try {
         const serializeEnd = window.CanvasPerformance?.start?.('classic.save.serialize', {nodes:nodes.length, connections:connections.length});
         const requestBody = canvasSaveRequestBody();
+        const sentMeta = {title:canvas.title, icon:canvas.icon};
         serializeEnd?.();
         saveRequestSent = true;
         const res = await fetch(`/api/canvases/${canvas.id}`, {
@@ -3419,6 +3432,8 @@ async function saveCanvas(){
             if(localCanvasDirty || saveCanvasAgain){
                 lastCanvasUpdatedAt = Number(data.detail?.updated_at || data.updated_at || remote?.updated_at || lastCanvasUpdatedAt || 0);
                 if(remote?.revision) canvas.revision = remote.revision;
+                // 冲突多由列表页改名等元数据修改引起；重试前采用服务器标题/图标，避免旧值写回。
+                adoptRemoteCanvasMeta(remote);
                 saveCanvasAgain = true;
                 setStatus('Saving...');
                 return;
@@ -3443,7 +3458,11 @@ async function saveCanvas(){
             if(!saveHadNewerEdits){
                 const localNodes = nodes;
                 const localConnections = connections;
-                canvas = {...canvas, ...data.canvas, nodes:localNodes, connections:localConnections, viewport:localViewport};
+                // 保存期间本地改过标题/图标时，响应里是请求发出时的旧值，不能覆盖。
+                const localMeta = {};
+                if(canvas.title !== sentMeta.title) localMeta.title = canvas.title;
+                if(canvas.icon !== sentMeta.icon) localMeta.icon = canvas.icon;
+                canvas = {...canvas, ...data.canvas, ...localMeta, nodes:localNodes, connections:localConnections, viewport:localViewport};
             } else {
                 canvas = {
                     ...canvas,
@@ -3685,10 +3704,12 @@ async function patchCanvasMeta(id, patch){
         if(!res.ok) throw new Error('meta save failed');
         const data = await res.json();
         if(data.canvas) updateCanvasListRecord(data.canvas);
+        return true;
     } catch(e){
         setStatus(tr('canvas.metaSaveFailed') || '保存失败');
         console.error(e);
         await loadCanvasList(false);
+        return false;
     }
 }
 function togglePinCanvas(id, event){
@@ -4055,35 +4076,17 @@ function startTitleEdit(id, titleEl){
         if(e.key === 'Escape'){ e.preventDefault(); finish(false); }
     };
 }
+// 改名只写元数据：整盘 PUT 会绕过 revision 冲突检查并清空画布日志。
 async function setCanvasTitle(id, title){
-    const item = canvases.find(c => c.id === id);
-    if(item) item.title = title;
-    if(canvas?.id === id) canvas.title = title;
-    renderCanvasList();
-    try {
-        let target = canvas?.id === id ? canvas : null;
-        if(!target){
-            const data = await fetch(`/api/canvases/${id}`).then(r => r.json());
-            target = data.canvas;
-        }
-        target.title = title;
-        const res = await fetch(`/api/canvases/${id}`, {
-            method:'PUT',
-            headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({
-                title:target.title,
-                icon:target.icon,
-                nodes:target.nodes || [],
-                connections:target.connections || [],
-                viewport:target.viewport || {x:0, y:0, scale:1}
-            })
-        });
-        if(!res.ok) throw new Error('重命名失败');
-        if(currentCanvasTitle && canvas?.id === id) currentCanvasTitle.textContent = title;
-        await loadCanvasList(false);
-    } catch(e){
+    const previous = canvas?.id === id ? canvas.title : null;
+    if(currentCanvasTitle && canvas?.id === id) currentCanvasTitle.textContent = title;
+    const saved = await patchCanvasMeta(id, {title});
+    if(!saved){
         setStatus('重命名失败');
-        console.error(e);
+        if(canvas?.id === id && canvas.title === title && previous != null){
+            canvas.title = previous;
+            if(currentCanvasTitle) currentCanvasTitle.textContent = previous || tr('canvas.untitled');
+        }
     }
 }
 async function openCanvas(id){
@@ -4368,7 +4371,7 @@ async function syncRemoteCanvasNow(){
         if(canvas !== requestCanvas || localCanvasSaveSequence !== requestSequence
             || canvasSessionSuspended || classicCanvasTextInputActive()) return;
         const remote = data.canvas;
-        if(Number(remote?.updated_at || 0) > Number(lastCanvasUpdatedAt || 0)){
+        if(remoteCanvasIsNewer(remote?.updated_at, remote?.revision)){
             applyRemoteCanvasData(remote);
         }
     } catch(e) {
@@ -4393,8 +4396,9 @@ async function checkRemoteCanvasVersion(){
         if(!res.ok) throw new Error('meta failed');
         const meta = await res.json();
         if(canvas?.id !== requestCanvasId) return;
-        const remoteUpdatedAt = Number(meta.updated_at || 0);
-        if(remoteUpdatedAt > Number(lastCanvasUpdatedAt || 0)){
+        // 旧版后端的 /meta 不返回 revision；标题不一致同样说明元数据已在别处修改。
+        if(remoteCanvasIsNewer(meta.updated_at, meta.revision)
+            || (typeof meta.title === 'string' && meta.title && meta.title !== canvas.title)){
             await syncRemoteCanvasNow();
         }
     } catch(e) {
@@ -4422,7 +4426,9 @@ function handleCanvasUpdatedMessage(data){
     if(remoteActorId && remoteActorId === CLIENT_ID) return;
     if(remoteCanvasId !== canvas.id && remoteCanvasId !== 'global') return;
     const remoteUpdatedAt = Number(data.updated_at || 0);
-    if(remoteUpdatedAt && remoteUpdatedAt <= Number(lastCanvasUpdatedAt || 0)) return;
+    // global 事件的 revision 是另一套计数，只比较本画布事件的 revision。
+    const remoteRevision = remoteCanvasId === canvas.id ? Number(data.revision || 0) : 0;
+    if(remoteUpdatedAt && !remoteCanvasIsNewer(remoteUpdatedAt, remoteRevision)) return;
     if(localCanvasDirty || saveTimer || savingCanvasNow || saveCanvasAgain || isCanvasInteractionActive()){
         clearTimeout(remoteSyncTimer);
         remoteSyncTimer = setTimeout(syncRemoteCanvasNow, 1000);

@@ -23,6 +23,8 @@ from typing import Any, Iterator
 STORAGE_UPGRADE_SETTING = "storage_upgrade_v1"
 STORAGE_UPGRADE_MAX_ATTEMPTS = 3
 COMPACTION_MAX_ATTEMPTS = 2
+# 发现候选库只是可选检查，不能为被占用的账号库阻塞整个桌面启动。
+COMPACTION_PROBE_TIMEOUT_SECONDS = 0.1
 COMPACTION_MIN_FREE_BYTES = 32 * 1024 * 1024
 COMPACTION_MIN_FREE_RATIO = 0.15
 DISK_RESERVE_BYTES = 256 * 1024 * 1024
@@ -234,7 +236,7 @@ def compact_pending_databases(data_root: Path, environ=os.environ) -> list[dict[
         entry = state.get(key) if isinstance(state.get(key), dict) else {}
         if entry.get("done") or int(entry.get("attempts") or 0) >= COMPACTION_MAX_ATTEMPTS:
             continue
-        connection = sqlite3.connect(str(path), timeout=30, isolation_level=None)
+        connection = sqlite3.connect(str(path), timeout=COMPACTION_PROBE_TIMEOUT_SECONDS, isolation_level=None)
         try:
             marker = _upgrade_marker(connection)
             if not marker.get("done") or not marker.get("compact_pending"):

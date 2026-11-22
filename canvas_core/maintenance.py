@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .data_layout import DataLayout
+from .data_layout import DataLayout, atomic_write_json
 
 
 GIB = 1024 * 1024 * 1024
@@ -28,7 +28,7 @@ class MaintenanceManager:
         self.layout = layout
         self.interval_seconds = max(60, int(interval_seconds))
         self._started = False
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._state_lock = threading.Lock()
         self._last_report: dict[str, Any] = {
             "status": "pending",
@@ -38,12 +38,26 @@ class MaintenanceManager:
             "temp_removed": 0,
             "logs_rotated": 0,
         }
+        # 完成时间跨进程保留，频繁重开软件时不重复遍历全部缓存。
+        self._report_path = self.layout.run / "disposable-maintenance.json"
+        try:
+            report = json.loads(self._report_path.read_text(encoding="utf-8"))
+            if isinstance(report, dict) and report.get("status") in {"complete", "error"}:
+                self._last_report = report
+        except (OSError, ValueError, TypeError):
+            pass
 
     def latest_report(self) -> dict[str, Any]:
         with self._state_lock:
             return copy.deepcopy(self._last_report)
 
     def _store_report(self, report: dict[str, Any]) -> dict[str, Any]:
+        if report.get("status") in {"complete", "error"}:
+            try:
+                atomic_write_json(self._report_path, report)
+            except OSError as exc:
+                # 无法记录周期不影响本轮清理和启动，下次运行会重新检查。
+                report = {**report, "state_error": str(exc)[:300]}
         with self._state_lock:
             self._last_report = copy.deepcopy(report)
         return copy.deepcopy(report)
@@ -169,6 +183,7 @@ class MaintenanceManager:
                     "logs_rotated": self._rotate_logs(),
                     "completed_at": int(time.time() * 1000),
                 }
+                return self._store_report(report)
         except Exception as exc:
             self._store_report({
                 "status": "error",
@@ -180,7 +195,20 @@ class MaintenanceManager:
                 "error": str(exc)[:500],
             })
             raise
-        return self._store_report(report)
+
+    def run_if_due(self) -> dict[str, Any]:
+        """周期内复用成功报告；到期、失败、时钟回拨或缓存限额变化时重新检查。"""
+        with self._lock:
+            report = self.latest_report()
+            try:
+                age = time.time() - int(report.get("completed_at") or 0) / 1000
+                limit = report.get("cache", {}).get("limit")
+            except (TypeError, ValueError, AttributeError):
+                age, limit = -1, None
+            if (report.get("status") == "complete" and 0 <= age < self.interval_seconds
+                    and limit == self._cache_limit()):
+                return {**report, "skipped": True}
+            return self.run_once()
 
     def start(self) -> None:
         if self._started:
@@ -190,6 +218,10 @@ class MaintenanceManager:
         def loop() -> None:
             while True:
                 time.sleep(self.interval_seconds)
-                self.run_once()
+                try:
+                    self.run_if_due()
+                except Exception:
+                    # 错误已写入报告，保留后台循环以便下一周期重试。
+                    pass
 
         threading.Thread(target=loop, name="canvas-data-maintenance", daemon=True).start()

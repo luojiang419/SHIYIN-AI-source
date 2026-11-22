@@ -718,8 +718,8 @@ manager = ConnectionManager()
 GLOBAL_LOOP = None
 STARTUP_MAINTENANCE_TASK = None
 STARTUP_RECOVERY_TASK = None
-# 首屏接口先完成一轮读请求，再开始可能触发大量磁盘/SQLite 操作的后台工作。
-STARTUP_MAINTENANCE_DELAY_SECONDS = 2.5
+# 首屏需要加载大量本地资源，机械盘上应先留出窗口；任务恢复仍按独立的短延迟执行。
+STARTUP_MAINTENANCE_DELAY_SECONDS = 30.0
 STARTUP_RECOVERY_DELAY_SECONDS = 4.0
 STARTUP_MAINTENANCE_STATE = {
     "status": "pending",
@@ -816,7 +816,7 @@ async def run_deferred_startup_maintenance():
         ("provider_preset_cleanup", run_deferred_provider_preset_cleanup),
         ("local_vision_secret_seed", run_deferred_local_vision_secret_seed),
         ("orphan_output_cleanup", run_deferred_orphan_output_cleanup),
-        ("disposable_storage", MAINTENANCE.run_once),
+        ("disposable_storage", MAINTENANCE.run_if_due),
         ("asset_library_migration", migrate_asset_library_into_dirs),
         ("double_extension_migration", migrate_double_extension_uploads),
         ("image_extension_migration", migrate_mislabeled_image_extensions),
@@ -847,6 +847,7 @@ async def run_deferred_startup_maintenance():
                     "status": "ok",
                     "elapsed_ms": round((time.perf_counter() - started) * 1000),
                     "changed": int(result or 0) if isinstance(result, (int, bool)) else 0,
+                    "skipped": isinstance(result, dict) and bool(result.get("skipped")),
                 }
             except Exception as exc:
                 failed = True

@@ -1,0 +1,23 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "SHIYIN AI",
+  "version": "2.0.22",
+  "identifier": "com.hero8152.canvas.desktop",
+  "build": {
+    "frontendDist": "../desktop-placeholder"
+  },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": true,
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "targets": [],
+    "icon": [
+      "icons/icon.png"
+    ]
+  }
+}

@@ -1,0 +1,1070 @@
+use arboard::Clipboard;
+use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+use serde::{Deserialize, Serialize};
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+use std::{
+    fs::{self, OpenOptions},
+    io::Read,
+    net::{TcpListener, UdpSocket},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    webview::DownloadEvent,
+    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
+use uuid::Uuid;
+
+#[cfg(target_os = "windows")]
+mod updater;
+#[cfg(not(target_os = "windows"))]
+#[path = "updater_macos.rs"]
+mod updater;
+
+#[cfg(target_os = "windows")]
+unsafe extern "system" {
+    fn GetForegroundWindow() -> *mut std::ffi::c_void;
+}
+
+pub fn run_update_session_window_from_args() -> bool {
+    updater::run_update_session_window_from_args()
+}
+
+const APP_DISPLAY_NAME: &str = concat!("SHIYIN AI V", env!("CARGO_PKG_VERSION"));
+const CLOSE_BEHAVIOR_ASK: &str = "ask_on_close";
+const CLOSE_BEHAVIOR_TRAY: &str = "minimize_to_tray";
+const CLOSE_BEHAVIOR_EXIT: &str = "exit";
+const CLOSE_ACTION_MINIMIZE_LABEL: &str = "最小化到托盘";
+const CLOSE_ACTION_EXIT_LABEL: &str = "退出软件";
+
+fn boxed_error(message: impl Into<String>) -> Box<dyn std::error::Error> {
+    Box::new(std::io::Error::other(message.into()))
+}
+
+fn fullscreen_shortcut() -> Shortcut {
+    Shortcut::new(None, Code::F11)
+}
+
+fn should_toggle_fullscreen(shortcut: &Shortcut, state: ShortcutState, focused: bool) -> bool {
+    focused && state == ShortcutState::Pressed && shortcut.id() == fullscreen_shortcut().id()
+}
+
+fn is_window_foreground(window: &WebviewWindow) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        window
+            .hwnd()
+            .map(|handle| handle.0 == unsafe { GetForegroundWindow() })
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        window.is_focused().unwrap_or(false)
+    }
+}
+
+fn toggle_fullscreen(window: &WebviewWindow) -> Result<bool, String> {
+    let fullscreen = window
+        .is_fullscreen()
+        .map_err(|error| format!("读取窗口全屏状态失败：{error}"))?;
+    let next_fullscreen = !fullscreen;
+    window
+        .set_fullscreen(next_fullscreen)
+        .map_err(|error| format!("切换窗口全屏状态失败：{error}"))?;
+    Ok(next_fullscreen)
+}
+
+fn set_fullscreen_shortcut_registration(app: &AppHandle, register: bool) {
+    let manager = app.global_shortcut();
+    let shortcut = fullscreen_shortcut();
+    let is_registered = manager.is_registered(shortcut);
+    let result = match (register, is_registered) {
+        (true, false) => manager.register(shortcut),
+        (false, true) => manager.unregister(shortcut),
+        _ => return,
+    };
+    if let Err(error) = result {
+        eprintln!("更新 F11 全屏快捷键注册失败：{error}");
+    }
+}
+
+fn is_legacy_webview_version_dir(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            !part.is_empty() && part.chars().all(|character| character.is_ascii_digit())
+        })
+}
+
+fn prune_legacy_webview_profiles(webview_root: &Path, active_profile: &Path) {
+    let Ok(entries) = fs::read_dir(webview_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !is_legacy_webview_version_dir(name) {
+            continue;
+        }
+        let path = entry.path();
+        if path == active_profile {
+            continue;
+        }
+        // IndexedDB 包含未同步编辑及归档恢复记录，不能按普通浏览器缓存随升级删除。
+        if path.join("EBWebView").join("Default").join("IndexedDB").is_dir() {
+            continue;
+        }
+        if path.parent() == Some(webview_root) {
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+}
+
+fn schedule_legacy_webview_profile_cleanup(webview_root: PathBuf, active_profile: PathBuf) {
+    thread::spawn(move || {
+        // 首屏与当前操作页完成加载后再清理，避免旧缓存删除占用启动阶段磁盘 IO。
+        thread::sleep(Duration::from_secs(20));
+        prune_legacy_webview_profiles(&webview_root, &active_profile);
+    });
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct AppConfig {
+    #[serde(default = "default_host")]
+    host: String,
+    #[serde(default = "default_port")]
+    port: u16,
+    #[serde(default = "default_true")]
+    lan_enabled: bool,
+    #[serde(default = "default_cache")]
+    cache_max_bytes: u64,
+    #[serde(default = "default_close_behavior")]
+    close_behavior: String,
+}
+
+fn default_host() -> String {
+    "0.0.0.0".to_string()
+}
+fn default_port() -> u16 {
+    3000
+}
+fn default_true() -> bool {
+    true
+}
+fn default_cache() -> u64 {
+    10 * 1024 * 1024 * 1024
+}
+fn default_close_behavior() -> String {
+    CLOSE_BEHAVIOR_ASK.to_string()
+}
+
+fn suggested_download_name(url: &tauri::Url, destination: &Path) -> String {
+    let candidate = url
+        .query_pairs()
+        .find_map(|(key, value)| {
+            (key == "name" && !value.trim().is_empty()).then(|| value.into_owned())
+        })
+        .or_else(|| {
+            destination
+                .file_name()
+                .and_then(|value| value.to_str())
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_string)
+        })
+        .or_else(|| {
+            url.path_segments()
+                .and_then(|mut segments| segments.next_back())
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "SHIYIN-download".to_string());
+    let sanitized: String = candidate
+        .chars()
+        .map(|character| {
+            if character.is_control()
+                || matches!(
+                    character,
+                    '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
+                )
+            {
+                '_'
+            } else {
+                character
+            }
+        })
+        .collect();
+    let trimmed = sanitized
+        .trim()
+        .trim_end_matches(|character| character == '.' || character == ' ');
+    if trimmed.is_empty() {
+        "SHIYIN-download".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn native_download_handler(webview: tauri::Webview, event: DownloadEvent<'_>) -> bool {
+    match event {
+        DownloadEvent::Requested { url, destination } => {
+            let suggested_name = suggested_download_name(&url, destination);
+            if let Some(path) = FileDialog::new()
+                .set_title("保存作品")
+                .set_file_name(&suggested_name)
+                .save_file()
+            {
+                *destination = path;
+                true
+            } else {
+                false
+            }
+        }
+        DownloadEvent::Finished { path, success, .. } => {
+            let payload = serde_json::json!({
+                "type": "desktop.download.finished",
+                "success": success,
+                "path": path.map(|value| value.display().to_string()).unwrap_or_default(),
+            });
+            let script = format!(
+                "(()=>{{const message={payload};window.postMessage(message,'*');document.querySelectorAll('iframe').forEach(frame=>{{try{{frame.contentWindow.postMessage(message,'*')}}catch(_error){{}}}});}})();"
+            );
+            let _ = webview.eval(&script);
+            true
+        }
+        _ => true,
+    }
+}
+
+#[tauri::command]
+fn choose_download_directory() -> Option<String> {
+    FileDialog::new()
+        .set_title("选择文件保存文件夹")
+        .pick_folder()
+        .map(|path| path.display().to_string())
+}
+
+#[tauri::command]
+fn write_download_file(directory: String, filename: String, data: Vec<u8>) -> Result<(), String> {
+    let trimmed_name = filename.trim();
+    if trimmed_name.is_empty()
+        || trimmed_name == "."
+        || trimmed_name == ".."
+        || trimmed_name.contains('\\')
+        || trimmed_name.contains('/')
+    {
+        return Err("下载文件名无效".to_string());
+    }
+    let directory_path = PathBuf::from(directory.trim());
+    if directory_path.as_os_str().is_empty() || !directory_path.is_dir() {
+        return Err("所选保存文件夹不存在".to_string());
+    }
+    let source_name = Path::new(trimmed_name);
+    let stem = source_name
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("download");
+    let extension = source_name
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|value| format!(".{value}"))
+        .unwrap_or_default();
+    let mut target = directory_path.join(trimmed_name);
+    let mut sequence = 2;
+    while target.exists() {
+        target = directory_path.join(format!("{stem} ({sequence}){extension}"));
+        sequence += 1;
+    }
+    fs::write(target, data).map_err(|error| format!("写入文件失败：{error}"))
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            host: default_host(),
+            port: default_port(),
+            lan_enabled: true,
+            cache_max_bytes: default_cache(),
+            close_behavior: default_close_behavior(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+struct WindowPlacement {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    maximized: bool,
+    #[serde(default)]
+    scale_factor: f64,
+}
+
+struct DesktopState {
+    backend: Mutex<Option<Child>>,
+    quitting: AtomicBool,
+    data_root: PathBuf,
+    desktop_token: String,
+    port: u16,
+    portable_root: PathBuf,
+    update_busy: Arc<Mutex<bool>>,
+}
+
+fn discover_portable_root() -> Result<PathBuf, String> {
+    if let Ok(root) = std::env::var("CANVAS_DEV_ROOT") {
+        return Ok(PathBuf::from(root)
+            .canonicalize()
+            .unwrap_or_else(|_| PathBuf::from(".")));
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if cwd.join("backend_entry.py").is_file() {
+            return Ok(cwd);
+        }
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let executable_dir = exe
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "无法定位 SHIYIN AI.exe 所在目录".to_string())?;
+    #[cfg(target_os = "macos")]
+    if executable_dir.file_name().and_then(|name| name.to_str()) == Some("MacOS") {
+        if let Some(resources) = executable_dir
+            .parent()
+            .map(|contents| contents.join("Resources"))
+        {
+            return Ok(resources);
+        }
+    }
+    Ok(executable_dir)
+}
+
+fn discover_data_root(portable_root: &Path) -> PathBuf {
+    if let Some(configured) = std::env::var_os("CANVAS_DATA_DIR").filter(|value| !value.is_empty())
+    {
+        return PathBuf::from(configured);
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("SHIYIN AI");
+    }
+    portable_root.join("data")
+}
+
+fn read_config(data_root: &Path) -> Result<AppConfig, String> {
+    let config_dir = data_root.join("config");
+    fs::create_dir_all(&config_dir).map_err(|e| format!("无法创建 data/config：{e}"))?;
+    let path = config_dir.join("app.json");
+    if !path.exists() {
+        let value =
+            serde_json::to_string_pretty(&AppConfig::default()).map_err(|e| e.to_string())? + "\n";
+        fs::write(&path, value).map_err(|e| format!("无法创建 app.json：{e}"))?;
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("无法读取 app.json：{e}"))?;
+    let mut config: AppConfig =
+        serde_json::from_str(&raw).map_err(|e| format!("app.json 格式错误：{e}"))?;
+    config.close_behavior = normalize_close_behavior(&config.close_behavior);
+    Ok(config)
+}
+
+fn normalize_close_behavior(value: &str) -> String {
+    match value {
+        CLOSE_BEHAVIOR_TRAY => CLOSE_BEHAVIOR_TRAY.to_string(),
+        CLOSE_BEHAVIOR_EXIT => CLOSE_BEHAVIOR_EXIT.to_string(),
+        CLOSE_BEHAVIOR_ASK => CLOSE_BEHAVIOR_ASK.to_string(),
+        _ => CLOSE_BEHAVIOR_ASK.to_string(),
+    }
+}
+
+fn write_close_behavior(data_root: &Path, behavior: &str) -> Result<(), String> {
+    let config_dir = data_root.join("config");
+    fs::create_dir_all(&config_dir).map_err(|e| format!("无法创建 data/config：{e}"))?;
+    let path = config_dir.join("app.json");
+    let mut value = if path.exists() {
+        let raw = fs::read_to_string(&path).map_err(|e| format!("无法读取 app.json：{e}"))?;
+        serde_json::from_str::<serde_json::Value>(&raw).unwrap_or_else(|_| serde_json::json!({}))
+    } else {
+        serde_json::to_value(AppConfig::default()).map_err(|e| e.to_string())?
+    };
+    if !value.is_object() {
+        value = serde_json::json!({});
+    }
+    value["close_behavior"] = serde_json::Value::String(normalize_close_behavior(behavior));
+    let raw = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())? + "\n";
+    fs::write(&path, raw).map_err(|e| format!("无法保存 app.json：{e}"))
+}
+
+fn port_owner(port: u16) -> String {
+    #[cfg(not(target_os = "windows"))]
+    {
+        let filter = format!("-iTCP:{port}");
+        return command_stdout(
+            "lsof",
+            &["-nP", &filter, "-sTCP:LISTEN"],
+            Duration::from_secs(2),
+        )
+        .and_then(|output| output.lines().nth(1).map(str::to_string))
+        .unwrap_or_else(|| "未知进程".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let Some(text) = command_stdout("netstat", &["-ano", "-p", "tcp"], Duration::from_secs(2))
+        else {
+            return "未知进程".to_string();
+        };
+        let needle = format!(":{port}");
+        for line in text
+            .lines()
+            .filter(|line| line.contains(&needle) && line.contains("LISTENING"))
+        {
+            if let Some(pid) = line.split_whitespace().last() {
+                let filter = format!("PID eq {pid}");
+                let name = command_stdout(
+                    "tasklist",
+                    &["/FI", &filter, "/FO", "CSV", "/NH"],
+                    Duration::from_secs(2),
+                )
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+                return format!("PID {pid} {name}");
+            }
+        }
+        "未知进程".to_string()
+    }
+}
+
+fn command_stdout(program: &str, args: &[&str], timeout: Duration) -> Option<String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        if child.try_wait().ok().flatten().is_some() {
+            let mut bytes = Vec::new();
+            child.stdout.take()?.read_to_end(&mut bytes).ok()?;
+            return Some(String::from_utf8_lossy(&bytes).into_owned());
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn rotate_log(path: &Path, max_bytes: u64, backups: u8) {
+    if path
+        .metadata()
+        .map(|metadata| metadata.len() <= max_bytes)
+        .unwrap_or(true)
+    {
+        return;
+    }
+    let oldest = path.with_extension(format!("log.{backups}"));
+    let _ = fs::remove_file(oldest);
+    for number in (1..backups).rev() {
+        let source = path.with_extension(format!("log.{number}"));
+        let target = path.with_extension(format!("log.{}", number + 1));
+        if source.exists() {
+            let _ = fs::rename(source, target);
+        }
+    }
+    let _ = fs::rename(path, path.with_extension("log.1"));
+}
+
+fn ensure_port_available(port: u16, config_path: &Path) -> Result<(), String> {
+    // Windows 允许 127.0.0.1 与 0.0.0.0 同时存在监听器；只检查通配地址
+    // 会让桌面 sidecar 与源码后端并存，随后 WebView 可能命中错误的数据目录。
+    let port_conflict = ["0.0.0.0", "127.0.0.1"]
+        .iter()
+        .any(|address| TcpListener::bind((*address, port)).is_err());
+    if port_conflict {
+        let message = format!(
+            "端口 {port} 已被占用（{}）。\n\n请在以下文件修改端口后重新启动：\n{}",
+            port_owner(port),
+            config_path.display()
+        );
+        MessageDialog::new()
+            .set_level(MessageLevel::Error)
+            .set_title(APP_DISPLAY_NAME)
+            .set_description(&message)
+            .set_buttons(MessageButtons::Ok)
+            .show();
+        #[cfg(target_os = "windows")]
+        let _ = Command::new("notepad.exe").arg(config_path).spawn();
+        #[cfg(not(target_os = "windows"))]
+        let _ = open::that(config_path);
+        Err(message)
+    } else {
+        Ok(())
+    }
+}
+
+fn spawn_backend(
+    root: &Path,
+    data_root: &Path,
+    config: &AppConfig,
+    token: &str,
+) -> Result<Child, String> {
+    let app_root = root.join("app");
+    let packaged_name = if cfg!(target_os = "windows") {
+        "canvas-backend.exe"
+    } else {
+        "canvas-backend"
+    };
+    let packaged = app_root
+        .join("backend")
+        .join("canvas-backend")
+        .join(packaged_name);
+    let parent_pid = std::process::id().to_string();
+    let common = [
+        "--data-dir".to_string(),
+        data_root.display().to_string(),
+        "--app-root".to_string(),
+        app_root.display().to_string(),
+        "--portable-root".to_string(),
+        root.display().to_string(),
+        "--host".to_string(),
+        if config.lan_enabled {
+            config.host.clone()
+        } else {
+            "127.0.0.1".to_string()
+        },
+        "--port".to_string(),
+        config.port.to_string(),
+        "--desktop-token".to_string(),
+        token.to_string(),
+        "--parent-pid".to_string(),
+        parent_pid,
+        "--runtime-mode".to_string(),
+        "desktop".to_string(),
+    ];
+    let logs = data_root.join("logs");
+    fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
+    let stdout_path = logs.join("backend.stdout.log");
+    let stderr_path = logs.join("backend.stderr.log");
+    rotate_log(&stdout_path, 10 * 1024 * 1024, 5);
+    rotate_log(&stderr_path, 10 * 1024 * 1024, 5);
+    let stdout = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(stdout_path)
+        .map_err(|e| e.to_string())?;
+    let stderr = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(stderr_path)
+        .map_err(|e| e.to_string())?;
+    let mut command;
+    if packaged.is_file() {
+        command = Command::new(packaged);
+        command.args(&common);
+    } else {
+        let entry = root.join("backend_entry.py");
+        #[cfg(target_os = "windows")]
+        let python = root.join("python").join("python.exe");
+        #[cfg(not(target_os = "windows"))]
+        let python = PathBuf::from("python3");
+        if (cfg!(target_os = "windows") && !python.is_file()) || !entry.is_file() {
+            return Err("未找到 app/backend Sidecar，也未找到源码开发运行时".to_string());
+        }
+        command = Command::new(python);
+        command
+            .arg(entry)
+            .args(&common)
+            .env("PYTHONPATH", root)
+            .current_dir(root);
+    }
+    #[cfg(target_os = "windows")]
+    command.creation_flags(0x08000000);
+    command
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr))
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("启动后端失败：{e}"))
+}
+
+fn wait_for_health(port: u16, child: &mut Child) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let url = format!("http://127.0.0.1:{port}/api/health");
+    while Instant::now() < deadline {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return Err(format!("后端提前退出：{status}"));
+        }
+        if ureq::get(&url)
+            .config()
+            .timeout_global(Some(Duration::from_millis(500)))
+            .build()
+            .call()
+            .map(|r| r.status().as_u16() == 200)
+            .unwrap_or(false)
+        {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    Err("后端未在 30 秒内完成启动，请检查 data/logs/backend.stderr.log".to_string())
+}
+
+fn local_ip() -> String {
+    UdpSocket::bind("0.0.0.0:0")
+        .and_then(|socket| {
+            socket.connect("8.8.8.8:80")?;
+            socket.local_addr().map(|addr| addr.ip().to_string())
+        })
+        .unwrap_or_else(|_| "127.0.0.1".to_string())
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn save_window_placement(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let Ok(position) = window.outer_position() else {
+        return;
+    };
+    let Ok(size) = window.outer_size() else {
+        return;
+    };
+    // Tauri 读取的是物理像素，创建窗口时要求的是逻辑像素。保存逻辑像素，
+    // 才能在 Windows 的 125%/150% 缩放与高分屏之间正确恢复窗口。
+    let scale_factor = window.scale_factor().unwrap_or(1.0).clamp(0.5, 4.0);
+    let placement = WindowPlacement {
+        x: (position.x as f64 / scale_factor).round() as i32,
+        y: (position.y as f64 / scale_factor).round() as i32,
+        width: (size.width as f64 / scale_factor).round().max(1.0) as u32,
+        height: (size.height as f64 / scale_factor).round().max(1.0) as u32,
+        maximized: window.is_maximized().unwrap_or(false),
+        scale_factor,
+    };
+    let state = app.state::<DesktopState>();
+    let path = state.data_root.join("config").join("window.json");
+    if let Ok(raw) = serde_json::to_string_pretty(&placement) {
+        let _ = fs::write(path, raw + "\n");
+    }
+}
+
+fn stop_backend(app: &AppHandle) {
+    let state = app.state::<DesktopState>();
+    if state.quitting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    save_window_placement(app);
+    // 当前最新版后端支持 runtime/shutdown，原始版后端没有该接口。
+    // 只做一次很短的尝试，避免在窗口关闭事件线程中等待网络超时。
+    let url = format!("http://127.0.0.1:{}/api/runtime/shutdown", state.port);
+    let _ = ureq::post(&url)
+        .header("X-Desktop-Token", &state.desktop_token)
+        .config()
+        .timeout_global(Some(Duration::from_millis(250)))
+        .build()
+        .send_empty();
+    let deadline = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < deadline {
+        let exited = state
+            .backend
+            .lock()
+            .ok()
+            .and_then(|mut guard| {
+                guard
+                    .as_mut()
+                    .and_then(|child| child.try_wait().ok().flatten())
+            })
+            .is_some();
+        if exited {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    if let Ok(mut guard) = state.backend.lock() {
+        if let Some(child) = guard.as_mut() {
+            // 原版服务没有 shutdown 路由，超时后直接终止 sidecar，
+            // 防止退出流程继续卡住桌面窗口。
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        *guard = None;
+    };
+}
+
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open_item = MenuItem::with_id(app, "open", "打开软件", true, None::<&str>)?;
+    let browser_item = MenuItem::with_id(app, "browser", "浏览器打开", true, None::<&str>)?;
+    let copy_item = MenuItem::with_id(app, "copy", "复制局域网地址", true, None::<&str>)?;
+    let data_item = MenuItem::with_id(app, "data", "打开 data 目录", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &open_item,
+            &browser_item,
+            &copy_item,
+            &data_item,
+            &quit_item,
+        ],
+    )?;
+    let mut tray = TrayIconBuilder::new()
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .tooltip(APP_DISPLAY_NAME);
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.on_menu_event(|app, event| match event.id.as_ref() {
+        "open" => show_main(app),
+        "browser" => {
+            let state = app.state::<DesktopState>();
+            let _ = open::that(format!("http://127.0.0.1:{}", state.port));
+        }
+        "copy" => {
+            let state = app.state::<DesktopState>();
+            let address = format!("http://{}:{}", local_ip(), state.port);
+            let _ = Clipboard::new().and_then(|mut value| value.set_text(address));
+        }
+        "data" => {
+            let state = app.state::<DesktopState>();
+            let _ = open::that(&state.data_root);
+        }
+        "quit" => {
+            stop_backend(app);
+            app.exit(0);
+        }
+        _ => {}
+    })
+    .on_tray_icon_event(|tray, event| {
+        if matches!(
+            event,
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+        ) {
+            show_main(tray.app_handle());
+        }
+    })
+    .build(app)?;
+    Ok(())
+}
+
+pub fn run() {
+    #[cfg(target_os = "windows")]
+    updater::recover_hot_update();
+    if updater::apply_pending_update_on_startup() {
+        return;
+    }
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    let Some(window) = app.get_webview_window("main") else {
+                        return;
+                    };
+                    let focused = is_window_foreground(&window);
+                    if should_toggle_fullscreen(shortcut, event.state, focused) {
+                        if let Err(error) = toggle_fullscreen(&window) {
+                            eprintln!("F11 切换桌面全屏失败：{error}");
+                        }
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            let root = discover_portable_root().map_err(boxed_error)?;
+            let data_root = discover_data_root(&root);
+            let config = read_config(&data_root).map_err(boxed_error)?;
+            ensure_port_available(config.port, &data_root.join("config").join("app.json")).map_err(boxed_error)?;
+            let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+            let mut child = spawn_backend(&root, &data_root, &config, &token).map_err(boxed_error)?;
+            if let Err(error) = wait_for_health(config.port, &mut child) {
+                let _ = child.kill();
+                MessageDialog::new().set_level(MessageLevel::Error).set_title(APP_DISPLAY_NAME).set_description(&error).show();
+                return Err(boxed_error(error));
+            }
+            app.manage(DesktopState { backend: Mutex::new(Some(child)), quitting: AtomicBool::new(false), data_root: data_root.clone(), desktop_token: token.clone(), port: config.port, portable_root: root, update_busy: Arc::new(Mutex::new(false)) });
+            // 桌面模式的 bootstrap 固定使用本机地址，不把一次性启动令牌放进 WebView URL。
+            // 这样 WebView 恢复导航或重复加载时不会因旧 URL 令牌失效而显示 401 JSON。
+            let url: tauri::Url = format!("http://127.0.0.1:{}/api/auth/bootstrap", config.port).parse().map_err(|e| boxed_error(format!("URL 错误：{e}")))?;
+            let placement_path = data_root.join("config").join("window.json");
+            let placement = fs::read_to_string(placement_path).ok().and_then(|raw| serde_json::from_str::<WindowPlacement>(&raw).ok()).unwrap_or_default();
+            // 按版本隔离 WebView 配置，避免 WebView2 会话恢复旧版本中包含一次性
+            // bootstrap token 的页面。静态资源 URL 仍带版本号，启动后可安全复用当前版本缓存。
+            let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .title(APP_DISPLAY_NAME)
+                .min_inner_size(960.0, 640.0)
+                .inner_size(1440.0, 900.0)
+                .disable_drag_drop_handler()
+                .on_download(native_download_handler);
+            #[cfg(target_os = "windows")]
+            let (webview_root, webview_data_root) = {
+                let root = data_root.join("cache").join("webview2");
+                let versioned = root.join(env!("CARGO_PKG_VERSION"));
+                window = window.data_directory(versioned.clone());
+                (root, versioned)
+            };
+            // 旧版 window.json 记录的是物理像素，不能再直接恢复；否则高 DPI
+            // 环境会把已保存尺寸再次按系统缩放放大，导致窗口和界面被裁切。
+            let placement_uses_logical_pixels = placement.scale_factor.is_finite()
+                && (0.5..=4.0).contains(&placement.scale_factor);
+            if placement_uses_logical_pixels && placement.width >= 960 && placement.height >= 640 {
+                window = window.inner_size(placement.width as f64, placement.height as f64);
+                let primary_scale = app.primary_monitor().ok().flatten().map(|monitor| monitor.scale_factor()).unwrap_or(placement.scale_factor);
+                if (primary_scale - placement.scale_factor).abs() < 0.01 {
+                    window = window.position(placement.x as f64, placement.y as f64);
+                }
+            }
+            match window.build() {
+                Ok(view) => {
+                    if placement.maximized { let _ = view.maximize(); }
+                    set_fullscreen_shortcut_registration(app.handle(), true);
+                    #[cfg(target_os = "windows")]
+                    schedule_legacy_webview_profile_cleanup(webview_root, webview_data_root);
+                }
+                Err(error) => {
+                    stop_backend(app.handle());
+                    let description = if cfg!(target_os = "windows") {
+                        format!("SHIYIN AI 无法创建窗口：{error}\n\n请安装 Microsoft Edge WebView2 Evergreen Runtime 后重试。\nhttps://developer.microsoft.com/microsoft-edge/webview2/")
+                    } else {
+                        format!("SHIYIN AI 无法创建窗口：{error}\n\n请更新 macOS 后重试。")
+                    };
+                    MessageDialog::new().set_level(MessageLevel::Error).set_title("无法创建 SHIYIN AI 窗口").set_description(description).show();
+                    return Err(boxed_error(error.to_string()));
+                }
+            }
+            setup_tray(app)?;
+            #[cfg(target_os = "windows")]
+            updater::mark_hot_ready(&data_root);
+            let monitor = app.handle().clone();
+            thread::spawn(move || loop {
+                thread::sleep(Duration::from_millis(500));
+                let state = monitor.state::<DesktopState>();
+                if state.quitting.load(Ordering::SeqCst) { break; }
+                let exited = state.backend.lock().ok().and_then(|mut guard| guard.as_mut().and_then(|child| child.try_wait().ok().flatten()));
+                if let Some(status) = exited {
+                    MessageDialog::new().set_level(MessageLevel::Error).set_title("SHIYIN AI 后端已停止").set_description(format!("Sidecar 异常退出：{status}\n请查看 data/logs/backend.stderr.log 后重新启动。")).show();
+                    monitor.exit(1); break;
+                }
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::Focused(focused) = event {
+                set_fullscreen_shortcut_registration(window.app_handle(), *focused);
+            }
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.app_handle().state::<DesktopState>();
+                if state.quitting.load(Ordering::SeqCst) {
+                    return;
+                }
+                let mut close_behavior = read_config(&state.data_root)
+                    .map(|config| config.close_behavior)
+                    .unwrap_or_else(|_| CLOSE_BEHAVIOR_ASK.to_string());
+                if close_behavior == CLOSE_BEHAVIOR_ASK {
+                    let choice = MessageDialog::new()
+                        .set_level(MessageLevel::Info)
+                        .set_title("关闭 SHIYIN AI")
+                        .set_description("首次点击窗口关闭按钮时，请选择关闭行为。\n\n最小化到托盘：后台继续运行，可从托盘恢复。\n退出软件：关闭窗口并停止后台服务。\n\n本次选择会被记住，后续不再提示。")
+                        .set_buttons(MessageButtons::OkCancelCustom(
+                            CLOSE_ACTION_MINIMIZE_LABEL.to_string(),
+                            CLOSE_ACTION_EXIT_LABEL.to_string(),
+                        ))
+                        .show();
+                    close_behavior = match choice {
+                        MessageDialogResult::Custom(label) if label == CLOSE_ACTION_MINIMIZE_LABEL => {
+                            CLOSE_BEHAVIOR_TRAY.to_string()
+                        }
+                        MessageDialogResult::Custom(label) if label == CLOSE_ACTION_EXIT_LABEL => {
+                            CLOSE_BEHAVIOR_EXIT.to_string()
+                        }
+                        MessageDialogResult::Ok | MessageDialogResult::Yes => {
+                            CLOSE_BEHAVIOR_TRAY.to_string()
+                        }
+                        MessageDialogResult::No => CLOSE_BEHAVIOR_EXIT.to_string(),
+                        MessageDialogResult::Cancel | MessageDialogResult::Custom(_) => {
+                            api.prevent_close();
+                            return;
+                        }
+                    };
+                    let _ = write_close_behavior(&state.data_root, &close_behavior);
+                }
+                let exit_on_close = close_behavior == CLOSE_BEHAVIOR_EXIT;
+                save_window_placement(window.app_handle());
+                if exit_on_close {
+                    stop_backend(window.app_handle());
+                    window.app_handle().exit(0);
+                } else {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            updater::get_update_settings,
+            updater::save_update_settings,
+            updater::check_for_update,
+            updater::download_update,
+            updater::defer_downloaded_update,
+            updater::apply_downloaded_update,
+            choose_download_directory,
+            write_download_file,
+        ]);
+    let mut context = tauri::generate_context!();
+    // 隔离副本验收使用独立单实例标识，避免唤起用户正在使用的正式安装版。
+    if std::env::var("SHIYIN_UPDATE_TEST_INSTANCE").as_deref() == Ok("175") {
+        context.config_mut().identifier.push_str(".update-test-175");
+    }
+    builder
+        .run(context)
+        .expect("SHIYIN AI desktop runtime failed");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        fullscreen_shortcut, is_legacy_webview_version_dir, prune_legacy_webview_profiles,
+        should_toggle_fullscreen, suggested_download_name, write_download_file,
+    };
+    use std::fs;
+    use std::path::Path;
+    use tauri_plugin_global_shortcut::{Code, Shortcut, ShortcutState};
+
+    #[test]
+    fn download_name_prefers_query_name_and_sanitizes_windows_characters() {
+        let url = "http://127.0.0.1:3000/api/download-output?url=%2Fassets%2Foutput%2Fresult.png&name=%E5%95%86%E5%93%81%3A%E4%B8%BB%E5%9B%BE%3F.png"
+            .parse()
+            .expect("valid URL");
+        assert_eq!(
+            suggested_download_name(&url, Path::new("download-output")),
+            "商品_主图_.png"
+        );
+    }
+
+    #[test]
+    fn download_name_falls_back_to_webview_destination() {
+        let url = "blob:http://127.0.0.1:3000/example"
+            .parse()
+            .expect("valid URL");
+        let destination = if cfg!(target_os = "windows") {
+            Path::new("C:\\Downloads\\local-work.webp")
+        } else {
+            Path::new("/Users/test/Downloads/local-work.webp")
+        };
+        assert_eq!(
+            suggested_download_name(&url, destination),
+            "local-work.webp"
+        );
+    }
+
+    #[test]
+    fn legacy_webview_cleanup_only_accepts_plain_semver_directories() {
+        assert!(is_legacy_webview_version_dir("1.0.156"));
+        assert!(is_legacy_webview_version_dir("12.34.5678"));
+        for protected in ["shared", "1.0", "1.0.1-beta", "v1.0.1", "1..1", ""] {
+            assert!(!is_legacy_webview_version_dir(protected));
+        }
+    }
+
+    #[test]
+    fn legacy_webview_cleanup_preserves_active_profile() {
+        let root = std::env::temp_dir().join(format!(
+            "shiyin-webview-cleanup-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let active = root.join("1.0.400");
+        let legacy = root.join("1.0.399");
+        let recovery = root.join("1.0.398").join("EBWebView").join("Default").join("IndexedDB");
+        let shared = root.join("shared");
+        for directory in [&active, &legacy, &shared, &recovery] {
+            fs::create_dir_all(directory).expect("create webview test profile");
+        }
+
+        prune_legacy_webview_profiles(&root, &active);
+
+        assert!(active.is_dir());
+        assert!(!legacy.exists());
+        assert!(shared.is_dir());
+        assert!(recovery.is_dir(), "旧版离线编辑和归档记录必须保留");
+        fs::remove_dir_all(root).expect("remove webview cleanup fixture");
+    }
+
+    #[test]
+    fn desktop_download_writer_accepts_safe_name_and_rejects_path_escape() {
+        let directory =
+            std::env::temp_dir().join(format!("shiyin-download-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&directory).expect("create test directory");
+        write_download_file(
+            directory.display().to_string(),
+            "sample.txt".to_string(),
+            b"ok".to_vec(),
+        )
+        .expect("write safe file");
+        assert_eq!(
+            fs::read(directory.join("sample.txt")).expect("read safe file"),
+            b"ok"
+        );
+        assert!(write_download_file(
+            directory.display().to_string(),
+            "..\\escape.txt".to_string(),
+            vec![1]
+        )
+        .is_err());
+        fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn fullscreen_shortcut_only_toggles_for_focused_f11_press() {
+        let f11 = fullscreen_shortcut();
+        let f10 = Shortcut::new(None, Code::F10);
+
+        assert!(should_toggle_fullscreen(&f11, ShortcutState::Pressed, true));
+        assert!(!should_toggle_fullscreen(
+            &f11,
+            ShortcutState::Released,
+            true
+        ));
+        assert!(!should_toggle_fullscreen(
+            &f11,
+            ShortcutState::Pressed,
+            false
+        ));
+        assert!(!should_toggle_fullscreen(
+            &f10,
+            ShortcutState::Pressed,
+            true
+        ));
+    }
+}

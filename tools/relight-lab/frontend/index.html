@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>重新打光</title></head>
+<body><div id="app">
+  <header><div><strong>重新打光</strong><span class="subtitle">拖动光源，重新塑造画面</span></div><div class="header-actions"><button id="cancel">取消</button><button id="save" class="primary" disabled>保存到节点</button></div></header>
+  <main><section class="workspace"><div class="view-toolbar"><div class="tabs"><button data-mode="0" class="active">打光效果</button><button data-mode="1">原图</button><button data-mode="2">深度</button><button data-mode="3">法线</button></div><span id="size"></span></div>
+    <div class="stage-wrap"><div class="stage"><canvas id="preview"></canvas><button id="light" aria-label="拖动光源" title="拖动位置 · 滚轮调整前后距离">☀</button><div id="loading">正在准备图片与深度…</div></div></div>
+    <footer><span>拖动 ☀ 移动光源 · 滚轮调整前后距离</span><button id="compare">按住对比原图</button></footer>
+  </section><aside>
+    <div class="section-heading">灯光</div>
+    <label class="color-row">灯光颜色<input id="color" type="color" value="#ffd6ab"></label>
+    <div id="controls"></div>
+    <div class="section-heading">快速布光</div><div class="presets"><button data-preset="left">左侧柔光</button><button data-preset="right">右侧冷光</button><button data-preset="top">顶部光</button><button data-preset="rim">侧后轮廓</button></div>
+    <button id="reset" class="wide">恢复默认</button>
+    <p id="status" role="status">深度只计算一次，拖动时实时更新</p><button id="retry" class="wide" hidden>重新准备</button><button id="install" class="wide" hidden>准备深度组件（约 48 MB）</button><p class="hint">基于图片深度估算的 2.5D 布光。强烈的原始阴影、透明和镜面材质可能仍需后期处理。</p>
+  </aside></main>
+</div><script type="module" src="/src/editor.ts"></script></body></html>

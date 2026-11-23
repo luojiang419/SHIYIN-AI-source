@@ -1,0 +1,43 @@
+.node.text-node { box-sizing:border-box; min-width:80px; min-height:28px; border:0; border-radius:8px; background:transparent; box-shadow:none; cursor:grab; height:auto; }
+/* 统一主题会给所有 .node 强制加卡片底色；直显文字只使用用户选定的背景。 */
+#shell .node.text-node { background:var(--canvas-text-background,transparent) !important; box-shadow:none !important; border:0 !important; }
+#shell .node.text-node::before { content:none !important; background:transparent !important; box-shadow:none !important; }
+#shell .node.text-node.selected { outline-color:var(--canvas-selection) !important; }
+.node.text-node.selected { outline:1px solid var(--canvas-selection); outline-offset:0; }
+.node.text-node.text-editing { cursor:text; outline-style:dashed; }
+.text-node .canvas-text-content { min-height:1em; white-space:pre-wrap; overflow-wrap:anywhere; outline:none; user-select:none; cursor:inherit; }
+.text-node .canvas-text-content[contenteditable=true] { user-select:text; cursor:text; }
+.text-node .canvas-text-content:empty::before { content:attr(data-placeholder); opacity:.45; pointer-events:none; }
+.text-node .canvas-text-label { position:absolute; top:calc(-25px * var(--canvas-inverse-scale,1)); left:0; color:var(--canvas-selection); font:11px/20px Inter,sans-serif; display:none; white-space:nowrap; transform:scale(var(--canvas-inverse-scale,1)); transform-origin:left bottom; }
+.text-node .canvas-text-edit { display:none; position:absolute; right:0; bottom:100%; margin-bottom:7px; font:11px/20px Inter,sans-serif; border:1px solid var(--line-2); background:var(--card-solid); color:var(--text); padding:1px 8px; border-radius:6px; cursor:pointer; white-space:nowrap; transform:scale(var(--canvas-inverse-scale,1)); transform-origin:right bottom; }
+.text-node.selected .canvas-text-label,.text-node.selected .canvas-text-edit { display:block; }
+.text-node .canvas-text-handle { display:none; position:absolute; width:10px; height:10px; padding:0; border:1px solid var(--canvas-selection); background:var(--card-solid); border-radius:1px; touch-action:none; transform:scale(var(--canvas-inverse-scale,1)); }
+.text-node.selected:not(.text-editing) .canvas-text-handle { display:block; }
+.text-node .text-width-handle { right:-5px; top:calc(50% - 5px); cursor:ew-resize; }
+.text-node .text-scale-handle { right:-5px; bottom:-5px; cursor:nwse-resize; }
+.canvas-text-panel { position:absolute; top:90px; right:20px; width:260px; max-width:calc(100% - 24px); max-height:calc(100% - 180px); display:flex; flex-direction:column; z-index:45; border:1px solid var(--line-2); border-radius:16px; background:var(--card-solid); color:var(--text); box-shadow:0 16px 44px var(--shadow); font:12px/1.5 Inter,"Microsoft YaHei",sans-serif; }
+.canvas-text-panel[hidden],.shell.no-canvas .canvas-text-panel { display:none; }
+.canvas-text-panel header { display:flex; align-items:center; justify-content:space-between; padding:12px 14px 7px; }
+.canvas-text-panel header strong { font-size:14px; }
+.canvas-text-panel-body { min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 14px 12px; }
+.canvas-text-panel .canvas-text-tip { color:var(--muted); margin:0 0 9px; font-size:11px; }
+.canvas-text-panel section { padding:11px 0; border-top:1px solid var(--line); }
+.canvas-text-panel button { border:1px solid var(--line); border-radius:7px; padding:5px 8px; background:var(--soft); color:var(--text); font:inherit; cursor:pointer; }
+.canvas-text-panel button:hover { background:var(--soft-2); }
+.canvas-text-panel button[aria-pressed=true] { background:var(--strong); color:var(--strong-text); border-color:var(--strong); }
+.canvas-text-panel header button { background:transparent; border:0; font-size:18px; padding:0 6px; }
+.canvas-text-panel .canvas-text-presets,.canvas-text-panel .canvas-text-align,.canvas-text-panel .canvas-text-actions { display:flex; gap:5px; }
+.canvas-text-panel .canvas-text-presets { margin-bottom:10px; }
+.canvas-text-panel .canvas-text-presets button,.canvas-text-panel .canvas-text-align button { flex:1; }
+.canvas-text-panel .canvas-text-fields { display:grid; grid-template-columns:minmax(0,1fr) 58px 28px; align-items:end; gap:6px; margin-bottom:9px; }
+.canvas-text-panel label { color:var(--muted); }
+.canvas-text-panel select,.canvas-text-panel input[type=number] { display:block; width:100%; min-width:0; margin-top:4px; padding:5px 6px; background:var(--soft); border:1px solid var(--line); border-radius:6px; color:var(--text); font:inherit; }
+.canvas-text-panel .canvas-text-range { display:grid; grid-template-columns:42px minmax(0,1fr) 38px; align-items:center; gap:5px; margin-top:9px; font-size:11px; }
+.canvas-text-panel input[type=range] { width:100%; min-width:0; accent-color:var(--strong); }
+.canvas-text-panel output { text-align:right; font-variant-numeric:tabular-nums; }
+.canvas-text-panel .canvas-text-colors { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.canvas-text-panel .canvas-text-colors>label { display:flex; align-items:center; gap:8px; }
+.canvas-text-panel input[type=color] { width:29px; height:28px; padding:2px; border:1px solid var(--line); border-radius:5px; background:var(--soft); }
+.canvas-text-panel input[type=checkbox] { accent-color:var(--strong); }
+.canvas-text-panel [hidden] { display:none; }
+@media(max-width:700px) { .canvas-text-panel { top:82px; right:12px; width:238px; max-height:calc(100% - 170px); } }

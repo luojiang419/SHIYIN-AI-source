@@ -1,0 +1,65 @@
+{
+  "version": "20261110-v2",
+  "files": {
+    "assets/videos/poseReplicate.mp4": {
+      "size": 56966545,
+      "sha256": "bbc1c9ae77b1d5b0fe451da4db09b61bda1d248c4189c87685eb11ae94286c11",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=tutorial-assets%2F20261110-v2%2Fassets%2Fvideos%2FposeReplicate.mp4",
+      "path": "tutorial-assets/20261110-v2/assets/videos/poseReplicate.mp4"
+    },
+    "assets/videos/batchGenerator.mp4": {
+      "size": 29138228,
+      "sha256": "f0f064a32ce2b4fcdb45c21aa2e3528180f944706f2bb57db4b6ee8bec6e3775",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=tutorial-assets%2F20261110-v2%2Fassets%2Fvideos%2FbatchGenerator.mp4",
+      "path": "tutorial-assets/20261110-v2/assets/videos/batchGenerator.mp4"
+    },
+    "assets/videos/lookbook.mp4": {
+      "size": 42428754,
+      "sha256": "2dd063889cdee058631152c54598611461a4bff6d2c38e47edb01aa4f1c2d83f",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=tutorial-assets%2F20261110-v2%2Fassets%2Fvideos%2Flookbook.mp4",
+      "path": "tutorial-assets/20261110-v2/assets/videos/lookbook.mp4"
+    },
+    "assets/videos/multiView.mp4": {
+      "size": 11539962,
+      "sha256": "17d57a2a2763c9e62c32d3805ab66e38f35b093e16144c22d349886e350fbc4f",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=tutorial-assets%2F20261110-v2%2Fassets%2Fvideos%2FmultiView.mp4",
+      "path": "tutorial-assets/20261110-v2/assets/videos/multiView.mp4"
+    },
+    "assets/videos/universal.mp4": {
+      "size": 13465573,
+      "sha256": "7e8c4aa08bac7a9d9879780c00d1466080fd5764e745dbe0bd0dced77b410a61",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=tutorial-assets%2F20261110-v2%2Fassets%2Fvideos%2Funiversal.mp4",
+      "path": "tutorial-assets/20261110-v2/assets/videos/universal.mp4"
+    },
+    "assets/videos/video.mp4": {
+      "size": 48611522,
+      "sha256": "3e0c99cf7cbf14e7f978512a33ecf01bb5a5326109cc4ea26af4bf99f2330738",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=tutorial-assets%2F20261110-v2%2Fassets%2Fvideos%2Fvideo.mp4",
+      "path": "tutorial-assets/20261110-v2/assets/videos/video.mp4"
+    },
+    "assets/videos/atlas-edit.mp4": {
+      "size": 45660811,
+      "sha256": "13289415d3701c7b1048f3339e172d7f43eaf16220c61c486cc775811404425b",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=tutorial-assets%2F20261110-v2%2Fassets%2Fvideos%2Fatlas-edit.mp4",
+      "path": "tutorial-assets/20261110-v2/assets/videos/atlas-edit.mp4"
+    },
+    "assets/videos/storyboardMerge.mp4": {
+      "size": 8263476,
+      "sha256": "d97ddd0460d20205f6429ec44f00a47cb152b908aa72ee813204791978268a80",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=tutorial-assets%2F20261110-v2%2Fassets%2Fvideos%2FstoryboardMerge.mp4",
+      "path": "tutorial-assets/20261110-v2/assets/videos/storyboardMerge.mp4"
+    },
+    "assets/videos/resultCompare.mp4": {
+      "size": 8312295,
+      "sha256": "b3294d68dac5284917bc8e52b1a204f6ce6a15811fa3ffc7830ef6cd390f630b",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=tutorial-assets%2F20261110-v2%2Fassets%2Fvideos%2FresultCompare.mp4",
+      "path": "tutorial-assets/20261110-v2/assets/videos/resultCompare.mp4"
+    },
+    "shiyin-tutorial.zip": {
+      "size": 264774140,
+      "sha256": "fe0f73b2277e24b8ac802197b82a5d45fec205a18442aaeddb9357d9c55f9a2b",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=tutorial-assets%2F20261110-v2%2Fshiyin-tutorial.zip",
+      "path": "tutorial-assets/20261110-v2/shiyin-tutorial.zip"
+    }
+  }
+}

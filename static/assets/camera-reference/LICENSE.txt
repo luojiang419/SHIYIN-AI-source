@@ -1,0 +1,6 @@
+# Camera reference assets
+
+Source: SHIYIN AI project generated assets
+License: Project-generated asset
+
+These images are standard visual geometry references generated for the SHIYIN AI angle node. They use a consistent neutral, fully clothed 3D mannequin and representative horizontal/elevation views. They are not a precision calibrated camera dataset.

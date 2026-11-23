@@ -1,0 +1,8 @@
+/* 演示工具条；菜单样式直接使用正式模块。 */
+.cm-lab-banner { position:fixed; z-index:100; left:50%; top:18px; transform:translateX(-50%); display:flex; align-items:center; gap:10px; max-width:calc(100vw - 440px); padding:9px 12px; background:var(--card-solid); color:var(--text); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px var(--shadow); font-size:11px; white-space:nowrap; }
+.cm-lab-banner strong { font-weight:700; }
+.cm-lab-banner > span { color:var(--muted); }
+.cm-lab-banner label { display:flex; align-items:center; gap:5px; }
+.cm-lab-banner button,.cm-lab-banner select { color:var(--text); background:var(--soft); border:1px solid var(--line); border-radius:6px; padding:5px 7px; cursor:pointer; font:inherit; }
+@media(max-width:1400px){ .cm-lab-banner { top:78px; max-width:calc(100vw - 40px); } }
+@media(max-width:850px){ .cm-lab-banner { gap:6px; flex-wrap:wrap; white-space:normal; width:max-content; } .cm-lab-banner > span { display:none; } }

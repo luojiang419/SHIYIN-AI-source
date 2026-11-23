@@ -1,0 +1,34 @@
+[project]
+name = "atlas-precision-replace"
+version = "0.1.0"
+description = "Atlas 电商视觉精准替换验证引擎"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "httpx>=0.27",
+  "uvicorn>=0.30",
+  "pydantic>=2.9",
+  "python-multipart>=0.0.9",
+  "pillow>=10.4",
+  "numpy>=2.0",
+  "opencv-python-headless>=4.10",
+  "onnxruntime>=1.20",
+  "rembg[cpu]>=2.0.85",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "httpx>=0.27"]
+
+[project.scripts]
+atlas-render = "atlas.cli:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["atlas*"]

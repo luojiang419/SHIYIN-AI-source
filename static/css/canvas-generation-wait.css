@@ -1,0 +1,44 @@
+/* 生成等待动效共用软件主题变量，不为媒体节点引入独立配色。 */
+.generation-wait-host { position:relative; container:generation-wait-slot / inline-size; overflow:hidden; }
+.loading-cell.generation-wait-host { animation:none; background:var(--studio-control, var(--soft)); }
+.generation-slot-loading.generation-wait-host { display:block; }
+.platform-group-pending .generation-wait-host { max-width:240px; }
+.jimeng-pending-spinner.generation-wait-host { width:132px; height:54px; flex:0 0 54px; }
+.jimeng-pending-spinner .generation-wait__art { inset:0; width:100%; height:100%; }
+.jimeng-pending-spinner .generation-wait__label { display:none; }
+.generation-wait { --generation-ink:var(--studio-accent, var(--text)); --generation-fill:var(--studio-accent-soft, var(--soft)); position:absolute; inset:0; isolation:isolate; color:var(--generation-ink); pointer-events:none; user-select:none; }
+:is(.theme-dark, .studio-theme-dark) .generation-wait { --generation-ink:var(--studio-text-soft, var(--text)); }
+.generation-wait::before { content:""; position:absolute; inset:0; z-index:-1; background:radial-gradient(ellipse at 50% 43%,color-mix(in srgb,var(--generation-ink) 7%,transparent),transparent 65%); }
+.generation-wait__art { position:absolute; inset:8px 2% 22px; width:96%; height:calc(100% - 30px); overflow:visible; }
+.generation-wait__lines { fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
+.generation-wait__lines * { vector-effect:non-scaling-stroke; }
+.generation-wait__scene { fill:var(--generation-fill); }
+.generation-wait__point, .generation-wait__waiting-point, .generation-wait__dots { fill:currentColor; stroke:none; }
+.generation-wait__label { position:absolute; bottom:10px; left:6px; right:6px; color:var(--studio-muted, var(--muted)); text-align:center; font-size:11px; font-weight:400; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.generation-wait__frame { stroke-dasharray:90 290; stroke-width:1.8; animation:generation-wait-draw 4.8s linear infinite; }
+.generation-wait__outer-frame { stroke-dasharray:60 320; opacity:.28; animation:generation-wait-draw 5.8s linear infinite reverse; }
+.generation-wait__orbit { transform-origin:160px 91px; animation:generation-wait-orbit 8s linear infinite; }
+.generation-wait__breathe { transform-origin:160px 91px; animation:generation-wait-breathe 3.8s ease-in-out infinite; }
+.generation-wait[data-generation-phase="queued"] { color:var(--studio-muted, var(--muted)); }
+.generation-wait[data-generation-phase="queued"]::before { opacity:.35; }
+.generation-wait__waiting-card { fill:var(--studio-control, var(--soft)); transform-origin:160px 91px; animation:generation-wait-hold 6s ease-in-out infinite; }
+.generation-wait__waiting-point { animation:generation-wait-glide 7s ease-in-out infinite; }
+.generation-wait__dots circle { animation:generation-wait-dot 4.8s ease-in-out infinite; }
+.generation-wait__dots circle:nth-child(2) { animation-delay:.65s; }
+.generation-wait__dots circle:nth-child(3) { animation-delay:1.3s; }
+.generation-wait-host:nth-child(3n+2) .generation-wait__orbit { animation-delay:-2.3s; }
+.generation-wait-host:nth-child(3n) .generation-wait__orbit { animation-delay:-4.7s; }
+.generation-wait-host:nth-child(2n) .generation-wait__frame { animation-delay:-1.7s; }
+.generation-wait-host:nth-child(2n) .generation-wait__waiting-card { animation-delay:-2s; }
+@keyframes generation-wait-draw { to { stroke-dashoffset:-380; } }
+@keyframes generation-wait-orbit { to { transform:rotate(360deg); } }
+@keyframes generation-wait-breathe { 0%,100% { transform:scale(.94); opacity:.68; } 50% { transform:scale(1.04); opacity:1; } }
+@keyframes generation-wait-hold { 0%,100% { transform:scale(.98); opacity:.6; } 50% { transform:scale(1.02); opacity:.95; } }
+@keyframes generation-wait-glide { 0%,18%,100% { transform:translateX(-32px); opacity:.25; } 50%,68% { transform:translateX(32px); opacity:.9; } }
+@keyframes generation-wait-dot { 0%,75%,100% { opacity:.35; } 25%,45% { opacity:1; } }
+@container generation-wait-slot (max-width:112px) {
+    .generation-wait__art { inset:6px 0 18px; width:100%; height:calc(100% - 24px); }
+    .generation-wait__label { bottom:5px; font-size:10px; }
+    .generation-wait__outer-frame { display:none; }
+}
+@media (prefers-reduced-motion:reduce) { .generation-wait *, .generation-wait::before { animation:none!important; } }

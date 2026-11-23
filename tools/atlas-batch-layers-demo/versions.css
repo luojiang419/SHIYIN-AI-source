@@ -1,0 +1,19 @@
+/* 生成版本仅用于查看；浏览层覆盖主操作区，原编辑视图和像素保持原样。 */
+#demoVersionViewer{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--sy-stage);color:var(--sy-text);opacity:0;transform:translateY(10px) scale(.985);transform-origin:center;transition:opacity 580ms cubic-bezier(.22,1,.36,1),transform 580ms cubic-bezier(.22,1,.36,1);overflow:hidden}
+#demoVersionViewer[hidden]{display:none!important}#demoVersionViewer.version-visible{opacity:1;transform:none}
+.demo-version-reading #atlasLocalPanel{visibility:hidden!important;pointer-events:none!important}
+#demoVersionViewer button{background:var(--sy-control);color:var(--sy-text);border:1px solid var(--sy-line-strong);border-radius:6px;padding:6px 10px;font:11px/1.4 inherit;cursor:pointer;white-space:nowrap}
+#demoVersionViewer button:hover,#demoVersionViewer button:focus-visible{outline:2px solid var(--sy-accent);outline-offset:1px}#demoVersionViewer button:disabled{opacity:.35;cursor:default;outline:none}
+#demoVersionViewer .version-top{display:flex;align-items:center;gap:14px;padding:10px 14px;min-height:56px;flex-shrink:0;border-bottom:1px solid var(--sy-line);background:var(--sy-panel)}
+#demoVersionViewer .atlas-queue-preview{position:static;inset:auto;transform:none;display:block;flex:1;min-width:0;max-height:none;padding:0;opacity:1;visibility:visible;pointer-events:auto}
+#demoVersionViewer .atlas-queue-preview-card{width:100%;max-height:none;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:visible}
+#demoVersionViewer .atlas-queue-preview-image{display:none}#demoVersionViewer .atlas-queue-preview-meta{padding:0;border:0;min-width:0}#demoVersionViewer .atlas-queue-preview-copy{min-width:0;flex:1}#demoVersionViewer .atlas-queue-preview-copy b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-size:12px}#demoVersionViewer .atlas-queue-preview-copy small{font-size:10px;color:var(--sy-muted)}
+#demoVersionViewer .atlas-queue-close{display:none}
+#demoVersionStage{position:relative;flex:1;min-height:0;overflow:hidden;outline:none;touch-action:none;cursor:grab}
+#demoVersionFrames{position:absolute;inset:0}.version-frame{position:absolute;inset:24px;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;opacity:0;transform:translateX(18px) scale(.98);transition:opacity 580ms cubic-bezier(.22,1,.36,1),transform 580ms cubic-bezier(.22,1,.36,1);pointer-events:none}
+.version-frame.version-current{opacity:1;transform:none;pointer-events:auto}.version-frame img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;min-width:0;min-height:0;object-fit:contain;user-select:none;transform-origin:center;transition:transform 580ms cubic-bezier(.22,1,.36,1)}
+#demoVersionViewer.version-dragging #demoVersionStage{cursor:grabbing}#demoVersionViewer.version-dragging .version-frame img{transition:none}
+#demoVersionNotice{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;padding:9px 14px;background:var(--sy-panel);border-radius:8px;max-width:80%;font-size:12px;pointer-events:none}#demoVersionNotice:empty{display:none}
+#demoVersionRetry{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%)}#demoVersionRetry[hidden]{display:none}
+#demoVersionViewer .version-bottom{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;background:var(--sy-panel);border-top:1px solid var(--sy-line);flex-shrink:0}#demoVersionViewer .version-bottom>div{display:flex;align-items:center;gap:8px}#demoVersionPosition,#demoVersionZoom{font-size:11px;min-width:44px;text-align:center;color:var(--sy-muted)}
+@media(prefers-reduced-motion:reduce){#demoVersionViewer,.version-frame,.version-frame img{transition-duration:0ms}}

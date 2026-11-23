@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Atlas Precision Replace</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header><div><strong>Atlas Precision Replace</strong><span>候选帧生成 × Mask 限域合成 × 像素 QA</span></div><b id="status">模板加载中</b></header>
+  <main>
+    <aside class="panel slots"><h2>Scene Graph 槽位</h2><div id="slots"></div></aside>
+    <section class="panel stage">
+      <div class="stage-head"><div><b id="selectedTitle">SLOT_01 · 主模特</b><small>770 × 884</small></div><label><input id="showMask" type="checkbox"> 显示 Mask</label></div>
+      <div class="canvas"><div class="art"><img id="result" src="/api/template/base" alt="模板预览"><img id="mask" src="/api/template/masks/SLOT_01" alt="槽位 Mask"></div></div>
+    </section>
+    <aside class="panel controls">
+      <h2>真实候选帧</h2>
+      <p>在 ShiyingAI 中以完整参考图生成同尺寸候选帧；本地引擎只采纳目标人物 Mask 内的像素。</p>
+      <label class="drop" for="candidate"><b>选择 ShiyingAI 生成图</b><span id="fileName">PNG / JPG / WebP · 必须 770×884</span></label>
+      <input id="candidate" type="file" accept="image/png,image/jpeg,image/webp">
+      <div class="row"><label>Mask 扩张<input id="grow" type="number" min="-8" max="12" value="1"></label><label>边缘羽化<input id="feather" type="number" min="0" max="12" step="0.5" value="1.5"></label></div>
+      <button id="render" disabled>生成限域替换结果</button>
+      <div id="error" class="error"></div>
+      <section class="qa"><h3>像素 QA</h3><dl><div><dt>Mask 外变化</dt><dd id="outside">—</dd></div><div><dt>Mask 内变化率</dt><dd id="ratio">—</dd></div><div><dt>输出 SHA-256</dt><dd id="hash">—</dd></div></dl><a id="manifest" hidden>下载渲染清单</a></section>
+    </aside>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

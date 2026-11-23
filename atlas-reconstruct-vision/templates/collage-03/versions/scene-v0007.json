@@ -1,0 +1,183 @@
+{
+  "schema_version": "1.0",
+  "template_id": "wide_leg_jeans_collage_03",
+  "version": 7,
+  "canvas": {
+    "width": 770,
+    "height": 884
+  },
+  "base_image": "../reference.png",
+  "slots": [
+    {
+      "slot_id": "SLOT_01",
+      "element_id": "person_main",
+      "name": "主模特",
+      "kind": "person",
+      "bbox": [
+        289,
+        59,
+        239,
+        548
+      ],
+      "anchor": "feet",
+      "fit": "cover",
+      "z_index": 30,
+      "mask_path": "../versions/v0003/masks/SLOT_01.png",
+      "repair_mask_path": "../versions/v0003/masks/SLOT_01-repair.png",
+      "feather_px": 1.5,
+      "grow_px": 1
+    },
+    {
+      "slot_id": "SLOT_02",
+      "element_id": "scene_left",
+      "name": "左侧场景模特",
+      "kind": "scene",
+      "bbox": [
+        48,
+        143,
+        258,
+        356
+      ],
+      "anchor": "feet",
+      "fit": "cover",
+      "z_index": 22,
+      "mask_path": "../masks/slot-02.png",
+      "repair_mask_path": null,
+      "feather_px": 0.5,
+      "grow_px": 0
+    },
+    {
+      "slot_id": "SLOT_03",
+      "element_id": "scene_right",
+      "name": "右侧街拍模特",
+      "kind": "scene",
+      "bbox": [
+        519,
+        160,
+        236,
+        403
+      ],
+      "anchor": "feet",
+      "fit": "cover",
+      "z_index": 24,
+      "mask_path": "../masks/slot-03.png",
+      "repair_mask_path": null,
+      "feather_px": 0.5,
+      "grow_px": 0
+    },
+    {
+      "slot_id": "SLOT_04",
+      "element_id": "back_detail",
+      "name": "右上背面细节",
+      "kind": "product",
+      "bbox": [
+        488,
+        91,
+        176,
+        228
+      ],
+      "anchor": "center",
+      "fit": "cover",
+      "z_index": 20,
+      "mask_path": "../masks/slot-04.png",
+      "repair_mask_path": null,
+      "feather_px": 0.5,
+      "grow_px": 0
+    },
+    {
+      "slot_id": "SLOT_05",
+      "element_id": "scene_bottom",
+      "name": "左下场景模特",
+      "kind": "scene",
+      "bbox": [
+        25,
+        560,
+        226,
+        324
+      ],
+      "anchor": "feet",
+      "fit": "cover",
+      "z_index": 21,
+      "mask_path": "../masks/slot-05.png",
+      "repair_mask_path": null,
+      "feather_px": 0.5,
+      "grow_px": 0
+    },
+    {
+      "slot_id": "SLOT_06",
+      "element_id": "fabric_banner",
+      "name": "面料横幅",
+      "kind": "fabric",
+      "bbox": [
+        249,
+        610,
+        495,
+        104
+      ],
+      "anchor": "center",
+      "fit": "cover",
+      "z_index": 18,
+      "mask_path": "../masks/slot-06.png",
+      "repair_mask_path": null,
+      "feather_px": 0.5,
+      "grow_px": 0
+    },
+    {
+      "slot_id": "SLOT_07",
+      "element_id": "hem_detail",
+      "name": "裤脚细节",
+      "kind": "product",
+      "bbox": [
+        254,
+        727,
+        153,
+        145
+      ],
+      "anchor": "center",
+      "fit": "cover",
+      "z_index": 17,
+      "mask_path": "../versions/v0005/masks/SLOT_07.png",
+      "repair_mask_path": null,
+      "feather_px": 0.5,
+      "grow_px": 0
+    },
+    {
+      "slot_id": "SLOT_08",
+      "element_id": "fly_detail",
+      "name": "门襟细节",
+      "kind": "product",
+      "bbox": [
+        420,
+        726,
+        153,
+        146
+      ],
+      "anchor": "center",
+      "fit": "cover",
+      "z_index": 17,
+      "mask_path": "../masks/slot-08.png",
+      "repair_mask_path": null,
+      "feather_px": 0.5,
+      "grow_px": 0
+    },
+    {
+      "slot_id": "SLOT_09",
+      "element_id": "pocket_detail",
+      "name": "口袋细节",
+      "kind": "product",
+      "bbox": [
+        588,
+        727,
+        153,
+        146
+      ],
+      "anchor": "center",
+      "fit": "cover",
+      "z_index": 17,
+      "mask_path": "../masks/slot-09.png",
+      "repair_mask_path": null,
+      "feather_px": 0.5,
+      "grow_px": 0
+    }
+  ]
+}

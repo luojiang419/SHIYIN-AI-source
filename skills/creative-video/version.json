@@ -1,0 +1,8 @@
+{
+  "skill": "creative-video",
+  "version": "1.0.1",
+  "min_python": "3.10",
+  "repository": "jiangjiang419/creative-video-skill",
+  "manifest_url": "https://modelscope.cn/api/v1/models/jiangjiang419/creative-video-skill/repo?Revision=master&FilePath=latest.json",
+  "update_public_key": "b1d76918e96bc69d73fcf7b7ddd4d6ed016bb52e39d786dd0718d2b2953bfdf7"
+}

@@ -1,0 +1,4 @@
+/* 关闭时的真实 DOM 短暂留场；show 仍由原脚本独立控制。 */
+.modal.demo-page-leaving{display:grid!important;pointer-events:none!important}
+.modal.demo-page-leaving.gallery-page,.modal.demo-page-leaving.review-page{position:fixed!important;inset:auto!important;left:var(--demo-page-x)!important;top:var(--demo-page-y)!important;width:var(--demo-page-w)!important;height:var(--demo-page-h)!important;z-index:61}
+body.demo-library-active #atlasLocalPanel{visibility:hidden!important;pointer-events:none!important}

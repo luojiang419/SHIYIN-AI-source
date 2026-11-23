@@ -1,0 +1,32 @@
+{
+  "version": "20261103-v1",
+  "workers": {
+    "video-cpu": {
+      "size": 31064814,
+      "sha256": "f4cf5ce0396fb58932821048d24d31af33fbddc8bf69d7f8284a7896c7331f2a",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=optional-assets%2F20261103-v1%2Fvideo-depth-cpu.exe",
+      "path": "optional-assets/20261103-v1/video-depth-cpu.exe",
+      "source_sha256": "2d88cc00af62dad9f816c59a32ceb7b727e491c92f9c0c95f6cb4d2d5c0de30a"
+    },
+    "video-cuda126": {
+      "size": 43140957,
+      "sha256": "13ae5b76695fea23b50b5616fed76af6c7963351ab06ea8542e761561e769ecb",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=optional-assets%2F20261103-v1%2Fvideo-depth-cuda126.exe",
+      "path": "optional-assets/20261103-v1/video-depth-cuda126.exe",
+      "source_sha256": "beafd9327e2417e7f9b4ba70bf80dd77ee576db9c690d0ab27714ccb42966084"
+    },
+    "video-cuda128": {
+      "size": 31826413,
+      "sha256": "3e6df2661a73a7dabcd5c5b9b71a24c4279d8f6e79d832ed3562bb2ec8f47358",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=optional-assets%2F20261103-v1%2Fvideo-depth-cuda128.exe",
+      "path": "optional-assets/20261103-v1/video-depth-cuda128.exe",
+      "source_sha256": "9e4f3bac0b570af50efbf20e07a2b9d126f4be0d1c99d45a9fab7183f789a1e6"
+    },
+    "person-depth": {
+      "size": 64904429,
+      "sha256": "2b75ee4c77e759ca0dc3467fabcca81c66696d444d3cefb7e9ea5d67683e70da",
+      "url": "https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=optional-assets%2F20261103-v1%2Fperson-depth-worker-512.exe",
+      "path": "optional-assets/20261103-v1/person-depth-worker-512.exe"
+    }
+  }
+}

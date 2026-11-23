@@ -1,4 +1,4 @@
-"""生成可校验的魔搭按需图库和自有worker；不改变已发布固定模型。"""
+"""生成可校验的魔搭按需自有worker；不改变已发布固定模型。"""
 from __future__ import annotations
 
 import argparse
@@ -8,7 +8,6 @@ from pathlib import Path
 import shutil
 import sys
 from urllib.parse import urlencode
-import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = 'jiangjiang419/shiyingai-updates'
@@ -34,37 +33,7 @@ def write(path, value):
 
 
 def build(output):
-    library = ROOT / 'static/assets/pose-gallery/library'
-    baseline = json.loads((library / 'manifest.json').read_text(encoding='utf-8'))
-    verified = {row['path']: row for row in baseline['files']}
-    gallery = {'version': RELEASE, 'source': baseline['source'], 'commit': baseline['commit'],
-               'usage': baseline['usage'], 'packages': {}}
     uploads = []
-    for kind in ('portrait', 'costume', 'pose'):
-        rows = json.loads((library / f'data/{kind}-zh.json').read_text(encoding='utf-8'))
-        paths = {'LICENSE', f'data/{kind}-zh.json'}
-        for row in rows:
-            for value in row.values():
-                if isinstance(value, str) and value.startswith(('img/', 'thumbs/')):
-                    paths.add(value)
-                    if kind == 'pose':
-                        p = Path(value)
-                        depth = p.parts[0] + '/depth/' + str(Path(*p.parts[1:]).with_suffix('.webp')).replace('\\', '/')
-                        if depth in verified:
-                            paths.add(depth)
-        archive = output / f'gallery-{kind}-{RELEASE}.zip'
-        with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_STORED) as bundle:
-            for relative in sorted(paths):
-                source = library / relative
-                if relative not in verified or digest(source) != verified[relative]['sha256']:
-                    raise ValueError(f'图库源文件校验失败：{relative}')
-                bundle.write(source, relative)
-        entry = descriptor(archive, f'optional-assets/{RELEASE}/{archive.name}')
-        entry.update(files=len(paths), unpacked_size=sum(verified[p]['size'] for p in paths), entries=len(rows))
-        gallery['packages'][kind] = entry
-        uploads.append({'local': str(archive), **entry})
-        print(kind, entry['size'], entry['entries'], flush=True)
-    write(ROOT / 'canvas_core/pose_gallery_manifest.json', gallery)
     worker_sources = json.loads((ROOT / 'tools/video-depth-lab/worker-overlays/manifest.json').read_text())
     workers = {'version': RELEASE, 'workers': {}}
     for flavor, entry in worker_sources.items():
@@ -86,15 +55,12 @@ def build(output):
     workers['workers']['person-depth'] = record
     uploads.append({'local': str(target), **record})
     write(ROOT / 'canvas_core/optional_workers_manifest.json', workers)
-    for name in ('pose_gallery_manifest.json', 'optional_workers_manifest.json'):
+    for name in ('optional_workers_manifest.json',):
         source = ROOT / 'canvas_core' / name
         uploads.append({'local': str(source), **descriptor(source, f'optional-assets/{RELEASE}/{name}')})
-    # 公开说明单独保留，图片权利不与应用代码许可混淆。
-    notice = output / 'README.md'
-    notice.write_text('# 拾影按需组件\n\n图库来源：https://github.com/anhao/ai-pose-gallery-zh 。'
-                      '图库图片和原始数据著作权归原作者所有，仅供个人非商业使用，完整许可保留在各图库包LICENSE。'
-                      '这些图片不适用MIT许可。自有worker用于现有固定运行时的程序更新，不包含用户数据。\n', encoding='utf-8')
-    uploads.append({'local': str(notice), **descriptor(notice, f'optional-assets/{RELEASE}/README.md')})
+    notice = output / 'README-workers.md'
+    notice.write_text('# 拾影按需组件\n\n自有worker用于现有固定运行时的程序更新，不包含用户数据。\n', encoding='utf-8')
+    uploads.append({'local': str(notice), **descriptor(notice, f'optional-assets/{RELEASE}/README-workers.md')})
     write(output / 'upload-plan.json', {'version': RELEASE, 'repo': REPO, 'files': uploads})
 
 

@@ -1,0 +1,32 @@
+// 验证重复应用、蒙版外保护、补丁互不影响、恢复与非法范围。
+const assert=require('node:assert/strict');
+const {compose,outsideChanged,overlaps}=require('./pixels.js');
+const width=64,height=48,base=new Uint8ClampedArray(width*height*4);
+for(let i=0;i<base.length;i++)base[i]=(i*37+13)%256;
+for(let i=3;i<base.length;i+=4)base[i]=255;
+const make=(box,color,feather=4)=>{const pixels=new Uint8ClampedArray(box.w*box.h*4);for(let i=0;i<pixels.length;i+=4)pixels.set([...color,255],i);return {box,pixels,feather};};
+const a=make({x:3,y:4,w:18,h:20},[30,60,130]),b=make({x:36,y:11,w:15,h:24},[170,90,40]);
+const once=compose(base,width,height,[a]);
+assert.equal(outsideChanged(base,once,width,height,[a]),0);
+let current;
+for(let i=0;i<10;i++)current=compose(base,width,height,[a]);
+assert.deepEqual(current,once,'同一补丁反复应用不得累计羽化');
+const two=compose(base,width,height,[a,b]);
+assert.equal(outsideChanged(base,two,width,height,[a,b]),0);
+for(let y=a.box.y;y<a.box.y+a.box.h;y++)for(let x=a.box.x;x<a.box.x+a.box.w;x++){const i=(y*width+x)*4;assert.deepEqual(two.slice(i,i+4),once.slice(i,i+4),'修改另一处不影响既有补丁');}
+assert.deepEqual(compose(base,width,height,[{...a,visible:false}]),base,'隐藏补丁恢复原像素');
+assert.deepEqual(compose(base,width,height,[]),base,'恢复全部原图');
+const replacement=make(a.box,[200,40,80]);
+const active=new Map([['a',a]]);active.set('a',replacement);
+const replaced=compose(base,width,height,[...active.values()]);
+assert.deepEqual(replaced,compose(base,width,height,[replacement]),'替换不积累旧补丁');
+assert.notDeepEqual(replaced,compose(once,width,height,[replacement]),'禁止把已羽化扁平图用作替换底稿');
+const transparent=new Uint8ClampedArray(8*8*4);
+const semi=make({x:0,y:0,w:8,h:8},[200,100,50],0);for(let i=3;i<semi.pixels.length;i+=4)semi.pixels[i]=128;
+const rgba=compose(transparent,8,8,[semi]);
+assert.deepEqual(Array.from(rgba.slice(0,4)),[200,100,50,128],'透明原图应正确合成直通 Alpha');
+assert.throws(()=>compose(base,width,height,[{...a,box:{...a.box,x:-1}}]),/无效/);
+assert.throws(()=>compose(base,width,height,[{...a,box:{...a.box,w:64}}]),/无效/);
+assert.equal(overlaps(a.box,b.box),false);
+assert.equal(overlaps(a.box,{x:8,y:10,w:12,h:16}),true);
+console.log('像素验收通过：框外 0 px、重复十次等价、独立选区不变、隐藏/恢复、越界与重叠检查。');

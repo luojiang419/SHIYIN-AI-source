@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>角色设定设计器 · 影视制作</title>
+  <link rel="stylesheet" href="/ui/style.css">
+  <script defer src="/ui/demo.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="角色设定设计器首页"><span class="brand-mark">S</span><span>SHIYIN <b>AI</b></span></a>
+    <span class="breadcrumb">影视制作 <span>/</span> 资产筹备</span>
+    <span class="demo-badge"><i></i> 集成前演示 · 真实 API</span>
+    <button id="aboutButton" class="plain-button">集成方案 ↗</button>
+  </header>
+  <section class="page-heading">
+    <div><div class="eyebrow">CHARACTER DEVELOPMENT / 01</div><h1>角色设定设计器<span>从一个角色，到每一个视角。</span></h1></div>
+    <div class="heading-note">人物身份 · 造型连续 · 多角度资产<br><span>基于 H3 Character Sheet Designer v1.3</span></div>
+  </section>
+  <main class="workspace">
+    <aside class="settings">
+      <section class="setting-section">
+        <div class="section-label"><h2><span>01</span> 参考资产</h2><button id="sampleButton" class="text-button">载入演示角色</button></div>
+        <label class="primary-upload" for="mainUpload" id="mainUploadLabel" role="button" tabindex="0" aria-label="上传或更换主角色参考图">
+          <img id="mainImage" alt="主角色参考图" hidden>
+          <div id="uploadHint"><span class="upload-icon">＋</span><strong>添加主角色参考</strong><small>点击上传 · PNG / JPG / WebP</small></div>
+          <span class="image-replace" hidden>点击更换角色</span>
+        </label>
+        <input type="file" id="mainUpload" accept="image/png,image/jpeg,image/webp" hidden>
+        <div class="field-help">主参考锁定人物身份与基础造型</div>
+        <div id="extraReferences" class="extra-references"></div>
+        <button id="addReference" class="add-reference">＋ 添加部位参考 <span>最多 3 张</span></button>
+        <input type="file" id="extraUpload" accept="image/png,image/jpeg,image/webp" hidden>
+      </section>
+      <section class="setting-section">
+        <div class="section-label"><h2><span>02</span> 视图组合</h2><span id="viewCount" class="count-badge">5 视图</span></div>
+        <div class="presets" role="group" aria-label="视图预设">
+          <button data-preset="five">基础五视图</button><button data-preset="seven">七视图 + 手足</button>
+          <button data-preset="turnaround">全身三视图</button><button data-preset="head">头部六视图</button>
+          <button data-preset="clothing">服装前后</button><button data-preset="detail">全部 13 视图</button>
+        </div>
+        <details class="custom-views"><summary>自定义视图 <span>展开选择</span></summary><div id="viewOptions"></div></details>
+      </section>
+      <section class="setting-section">
+        <div class="section-label"><h2><span>03</span> 外观与布局</h2></div>
+        <div class="field-row"><label for="style">渲染风格</label><select id="style"></select></div>
+        <label class="switch-row" for="useLayout"><span>使用布局参考图<small>将几何排布一起送入模型</small></span><input type="checkbox" id="useLayout" role="switch"></label>
+        <details class="advanced"><summary>部位要求与外观设置</summary>
+          <div id="partPrompts"></div>
+          <div class="field-row"><label for="handState">双手</label><select id="handState"><option value="reference">跟随参考</option><option value="bare">裸手</option><option value="gloved">戴手套</option></select></div>
+          <div class="field-row"><label for="footwearState">鞋履</label><select id="footwearState"><option value="reference">跟随参考</option><option value="shod">穿鞋</option><option value="unshod">赤足</option></select></div>
+          <div class="field-row"><label for="clothingType">服装结构</label><select id="clothingType"><option value="reference">跟随参考</option><option value="pants">裤装</option><option value="skirt_robe">裙装 / 长袍</option></select></div>
+        </details>
+      </section>
+      <section class="setting-section generation-settings">
+        <div class="section-label"><h2><span>04</span> 图片生成</h2><span class="provider-pill">shiying</span></div>
+        <label class="stacked-label" for="model">模型<select id="model"></select></label>
+        <div class="field-row"><label for="resolution">分辨率</label><select id="resolution"><option value="2k">2K</option><option value="1k">1K</option></select></div>
+        <button id="generateButton" class="generate-button" disabled><span>✦</span> 生成角色设定表 <span class="arrow">↗</span></button>
+        <p class="generation-note">使用安装版已配置的 API · 每次生成 1 张</p>
+      </section>
+    </aside>
+    <section class="preview-column">
+      <div class="workflow-strip" aria-label="节点连接示意">
+        <span class="flow-caption">节点连接示意</span>
+        <div class="mini-node"><i class="port"></i><span>▧</span> 角色参考</div><div class="wire"></div>
+        <div class="mini-node selected"><i class="port left"></i><span>♙</span> 角色设定设计器<i class="port"></i></div><div class="wire"></div>
+        <div class="mini-node"><i class="port left"></i><span>▤</span> 分镜 / 视频</div>
+      </div>
+      <section class="preview-card">
+        <div class="preview-toolbar">
+          <div class="tabs" role="tablist" aria-label="预览内容">
+            <button data-tab="layout" class="active" role="tab" aria-selected="true">布局预览</button>
+            <button data-tab="result" role="tab" aria-selected="false">生成结果</button>
+            <button data-tab="crops" role="tab" aria-selected="false">视图裁切</button>
+            <button data-tab="prompt" role="tab" aria-selected="false">提示词</button>
+          </div>
+          <span id="canvasSize" class="canvas-size">正在编译布局…</span>
+        </div>
+        <div id="layoutPanel" class="tab-panel">
+          <div class="preview-kicker"><span>LAYOUT PREVIEW</span><b id="layoutName">基础五视图</b></div>
+          <div id="layoutStage" class="layout-stage"></div>
+          <div class="layout-legend"><span><i></i> 肖像视图</span><span><i></i> 全身视图</span><span><i></i> 部位细节</span></div>
+          <p class="preview-footnote" id="layoutHint">当前仅使用文字布局指令，几何参考图不发送给模型。</p>
+        </div>
+        <div id="resultPanel" class="tab-panel" hidden>
+          <div id="resultEmpty" class="empty-state"><span>✦</span><h3>让角色的每一面都有据可循</h3><p>添加角色参考，选择视图组合，生成可供分镜复用的角色资产。</p></div>
+          <div id="resultContent" hidden><div class="result-heading"><span id="resultLabel"></span><a id="downloadSheet" class="text-button" download="角色设定表.png">下载整表 ↓</a></div><p id="visualReview" class="crop-note" hidden></p><button id="openResult" class="result-image-button" aria-label="放大生成结果"><img id="sheetImage" alt="真实 API 生成的角色设定表"></button><div id="resultMetrics" class="result-metrics"></div></div>
+        </div>
+        <div id="cropsPanel" class="tab-panel" hidden><p class="crop-note">按本次生成的布局模板裁切。请核对边界；模型可能偏离布局。</p><div id="cropGrid" class="crop-grid"></div></div>
+        <div id="promptPanel" class="tab-panel" hidden><div class="prompt-heading"><span>当前设置 · 已编译生成指令</span><button id="copyPrompt" class="text-button">复制提示词</button></div><pre id="promptText"></pre><div class="reference-plan-title">参考图片传入顺序</div><div id="referencePlan" class="reference-plan"></div><button id="exportJson" class="plain-button export-button">导出当前设定 JSON ↓</button></div>
+        <div id="statusBar" class="status-bar" role="status" aria-live="polite"><span class="status-dot"></span><span id="statusText">准备就绪</span><span id="elapsed"></span></div>
+      </section>
+      <section class="examples-section"><div class="section-label"><h2>真实生成案例</h2><button id="refreshExamples" class="text-button">刷新案例 ↻</button></div><div id="exampleCards" class="example-cards"><p class="muted">真实生成完成后显示在这里。</p></div></section>
+      <div class="bottom-note"><span>编译器 v1.3 · 13 种视图 · 4 张人物 / 部位参考</span><span>演示运行于独立本机服务</span></div>
+    </section>
+  </main>
+  <dialog id="imageDialog"><button class="dialog-close" aria-label="关闭图片">×</button><img alt="角色设定表大图"></dialog>
+  <dialog id="aboutDialog"><button class="dialog-close" aria-label="关闭集成方案">×</button><div class="about-content"><div class="eyebrow">INTEGRATION PLAN</div><h2>让角色成为可复用的制作资产</h2><p>入口：影视制作 → 01 资产筹备 → 角色设定设计器。</p><ol><li>人物原图 + 最多 3 张部位参考，按角色分工锁定身份和造型。</li><li>节点保留缩略图、视图预设和生成按钮，详细设置在展开面板中编辑。</li><li>沿用现有图片异步任务、错误提示与任务恢复，避免刷新重复生成。</li><li>输出整表、模板裁切图与设定参数，连接准备资产、分镜及视频人物参考端。</li></ol><p class="about-note">原项目为 ComfyUI H3 参考图工作流；本演示复用其 v1.3 编译器，以安装版图片模型实际生成静态设定表。原生 H3 工作流尚未验证。当前连线为集成方案示意，正式节点待你确认后接入。</p><p>人物一致性、视角和裁切边界需要检查；全 13 视图与纯衣服抽取仍取决于模型表现。</p><a href="https://github.com/ukr8b3g-cmyk/H3-Character-Sheet-Designer" target="_blank" rel="noopener">查看上游项目 ↗</a></div></dialog>
+</body>
+</html>

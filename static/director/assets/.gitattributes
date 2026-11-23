@@ -1,0 +1,3 @@
+# 构建产物含原有 Three.js GLSL 字符串，保留其中的空白；业务源码仍执行常规检查。
+workbench-*.js -whitespace linguist-generated=true
+workbench-*.css linguist-generated=true

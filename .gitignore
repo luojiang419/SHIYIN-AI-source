@@ -1,0 +1,49 @@
+# 本地依赖与构建产物
+node_modules/
+.venv/
+python/
+.build/
+dist/
+src-tauri/target/
+.codex-tmp/
+/app/
+/SHIYIN AI.exe
+
+# 本地运行数据、测试输出与浏览器配置
+data/
+output/
+outputs/
+generated-images/
+.codex-artifacts/
+packages/
+*.log
+*.log.[0-9]*
+
+# 开发过程档案不进入公开源码仓库
+backup/
+避坑指南/
+!/避坑指南/
+/避坑指南/*
+!/避坑指南/README.md
+
+# 本地凭据与覆盖配置
+.env
+.env.*
+CLAUDE.local.md
+!.env.example
+canvas_core/secrets.local.py
+
+# Python 缓存
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# 仅本机资料：案例、研究、生成结果、历史日志和私密配置
+/本地资料/
+
+# 教程真实录像与离线包由作者原件生成，不存入源码 Git 历史。
+/static/tutorial/assets/videos/
+/static/tutorial/shiyin-tutorial.zip
+
+# 上游参考图库仅本机个人使用；保留获取/部署脚本与许可，不公开分发图片。
+/static/assets/pose-gallery/library/

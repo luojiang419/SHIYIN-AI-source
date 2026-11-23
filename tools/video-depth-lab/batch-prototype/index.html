@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
+    <title>SHIYIN 批量深度视频提取器</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div class="brand"><span class="mark">D</span><div><h1>批量深度视频提取器</h1><p>SHIYIN VIDEO DEPTH BATCH</p></div></div>
+        <div class="health"><span class="health-dot"></span><div><strong>本地运行时已就绪</strong><small>CUDA 12.8 · FFmpeg · 单任务串行</small></div><button id="check-update" class="icon-button" title="检查更新" aria-label="检查更新">&#8635;</button><button class="icon-button" title="打开设置" aria-label="打开设置">&#9881;</button></div>
+      </header>
+
+      <section class="layout">
+        <section class="queue-panel panel">
+          <header class="panel-head"><div><span class="eyebrow">QUEUE</span><h2>待处理视频</h2></div><button class="text-button" data-action="clear">清空队列</button></header>
+          <section class="left-configuration" aria-label="批量提取设置">
+            <div class="compact-setting"><span class="eyebrow">MODEL</span><label>深度模型<select data-field="model"><option>Video Depth Anything Base</option><option>Video Depth Anything Small</option></select></label><div class="compact-grid"><label>输入尺寸<select data-field="size"><option>322 · 推荐</option><option>518 · 高质量</option></select></label><label>提取模式<select data-field="mode"><option value="person">人物模式 · 自动分割</option><option value="professional" selected>专业模式 · 全部深度</option></select></label></div><small data-mode-note>专业模式会提取整幅画面的全部深度</small></div>
+            <div class="compact-setting"><span class="eyebrow">DESTINATION</span><label>输出位置<button class="path" data-action="path" type="button"><span data-path>E:\输出\深度视频</span><b>浏览</b></button></label><small>保留原视频规格 · 每个视频独立输出</small><button class="open-output text-button" data-action="open-output" type="button">打开输出目录 ↗</button></div>
+            <div class="compact-model-status"><span class="model-icon">↓</span><div class="model-copy"><span>模型按需下载</span><strong>首次开始时从魔塔下载</strong><small>约 458 MB · SHA-256 校验</small></div><button class="link-button" type="button" data-action="model">模型状态</button><div class="compact-action-note" data-note><b>准备就绪</b><span>按顺序提取，保留原始 FPS、全部帧与原始分辨率</span></div><div class="action-buttons"><button class="button muted" data-action="pause" type="button">暂停队列</button><button class="button primary" data-action="start" type="button">开始批量提取</button></div></div>
+          </section>
+          <button class="dropzone" data-action="add" type="button"><b>导入视频</b><span>点击选择或拖入多个 MP4、MOV、MKV、AVI、WEBM 文件</span><em>支持批量添加，队列会按顺序逐一处理</em></button>
+          <input data-input type="file" accept="video/*,.mkv,.avi" multiple hidden>
+          <div class="queue-list" data-queue></div>
+          <footer class="queue-foot"><span data-queue-count>3 个任务 · 1 个进行中</span><span>拖动排序将在正式版启用</span></footer>
+        </section>
+
+        <aside class="settings-panel">
+          <section class="panel preview-card">
+            <header class="panel-head"><div><span class="eyebrow">DEPTH PREVIEW</span><h2>生成结果预览</h2></div><span class="preview-state" data-preview-state>处理中</span></header>
+            <div class="preview-player" data-preview-player><button class="preview-stage" type="button" data-action="play-preview" aria-label="播放深度视频预览" title="点击播放，双击全屏划像对比">
+              <span class="depth-scene" data-depth-scene><i></i><i></i><i></i><b></b></span><span class="play-button" data-play-icon>▶</span>
+            </button>
+            <div class="playback-controls" data-preview-controls></div></div>
+            <div class="preview-meta"><strong data-preview-name>fashion_walk_01_depth.mp4</strong><span data-preview-info>深度结果生成中 · 可先调整输出参数</span></div>
+          </section>
+          <section class="panel adjustment-card">
+            <header class="panel-head"><div><span class="eyebrow">ADJUSTMENT</span><h2>深度映射调参</h2></div><button class="text-button" data-action="reset-parameters">恢复默认</button></header>
+            <div class="preset-row" data-presets></div>
+            <div class="sliders">
+              <label><span>远景黑点 <output data-value="far">8%</output></span><input data-parameter="far" type="range" min="0" max="35" value="8"></label>
+              <label><span>近景白点 <output data-value="near">94%</output></span><input data-parameter="near" type="range" min="65" max="100" value="94"></label>
+              <label><span>中间层次 <output data-value="gamma">0</output></span><input data-parameter="gamma" type="range" min="-50" max="50" value="0"></label>
+              <label><span>对比度 <output data-value="contrast">115%</output></span><input data-parameter="contrast" type="range" min="60" max="180" value="115"></label>
+              <label><span>平滑强度 <output data-value="smooth">4</output></span><input data-parameter="smooth" type="range" min="0" max="20" value="4"></label>
+            </div>
+            <label class="invert"><input data-parameter="invert" type="checkbox"><span>反转深度</span><i></i></label>
+            <button class="export-adjusted" data-action="export-adjusted" type="button">应用参数并导出调整版</button>
+          </section>
+          <section class="panel settings-card moved-setting">
+            <header class="panel-head"><div><span class="eyebrow">MODEL</span><h2>提取设置</h2></div></header>
+            <label>深度模型<select><option>Video Depth Anything Base</option><option>Video Depth Anything Small</option></select><small>相对深度 · FP16 · 已验证链路</small></label>
+            <div class="form-grid"><label>模型输入尺寸<select><option>322 · 推荐</option><option>518 · 高质量</option></select></label><label>输出格式<select><option>MP4 · H.264</option></select></label></div>
+            <div class="preserve"><span class="check">✓</span><div><b>保留原视频规格</b><small>原始 FPS、完整时长和原始分辨率</small></div></div>
+          </section>
+          <section class="panel destination-card moved-setting">
+            <span class="eyebrow">DESTINATION</span><h2>输出位置</h2><button class="path" data-action="path" type="button"><span data-path>E:\输出\深度视频</span><b>浏览</b></button><p>每个视频生成独立文件夹：<code>原文件名_depth</code></p>
+          </section>
+          <section class="model-card moved-setting">
+            <div class="model-icon">↓</div><div><span>模型按需下载</span><strong>首次开始时从魔塔下载</strong><small>约 458 MB · SHA-256 校验后可离线使用</small></div><button class="link-button" type="button" data-action="model">查看模型状态</button>
+          </section>
+        </aside>
+      </section>
+
+    </main>
+    <div class="toast" data-toast hidden></div>
+    <div class="update-modal" data-update-modal hidden>
+      <section class="update-modal-panel" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+        <header class="update-modal-head">
+          <div><span class="eyebrow">SHIYIN DEPTH BATCH</span><h2 id="update-modal-title" data-update-title>发现软件更新</h2></div>
+          <button class="update-modal-close" data-update-close type="button" aria-label="关闭">×</button>
+        </header>
+        <div class="update-modal-body">
+          <div class="update-version-row"><span class="update-orbit" aria-hidden="true"><i></i></span><div><small>可用版本</small><strong data-update-version>正在检查…</strong></div><b data-update-size></b></div>
+          <p data-update-copy>正在读取更新信息。</p>
+          <div class="update-notes"><span>本次更新内容</span><p data-update-notes></p></div>
+          <div class="update-activity" data-update-activity hidden><i></i><span data-update-activity-text>正在准备更新…</span></div>
+        </div>
+        <footer class="update-modal-actions">
+          <button class="button muted" data-update-later type="button">稍后提醒</button>
+          <button class="button primary" data-update-apply type="button">立即更新</button>
+        </footer>
+      </section>
+    </div>
+    <dialog class="compare-dialog" data-compare-dialog><header><div><span class="eyebrow">COMPARE</span><h2>划像对比播放</h2></div><button class="icon-button" data-action="close-compare" type="button" title="关闭">×</button></header><div class="compare-stage" data-compare-stage><div class="compare-depth"><span class="depth-scene" data-compare-depth><i></i><i></i><i></i><b></b></span></div><div class="compare-source" data-compare-source><span>源视频</span></div><i class="compare-divider" data-compare-divider><span>‹<b></b>›</span></i><input data-compare-wipe type="range" min="0" max="100" value="50" aria-label="划像位置"></div><div class="playback-controls" data-compare-controls></div><footer><span data-compare-name>fashion_walk_01.mp4</span><span>拖动中间手柄对比源视频与深度视频</span></footer></dialog>
+    <script src="./native.js"></script>
+
+  </body>
+</html>

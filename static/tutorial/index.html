@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="拾影 SHIYIN AI 使用教程：真实操作视频、特色节点与完整功能指南。支持离线查阅。">
+  <title>拾影学堂 · SHIYIN AI 使用教程</title>
+  <link rel="icon" href="assets/logo.png">
+  <script>try{let t=localStorage.getItem('shiyin_tutorial_theme')||localStorage.getItem('studio_theme');if(t==='system')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';if(['dark','pure-white'].includes(t))document.documentElement.dataset.theme=t;}catch{}</script>
+  <link rel="stylesheet" href="style.css?v=20261030.3">
+  <link rel="stylesheet" href="glass.css?v=20261102.1">
+  <link rel="stylesheet" href="motion.css?v=20261030.6">
+  <script defer src="catalog.js?v=20261030.1"></script>
+  <script defer src="videos.js?v=20261110.1"></script>
+  <script defer src="app.js?v=20261110.2"></script>
+  <script defer src="motion.js?v=20261030.5"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到内容</a>
+  <aside class="sidebar" aria-label="教程导航">
+    <a class="brand" href="#home" aria-label="拾影学堂首页"><span class="brand-mark">拾</span><span>SHIYIN <b>AI</b><small>拾影 · 创作使用指南</small></span></a>
+    <div class="sidebar-label">学习空间 <span>LEARN</span></div>
+    <nav class="main-nav">
+      <a class="active" href="#home" data-nav="home"><i data-icon="home"></i>教程首页<span class="nav-dot"></span></a>
+      <a href="#video-lessons" data-nav="video-lessons"><i data-icon="film"></i>视频教程<span class="tiny-tag">WATCH</span></a>
+      <a href="#paths" data-nav="paths"><i data-icon="compass"></i>学习路径</a>
+      <a href="#catalog" data-nav="catalog"><i data-icon="grid"></i>功能百科<span id="navCount"></span></a>
+      <a href="#playground" data-nav="playground"><i data-icon="play"></i>交互演示<span class="tiny-tag">TRY</span></a>
+    </nav>
+    <div class="sidebar-label category-label">按创作方向查阅</div>
+    <nav class="category-nav" id="sidebarCategories" aria-label="功能分类"></nav>
+    <div class="sidebar-bottom">
+      <div class="learning-card"><span class="learning-top"><i data-icon="book"></i>我的学习进度<b id="sidebarProgress">0%</b></span><div class="progress-track"><span id="progressBar"></span></div><small id="progressText">从一篇教程开始，让灵感落地。</small></div>
+      <a class="offline-link" href="shiyin-tutorial.zip" download><i data-icon="download"></i>下载离线教程包<i data-icon="arrow-up-right"></i></a>
+      <p class="edition">功能核对 <span>2026.10.30</span></p>
+    </div>
+  </aside>
+
+  <div class="page-shell">
+    <header class="topbar">
+      <a class="mobile-brand" href="#home">拾影学堂</a>
+      <div class="breadcrumb">学习中心 <span>/</span> <b>让创作有迹可循</b></div>
+      <div class="top-actions"><a class="text-button" href="#video-lessons"><i data-icon="film"></i>视频教程</a><button id="themeToggle" class="icon-button" aria-label="切换教程主题" title="切换教程主题"><i data-icon="sun"></i></button><a class="outline-button desktop-entry" href="../index.html" target="_top" id="softwareLink">进入软件<i data-icon="arrow-up-right"></i></a></div>
+    </header>
+
+    <main id="main">
+      <section id="home" class="hero" aria-labelledby="heroTitle">
+        <div class="hero-copy"><p class="eyebrow"><span></span>SHIYIN ACADEMY <b>创作，从这里开始</b></p><h1 id="heroTitle">把灵感，<br>连成<span>作品。</span></h1><p class="hero-description">跟随真实操作视频，一步步完成创作。<br>从功能查阅，到完整流程，在这里找到你的答案。</p><div class="hero-actions"><a class="primary-button" href="#video-lessons">查看视频教程<i data-icon="play"></i></a><button class="text-button" data-path="first">从入门开始<i data-icon="arrow-right"></i></button></div><div class="hero-meta"><span><i data-icon="check-circle"></i>真实操作视频</span><span>配套图文指南</span><span>可离线查阅</span></div></div>
+        <div class="hero-canvas" aria-label="一键复刻工作流示意">
+          <div class="canvas-heading"><span><i data-icon="workflow"></i>从参考，到完整表达</span><span class="demo-label"><span></span>工作流示意</span></div>
+          <div class="canvas-body">
+            <svg class="flow-lines" viewBox="0 0 590 285" preserveAspectRatio="none" aria-hidden="true"><path d="M135 79 C179 79 165 142 211 142M135 216 C179 216 165 142 211 142M348 142 C391 142 377 142 410 142"/></svg>
+            <button class="mini-node ref-node" data-lesson="image"><span><i data-icon="image"></i>主体参考</span><div class="reference-crop"><img src="assets/editorial.jpg" alt="米色套装人物参考示例"></div><em class="port port-right"></em></button>
+            <button class="mini-node prompt-node" data-lesson="prompt"><span><i data-icon="text"></i>创作指令</span><p>保留人物与服装<br>参考姿态与画面关系</p><em class="port port-right"></em></button>
+            <button class="mini-node process-node" data-lesson="poseReplicate"><em class="port port-left"></em><span class="node-icon"><i data-icon="scan"></i></span><b>一键复刻</b><small>角色分离 · 参考控制</small><div class="node-chips"><span>主体</span><span>服装</span><span>场景</span></div><em class="port port-right"></em></button>
+            <button class="mini-node result-node" data-lesson="lookbook"><span><i data-icon="layers"></i>系列视觉</span><img src="assets/editorial.jpg" alt="示例广告排版，用于展示工作流，不是此页面的生成结果"><small>THE MODERN CLASSIC</small><em class="port port-left"></em></button>
+            <span class="canvas-zoom">－ <span>80%</span> ＋</span><span class="canvas-note">点击节点，了解它的用法 <i data-icon="arrow-up-right"></i></span>
+          </div>
+          <div class="canvas-footer"><span><i data-icon="mouse"></i>用节点组织灵感，用参考控制细节。</span><span>01 — 03</span></div>
+        </div>
+      </section>
+
+      <section id="featured" class="featured-section" aria-labelledby="featuredTitle">
+        <div class="section-heading compact"><div><p class="eyebrow">BEYOND THE CANVAS</p><h2 id="featuredTitle">不止于画布的特色能力 <span>先认识这些</span></h2></div><div class="carousel-controls"><button class="icon-button" id="carouselPrevious" aria-label="向前浏览特色节点"><i data-icon="chevron-left"></i></button><button class="pause-button" id="carouselPause" aria-pressed="false"><i data-icon="pause"></i><span>缓慢轮播</span></button><button class="icon-button" id="carouselNext" aria-label="向后浏览特色节点"><i data-icon="chevron-right"></i></button></div></div>
+        <div class="feature-rail" id="featureRail" role="region" aria-label="特色节点轮播，悬停或键盘聚焦时暂停"><div class="feature-track" id="featureTrack"></div></div>
+      </section>
+
+      <section id="video-lessons" class="video-section" aria-labelledby="videoTitle">
+        <div class="section-heading"><div><p class="eyebrow">WATCH & CREATE</p><h2 id="videoTitle">跟着真实操作，一步步学会</h2></div><span class="video-count" id="videoCount"></span></div>
+        <div class="video-library"><div class="video-screen"><div id="videoPlayerArea" class="video-player-area"></div><div class="video-caption"><div><p class="eyebrow">操作视频</p><h3 id="videoCourseTitle"></h3><p id="videoCourseSummary"></p></div><button class="text-button" id="videoReadGuide">弹窗播放<i data-icon="arrow-up-right"></i></button></div></div><aside class="video-playlist"><div class="playlist-heading"><span>选择课程</span><small>按功能查阅</small></div><label class="video-topic-label" for="videoTopic">查找功能视频</label><select id="videoTopic" aria-label="选择视频对应的功能"></select><div id="videoPlaylist" class="video-playlist-items" role="group" aria-label="视频课程列表"></div><p class="playlist-note">录制完成的视频将陆续加入；未提供的课程会标明“待补充”。</p></aside></div>
+      </section>
+
+      <section id="paths" class="paths-section" aria-labelledby="pathsTitle"><div class="section-heading"><div><p class="eyebrow">FIND YOUR WAY</p><h2 id="pathsTitle">选一条路径，开始创作</h2></div><p>不用一次学完所有功能，从你的目标出发。</p></div><div class="path-grid" id="pathGrid"></div></section>
+
+      <section id="playground" class="playground-section" aria-labelledby="playgroundTitle">
+        <div class="section-heading"><div><p class="eyebrow">LEARN BY DOING</p><h2 id="playgroundTitle">先试一次，就更好理解</h2></div><span class="simulation-badge"><i data-icon="mouse"></i>交互示意 · 不调用生成服务</span></div>
+        <div class="playground"><div class="demo-tabs" id="demoTabs" role="tablist" aria-label="选择演示场景"></div><div class="demo-workspace" id="demoWorkspace" role="tabpanel" tabindex="0"></div></div>
+      </section>
+
+      <section id="catalog" class="catalog-section" aria-labelledby="catalogTitle">
+        <div class="section-heading"><div><p class="eyebrow">THE COMPLETE GUIDE</p><h2 id="catalogTitle">每个功能，都有迹可循 <span id="lessonCount"></span></h2></div><button class="text-button" id="continueLearning"><i data-icon="history"></i>继续上次阅读</button></div>
+        <div class="catalog-tools"><label class="search-box"><i data-icon="search"></i><input id="lessonSearch" type="search" placeholder="搜索功能、节点或想完成的事…" autocomplete="off" aria-label="搜索教程"><kbd>/</kbd></label><label class="status-select"><span class="sr-only">学习状态</span><select id="statusFilter"><option value="all">全部教程</option><option value="saved">我的收藏</option><option value="done">已学完</option><option value="todo">还未学</option></select></label></div>
+        <div class="filter-list" id="categoryFilters" role="group" aria-label="按功能分类筛选"></div>
+        <p class="results-description" id="resultDescription" role="status" aria-live="polite"></p><div class="lesson-grid" id="lessonGrid"></div><div class="empty-state" id="emptyState" hidden><i data-icon="search"></i><h3>还没有找到对应教程</h3><p>试试“一键复刻”“分镜”或“批量换装”。</p><button class="outline-button" id="resetFilters">查看全部功能</button></div>
+      </section>
+
+      <section class="faq-section" aria-labelledby="faqTitle"><div><p class="eyebrow">A LITTLE HELP</p><h2 id="faqTitle">开始之前，<br>你可能想知道</h2><p>把时间留给创作。</p></div><div class="faq-list"><details><summary>视频教程和交互示意有什么区别？<i data-icon="plus"></i></summary><p>视频教程展示作者录制的真实软件操作，可以播放、拖动进度、调整音量与全屏观看。下方交互示意仅辅助理解节点流程。当前尚未接入真实视频的课程会显示“视频待补充”，不会用示意画面冒充操作录像。</p></details><details><summary>为什么有些节点没有显示？<i data-icon="plus"></i></summary><p>部分影视和视频节点只在视频工作模式下显示；常用工具栏也支持自定义。右键按用途查找，或在工具栏设置中启用对应功能。外部工具和深度处理还需要相应环境。</p></details><details><summary>如何把教程发给其他人？<i data-icon="plus"></i></summary><p>下载离线教程包，解压后打开 index.html，即可查阅图文教程和已经收录的视频。学习进度只保存在当前浏览器。链接分享需要对方能够访问同一个教程地址；本机地址仅适合本机使用。</p></details><details><summary>新的操作视频会放在哪里？<i data-icon="plus"></i></summary><p>作者录制完成后，视频会按对应功能加入“视频教程”，并与该功能的图文步骤关联。可以先选课程观看，也可以从功能指南进入对应的视频；没有提供的视频保留清楚的待补充状态。</p></details></div></section>
+      <footer class="footer"><a class="footer-brand" href="#home">SHIYIN <b>AI</b><span>拾影学堂</span></a><p>从理解工具，到自由表达。</p><span>功能核对于 2026.10.30 · 教程演示版</span></footer>
+    </main>
+  </div>
+
+  <dialog id="lessonDialog" class="lesson-player-dialog" aria-labelledby="dialogTitle"><div class="dialog-top"><div class="lesson-player-title"><small id="dialogBreadcrumb"></small><h2 id="dialogTitle"></h2></div><div><button id="toggleLessonNotes" class="text-button lesson-notes-toggle" aria-expanded="false" aria-controls="lessonNotes">操作要点<i data-icon="book"></i></button><button id="copyLesson" class="icon-button" aria-label="复制教程链接" title="复制教程链接"><i data-icon="link"></i></button><button id="closeLesson" class="icon-button" aria-label="关闭视频教程"><i data-icon="x"></i></button></div></div><div class="dialog-content" id="dialogContent"></div><div class="dialog-bottom"><button id="previousLesson" class="text-button"><i data-icon="chevron-left"></i>上一个</button><span id="lessonPosition"></span><button id="nextLesson" class="text-button">下一个<i data-icon="chevron-right"></i></button></div></dialog>
+  <dialog id="pathDialog" aria-labelledby="pathDialogTitle"><div class="dialog-top"><span>循序渐进 · 学习路径</span><button id="closePath" class="icon-button" aria-label="关闭学习路径"><i data-icon="x"></i></button></div><div class="dialog-content" id="pathContent"></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <noscript><p class="noscript-notice">教程目录和交互演示需要启用 JavaScript。请在常用浏览器中打开此页。</p></noscript>
+</body>
+</html>

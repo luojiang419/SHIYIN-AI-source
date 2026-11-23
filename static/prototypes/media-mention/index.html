@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>视引 AI · 素材引用交互演示</title>
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <header class="app-header"><a class="brand" href="#">视引 <span>AI</span></a><span class="header-divider"></span><span>生成节点 · 素材引用</span><span class="demo-badge">交互演示</span><button id="reset" class="quiet">重置示例</button></header>
+  <main class="workspace">
+    <aside class="library">
+      <div class="section-heading"><h2>素材</h2><button id="import" class="small-button">＋ 导入</button></div>
+      <p class="muted">输入 @ 调用，也可拖到提示词中</p>
+      <label class="search-box"><span>⌕</span><input id="librarySearch" type="search" placeholder="搜索素材名称" aria-label="搜索素材"></label>
+      <div id="libraryItems" class="library-items"></div>
+      <div class="library-note"><span class="status-dot"></span>本机图片、视频均可导入<br><span>导入素材仅在当前页面使用</span></div>
+      <input id="fileInput" type="file" accept="image/*,video/*" multiple hidden>
+    </aside>
+    <section class="main-column">
+      <div class="page-heading"><div><div class="eyebrow">PROMPT REFERENCES</div><h1>让素材，直接出现在描述里。</h1><p>在需要的位置输入 <kbd>@</kbd>，把引用放到准确的语境中。</p></div><span class="version-pill">可操作预览 / 01</span></div>
+      <nav id="nodeTabs" class="node-tabs" aria-label="生成节点类型"></nav>
+      <section class="canvas-stage" aria-label="节点交互区域">
+        <div class="stage-label"><span class="status-dot"></span>统一提示词编辑体验<span id="draftLabel">独立节点草稿</span></div>
+        <article class="generation-node">
+          <div class="node-top"><div class="node-icon" id="nodeIcon">▧</div><div><h2 id="nodeTitle">图片生成</h2><span id="nodeSubtitle">经典画布</span></div><span class="node-state">可编辑</span></div>
+          <div class="node-inner">
+            <div class="field-title"><label for="editor">提示词</label><div class="editor-tools"><button id="undo" title="撤销 Ctrl+Z" aria-label="撤销">↶</button><button id="redo" title="重做 Ctrl+Shift+Z" aria-label="重做">↷</button><button id="clear" title="清空提示词">清空</button></div></div>
+            <div id="editor" class="prompt-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="生成提示词" data-placeholder="描述画面、动作与氛围，输入 @ 插入素材…" spellcheck="false"></div>
+            <div class="editor-help"><span><kbd>@</kbd> 引用素材 <span class="help-separator">·</span> 拖动缩略图调整位置</span><span id="refCount">0 个引用</span></div>
+            <div class="connected-row"><span>节点输入</span><div id="connectedItems"></div><button id="addReference" class="add-reference" title="插入素材">＋</button></div>
+            <div class="model-fields"><label>生成模型<select id="model"></select></label><label>画幅<select id="ratio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label></div>
+          </div>
+          <div class="node-bottom"><span id="submitHint">引用会随素材一起提交</span><button id="submit" class="primary">✦ 提交演示 <span>↗</span></button></div>
+        </article>
+        <div class="stage-footer"><span>01 选择素材</span><i>→</i><span>02 拖动组织描述</span><i>→</i><span>03 按模型转换引用</span></div>
+      </section>
+      <div class="bottom-note"><span>试一试</span><p>悬停缩略图查看大图；拖进一句话中间，再切换模型并提交，检查引用是否一一对应。</p></div>
+    </section>
+    <aside class="inspector">
+      <div class="section-heading"><h2>提交预览</h2><span id="compileStatus" class="inspector-badge">尚未提交</span></div>
+      <p class="muted">点击「提交演示」，查看实际转换结果</p>
+      <div id="outputEmpty" class="output-empty"><div>⌁</div><h3>你写描述，节点处理引用。</h3><p>缩略图会转成当前模型的引用标记，并与附件编号保持一致。</p></div>
+      <section id="output" hidden aria-live="polite"><div class="output-heading"><h3>模型提示词</h3><button id="copyPrompt" class="quiet">复制</button></div><pre id="compiledPrompt"></pre><h3 class="attachments-heading">有序素材</h3><div id="attachments"></div><details class="request-details"><summary>查看引用数据</summary><pre id="requestJson"></pre></details><button id="download" class="download">↓ 导出本次引用数据</button></section>
+      <div id="compileError" class="error-box" role="alert" hidden></div>
+      <div class="inspector-foot">本页实际运行编辑与引用转换。<br>提交演示不调用模型，不产生生成费用。</div>
+    </aside>
+  </main>
+  <div id="picker" class="mention-picker" role="dialog" aria-label="选择引用素材" hidden></div>
+  <div id="hoverPreview" class="hover-preview" role="tooltip" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="reference-core.js"></script>
+  <script src="demo.js"></script>
+</body>
+</html>

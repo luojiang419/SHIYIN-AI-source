@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>爆款展示</title>
+    <script src="/static/js/studio-page-state.js"></script>
+    <script src="/static/js/platform-capabilities.js?v=337.1"></script>
+    <script>try {document.documentElement.dataset.theme=localStorage.getItem('studio_theme')||'light'} catch (_) {}</script>
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/focus-guard.js"></script>
+    <script src="/static/js/media-cache-client.js"></script>
+    <script src="/static/js/i18n.js"></script>
+    <script defer src="/static/js/platform-ui.js?v=337.1"></script>
+    <script defer src="/static/js/resource-naming.js"></script>
+    <script defer src="/static/js/image-preview.js"></script>
+    <script defer src="/static/js/showcase.js?v=337.6"></script>
+    <link rel="stylesheet" href="/static/css/theme.css">
+    <link rel="stylesheet" href="/static/css/studio-unified.css">
+    <link rel="stylesheet" href="/static/css/platform.css?v=337.4">
+    <link rel="stylesheet" href="/static/css/fullscreen-preview.css">
+    <link rel="stylesheet" href="/static/css/showcase.css?v=337.6">
+</head>
+<body>
+    <main data-capability="platform.showcase" hidden>
+        <header class="showcase-header">
+            <h1 data-i18n="nav.showcase">爆款展示</h1>
+            <form id="showcase-filter" class="platform-actions"></form>
+        </header>
+        <section id="showcase-grid" class="showcase-grid" aria-label="已发布的爆款作品"></section>
+        <div id="showcase-more"></div>
+    </main>
+</body>
+</html>

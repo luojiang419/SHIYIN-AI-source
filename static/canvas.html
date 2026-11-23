@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-studio-scale="off">
+<head>
+    <script src="/static/js/platform-capabilities.js?v=337.1"></script>
+    <script src="/static/js/platform-ui.js?v=340.4"></script>
+    <script src="/static/js/platform-style-picker.js?v=342.1"></script>
+    <script src="/static/js/platform-assessment-report.js?v=337.4"></script>
+    <link rel="stylesheet" href="/static/css/platform.css?v=337.4">
+    <script src="/static/js/route-activity.js?v=20261119.1"></script>
+    <meta charset="UTF-8">
+    <script src="/static/js/assistant-recovery.js?v=20261026.1"></script>
+    <script src="/static/js/canvas-startup.js?v=2026.09.05.startup-lifecycle.2&entry-fixes=20260910.2&resource-ready=20260910.1&cold-entry=20260911.1&cold-dispatch=20260913.1"></script>
+    <script src="/static/js/canvas-entry-progress.js?v=2026.09.10.1&resource-ready=20260910.1&cold-dispatch=20260913.1"></script>
+    <script src="/static/js/studio-page-state.js?v=2026.09.10.1&cold-dispatch=20260913.1&recovery-hotfix=20260913.1"></script>
+    <script defer src="/static/js/media-metadata-client.js?v=20261119.1"></script>
+    <script defer src="/static/js/app-settings-client.js?v=20261118.1"></script>
+<script defer src="/static/js/canvas-arrange-spacing.js?v=2026.09.08.1"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/static/images/logo.png" type="image/png">
+    <title>无限画布</title>
+    <script defer src="/static/js/quick-save.js?v=2026.09.13.browser-download.1"></script>
+    <script defer src="/static/js/resource-naming.js?v=20261120.naming.1"></script>
+    <script defer src="/static/js/canvas-search.js?v=20261120.search.1"></script>
+    <script>
+        (function(){
+            try {
+                var theme = localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'light';
+                if(theme === 'dark') {
+                    document.documentElement.classList.add('studio-theme-dark');
+                    document.documentElement.classList.add('theme-dark');
+                }
+                if(theme === 'pure-white') {
+                    document.documentElement.classList.add('studio-theme-pure-white');
+                    document.documentElement.classList.add('theme-pure-white');
+                }
+            } catch(e) {}
+        })();
+    </script>
+    <link rel="stylesheet" href="/static/vendor/css/tailwind.generated.css?v=2026.07.26.performance.1">
+    <script defer src="/static/vendor/js/lucide.js?v=2026.06.30.1782781876"></script>
+    <script defer src="/static/js/runtime-sync.js?v=2026.09.10.toolbar.1&entry-fixes=20260910.2"></script>
+    <script defer src="/static/js/personal-preferences.js?v=1"></script>
+    <script defer src="/static/js/theme.js?v=2026.07.31.theme-picker.1&state=2026.09.10.1&entry-fixes=20260910.2"></script>
+    <script defer src="/static/js/focus-guard.js?v=2026.09.03.lookbook-focus.1"></script>
+    <script defer src="/static/js/canvas-generation-wait.js?v=20261024.1"></script>
+    <script defer src="/static/js/media-cache-client.js?v=2026.09.02.media-cache-nonblocking-trim.3"></script>
+    <script defer src="/static/js/canvas-performance.js?v=2026.08.22.canvas-perf.1"></script>
+    <script defer src="/static/js/canvas-resource-ready.js?v=2026.09.10.1&resource-ready=20260921.1&entry-layout=20260911.1&cold-dispatch=20260913.1"></script>
+    <script defer src="/static/js/canvas-image-preview.js?v=2026.09.10.1"></script>
+    <script defer src="/static/js/i18n-core.js?v=2026.09.05.cold-start.1"></script>
+    <script defer src="/static/js/i18n/common.js?generation-wait=20261024.1&v=2026.09.05.cold-start.1"></script>
+    <script defer src="/static/js/i18n/studio.js?v=2026.09.05.cold-start.1"></script>
+    <script defer src="/static/js/i18n/canvas.js?v=20261117-pattern-detail-1"></script>
+    <script defer src="/static/js/i18n/smart-canvas.js?v=20261117-pattern-detail-1"></script>
+    <link rel="stylesheet" href="/static/css/canvas.css?feature=image-input-wrap.1&feature=lookbook-creative-controls.1&v=2026.08.31.selection-hub-layout.1&rev=20260919.video-prompt.1&feature=lookbook-style-picker.2&feature=lookbook-port-layout.1&feature=lookbook-port-labels.2&feature=selection-hub-responsive.1&feature=prompt-text-node.1&feature=prompt-node-resize.1&feature=multi-select-surfaces.1&feature=storyboard-merge.2&feature=lookbook-port-spacing.1&feature=image-quick-compact.1&feature=image-quick-single-row.1&feature=lookbook-agent.1&feature=provider-model-menu.1&feature=lookbook-click-choice.1&feature=explicit-visibility-cull.1&feature=canvas-package.1&feature=video-reference-grid.3&feature=lookbook-layout-editor.1&feature=node-frame-standards.1&feature=preview-fixed-position.1&feature=portrait-media-stage.1&feature=image-quick-drawer.1&feature=startup-lifecycle.2&feature=resource-lifecycle.1&feature=pose-template-settings.1&feature=generator-flex-frame.1&feature=result-compare-depth-mode.2&feature=video-compact-layout.1&feature=video-model-fit.1&feature=video-prompt-double-height.1&entry-layout=20260911.1&cold-dispatch=20260913.1&preview-pan=1&image-prompt-layout=20261020.1&lookbook-dark-text=20261020.1&lookbook-copy-original=20261020.1&feature=preview-group-number.1&video-agent=20261118.3">
+    <link rel="stylesheet" href="/static/css/pose-replicate-settings.css?v=20260905.1">
+    <link rel="stylesheet" href="/static/css/canvas-special-nodes.css?v=2026.09.21.color-fidelity-fit.1&feature=depth-mode.1">
+    <link rel="stylesheet" href="/static/css/compare-viewer.css?v=2026.09.06.canvas-result-compare.2">
+    <link rel="stylesheet" href="/static/css/canvas-angle-3d.css?v=2026.08.21.angle-3d.1">
+    <link rel="stylesheet" href="/static/css/canvas-multi-view-overrides.css?v=2026.08.21.multi-view-five-assets.2&grid-split-layout=20260915.1&multi-view=20261013.1&feature=multi-view-compact.1&feature=group-download-menu.1">
+    <link rel="stylesheet" href="/static/css/canvas-topaz-node.css?v=2026.08.19.topaz-video.1">
+    <link rel="stylesheet" href="/static/css/pose-replicate-node.css?v=2026.09.05.pose-replicate-batch.1&fabric-detail=1&input-layout=20261101.1&pattern-detail=20261117.1">
+    <link rel="stylesheet" href="/static/css/director-3d.css?v=20261102.director-ai.1">
+    <link rel="stylesheet" href="/static/css/canvas-film-workflow.css?v=20260908.fullscreen.1">
+    <link rel="stylesheet" href="/static/css/canvas-film-nodes.css?v=2026.09.04.film-video-layout.1&feature=video-prompt-scroll.1&feature=film-port-alignment.1&feature=prompt-search-optional.1&feature=film-video-model-fit.1&storyboard-batch=20260909&scene-match=1&replica-grain=1&depth-progress=1&video-agent=20261118.3">
+    <link rel="stylesheet" href="/static/css/canvas-linkfox-video.css?v=2026.09.24.linkfox-key-setup.1">
+    <link rel="stylesheet" href="/static/css/canvas-text-node.css?v=20261015.1">
+    <script defer src="/static/js/canvas-text-node.js?v=20261015.1&text-bounds=20261102.1"></script>
+    <link rel="stylesheet" href="/static/css/studio-unified.css?v=2026.08.14.blender-neutral.1&feature=classic-prompt-neutral.1">
+    <link rel="stylesheet" href="/static/css/canvas-relight-node.css?v=20261020.1">
+    <link rel="stylesheet" href="/static/css/canvas-purpose-menu.css?v=20261021.1">
+    <link rel="stylesheet" href="/static/css/canvas-generation-wait.css?v=20261024.2">
+
+    <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
+    <script defer src="/static/js/text-focus-editor.js?v=20261025.3"></script>
+    <link rel="stylesheet" href="/static/css/fullscreen-preview.css?v=20261029.3">
+    <script defer src="/static/js/fullscreen-preview.js?v=20261029.3"></script>
+    <link rel="stylesheet" href="/static/css/ecommerce-creative.css?v=20261031.9">
+    <link rel="stylesheet" href="/static/css/canvas-character-sheet.css?v=20261102.5">
+</head>
+<body>
+    <script>
+        if(parent !== window) parent.postMessage({type:'canvas-entry-mounted'}, location.origin);
+    </script>
+    <div id="canvasStartupNotice" class="canvas-startup-notice" role="status" aria-live="polite" hidden>
+        <div class="canvas-startup-card"><span data-startup-message></span><button type="button" hidden>重试</button></div>
+    </div>
+    <div id="shell" class="shell no-canvas" inert>
+        <div class="topbar">
+            <div class="panel canvas-nav">
+                <button id="backToManagerBtn" class="tool-btn" type="button" title="返回画布管理" aria-label="返回画布管理" data-i18n-title="canvas.backToManager"><i data-lucide="arrow-left" class="w-4 h-4"></i></button>
+                <div id="canvasWorkModeSwitch" class="canvas-work-mode-switch" role="group" aria-label="节点工作模式">
+                    <button class="tool-btn active" type="button" data-canvas-work-mode="all" aria-pressed="true">全能</button>
+                    <button class="tool-btn" type="button" data-canvas-work-mode="design" aria-pressed="false">平面</button>
+                </div>
+                <div class="canvas-nav-meta">
+                    <div id="currentCanvasTitle" class="current-canvas-title">未命名画布</div>
+                    <div id="currentCanvasTime" class="current-canvas-time">--</div>
+                </div>
+                <p id="saveState" style="display:none" data-i18n="canvas.chooseFirst">请选择或新建画布</p>
+            </div>
+            <div id="quickToolbar" class="panel toolbar toolbar-bottom-center editor-only" aria-label="画布快捷功能">
+                <div id="canvasToolSwitch" class="canvas-tool-switch" role="group" aria-label="画布操作模式" data-i18n-aria-label="canvas.toolMode">
+                    <button id="canvasSelectTool" class="tool-btn canvas-tool-btn active" type="button" title="选择模式（长按设置移动按键）" aria-label="选择模式（长按设置移动按键）" aria-pressed="true" data-i18n-title="canvas.toolSelect"><i data-lucide="mouse-pointer-2" class="w-4 h-4"></i><span data-i18n="canvas.toolSelect">选择</span></button>
+                    <button id="canvasPanTool" class="tool-btn canvas-tool-btn" type="button" onclick="setCanvasToolMode('pan')" title="移动模式" aria-label="移动模式" aria-pressed="false" data-i18n-title="canvas.toolPan"><i data-lucide="hand" class="w-4 h-4"></i><span data-i18n="canvas.toolPan">移动</span></button>
+                    <div id="canvasPanGestureMenu" class="canvas-pan-gesture-menu" role="menu" aria-label="选择移动画布的按键" hidden>
+                        <div class="canvas-pan-gesture-title">移动画布</div>
+                        <button type="button" role="menuitemradio" data-canvas-pan-button="primary" aria-checked="false"><i data-lucide="mouse-pointer-2"></i><span>按住左键移动画布</span><i data-canvas-pan-check data-lucide="check"></i></button>
+                        <button type="button" role="menuitemradio" data-canvas-pan-button="middle" aria-checked="true"><i data-lucide="mouse"></i><span>按住中键移动画布</span><i data-canvas-pan-check data-lucide="check"></i></button>
+                    </div>
+                </div>
+                <div id="toolbarNodePanel" class="toolbar-node-panel" aria-label="快捷功能节点">
+                    <div id="toolbarNodeItems" class="toolbar-items"></div>
+                </div>
+                <div class="toolbar-fixed">
+                    <button id="canvasAssetToggle" class="tool-btn toolbar-asset canvas-asset-toggle" type="button" title="素材库" aria-label="素材库"><i data-lucide="library" class="w-4 h-4"></i><span>素材库</span></button>
+                    <button id="canvasLogToggle" class="tool-btn toolbar-log" type="button" onclick="openCanvasLog(event)" title="日志" aria-label="日志" data-i18n-title="canvas.logs"><i data-lucide="list-todo" class="w-4 h-4"></i><span data-i18n="canvas.logs">日志</span></button>
+                    <button class="tool-btn toolbar-toggle" type="button" onclick="toggleQuickToolbar()" title="收纳功能节点" aria-label="收纳功能节点" aria-expanded="true" aria-controls="toolbarNodeItems" data-i18n-title="canvas.toolbarCollapse"><i data-lucide="chevrons-up" class="w-4 h-4"></i><span class="toolbar-toggle-label">收纳</span></button>
+                    <button id="canvasToolbarSettingsBtn" class="tool-btn toolbar-settings-btn" type="button" title="设置常用功能节点" aria-label="设置常用功能节点"><i data-lucide="settings-2" class="w-4 h-4"></i><span>设置</span></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 选画布 gate 已拆分到独立页面 static/canvas-list.html（更轻量）。本页只负责编辑器，通过 ?id 打开。 -->
+
+        <div id="board" class="board editor-only">
+            <div id="dropOverlay" class="drop-overlay" data-i18n="canvas.dropImage">拖放图片到画布</div>
+            <div id="selectionBox" class="selection-box"></div>
+            <div id="selectionHub" class="selection-hub"></div>
+            <div id="createMenu" class="create-menu">
+                <div class="menu-divider canvas-arrange-menu-divider" hidden></div>
+                <button id="canvasArrangeMenuBtn" class="menu-btn canvas-arrange-menu-btn" type="button" hidden><i data-lucide="layout-grid" class="w-4 h-4"></i><span>整理选中</span></button>
+                <button id="canvasDownloadSelectedMenuBtn" class="menu-btn canvas-download-selected-menu-btn" type="button" hidden><i data-lucide="download" class="w-4 h-4"></i><span>下载选中</span></button>
+                <button class="menu-btn" onclick="menuAdd('image')"><i data-lucide="upload" class="w-4 h-4"></i><span data-i18n="canvas.imageCard">上传</span></button>
+                <button class="menu-btn" onclick="menuAdd('prompt')"><i data-lucide="text-cursor-input" class="w-4 h-4"></i><span data-i18n="canvas.prompt">提示词</span></button>
+                <button class="menu-btn" type="button" onclick="menuAdd('text')"><i data-lucide="type" class="w-4 h-4"></i><span>文字</span></button>
+                <button class="menu-btn" onclick="menuAdd('llm')"><i data-lucide="message-square-text" class="w-4 h-4"></i><span data-i18n="canvas.llmNode">AI助手</span></button>
+                <button class="menu-btn" onclick="menuAdd('generator')"><i data-lucide="wand-sparkles" class="w-4 h-4"></i><span data-i18n="canvas.apiGenerate">图片生成</span></button>
+                <button class="menu-btn" onclick="menuAdd('batchGenerator')"><i data-lucide="layers-3" class="w-4 h-4"></i><span>批量换装</span></button>
+                <button class="menu-btn" data-canvas-video-only onclick="menuAdd('video')"><i data-lucide="clapperboard" class="w-4 h-4"></i><span data-i18n="canvas.videoGenerateNode">视频生成</span></button>
+                <button class="menu-btn linkfox-menu-btn" data-canvas-video-only onclick="menuAdd('linkfox-video')"><i data-lucide="sparkles" class="w-4 h-4"></i><span>LinkFox视频生成</span></button>
+                <button class="menu-btn" type="button" onclick="menuAdd('storyboardMerge')"><i data-lucide="columns-3" class="w-4 h-4"></i><span>拼图</span></button>
+                <button class="menu-btn lookbook-menu-btn" type="button" onclick="menuAdd('lookbook')"><i data-lucide="book-open" class="w-4 h-4"></i><span>Lookbook 平面广告</span></button>
+                <div class="menu-submenu-host" data-film-menu-host data-canvas-video-only>
+                    <button class="menu-btn menu-submenu-trigger" type="button" aria-haspopup="menu" aria-expanded="false"><i data-lucide="clapperboard" class="w-4 h-4"></i><span>影视制作</span><i data-lucide="chevron-right" class="menu-submenu-chevron"></i></button>
+                    <div class="create-submenu film-stage-menu" role="menu" aria-label="影视制作节点">
+                        <button class="menu-btn film-workflow-create" type="button" onclick="menuCreateFilmWorkflow()"><i data-lucide="workflow" class="w-4 h-4"></i><span>创建影视工作流</span></button>
+                        <section class="film-menu-phase"><h3>01 资产筹备</h3><div><p>建立角色、场景和造型等可复用视觉资产。</p><div class="film-menu-actions">
+                            <button class="menu-btn" type="button" onclick="menuAdd('film-prepare-assets')"><i data-lucide="boxes" class="w-4 h-4"></i><span>准备资产</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('film-character-sheet')"><i data-lucide="contact-round" class="w-4 h-4"></i><span>角色设计器</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('multiView')"><i data-lucide="panels-top-left" class="w-4 h-4"></i><span>创建三视图</span></button>
+                        </div></div></section>
+                        <section class="film-menu-phase"><h3>02 镜头预演</h3><div><p>规划场景空间、摄影机位、人物动作与画面结构参考。</p><div class="film-menu-actions">
+                            <button class="menu-btn" type="button" onclick="menuAdd('panorama')"><i data-lucide="scan-line" class="w-4 h-4"></i><span>720°取景器</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('aiSet')"><i data-lucide="clapperboard" class="w-4 h-4"></i><span>AI片场</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('director3d')"><i data-lucide="clapperboard" class="w-4 h-4"></i><span>3D导演台</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('blenderDirector')"><i data-lucide="box" class="w-4 h-4"></i><span>外部导演台</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('dwpose')"><i data-lucide="person-standing" class="w-4 h-4"></i><span>动作提取</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('depthMap')"><i data-lucide="scan" class="w-4 h-4"></i><span>深度图</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('poseReplicate')"><i data-lucide="refresh-cw" class="w-4 h-4"></i><span>一键复刻</span></button>
+                        </div></div></section>
+                        <section class="film-menu-phase"><h3>03 分镜定稿</h3><div><p>从草图到正式分镜，再完成镜头清单确认。</p><div class="film-menu-actions">
+                            <button class="menu-btn" type="button" onclick="menuAdd('film-line-art')"><i data-lucide="pencil-ruler" class="w-4 h-4"></i><span>生成线稿分镜</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('film-storyboard')"><i data-lucide="panels-top-left" class="w-4 h-4"></i><span>分镜合成</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('film-confirm-shots')"><i data-lucide="list-checks" class="w-4 h-4"></i><span>确认镜头</span></button>
+                        </div></div></section>
+                        <section class="film-menu-phase"><h3>04 镜头生成</h3><div><p>使用已确认的分镜和参考资产生成动态镜头。</p><div class="film-menu-actions">
+                            <button class="menu-btn" type="button" onclick="menuAdd('film-video')"><i data-lucide="clapperboard" class="w-4 h-4"></i><span>生成视频</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('linkfox-video')"><i data-lucide="sparkles" class="w-4 h-4"></i><span>LinkFox视频生成</span></button>
+                        </div></div></section>
+                        <section class="film-menu-phase"><h3>05 后期处理</h3><div><p>处理视频空间信息，并完成最终画质增强。</p><div class="film-menu-actions">
+                            <button class="menu-btn" type="button" onclick="menuAdd('depthVideo')"><i data-lucide="video" class="w-4 h-4"></i><span>深度视频</span></button>
+                            <button class="menu-btn" type="button" onclick="menuAdd('topazVideo')"><i data-lucide="scan-line" class="w-4 h-4"></i><span>Topaz 高清放大</span></button>
+                        </div></div></section>
+                    </div>
+                </div>
+                <button class="menu-btn" data-canvas-video-only onclick="menuAdd('aiSet')"><i data-lucide="clapperboard" class="w-4 h-4"></i><span>AI片场</span></button>
+                <button class="menu-btn" data-canvas-video-only onclick="menuAdd('director3d')"><i data-lucide="clapperboard" class="w-4 h-4"></i><span>3D导演台</span></button>
+                <button class="menu-btn" onclick="menuAdd('depthMap')"><i data-lucide="scan" class="w-4 h-4"></i><span>深度图</span></button>
+                <button class="menu-btn" onclick="menuAdd('depthVideo')"><i data-lucide="video" class="w-4 h-4"></i><span>深度视频</span></button>
+                <button class="menu-btn" onclick="menuAdd('poseReplicate')"><i data-lucide="refresh-cw" class="w-4 h-4"></i><span>一键复刻</span></button>
+                <button class="menu-btn" onclick="menuAdd('colorFidelityFit')"><i data-lucide="palette" class="w-4 h-4"></i><span>智能追色</span></button>
+                <button class="menu-btn" onclick="menuAdd('multiView')"><i data-lucide="panels-top-left" class="w-4 h-4"></i><span>创建三视图</span></button>
+                <button class="menu-btn" onclick="menuAdd('resultCompare')"><i data-lucide="columns-2" class="w-4 h-4"></i><span>结果对比</span></button>
+                <button class="menu-btn" onclick="menuAdd('output')"><i data-lucide="circle-dot" class="w-4 h-4"></i>平台组</button>
+            </div>
+            <div id="linkCreateMenu" class="create-menu"></div>
+            <div id="nodeInputMenu" class="create-menu"></div>
+            <div id="nodeOutputMenu" class="create-menu"></div>
+            <div id="imageNodeMenu" class="create-menu"></div>
+            <div id="connectionContextMenu" class="create-menu connection-context-menu" aria-label="连接线操作"></div>
+            <div id="canvasEngineRoot"></div>
+            <button id="canvasArrangeBtn" class="minimap-arrange-btn" type="button" title="整理选中节点" aria-label="整理选中节点"><i data-lucide="layout-grid" class="w-3.5 h-3.5"></i><span>整理选中</span></button>
+            <div id="canvasStats" class="canvas-stats" aria-live="polite" aria-label="画布状态">
+                <span><i data-lucide="gauge" class="w-3.5 h-3.5"></i><b id="canvasFpsValue">--</b><em>FPS</em></span>
+                <span><i data-lucide="boxes" class="w-3.5 h-3.5"></i><b id="canvasNodeCountValue">0</b><em>节点</em></span>
+            </div>
+            <div id="minimap" class="minimap" title="导航地图">
+                <div id="minimapContent" class="minimap-content">
+                    <div id="minimapViewport" class="minimap-viewport"></div>
+                </div>
+            </div>
+            <aside id="canvasAssetPanel" class="canvas-asset-panel">
+                <div class="canvas-asset-head">
+                    <strong><i data-lucide="library" class="w-4 h-4"></i><span>素材库</span></strong>
+                    <button id="canvasAssetCloseBtn" class="canvas-asset-icon-btn" type="button" title="关闭"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <select id="canvasAssetLibrarySelect" class="canvas-asset-select"></select>
+                <div class="canvas-asset-row">
+                    <select id="canvasAssetCategorySelect" class="canvas-asset-select"></select>
+                    <button id="canvasAssetAddCategoryBtn" class="canvas-asset-icon-btn" type="button" title="新建分组"><i data-lucide="folder-plus" class="w-4 h-4"></i></button>
+                </div>
+                <div id="canvasAssetDropZone" class="canvas-asset-drop">拖入图片或输出保存到当前分组</div>
+                <div id="canvasAssetGrid" class="canvas-asset-grid"></div>
+            </aside>
+            <div id="canvasAssetHoverPreview" class="canvas-asset-hover-preview" hidden>
+                <img alt="asset preview">
+                <video muted preload="metadata" playsinline disablepictureinpicture controlslist="nodownload noplaybackrate noremoteplayback" style="display:none"></video>
+                <div class="canvas-asset-hover-name"></div>
+            </div>
+            <div id="canvasAssetSaveModal" class="canvas-asset-save-modal" aria-hidden="true">
+                <div class="canvas-asset-save-dialog" role="dialog" aria-modal="true" aria-labelledby="canvasAssetSaveTitle">
+                    <div class="canvas-asset-save-head">
+                        <div>
+                            <strong id="canvasAssetSaveTitle">添加为素材</strong>
+                            <span id="canvasAssetSaveKind">图片素材</span>
+                        </div>
+                        <button id="canvasAssetSaveClose" class="canvas-asset-icon-btn" type="button" title="关闭" aria-label="关闭"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+                    <label class="canvas-asset-save-field">
+                        <span>素材名称</span>
+                        <input id="canvasAssetSaveName" type="text" maxlength="180" autocomplete="off">
+                    </label>
+                    <label class="canvas-asset-save-field">
+                        <span>素材库</span>
+                        <select id="canvasAssetSaveLibrary"></select>
+                    </label>
+                    <label class="canvas-asset-save-field">
+                        <span>素材分组</span>
+                        <select id="canvasAssetSaveCategory"></select>
+                    </label>
+                    <div id="canvasAssetSaveStatus" class="canvas-asset-save-status" role="status"></div>
+                    <div class="canvas-asset-save-actions">
+                        <button id="canvasAssetSaveCancel" class="preview-text-btn secondary" type="button">取消</button>
+                        <button id="canvasAssetSaveConfirm" class="preview-text-btn" type="button"><i data-lucide="library-big" class="w-4 h-4"></i><span>添加为素材</span></button>
+                    </div>
+                </div>
+            </div>
+            <div id="canvasAssetConfirmModal" class="canvas-asset-confirm-modal" aria-hidden="true">
+                <div class="canvas-asset-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="canvasAssetConfirmTitle">
+                    <div class="canvas-asset-confirm-mark"><i data-lucide="trash-2" class="w-5 h-5"></i></div>
+                    <div class="canvas-asset-confirm-copy">
+                        <strong id="canvasAssetConfirmTitle">删除素材</strong>
+                        <p id="canvasAssetConfirmMessage"></p>
+                    </div>
+                    <div class="canvas-asset-confirm-actions">
+                        <button id="canvasAssetConfirmCancel" class="preview-text-btn secondary" type="button">取消</button>
+                        <button id="canvasAssetConfirmDelete" class="preview-text-btn canvas-asset-confirm-delete" type="button"><i data-lucide="trash-2" class="w-4 h-4"></i><span>删除</span></button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div id="outputLightbox" class="output-lightbox" onclick="closeOutputLightbox()">
+            <div id="outputLightboxShell" class="output-lightbox-shell" onclick="event.stopPropagation()">
+            <div id="outputPreview" class="output-preview">
+                <div id="outputCompareContainer" class="output-compare">
+                    <img id="outputCompareResult" alt="result image">
+                    <div id="outputCompareOriginalWrap" class="output-compare-original-wrap">
+                        <img id="outputCompareOriginal" alt="input image">
+                    </div>
+                    <div id="outputCompareSlider" class="output-compare-slider">
+                        <div class="output-compare-handle"><i data-lucide="move-horizontal" class="w-4 h-4"></i></div>
+                    </div>
+                </div>
+                <img id="outputLightboxImg" class="output-single-img" src="" alt="output preview">
+                <video id="outputLightboxVideo" class="output-single-video" src="" controls playsinline disablepictureinpicture controlslist="nodownload noplaybackrate noremoteplayback" style="display:none"></video>
+                <div class="output-preview-bar">
+                    <div class="output-preview-info">
+                        <span id="outputGroupNumber" class="output-group-number" hidden aria-live="polite" aria-atomic="true"></span>
+                        <div id="outputResolution" class="output-resolution">--</div>
+                    </div>
+                    <div class="output-preview-actions">
+                        <button id="outputCopyImageBtn" class="preview-icon-btn" type="button" title="复制图片" aria-label="复制图片"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                        <button id="outputShareBtn" class="preview-icon-btn" type="button" title="共享作品" aria-label="共享作品" style="display:none"><i data-lucide="share-2" class="w-4 h-4"></i></button>
+                        <button id="outputDownloadBtn" class="preview-icon-btn" type="button" title="下载" aria-label="下载" data-i18n-title="canvas.download"><i data-lucide="download" class="w-4 h-4"></i></button>
+                        <button id="outputAssessmentBtn" class="preview-icon-btn" type="button" title="分析爆款潜力" aria-label="分析爆款潜力" hidden><i data-lucide="trending-up" class="w-4 h-4"></i></button>
+                        <button id="outputDownloadAllBtn" class="preview-icon-btn" type="button" title="下载全部图片" aria-label="下载全部图片" data-i18n-title="canvas.outputDownloadAllImages" style="display:none"><i data-lucide="archive" class="w-4 h-4"></i></button>
+                        <button class="preview-icon-btn" type="button" title="关闭" aria-label="关闭" onclick="closeOutputLightbox()" data-i18n-title="common.close"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+                </div>
+                <div id="videoLightboxActions" class="video-lightbox-actions" hidden aria-label="视频节点功能">
+                    <span class="video-lightbox-actions-label">视频节点</span>
+                    <button type="button" data-video-lightbox-action="extract-video"><i data-lucide="images"></i><span>视频抽帧</span></button>
+                    <button type="button" data-video-lightbox-action="trim-video"><i data-lucide="scissors"></i><span>视频截取</span></button>
+                    <button type="button" data-video-lightbox-action="screenshot-video"><i data-lucide="camera"></i><span>截图</span></button>
+                    <button type="button" data-video-lightbox-action="download"><i data-lucide="download"></i><span>下载</span></button>
+                </div>
+            </div>
+            <div id="outputPromptPanel" class="output-prompt-panel">
+                <div id="outputPromptText" class="output-prompt-text"></div>
+                <div class="output-prompt-actions">
+                    <button id="outputCopyPromptBtn" class="preview-text-btn secondary" type="button"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span data-i18n="canvas.copyPrompt">复制提示词</span></button>
+                    <button id="outputRerunBtn" class="preview-text-btn" type="button"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span data-i18n="canvas.rerun">再次运行</span></button>
+                </div>
+            </div>
+            </div>
+        </div>
+        <div id="expandedPromptModal" class="expanded-prompt-modal" aria-hidden="true" onclick="closeExpandedPromptEditor()">
+            <div class="expanded-prompt-panel" role="dialog" aria-modal="true" aria-labelledby="expandedPromptTitle" onclick="event.stopPropagation()">
+                <div class="expanded-prompt-head">
+                    <div><strong id="expandedPromptTitle" data-i18n="canvas.promptExpandTitle">放大编辑提示词</strong><span data-i18n="canvas.promptExpandHint">内容会实时同步到原输入框</span></div>
+                    <button type="button" onclick="closeExpandedPromptEditor()" title="关闭" aria-label="关闭" data-i18n-title="common.close"><i data-lucide="x"></i></button>
+                </div>
+                <textarea id="expandedPromptTextarea" class="expanded-prompt-textarea" data-i18n-placeholder="canvas.promptPlaceholder" placeholder="描述你想生成的内容..."></textarea>
+            </div>
+        </div>
+
+        <div id="promptTemplateModal" class="prompt-template-modal" onclick="closePromptTemplateModal()">
+            <div id="promptTemplatePanel" class="prompt-template-panel" onclick="event.stopPropagation()">
+                <div class="prompt-template-head">
+                    <div>
+                        <strong data-i18n="smart.promptTemplateLibrary">模板库</strong>
+                        <span data-i18n="canvas.promptTemplateSystem">系统提示词</span>
+                    </div>
+                    <button id="promptTemplateClose" type="button" title="关闭" aria-label="关闭" data-i18n-title="common.close"><i data-lucide="x"></i></button>
+                </div>
+                <select id="promptTemplateLibrarySelect" class="prompt-template-library-select" title="选择提示词库"></select>
+                <div class="prompt-template-search">
+                    <i data-lucide="search"></i>
+                    <input id="promptTemplateSearch" type="search" placeholder="搜索模板..." data-i18n-placeholder="canvas.promptTemplateSearch">
+                </div>
+                <div id="promptTemplateCats" class="prompt-template-cats"></div>
+                <div id="promptTemplateBody" class="prompt-template-body"></div>
+            </div>
+        </div>
+        <div id="logModal" class="log-modal" onclick="closeCanvasLog()">
+            <div class="log-panel" onclick="event.stopPropagation()">
+                <div class="log-head">
+                    <div class="log-title" data-i18n="canvas.generationLogs">生成日志</div>
+                    <button class="preview-icon-btn" type="button" onclick="closeCanvasLog()" title="关闭" data-i18n-title="common.close"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <div id="logList" class="log-list"></div>
+            </div>
+        </div>
+        <div id="classicShortcutModal" class="classic-shortcut-modal" aria-hidden="true" onclick="closeClassicShortcutGuide()">
+            <div class="classic-shortcut-panel" role="dialog" aria-modal="true" aria-labelledby="classicShortcutTitle" onclick="event.stopPropagation()">
+                <div class="classic-shortcut-head">
+                    <div id="classicShortcutTitle" class="classic-shortcut-title"><i data-lucide="keyboard"></i><span>快捷键</span></div>
+                    <button class="preview-icon-btn" type="button" onclick="closeClassicShortcutGuide()" title="关闭" aria-label="关闭"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <div id="classicShortcutList" class="classic-shortcut-list"></div>
+            </div>
+        </div>
+        <div id="canvasSettingsModal" class="canvas-settings-modal" aria-hidden="true" onclick="closeCanvasSettings()">
+            <div class="canvas-settings-panel" role="dialog" aria-modal="true" aria-labelledby="canvasSettingsTitle" onclick="event.stopPropagation()">
+                <div class="canvas-settings-head">
+                    <div>
+                        <strong id="canvasSettingsTitle">设置常用菜单</strong>
+                        <span id="canvasSettingsSub">只保留最常用的操作，让节点保持简洁。</span>
+                    </div>
+                    <button id="canvasSettingsClose" class="preview-icon-btn" type="button" title="关闭" aria-label="关闭"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <div id="canvasSettingsBody" class="canvas-settings-body"></div>
+                <div class="canvas-settings-actions">
+                    <button id="canvasSettingsReset" class="preview-text-btn secondary" type="button"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i><span>恢复推荐</span></button>
+                    <button id="canvasSettingsDone" class="preview-text-btn" type="button">完成</button>
+                </div>
+            </div>
+        </div>
+        <div id="assetManagerModal" class="asset-manager-modal" onclick="closeAssetManager()">
+            <div class="asset-manager-panel" onclick="event.stopPropagation()">
+                <div class="asset-manager-head">
+                    <div>
+                        <div class="asset-manager-title">服装电商素材库</div>
+                        <div class="asset-manager-sub">管理服装素材和提示词库</div>
+                    </div>
+                    <button class="preview-icon-btn" type="button" onclick="closeAssetManager()" title="关闭"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <div class="asset-manager-tabs">
+                    <button class="active" type="button" data-manager-tab="assets"><i data-lucide="shirt" class="w-4 h-4"></i><span>服装素材</span></button>
+                    <button type="button" data-manager-tab="prompts"><i data-lucide="text-cursor-input" class="w-4 h-4"></i><span>提示词库</span></button>
+                </div>
+                <div id="assetManagerBody" class="asset-manager-body"></div>
+            </div>
+        </div>
+        <div id="imageEditModal" class="image-edit-modal" onclick="closeImageEditor()">
+            <div class="image-edit-panel" onclick="event.stopPropagation()">
+                <div class="image-edit-head">
+                    <div class="image-edit-headline">
+                        <div id="imageEditTitle" class="image-edit-title" data-i18n="canvas.editImage">编辑图片</div>
+                        <div id="imageEditSub" class="image-edit-sub" data-i18n="canvas.editImageSub">选择裁剪、遮罩或画笔模式</div>
+                    </div>
+                    <div class="image-edit-mode">
+                        <button type="button" data-image-edit-mode="preview" class="active"><i data-lucide="eye" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modePreview">预览</span></button>
+                        <button type="button" data-image-edit-mode="crop"><i data-lucide="crop" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modeCrop">裁剪</span></button>
+                        <button type="button" data-image-edit-mode="cutout"><i data-lucide="scissors" class="w-3.5 h-3.5"></i><span>抠像</span></button>
+                        <button type="button" data-image-edit-mode="outpaint"><i data-lucide="expand" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modeOutpaint">扩展</span></button>
+                        <button type="button" data-image-edit-mode="mask"><i data-lucide="brush" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modeMask">遮罩</span></button>
+                        <button type="button" data-image-edit-mode="brush"><i data-lucide="paintbrush" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modeBrush">画笔</span></button>
+                        <button type="button" data-image-edit-mode="resize"><i data-lucide="minimize-2" class="w-3.5 h-3.5"></i><span>缩放</span></button>
+                        <button type="button" data-image-edit-mode="grid"><i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i><span data-i18n="canvas.modeGrid">宫格切分</span></button>
+                    </div>
+                    <div class="image-edit-head-end">
+                        <button class="image-edit-btn secondary" data-image-editor-close type="button" onclick="closeImageEditor()" title="返回画布（Esc）">返回画布</button>
+                        <button id="imageEditApplyBtn" class="image-edit-btn primary" type="button" onclick="applyImageEdit()">保存并返回</button>
+                    </div>
+                </div>
+                <div id="imageCropTools" class="image-edit-tools crop-ratio-tools">
+                    <span class="image-edit-sub">比例</span>
+                    <button class="crop-ratio-btn active" type="button" data-crop-ratio="free">自由</button>
+                    <button class="crop-ratio-btn" type="button" data-crop-ratio="source">原图</button>
+                    <button class="crop-ratio-btn" type="button" data-crop-ratio="1:1">1:1</button>
+                    <button class="crop-ratio-btn" type="button" data-crop-ratio="4:3">4:3</button>
+                    <button class="crop-ratio-btn" type="button" data-crop-ratio="3:4">3:4</button>
+                    <button class="crop-ratio-btn" type="button" data-crop-ratio="16:9">16:9</button>
+                    <button class="crop-ratio-btn" type="button" data-crop-ratio="9:16">9:16</button>
+                    <button class="crop-ratio-btn" type="button" data-crop-ratio="3:2">3:2</button>
+                    <button class="crop-ratio-btn" type="button" data-crop-ratio="2:3">2:3</button>
+                </div>
+                <div id="imageMaskTools" class="image-edit-tools">
+                    <label><span data-i18n="canvas.brushSize">笔刷</span> <input id="maskBrushSize" type="range" min="4" max="160" value="42"></label>
+                    <button id="maskUndoBtn" class="image-edit-btn secondary" type="button" onclick="undoEditDrawing()" title="撤销"><i data-lucide="undo-2" class="w-4 h-4"></i></button>
+                    <button id="maskRedoBtn" class="image-edit-btn secondary" type="button" onclick="redoEditDrawing()" title="恢复"><i data-lucide="redo-2" class="w-4 h-4"></i></button>
+                    <button class="image-edit-btn secondary" type="button" onclick="clearEditDrawing()"><i data-lucide="eraser" class="w-4 h-4"></i><span data-i18n="canvas.clear">清空</span></button>
+                    <span class="image-edit-sub" data-i18n="canvas.maskHint">白色区域为要编辑的遮罩</span>
+                </div>
+                <div id="imageBrushTools" class="image-edit-tools">
+                    <button class="image-edit-btn primary" type="button" data-brush-tool="free" onclick="setBrushTool('free')" title="自由画笔"><i data-lucide="paintbrush" class="w-4 h-4"></i></button>
+                    <button class="image-edit-btn secondary" type="button" data-brush-tool="rect" onclick="setBrushTool('rect')" title="矩形"><i data-lucide="square" class="w-4 h-4"></i></button>
+                    <button class="image-edit-btn secondary" type="button" data-brush-tool="ellipse" onclick="setBrushTool('ellipse')" title="椭圆"><i data-lucide="circle" class="w-4 h-4"></i></button>
+                    <button class="image-edit-btn secondary" type="button" data-brush-tool="arrow" onclick="setBrushTool('arrow')" title="弯曲箭头"><i data-lucide="corner-up-right" class="w-4 h-4"></i></button>
+                    <button class="image-edit-btn secondary" type="button" data-brush-tool="label" onclick="setBrushTool('label')" title="数字标签"><i data-lucide="list-ordered" class="w-4 h-4"></i></button>
+                    <button class="image-edit-btn secondary" type="button" data-brush-tool="text" onclick="setBrushTool('text')" title="文字标签"><i data-lucide="type" class="w-4 h-4"></i></button>
+                    <label class="brush-color-control"><span data-i18n="canvas.color">颜色</span> <input id="paintBrushColor" type="color" value="#ff2d55"></label>
+                    <div class="brush-color-presets" role="group" aria-label="常用颜色">
+                        <button type="button" class="brush-color-swatch" data-brush-color="#ef4444" style="--brush-color:#ef4444" title="红色" aria-label="红色"></button>
+                        <button type="button" class="brush-color-swatch" data-brush-color="#facc15" style="--brush-color:#facc15" title="黄色" aria-label="黄色"></button>
+                        <button type="button" class="brush-color-swatch" data-brush-color="#22c55e" style="--brush-color:#22c55e" title="绿色" aria-label="绿色"></button>
+                        <button type="button" class="brush-color-swatch" data-brush-color="#7a7068" style="--brush-color:#7a7068" title="中性灰" aria-label="中性灰"></button>
+                        <button type="button" class="brush-color-swatch" data-brush-color="#2a2927" style="--brush-color:#2a2927" title="深灰" aria-label="深灰"></button>
+                        <button type="button" class="brush-color-swatch" data-brush-color="#ffffff" style="--brush-color:#ffffff" title="白色" aria-label="白色"></button>
+                    </div>
+                    <label><span data-i18n="canvas.brushSize">笔刷</span> <input id="paintBrushSize" type="range" min="2" max="80" value="14"></label>
+                    <button id="brushUndoBtn" class="image-edit-btn secondary" type="button" onclick="undoEditDrawing()" title="撤销"><i data-lucide="undo-2" class="w-4 h-4"></i></button>
+                    <button id="brushRedoBtn" class="image-edit-btn secondary" type="button" onclick="redoEditDrawing()" title="恢复"><i data-lucide="redo-2" class="w-4 h-4"></i></button>
+                    <button class="image-edit-btn secondary" type="button" onclick="clearEditDrawing()"><i data-lucide="eraser" class="w-4 h-4"></i><span data-i18n="canvas.clear">清空</span></button>
+                </div>
+                <div id="imageResizeTools" class="image-edit-tools image-resize-tools">
+                    <label><span>倍数</span> <input id="imageResizeScaleRange" type="range" min="0.05" max="1" step="0.05" value="0.5"></label>
+                    <label><input id="imageResizeScaleInput" type="number" min="0.05" max="1" step="0.05" value="0.5"><span>×</span></label>
+                    <span id="imageResizeResolution" class="image-edit-sub image-resize-resolution">-</span>
+                </div>
+                <div id="imageGridTools" class="image-edit-tools">
+                    <button id="gridAutoDetectBtn" class="image-edit-btn secondary" type="button" onclick="autoDetectGridLines(true)" title="自动识别横向和竖向裁切线"><i data-lucide="scan-line" class="w-3.5 h-3.5"></i><span>自动识别</span></button>
+                    <button id="gridCustomToggle" class="image-edit-btn secondary" type="button" onclick="toggleGridCustomMode()" data-i18n="canvas.gridCustom" data-i18n-title="canvas.gridCustomTitle" title="自由放置切割线">自定义</button>
+                    <div class="grid-preset-row">
+                        <span class="image-edit-sub" data-i18n="canvas.gridPresets">预设</span>
+                        <button class="grid-preset-btn" type="button" onclick="applyGridPreset(1, 2)">1×2</button>
+                        <button class="grid-preset-btn" type="button" onclick="applyGridPreset(2, 1)">2×1</button>
+                        <button class="grid-preset-btn" type="button" onclick="applyGridPreset(2, 2)">2×2</button>
+                        <button class="grid-preset-btn" type="button" onclick="applyGridPreset(2, 3)">2×3</button>
+                        <button class="grid-preset-btn" type="button" onclick="applyGridPreset(3, 2)">3×2</button>
+                        <button class="grid-preset-btn" type="button" onclick="applyGridPreset(3, 3)">3×3</button>
+                    </div>
+                    <span id="gridRegularControls" style="display:contents">
+                        <label><span data-i18n="canvas.gridHLines">横向线</span> <input id="gridHorizontalLines" type="number" min="0" max="20" value="2"></label>
+                        <label><span data-i18n="canvas.gridVLines">竖向线</span> <input id="gridVerticalLines" type="number" min="0" max="20" value="2"></label>
+                    </span>
+                    <div id="gridCustomControls" style="display:none;align-items:center;gap:6px">
+                        <button id="gridOrientH" class="image-edit-btn primary" type="button" onclick="setGridCustomOrientation('h')" data-i18n="canvas.gridOrientH" data-i18n-title="canvas.gridOrientHTitle" title="点击图片放置水平线">水平</button>
+                        <button id="gridOrientV" class="image-edit-btn secondary" type="button" onclick="setGridCustomOrientation('v')" data-i18n="canvas.gridOrientV" data-i18n-title="canvas.gridOrientVTitle" title="点击图片放置竖直线">垂直</button>
+                        <button id="gridUndoBtn" class="image-edit-btn secondary" type="button" onclick="undoGridCustomLine()" data-i18n-title="canvas.gridUndo" title="撤销上一条线" disabled style="opacity:.4"><i data-lucide="undo-2" class="w-3.5 h-3.5"></i></button>
+                        <button class="image-edit-btn secondary" type="button" onclick="clearGridCustomLines()" data-i18n-title="canvas.gridClearLines" title="清除所有自定义线"><i data-lucide="eraser" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                    <label class="grid-gap-control"><span data-i18n="canvas.gridGap">间隔(px)</span> <input id="gridGapSize" type="range" min="0" max="240" step="1" value="0"><span id="gridGapValue" class="grid-gap-value">0</span></label>
+                    <span id="gridSplitCount" class="image-edit-sub"></span>
+                    <span id="gridDetectStatus" class="image-edit-sub"></span>
+                </div>
+                <div id="imageCutoutStage" style="display:none;flex:1;min-height:0"></div>
+                <div id="imageEditStage" class="image-edit-stage">
+                    <div class="image-edit-stage-inner">
+                        <div id="cropCanvas" class="crop-canvas">
+                            <img id="cropImage" alt="crop source">
+                            <canvas id="gridRulerTop" class="grid-ruler grid-ruler-top" aria-label="竖向裁切线标尺"></canvas>
+                            <canvas id="gridRulerLeft" class="grid-ruler grid-ruler-left" aria-label="横向裁切线标尺"></canvas>
+                            <div id="gridRulerCorner" class="grid-ruler-corner" title="从上方或左侧标尺点击添加裁切线">↔<br>↕</div>
+                            <canvas id="editDrawCanvas" class="edit-draw-canvas"></canvas>
+                            <canvas id="editTextCanvas" class="edit-text-canvas"></canvas>
+                            <div id="cropBox" class="crop-box">
+                                <div class="crop-handle" data-crop-handle="nw"></div>
+                                <div class="crop-handle" data-crop-handle="n"></div>
+                                <div class="crop-handle" data-crop-handle="ne"></div>
+                                <div class="crop-handle" data-crop-handle="e"></div>
+                                <div id="cropHandle" class="crop-handle" data-crop-handle="se"></div>
+                                <div class="crop-handle" data-crop-handle="s"></div>
+                                <div class="crop-handle" data-crop-handle="sw"></div>
+                                <div class="crop-handle" data-crop-handle="w"></div>
+                            </div>
+                            <div id="outpaintFrame" class="outpaint-frame">
+                                <div class="outpaint-handle" data-outpaint-handle="top"></div>
+                                <div class="outpaint-handle" data-outpaint-handle="right"></div>
+                                <div class="outpaint-handle" data-outpaint-handle="bottom"></div>
+                                <div class="outpaint-handle" data-outpaint-handle="left"></div>
+                                <div class="outpaint-handle" data-outpaint-handle="corner"></div>
+                            </div>
+                            <div id="outpaintResolution" class="outpaint-resolution"></div>
+                            <div id="resizeResolutionOverlay" class="resize-resolution-overlay"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="image-edit-actions">
+                    <span id="imageEditZoomLabel" style="color:var(--faint);font-size:11px;font-weight:800;padding:0 4px;margin-right:auto;cursor:pointer;user-select:none" title="双击重置缩放" ondblclick="resetImageEditZoom()">100%</span>
+                    <button id="imageEditUndoBtn" class="image-edit-btn secondary" type="button" onclick="undoImageEdit()" title="撤销（Ctrl+Z）" aria-label="撤销" disabled><i data-lucide="undo-2" class="w-4 h-4"></i><span>撤销</span></button>
+                    <button id="imageEditRedoBtn" class="image-edit-btn secondary" type="button" onclick="redoImageEdit()" title="恢复（Ctrl+Shift+Z / Ctrl+Y）" aria-label="恢复" disabled><i data-lucide="redo-2" class="w-4 h-4"></i><span>恢复</span></button>
+                    <button class="image-edit-btn secondary" type="button" onclick="resetCropBox()"><i data-lucide="rotate-ccw" class="w-4 h-4"></i><span data-i18n="canvas.reset">重置</span></button>
+                    <button class="image-edit-btn secondary" data-image-editor-footer-close type="button" onclick="closeImageEditor()">返回画布（Esc）</button>
+                </div>
+            </div>
+        </div>
+        <div id="errorModal" class="error-modal" onclick="closeErrorModal()">
+            <div class="error-panel" onclick="event.stopPropagation()">
+                <div class="error-head">
+                    <div id="errorTitle" class="error-title" data-i18n="canvas.generationFailed">生成失败</div>
+                    <button class="preview-icon-btn" type="button" title="关闭" aria-label="关闭" onclick="closeErrorModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <div id="errorMessage" class="error-message"></div>
+                <div class="error-actions">
+                    <button class="error-btn" type="button" onclick="copyErrorMessage()"><i data-lucide="copy" class="w-4 h-4"></i><span>复制</span></button>
+                    <button class="error-btn primary" type="button" onclick="closeErrorModal()">关闭</button>
+                </div>
+            </div>
+        </div>
+        <div id="videoClipModal" class="video-clip-modal" aria-hidden="true" onclick="closeVideoClipEditor()">
+            <div class="video-clip-panel" role="dialog" aria-modal="true" aria-labelledby="videoClipTitle" onclick="event.stopPropagation()">
+                <div class="video-clip-head">
+                    <div>
+                        <strong id="videoClipTitle">视频截取</strong>
+                        <span id="videoClipSourceName">--</span>
+                    </div>
+                    <button class="preview-icon-btn" type="button" title="关闭" aria-label="关闭" onclick="closeVideoClipEditor()"><i data-lucide="x"></i></button>
+                </div>
+                <div class="video-clip-preview">
+                    <video id="videoClipPreview" preload="metadata" playsinline disablepictureinpicture controlslist="nodownload noplaybackrate noremoteplayback"></video>
+                    <div id="videoClipLoading" class="video-clip-loading"><i data-lucide="loader-2"></i><span>正在读取视频...</span></div>
+                </div>
+                <div class="video-clip-transport">
+                    <button id="videoClipJumpIn" type="button" title="跳到入点" aria-label="跳到入点"><i data-lucide="skip-back"></i></button>
+                    <button id="videoClipPlay" class="video-clip-play" type="button" title="播放" aria-label="播放"><i data-lucide="play"></i></button>
+                    <button id="videoClipJumpOut" type="button" title="跳到出点" aria-label="跳到出点"><i data-lucide="skip-forward"></i></button>
+                    <span id="videoClipCurrentTime" class="video-clip-current-time">00:00.000</span>
+                </div>
+                <div class="video-clip-timeline-wrap">
+                    <div id="videoClipTimeline" class="video-clip-timeline" role="slider" aria-label="视频截取时间轴" tabindex="0">
+                        <div class="video-clip-track"></div>
+                        <div id="videoClipSelection" class="video-clip-selection"></div>
+                        <div id="videoClipPlayhead" class="video-clip-playhead" data-clip-handle="playhead" role="slider" aria-label="拖拽播放光标"></div>
+                        <button id="videoClipInHandle" class="video-clip-handle in" type="button" data-clip-handle="in" aria-label="拖拽入点"><span>I</span></button>
+                        <button id="videoClipOutHandle" class="video-clip-handle out" type="button" data-clip-handle="out" aria-label="拖拽出点"><span>O</span></button>
+                    </div>
+                    <div class="video-clip-time-row">
+                        <span>入点 <b id="videoClipInTime">00:00.000</b></span>
+                        <span>片段 <b id="videoClipDuration">00:00.000</b></span>
+                        <span>出点 <b id="videoClipOutTime">00:00.000</b></span>
+                    </div>
+                </div>
+                <div class="video-clip-settings">
+                    <label for="videoClipResolution"><span>截取分辨率</span><select id="videoClipResolution"><option value="1080p">1080P（推荐）</option><option value="720p">720P</option><option value="original">原始分辨率</option></select></label>
+                    <div id="videoClipOutputMeta" class="video-clip-output-meta">--</div>
+                </div>
+                <div class="video-clip-actions">
+                    <span id="videoClipStatus" class="video-clip-status"></span>
+                    <button class="video-clip-btn secondary" type="button" onclick="closeVideoClipEditor()">取消</button>
+                    <button id="videoClipSubmit" class="video-clip-btn primary" type="button" onclick="submitVideoClip()"><i data-lucide="scissors"></i><span>截取</span></button>
+                </div>
+            </div>
+        </div>
+        <div id="videoFrameModal" class="video-frame-modal" aria-hidden="true" onclick="closeVideoFrameExtractor()">
+            <div class="video-frame-panel" role="dialog" aria-modal="true" aria-labelledby="videoFrameTitle" onclick="event.stopPropagation()">
+                <div class="video-frame-head">
+                    <div>
+                        <strong id="videoFrameTitle">视频抽帧</strong>
+                        <span id="videoFrameSourceName">--</span>
+                    </div>
+                    <button class="preview-icon-btn" type="button" title="关闭" aria-label="关闭" onclick="closeVideoFrameExtractor()"><i data-lucide="x"></i></button>
+                </div>
+                <div class="video-frame-preview">
+                    <video id="videoFramePreview" preload="metadata" playsinline muted controlslist="nodownload noplaybackrate noremoteplayback"></video>
+                    <div id="videoFrameLoading" class="video-frame-loading"><i data-lucide="loader-2"></i><span>正在读取视频...</span></div>
+                </div>
+                <div class="video-frame-transport" aria-label="视频预览控制">
+                    <button id="videoFramePlay" type="button" title="播放" aria-label="播放"><i data-lucide="play"></i></button>
+                    <span id="videoFrameCurrentTime" class="video-frame-current-time">00:00.000</span>
+                    <span class="video-frame-key-hint">空格播放/暂停 · ←/→ 单帧移动</span>
+                </div>
+                <div class="video-frame-timeline-wrap">
+                    <div id="videoFrameTimeline" class="video-frame-timeline" role="slider" aria-label="拖拽播放光标" tabindex="0">
+                        <div class="video-frame-track"></div>
+                        <div id="videoFramePlayhead" class="video-frame-playhead" aria-hidden="true"></div>
+                    </div>
+                </div>
+                <div id="videoFrameMetadata" class="video-frame-metadata">--</div>
+                <div class="video-frame-settings">
+                    <label><span>抽帧方法</span><select id="videoFrameStrategy"></select></label>
+                    <label><span>间隔（秒）</span><input id="videoFrameInterval" type="number" min="0.05" max="3600" step="0.05" value="1"></label>
+                    <label><span>场景阈值</span><input id="videoFrameThreshold" type="number" min="0" max="1" step="0.05" value="0.3"></label>
+                    <label><span>最大帧数</span><input id="videoFrameMaxFrames" type="number" min="1" max="2000" step="1" value="300"></label>
+                </div>
+                <div id="videoFrameProgress" class="video-frame-progress" hidden><span></span></div>
+                <div class="video-frame-actions">
+                    <span id="videoFrameStatus" class="video-frame-status"></span>
+                    <button id="videoFrameCancel" class="video-frame-btn secondary" type="button">取消</button>
+                    <button id="videoFrameSubmit" class="video-frame-btn primary" type="button"><i data-lucide="images"></i><span>视频抽帧</span></button>
+                </div>
+            </div>
+        </div>
+        <div id="storyboardTransformModal" class="storyboard-transform-modal" aria-hidden="true" onclick="closeStoryboardTransformPanel()">
+            <div class="storyboard-transform-panel" role="dialog" aria-modal="true" aria-labelledby="storyboardTransformTitle" onclick="event.stopPropagation()">
+                <div class="storyboard-transform-head">
+                    <div>
+                        <strong id="storyboardTransformTitle">生成衍生分镜</strong>
+                        <span id="storyboardTransformSummary">--</span>
+                    </div>
+                    <button class="preview-icon-btn" type="button" title="关闭" aria-label="关闭" onclick="closeStoryboardTransformPanel()"><i data-lucide="x"></i></button>
+                </div>
+                <div class="storyboard-transform-note">选择本次生成使用的平台和模型，默认使用已配置的首选图片生成平台。</div>
+                <div class="storyboard-transform-settings">
+                    <label><span>生成 API 平台</span><select id="storyboardTransformProvider"></select></label>
+                    <label><span>生成模型</span><select id="storyboardTransformModel"></select></label>
+                    <label><span>输出画幅</span><select id="storyboardTransformRatio"><option value="source">跟随原图（推荐）</option><option value="16:9">16:9 横屏</option><option value="3:2">3:2 横屏</option><option value="1:1">1:1 方形</option><option value="4:5">4:5 竖屏</option><option value="2:3">2:3 竖屏</option><option value="9:16">9:16 竖屏</option></select></label>
+                    <label><span>分辨率</span><select id="storyboardTransformResolution"><option value="1k">1K</option><option value="2k" selected>2K</option><option value="4k">4K</option></select></label>
+                    <label><span>质量</span><select id="storyboardTransformQuality"><option value="auto">自动</option><option value="medium">标准</option><option value="high" selected>高质量</option></select></label>
+                </div>
+                <div id="storyboardTransformStatus" class="storyboard-transform-status"></div>
+                <div class="storyboard-transform-actions">
+                    <button class="video-frame-btn secondary" type="button" onclick="closeStoryboardTransformPanel()">取消</button>
+                    <button id="storyboardTransformSubmit" class="video-frame-btn primary" type="button" onclick="submitStoryboardTransform()"><i data-lucide="wand-sparkles"></i><span>开始生成</span></button>
+                </div>
+            </div>
+        </div>
+        <div id="canvasCompareOverlay" class="canvas-compare-overlay" aria-hidden="true">
+            <div class="canvas-compare-fullscreen-stage" data-canvas-compare-stage>
+                <img data-compare-before alt="源文件">
+                <div class="canvas-compare-after-clip" data-compare-after-clip><img data-compare-after alt="目标文件"></div>
+                <button class="canvas-compare-handle" data-compare-handle type="button" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-label="拖动划像对比"><span>‹</span><span>›</span></button>
+                <span class="canvas-compare-label compare-viewer-label before" data-canvas-compare-before-label>源文件</span>
+                <span class="canvas-compare-label compare-viewer-label after" data-canvas-compare-after-label>目标文件</span>
+                <div class="canvas-compare-tools compare-viewer-tools" aria-label="对比工具">
+                    <button type="button" data-compare-zoom-out title="缩小" aria-label="缩小">−</button>
+                    <button type="button" data-compare-zoom-label title="恢复原始缩放" aria-label="恢复原始缩放">1×</button>
+                    <button type="button" data-compare-zoom-in title="放大" aria-label="放大">＋</button>
+                    <button type="button" data-canvas-compare-close title="关闭全屏对比" aria-label="关闭全屏对比">×</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script defer src="/static/js/shortcut-actions.js?batch-outfit=20261022.1&v=2026.08.23.shortcuts-runtime.2&atlas-toolbar=20261017&rectangle-tool=20261101&image-edit-history=20261111.1"></script>
+    <script defer src="/static/js/ai-set-node.js?v=20261118.15"></script>
+    <script defer src="/static/js/director-3d.js?v=20261108.native-animation.1"></script>
+    <script defer src="/static/js/pose-replicate-settings.js?garment-material=20260911.4&v=20260906.shared-prompts.1"></script>
+    <script defer src="/static/js/canvas-cutout-node.js?v=4"></script>
+    <script defer src="/static/js/canvas-special-nodes.js?v=20261112-depth324-cold&feature=pose-replicate-v3.5&feature=pose-replicate-batch.1&feature=pose-replicate-top-ports.1&feature=pose-replicate-auto-ratio.1&feature=depth-map-node.1&feature=depth-mode.1&feature=color-fidelity-fit.1&storyboard-batch=20260909&scene-match=1&fabric-detail=1&input-layout=20261101.1&pattern-detail=20261117.1"></script>
+    <script defer src="/static/js/canvas-multi-view-inputs.js?v=20261029.1"></script>
+    <script defer src="/static/js/canvas-building-multi-view.js?v=2026.08.22.building-mode.3&multi-view=20261013.1&feature=group-preview-side-detail.1&multi-view-append=20261102.1&character-sheet=20261102.1"></script>
+    <script defer src="/static/js/canvas-upload-preview.js?v=20261119.1"></script>
+    <script defer src="/static/js/canvas-ecommerce-nodes.js?v=2026.08.18.ecommerce-workflow.1&feature=image-ratio-4x5.1"></script>
+    <script defer src="/static/js/canvas-lookbook-node.js?v=2026.09.19.lookbook-story-notice.1&feature=story-campaign-node.1&feature=picker-mousedown.1&feature=picker-dialog-top-layer.1&feature=output-node-results.1&feature=premium-editorial-research.1&feature=lookbook-agent.1&feature=yangpeilin-methods.1&feature=lookbook-style-taxonomy.1&feature=lookbook-bottom-status.1&feature=lookbook-simple-params.1&feature=remove-output-hint.1&feature=provider-model-menu.1&feature=lookbook-click-choice.1&feature=soft-film-natural-light.1&feature=lookbook-single-dispatch.1&feature=fw-reference-film.1&feature=fw-natural-sun-grain.1&feature=fw-model-identity.1&feature=fw-original-restore.1&feature=lookbook-grain-slider.1&feature=lookbook-validated-presets-only.1&feature=lookbook-research-evidence.1&feature=levis-adaptive-campaign.2&feature=levis-advertising-variants.1&feature=optional-web-research.1&feature=ime-composition.1&feature=lookbook-layout-editor.1&feature=lookbook-settings-collapse.1&feature=lookbook-prompt-scroll.1&feature=lookbook-brief-removed.1&feature=lookbook-story-notice-removed.1&feature=lookbook-repair-removed.1&feature=lookbook-original-direction-v4.1&lookbook-copy-original=20261020.1&lookbook-output-count=20261118.1"></script>
+    <script defer src="/static/js/canvas-local-workflow.js?v=20260909.local.1"></script>
+    <script defer src="/static/js/canvas-film-workflow.js?v=20260909.local.1"></script>
+    <link rel="stylesheet" href="/static/css/prompt-reference-editor.css?v=2026.10.19.2">
+    <script src="/static/js/prompt-reference-editor.js?text-focus=20261025.1&v=2026.10.20.1"></script>
+    <script src="/static/js/canvas-prompt-references.js?v=2026.10.19.2"></script>
+    <script defer src="/static/js/character-sheet-core.js?v=20261102.1"></script>
+    <script defer src="/static/js/creative-workspace.js?v=20261102.3"></script>
+    <script defer src="/static/js/canvas-character-sheet.js?v=20261102.4&character-name=20261102.1"></script>
+    <script defer src="/static/js/canvas-film-nodes.js?v=2026.09.04.film-video-layout.2&feature=video-prompt-scroll.1&feature=node-size-isolation.1&feature=image-ratio-4x5.1&feature=prompt-search-optional.1&feature=film-video-model-fit.1&storyboard-batch=20260909&scene-match=1&replica-grain=1&depth-progress=1&character-sheet=20261102.1&character-name=20261102.1&video-agent=20261118.3"></script>
+    <script defer src="/static/js/canvas-film-scene-matcher.js?v=20260909.1&replica-grain=1"></script>
+    <script defer src="/static/js/canvas-film-storyboard.js?v=20260909&scene-match=1&fidelity=1&replica-grain=1&depth-progress=1&auto-depth=1"></script>
+    <script defer src="/static/js/canvas-linkfox-video.js?v=2026.09.24.linkfox-key-setup.1&video-agent=20261118.3"></script>
+    <script defer src="/static/js/canvas-topaz-node.js?v=20261101.topaz-decoder.1"></script>
+    <script defer src="/static/js/canvas-legacy-migration.js?v=2026.08.30.legacy-smart-migration.1"></script>
+    <script defer src="/static/js/compare-viewer.js?v=2026.09.06.canvas-result-compare.2"></script>
+    <script defer src="/static/vendor/js/infinite-canvas-engine.js?v=20260921.viewport-drag.2"></script>
+    <script defer src="/static/js/canvas-relight-node.js?v=20261020.1"></script>
+    <link rel="stylesheet" href="/static/css/canvas-batch-outfit.css?v=20261101.2&categories=20261102.1">
+    <script defer src="/static/js/canvas-batch-outfit-planner.js?v=20261101.2&categories=20261102.1&background-relight=20261106.4"></script>
+    <script defer src="/static/js/canvas-batch-outfit-categories.js?v=20261101.2&categories=20261102.1&input-labels=20261102.1"></script>
+    <script defer src="/static/js/canvas-batch-outfit.js?v=20261101.2&categories=20261102.1&input-labels=20261102.1&background-relight=20261106.4"></script>
+    <script defer src="/static/js/canvas-batch-outfit-tasks.js?v=20261101.2&categories=20261102.1"></script>
+    <link rel="stylesheet" href="/static/css/canvas-platform-groups.css?v=20261021.1&multi-view-append=20261102.1">
+    <script defer src="/static/js/canvas-group-motion.js?v=20261021.1"></script>
+    <script defer src="/static/js/canvas-input-motion.js?v=20261021.1"></script>
+    <script defer src="/static/js/canvas-platform-groups.js?v=20261026.output-bounds.1&multi-view-append=20261102.1&storyboard-connection=20261102.1&character-sheet=20261102.3"></script>
+    <script defer src="/static/js/canvas-purpose-menu.js?v=20261116.ai-set.3&ai-set=20261117.12"></script>
+    <script defer src="/static/js/canvas.js?image-repeat=20261112.1&output-bounds=20261026.1&text-focus=20261025.1&generation-wait=20261024.1&batch-outfit=20261101.2&selection-click=20261021.1&purpose-menu=20261021.1&platform-groups=20261021.1&relight=20261020.1&feature=image-input-wrap.1&v=20261102.director-ai.1&rev=20260921.node-culling.1&arrange-spacing=20260908&feature=advertising-link-menu.1&feature=story-campaign-node.1&feature=shortcuts-runtime.2&feature=toolbar-bottom-center.1&feature=canvas-menu-preferences.1&feature=lookbook-picker.1&feature=lookbook-output-node.1&feature=lookbook-multi-run.1&feature=lookbook-auto-mode.1&feature=output-lightbox-menu.1&feature=lookbook-port-layout.1&feature=selection-hub-responsive.1&flux2-storyboard=1&feature=node-labels.1&feature=ecommerce-workflow-group-removed.1&feature=vision-provider-default.1&feature=video-prompt-scroll.1&feature=prompt-node-resize.1&feature=storyboard-merge.2&feature=lookbook-submenu-exclusive.1&app-version=1.0.378&feature=premium-editorial-research.1&feature=lookbook-agent.1&feature=lookbook-count.1&feature=provider-model-menu.1&feature=lookbook-reference-type-ownership.1&feature=media-eager-queue.1&feature=media-residency-idle.3&feature=media-restore-idle.2&feature=canvas-package.1&feature=selected-download.1&feature=grid-split-return.1&feature=video-menu-unified.1&feature=lookbook-text-count-priority.1&feature=lookbook-series-anchor.1&feature=lookbook-layout-editor.1&feature=lookbook-prompt-scroll.1&feature=video-auto-height.2&feature=video-prompt-double-height.1&feature=asset-quick-save.1&feature=preview-copy-image.1&feature=node-frame-standards.1&feature=portrait-media-stage.1&feature=image-quick-drawer.1&feature=pose-replicate-v3.5&feature=pose-replicate-batch.1&feature=pose-replicate-top-ports.1&feature=pose-replicate-auto-ratio.1&feature=depth-map-node.1&feature=startup-lifecycle.2&feature=resource-lifecycle.1&feature=pose-template-settings.1&feature=generator-flex-frame.1&feature=image-ratio-4x5.1&feature=result-compare-depth-mode.1&feature=video-compact-layout.1&feature=film-workflow.1&feature=film-dedicated-export.1&feature=film-import-layout.1&feature=linkfox-input.1&feature=prompt-search-optional.1&feature=lookbook-latency.1&feature=video-model-fit.1&storyboard-batch=20260909&scene-match=1&local-workflow=20260909&auto-storyboard-depth=1&preview-first-frame=20260910&session=2026.09.10.1&state=2026.09.10.1&entry-fixes=20260910.2&resource-ready=20260910.1&redraw-media=20260910.1&entry-layout=20260911.1&progressive=20260911.1&fabric-detail=1&input-group-arrange=20260913.2&cold-dispatch=20260913.1&lookbook-editorial=20260915.2&grid-split-layout=20260915.1&resource-loading=20260916.2&film-stage-menu=20260917.2&auto-cutout=1&preview-pan=1&preview-escape=1&image-edit-history=20261111.1&multi-view=20261013.1&feature=canvas-text-node.1&feature=output-duration-persistent.1&feature=lookbook-total-duration.1&feature=video-reference-create.1&rev=20261015.1&image-prompt-layout=20261020.1&minimax-workbench=20261020.1&feature=group-preview-side-detail.1&feature=preview-group-number.1&feature=multi-view-compact.1&feature=group-download-menu.1&feature=fullscreen-details.1&feature=prompt-provenance.2&input-layout=20261101.1&multi-view-append=20261102.1&text-bounds=20261102.1&storyboard-connection=20261102.1&character-sheet=20261102.3&character-name=20261102.1&ai-set=20261117.12&video-agent=20261118.3&video-reference-duration=20261118.1&lookbook-output-count=20261118.1"></script>
+    <script defer src="/static/js/canvas-connection-interactions.js?v=2026.09.09.double-click-disconnect.1"></script>
+</body>
+</html>

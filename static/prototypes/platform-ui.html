@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>平台组件预览</title>
+    <script src="/static/js/studio-page-state.js"></script>
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/focus-guard.js"></script>
+    <script src="/static/js/media-cache-client.js"></script>
+    <script src="/static/js/i18n.js"></script>
+    <link rel="stylesheet" href="/static/css/theme.css">
+    <link rel="stylesheet" href="/static/css/studio-unified.css">
+    <link rel="stylesheet" href="/static/css/platform.css?v=337.1">
+    <script defer src="/static/js/platform-ui.js?v=337.1"></script>
+    <style>
+        body{margin:0;color:var(--studio-text);background:var(--studio-bg);font:14px Inter,"Microsoft YaHei",sans-serif}
+        main{max-width:1040px;display:grid;gap:18px;padding:24px;margin:auto}
+        section{padding:15px;border:1px solid var(--studio-border);border-radius:12px;background:var(--studio-panel)}
+        h1,h2{margin:0 0 10px}h2{font-size:16px}
+        #charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+    </style>
+</head>
+<body>
+    <main>
+        <h1>平台组件预览</h1>
+        <div id="theme" class="platform-actions"></div>
+        <section><h2>列表与操作</h2><div id="table"></div></section>
+        <section><h2>拖放上传预览</h2><div id="upload"></div></section>
+        <div id="charts"></div>
+    </main>
+    <script>
+        document.addEventListener('DOMContentLoaded',()=>{
+            const ui=window.PlatformUI;
+            const charts=window.PlatformCharts;
+            const themes=document.getElementById('theme');
+            for(const [mode,label] of [['light','浅色'],['dark','深色'],['pure-white','纯白']]){
+                themes.append(ui.button(label,()=>window.StudioTheme.apply(mode)));
+            }
+            ui.table(document.getElementById('table'),{
+                rows:[{id:'A',name:'素材预览',status:'pending'},{id:'B',name:'评分预览',status:'succeeded'}],
+                columns:[{key:'name',title:'名称'},{title:'状态',render:item=>ui.badge(item.status)},
+                         {title:'操作',render:item=>ui.button('详情',()=>ui.drawer({title:item.name,content:ui.badge(item.status)}))}],
+                selectable:new Set(),
+            });
+            ui.uploader(document.getElementById('upload'),{onFile:async(file,progress)=>{
+                for(const value of [.3,.6,1]){await new Promise(resolve=>setTimeout(resolve,180));progress(value);}
+            }});
+            const labels=['构图','色彩','光线','清晰度','一致性'];
+            const series=[{name:'样例',values:[78,62,88,97,76]}];
+            for(const type of ['radar','line','bar','donut','gauge']){
+                const section=ui.node('section');
+                if(type==='gauge')charts.gauge(section,82);
+                else if(type==='donut')charts.donut(section,labels,series[0].values);
+                else charts[type](section,labels,series);
+                document.getElementById('charts').append(section);
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,559 @@
+{
+  "$id": "style_analysis.v1",
+  "$defs": {
+    "Artistic": {
+      "additionalProperties": false,
+      "properties": {
+        "composition": {
+          "$ref": "#/$defs/Composition"
+        },
+        "color": {
+          "$ref": "#/$defs/Color"
+        },
+        "lighting": {
+          "$ref": "#/$defs/Lighting"
+        },
+        "mood": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Mood",
+          "type": "array"
+        },
+        "aesthetic_school": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Aesthetic School",
+          "type": "array"
+        }
+      },
+      "required": [
+        "composition",
+        "color",
+        "lighting",
+        "mood",
+        "aesthetic_school"
+      ],
+      "title": "Artistic",
+      "type": "object"
+    },
+    "Camera": {
+      "additionalProperties": false,
+      "properties": {
+        "shot": {
+          "maxLength": 120,
+          "title": "Shot",
+          "type": "string"
+        },
+        "angle": {
+          "maxLength": 120,
+          "title": "Angle",
+          "type": "string"
+        },
+        "focal_length": {
+          "maxLength": 120,
+          "title": "Focal Length",
+          "type": "string"
+        },
+        "depth_of_field": {
+          "maxLength": 120,
+          "title": "Depth Of Field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shot",
+        "angle",
+        "focal_length",
+        "depth_of_field"
+      ],
+      "title": "Camera",
+      "type": "object"
+    },
+    "Color": {
+      "additionalProperties": false,
+      "properties": {
+        "palette": {
+          "items": {
+            "$ref": "#/$defs/PaletteColor"
+          },
+          "maxItems": 8,
+          "title": "Palette",
+          "type": "array"
+        },
+        "temperature": {
+          "maxLength": 120,
+          "title": "Temperature",
+          "type": "string"
+        },
+        "saturation": {
+          "maxLength": 120,
+          "title": "Saturation",
+          "type": "string"
+        },
+        "contrast": {
+          "maxLength": 120,
+          "title": "Contrast",
+          "type": "string"
+        }
+      },
+      "required": [
+        "palette",
+        "temperature",
+        "saturation",
+        "contrast"
+      ],
+      "title": "Color",
+      "type": "object"
+    },
+    "Commerce": {
+      "additionalProperties": false,
+      "properties": {
+        "product_presentation": {
+          "maxLength": 1000,
+          "title": "Product Presentation",
+          "type": "string"
+        },
+        "model_pose": {
+          "maxLength": 1000,
+          "title": "Model Pose",
+          "type": "string"
+        },
+        "scene_props": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Scene Props",
+          "type": "array"
+        },
+        "text_layout": {
+          "$ref": "#/$defs/TextLayout"
+        },
+        "target_channels": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Target Channels",
+          "type": "array"
+        },
+        "target_audience_hint": {
+          "maxLength": 1000,
+          "title": "Target Audience Hint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "product_presentation",
+        "model_pose",
+        "scene_props",
+        "text_layout",
+        "target_channels",
+        "target_audience_hint"
+      ],
+      "title": "Commerce",
+      "type": "object"
+    },
+    "Composition": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "maxLength": 120,
+          "title": "Type",
+          "type": "string"
+        },
+        "subject_ratio": {
+          "maxLength": 120,
+          "title": "Subject Ratio",
+          "type": "string"
+        },
+        "notes": {
+          "maxLength": 1000,
+          "title": "Notes",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "subject_ratio",
+        "notes"
+      ],
+      "title": "Composition",
+      "type": "object"
+    },
+    "Consistency": {
+      "additionalProperties": false,
+      "properties": {
+        "common_traits": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Common Traits",
+          "type": "array"
+        },
+        "variance": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Variance",
+          "type": "array"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "common_traits",
+        "variance",
+        "confidence"
+      ],
+      "title": "Consistency",
+      "type": "object"
+    },
+    "Generation": {
+      "additionalProperties": false,
+      "properties": {
+        "positive_core": {
+          "maxLength": 1000,
+          "title": "Positive Core",
+          "type": "string"
+        },
+        "keywords": {
+          "items": {
+            "$ref": "#/$defs/Keyword"
+          },
+          "maxItems": 30,
+          "title": "Keywords",
+          "type": "array"
+        },
+        "negative": {
+          "maxLength": 1000,
+          "title": "Negative",
+          "type": "string"
+        },
+        "recommended": {
+          "$ref": "#/$defs/Recommended"
+        },
+        "reference_usage": {
+          "maxLength": 1000,
+          "title": "Reference Usage",
+          "type": "string"
+        }
+      },
+      "required": [
+        "positive_core",
+        "keywords",
+        "negative",
+        "recommended",
+        "reference_usage"
+      ],
+      "title": "Generation",
+      "type": "object"
+    },
+    "ImageQuality": {
+      "additionalProperties": false,
+      "properties": {
+        "sharpness": {
+          "maxLength": 120,
+          "title": "Sharpness",
+          "type": "string"
+        },
+        "grain": {
+          "maxLength": 120,
+          "title": "Grain",
+          "type": "string"
+        },
+        "retouch": {
+          "maxLength": 1000,
+          "title": "Retouch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sharpness",
+        "grain",
+        "retouch"
+      ],
+      "title": "ImageQuality",
+      "type": "object"
+    },
+    "Keyword": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "maxLength": 120,
+          "title": "Text",
+          "type": "string"
+        },
+        "weight": {
+          "maximum": 2.0,
+          "minimum": 0.1,
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "text",
+        "weight"
+      ],
+      "title": "Keyword",
+      "type": "object"
+    },
+    "Lighting": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "maxLength": 120,
+          "title": "Type",
+          "type": "string"
+        },
+        "direction": {
+          "maxLength": 120,
+          "title": "Direction",
+          "type": "string"
+        },
+        "quality": {
+          "maxLength": 120,
+          "title": "Quality",
+          "type": "string"
+        },
+        "shadow": {
+          "maxLength": 1000,
+          "title": "Shadow",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "direction",
+        "quality",
+        "shadow"
+      ],
+      "title": "Lighting",
+      "type": "object"
+    },
+    "PaletteColor": {
+      "additionalProperties": false,
+      "properties": {
+        "hex": {
+          "pattern": "^#[A-Fa-f0-9]{6}$",
+          "title": "Hex",
+          "type": "string"
+        },
+        "role": {
+          "maxLength": 120,
+          "title": "Role",
+          "type": "string"
+        },
+        "ratio": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Ratio",
+          "type": "number"
+        }
+      },
+      "required": [
+        "hex",
+        "role",
+        "ratio"
+      ],
+      "title": "PaletteColor",
+      "type": "object"
+    },
+    "PostProcessing": {
+      "additionalProperties": false,
+      "properties": {
+        "grading": {
+          "maxLength": 1000,
+          "title": "Grading",
+          "type": "string"
+        },
+        "film_emulation": {
+          "maxLength": 120,
+          "title": "Film Emulation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "grading",
+        "film_emulation"
+      ],
+      "title": "PostProcessing",
+      "type": "object"
+    },
+    "Recommended": {
+      "additionalProperties": false,
+      "properties": {
+        "models": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Models",
+          "type": "array"
+        },
+        "aspect_ratios": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Aspect Ratios",
+          "type": "array"
+        },
+        "quality": {
+          "maxLength": 120,
+          "title": "Quality",
+          "type": "string"
+        }
+      },
+      "required": [
+        "models",
+        "aspect_ratios",
+        "quality"
+      ],
+      "title": "Recommended",
+      "type": "object"
+    },
+    "StyleTraits": {
+      "additionalProperties": false,
+      "properties": {
+        "tags": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Tags",
+          "type": "array"
+        },
+        "era_culture": {
+          "maxLength": 120,
+          "title": "Era Culture",
+          "type": "string"
+        },
+        "materials_textures": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Materials Textures",
+          "type": "array"
+        },
+        "references": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "References",
+          "type": "array"
+        }
+      },
+      "required": [
+        "tags",
+        "era_culture",
+        "materials_textures",
+        "references"
+      ],
+      "title": "StyleTraits",
+      "type": "object"
+    },
+    "Technical": {
+      "additionalProperties": false,
+      "properties": {
+        "camera": {
+          "$ref": "#/$defs/Camera"
+        },
+        "image_quality": {
+          "$ref": "#/$defs/ImageQuality"
+        },
+        "post_processing": {
+          "$ref": "#/$defs/PostProcessing"
+        }
+      },
+      "required": [
+        "camera",
+        "image_quality",
+        "post_processing"
+      ],
+      "title": "Technical",
+      "type": "object"
+    },
+    "TextLayout": {
+      "additionalProperties": false,
+      "properties": {
+        "has_text": {
+          "title": "Has Text",
+          "type": "boolean"
+        },
+        "area_ratio": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Area Ratio",
+          "type": "number"
+        }
+      },
+      "required": [
+        "has_text",
+        "area_ratio"
+      ],
+      "title": "TextLayout",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "summary": {
+      "maxLength": 1000,
+      "title": "Summary",
+      "type": "string"
+    },
+    "artistic": {
+      "$ref": "#/$defs/Artistic"
+    },
+    "technical": {
+      "$ref": "#/$defs/Technical"
+    },
+    "style": {
+      "$ref": "#/$defs/StyleTraits"
+    },
+    "commerce": {
+      "$ref": "#/$defs/Commerce"
+    },
+    "generation": {
+      "$ref": "#/$defs/Generation"
+    },
+    "consistency": {
+      "$ref": "#/$defs/Consistency"
+    }
+  },
+  "required": [
+    "summary",
+    "artistic",
+    "technical",
+    "style",
+    "commerce",
+    "generation",
+    "consistency"
+  ],
+  "title": "StyleAnalysis",
+  "type": "object"
+}

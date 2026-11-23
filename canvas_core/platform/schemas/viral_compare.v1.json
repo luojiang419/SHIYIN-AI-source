@@ -1,0 +1,61 @@
+{
+  "$id": "viral_compare.v1",
+  "$defs": {
+    "Improvement": {
+      "additionalProperties": false,
+      "properties": {
+        "dimension_id": {
+          "maxLength": 120,
+          "title": "Dimension Id",
+          "type": "string"
+        },
+        "change": {
+          "maxLength": 1000,
+          "title": "Change",
+          "type": "string"
+        },
+        "expected_impact": {
+          "maxLength": 1000,
+          "title": "Expected Impact",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dimension_id",
+        "change",
+        "expected_impact"
+      ],
+      "title": "Improvement",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "correction": {
+      "maximum": 2,
+      "minimum": -2,
+      "title": "Correction",
+      "type": "number"
+    },
+    "rationale": {
+      "maxLength": 1000,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "improvements": {
+      "items": {
+        "$ref": "#/$defs/Improvement"
+      },
+      "maxItems": 3,
+      "title": "Improvements",
+      "type": "array"
+    }
+  },
+  "required": [
+    "correction",
+    "rationale",
+    "improvements"
+  ],
+  "title": "ComparativeReview",
+  "type": "object"
+}

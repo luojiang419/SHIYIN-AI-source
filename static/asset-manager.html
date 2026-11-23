@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-studio-scale="off">
+<head>
+    <script src="/static/js/platform-capabilities.js?v=337.1"></script>
+    <script src="/static/js/platform-ui.js?v=337.1"></script>
+    <link rel="stylesheet" href="/static/css/platform.css?v=337.1">
+    <meta charset="UTF-8">
+    <script src="/static/js/studio-page-state.js?v=2026.09.10.1"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/static/images/logo.png" type="image/png">
+    <title>素材库管理</title>
+    <script defer src="/static/js/quick-save.js?v=2026.09.13.browser-download.1"></script>
+    <script>
+        (function(){
+            try {
+                var theme = localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'light';
+                if(theme === 'dark') {
+                    document.documentElement.classList.add('studio-theme-dark');
+                    document.documentElement.classList.add('theme-dark');
+                }
+                if(theme === 'pure-white') {
+                    document.documentElement.classList.add('studio-theme-pure-white');
+                    document.documentElement.classList.add('theme-pure-white');
+                }
+            } catch(e) {}
+        })();
+    </script>
+    <script src="/static/vendor/js/lucide.js?v=2026.06.30.1782781876"></script>
+    <script src="/static/js/theme.js?v=2026.07.31.theme-picker.1&state=2026.09.10.1"></script>
+    <script src="/static/js/focus-guard.js?v=2026.08.02.ime-focus.1"></script>
+    <script src="/static/js/media-cache-client.js?v=2026.09.02.media-cache-nonblocking-trim.3"></script>
+    <link rel="stylesheet" href="/static/css/theme.css?v=2026.06.30.1782781876">
+    <link rel="stylesheet" href="/static/css/asset-manager.css?v=2026.07.24.reference-types.1">
+    <link rel="stylesheet" href="/static/css/studio-unified.css?v=2026.08.02.ivory-surfaces.1">
+    <link rel="stylesheet" href="/static/css/pose-gallery.css?v=20261122.1">
+
+    <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
+    <script defer src="/static/js/text-focus-editor.js?v=20261025.3"></script>
+</head>
+<body>
+    <div class="asset-page">
+        <header class="asset-page-head">
+            <div>
+                <div class="asset-title">服装电商素材库</div>
+                <div class="asset-sub">按商品、拍摄类型、季节场景、渠道状态管理服装电商素材。</div>
+            </div>
+            <div class="asset-head-actions">
+                <div id="assetStatus" class="asset-status">准备就绪</div>
+                <button id="refreshBtn" class="asset-btn" type="button"><i data-lucide="refresh-cw"></i><span>刷新</span></button>
+                <div id="poseGalleryHeaderActions" class="pg-header-actions" hidden>
+                    <button class="pg-btn" type="button" data-pg="refresh">刷新素材与 API</button>
+                    <button class="pg-btn" type="button" data-pg="clear">清空配方</button>
+                </div>
+            </div>
+        </header>
+
+        <div class="asset-tabs">
+            <button id="assetTabAssets" class="active" type="button" data-tab="assets"><i data-lucide="shirt"></i><span>服装素材</span></button>
+            <button id="assetTabPrompts" type="button" data-tab="prompts"><i data-lucide="text-cursor-input"></i><span>提示词库</span></button>
+            <button id="assetTabReferenceTypes" type="button" data-tab="reference-types"><i data-lucide="tags"></i><span>参考类型</span></button>
+            <button id="assetTabCanvasAssets" type="button" data-tab="canvas-assets"><i data-lucide="layout-dashboard"></i><span>画布资产</span></button>
+            <button id="assetTabLocal" type="button" data-tab="local" data-capability="local_assets" hidden><i data-lucide="folder-open"></i><span>本地素材</span></button>
+            <button id="assetTabRoleStudio" type="button" data-tab="role-studio"><i data-lucide="scan-face"></i><span>角色合成</span></button>
+        </div>
+
+        <main id="assetManagerRoot" class="asset-manager-root"></main>
+        <main id="poseGalleryRoot" class="pose-gallery-root" hidden aria-label="AI角色参考与合成工作台"></main>
+    </div>
+
+    <input id="assetUploadInput" type="file" accept="image/*,video/*,audio/*" multiple hidden>
+    <script src="/static/vendor/js/pose-gallery-workbench.js?v=20261122.1"></script>
+    <script src="/static/js/media-metadata-client.js"></script>
+    <script src="/static/js/asset-manager.js?v=20261102.pose-gallery.4&state=2026.09.10.1"></script>
+</body>
+</html>

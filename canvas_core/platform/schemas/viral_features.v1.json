@@ -1,0 +1,442 @@
+{
+  "$id": "viral_features.v1",
+  "$defs": {
+    "AudienceSignals": {
+      "additionalProperties": false,
+      "properties": {
+        "age_hint": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Age Hint",
+          "type": "array"
+        },
+        "gender_hint": {
+          "maxLength": 120,
+          "title": "Gender Hint",
+          "type": "string"
+        },
+        "price_tier_hint": {
+          "maxLength": 120,
+          "title": "Price Tier Hint",
+          "type": "string"
+        },
+        "style_tribe": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Style Tribe",
+          "type": "array"
+        }
+      },
+      "required": [
+        "age_hint",
+        "gender_hint",
+        "price_tier_hint",
+        "style_tribe"
+      ],
+      "title": "AudienceSignals",
+      "type": "object"
+    },
+    "DimensionRating": {
+      "additionalProperties": false,
+      "properties": {
+        "score": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Score",
+          "type": "integer"
+        },
+        "evidence": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Evidence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "score",
+        "evidence"
+      ],
+      "title": "DimensionRating",
+      "type": "object"
+    },
+    "EmotionStory": {
+      "additionalProperties": false,
+      "properties": {
+        "mood": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Mood",
+          "type": "array"
+        },
+        "scene_story": {
+          "maxLength": 1000,
+          "title": "Scene Story",
+          "type": "string"
+        },
+        "lifestyle_signal": {
+          "maxLength": 1000,
+          "title": "Lifestyle Signal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mood",
+        "scene_story",
+        "lifestyle_signal"
+      ],
+      "title": "EmotionStory",
+      "type": "object"
+    },
+    "ModelFeatures": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "title": "Present",
+          "type": "boolean"
+        },
+        "pose": {
+          "maxLength": 120,
+          "title": "Pose",
+          "type": "string"
+        },
+        "expression": {
+          "maxLength": 120,
+          "title": "Expression",
+          "type": "string"
+        },
+        "gaze": {
+          "maxLength": 120,
+          "title": "Gaze",
+          "type": "string"
+        },
+        "styling_match": {
+          "maxLength": 120,
+          "title": "Styling Match",
+          "type": "string"
+        }
+      },
+      "required": [
+        "present",
+        "pose",
+        "expression",
+        "gaze",
+        "styling_match"
+      ],
+      "title": "ModelFeatures",
+      "type": "object"
+    },
+    "PaletteColor": {
+      "additionalProperties": false,
+      "properties": {
+        "hex": {
+          "pattern": "^#[A-Fa-f0-9]{6}$",
+          "title": "Hex",
+          "type": "string"
+        },
+        "role": {
+          "maxLength": 120,
+          "title": "Role",
+          "type": "string"
+        },
+        "ratio": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Ratio",
+          "type": "number"
+        }
+      },
+      "required": [
+        "hex",
+        "role",
+        "ratio"
+      ],
+      "title": "PaletteColor",
+      "type": "object"
+    },
+    "PlatformFit": {
+      "additionalProperties": false,
+      "properties": {
+        "aspect_ratio": {
+          "maxLength": 120,
+          "title": "Aspect Ratio",
+          "type": "string"
+        },
+        "main_image_rules": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Main Image Rules",
+          "type": "array"
+        },
+        "thumbnail_legibility": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Thumbnail Legibility",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "aspect_ratio",
+        "main_image_rules",
+        "thumbnail_legibility"
+      ],
+      "title": "PlatformFit",
+      "type": "object"
+    },
+    "ProductFeatures": {
+      "additionalProperties": false,
+      "properties": {
+        "visibility": {
+          "maxLength": 120,
+          "title": "Visibility",
+          "type": "string"
+        },
+        "selling_points_visible": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Selling Points Visible",
+          "type": "array"
+        },
+        "detail_clarity": {
+          "maxLength": 120,
+          "title": "Detail Clarity",
+          "type": "string"
+        },
+        "color_accuracy_risk": {
+          "maxLength": 1000,
+          "title": "Color Accuracy Risk",
+          "type": "string"
+        }
+      },
+      "required": [
+        "visibility",
+        "selling_points_visible",
+        "detail_clarity",
+        "color_accuracy_risk"
+      ],
+      "title": "ProductFeatures",
+      "type": "object"
+    },
+    "TechnicalQuality": {
+      "additionalProperties": false,
+      "properties": {
+        "sharpness": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Sharpness",
+          "type": "integer"
+        },
+        "artifacts": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Artifacts",
+          "type": "array"
+        },
+        "ai_look": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Ai Look",
+          "type": "integer"
+        },
+        "resolution_ok": {
+          "title": "Resolution Ok",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sharpness",
+        "artifacts",
+        "ai_look",
+        "resolution_ok"
+      ],
+      "title": "TechnicalQuality",
+      "type": "object"
+    },
+    "TextOverlay": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "title": "Present",
+          "type": "boolean"
+        },
+        "area_ratio": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Area Ratio",
+          "type": "number"
+        },
+        "readability": {
+          "maxLength": 120,
+          "title": "Readability",
+          "type": "string"
+        },
+        "messages": {
+          "items": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Messages",
+          "type": "array"
+        }
+      },
+      "required": [
+        "present",
+        "area_ratio",
+        "readability",
+        "messages"
+      ],
+      "title": "TextOverlay",
+      "type": "object"
+    },
+    "ViralColor": {
+      "additionalProperties": false,
+      "properties": {
+        "palette": {
+          "items": {
+            "$ref": "#/$defs/PaletteColor"
+          },
+          "maxItems": 8,
+          "title": "Palette",
+          "type": "array"
+        },
+        "temperature": {
+          "maxLength": 120,
+          "title": "Temperature",
+          "type": "string"
+        },
+        "saturation": {
+          "maxLength": 120,
+          "title": "Saturation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "palette",
+        "temperature",
+        "saturation"
+      ],
+      "title": "ViralColor",
+      "type": "object"
+    },
+    "VisualFeatures": {
+      "additionalProperties": false,
+      "properties": {
+        "composition": {
+          "maxLength": 120,
+          "title": "Composition",
+          "type": "string"
+        },
+        "subject_ratio": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Subject Ratio",
+          "type": "number"
+        },
+        "color": {
+          "$ref": "#/$defs/ViralColor"
+        },
+        "lighting": {
+          "maxLength": 120,
+          "title": "Lighting",
+          "type": "string"
+        },
+        "background": {
+          "maxLength": 120,
+          "title": "Background",
+          "type": "string"
+        },
+        "clutter": {
+          "maxLength": 120,
+          "title": "Clutter",
+          "type": "string"
+        }
+      },
+      "required": [
+        "composition",
+        "subject_ratio",
+        "color",
+        "lighting",
+        "background",
+        "clutter"
+      ],
+      "title": "VisualFeatures",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "visual": {
+      "$ref": "#/$defs/VisualFeatures"
+    },
+    "product": {
+      "$ref": "#/$defs/ProductFeatures"
+    },
+    "model": {
+      "$ref": "#/$defs/ModelFeatures"
+    },
+    "text_overlay": {
+      "$ref": "#/$defs/TextOverlay"
+    },
+    "emotion_story": {
+      "$ref": "#/$defs/EmotionStory"
+    },
+    "technical_quality": {
+      "$ref": "#/$defs/TechnicalQuality"
+    },
+    "platform_fit": {
+      "$ref": "#/$defs/PlatformFit"
+    },
+    "audience_signals": {
+      "$ref": "#/$defs/AudienceSignals"
+    },
+    "tags": {
+      "items": {
+        "maxLength": 120,
+        "type": "string"
+      },
+      "maxItems": 40,
+      "title": "Tags",
+      "type": "array"
+    },
+    "dimension_ratings": {
+      "additionalProperties": {
+        "$ref": "#/$defs/DimensionRating"
+      },
+      "maxProperties": 30,
+      "title": "Dimension Ratings",
+      "type": "object"
+    }
+  },
+  "required": [
+    "visual",
+    "product",
+    "model",
+    "text_overlay",
+    "emotion_story",
+    "technical_quality",
+    "platform_fit",
+    "audience_signals",
+    "tags",
+    "dimension_ratings"
+  ],
+  "title": "ViralFeatures",
+  "type": "object"
+}

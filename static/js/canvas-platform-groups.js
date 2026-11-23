@@ -1,0 +1,506 @@
+function isCanvasPlatformGroup(node) { return Boolean(node && (node.type === 'group' || node.type === 'output')); }
+window.installCanvasPlatformGroups = function () {
+    // 保留旧任务收集协议，统一平台组的交互、媒体子节点与持久化关系。
+    const platform = (() => {
+        let preparing = false;
+        let dragSession = null;
+        let migrationSave = false;
+        const mediaMembers = group => (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n?.type === 'image');
+        const outputColumns = group => Math.max(1, Math.ceil(Math.sqrt(mediaMembers(group).length + (group._pending || []).length)));
+        const otherMembers = group => (group.items || []).map(id => nodes.find(n => n.id === id)).filter(n => n && n.type !== 'image');
+        const sequenced = group => (group.images || []).some(item => item?.multiViewSequence) || (group._pending || []).some(item => item.multiViewSequence);
+        function outputSlots(group) {
+            return [...mediaMembers(group).map(node => ({node, sequence:node.platformMultiViewSequence || 0})),
+                ...(group._pending || []).map(pending => ({pending, sequence:pending.multiViewSequence || 0}))]
+                .sort((a,b) => a.sequence - b.sequence);
+        }
+        function outputMinimumHeight(group) {
+            const members = mediaMembers(group), others = otherMembers(group), columns = outputColumns(group);
+            if(sequenced(group)) return Math.max(180, 54 + Math.ceil((members.length + (group._pending || []).length) / columns) * 268
+                + others.reduce((sum, node) => sum + estimatedNodeRect(node).h + 28, 0));
+            const bottom = members.length || others.length
+                ? 30 + Math.ceil(members.length / columns) * 268 + others.reduce((sum, node) => sum + estimatedNodeRect(node).h + 28, 0)
+                : 58;
+            return Math.max(180, bottom + 24 + Math.ceil((group._pending || []).length / columns) * 268);
+        }
+        function outputBoundsInvalid(group) {
+            const height = Number(group.h), width = Number(group.w);
+            return !Number.isFinite(height) || height < outputMinimumHeight(group)
+                || ((group._pending || []).length > 0 && (!Number.isFinite(width) || width < outputColumns(group) * 268 + 20));
+        }
+        function layoutLimits(group) {
+            return {minWidth:Math.max(300, outputColumns(group) * 268 + 20,
+                ...otherMembers(group).map(node => estimatedNodeRect(node).w + 48)), minHeight:outputMinimumHeight(group)};
+        }
+        const groups = () => nodes.filter(isCanvasPlatformGroup);
+        const contains = (group, node) => {
+            const w = node.w || 240, h = node.h || 240;
+            return node.x + w / 2 >= group.x && node.x + w / 2 <= group.x + group.w
+                && node.y + h / 2 >= group.y && node.y + h / 2 <= group.y + group.h;
+        };
+
+        // 先以固定容差聚行，再按 x 排列；避免使用不具传递性的两两 y 容差比较器。
+        function readingOrder(items) {
+            const rows = [];
+            const byY = items.slice().sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id));
+            const tolerance = Math.max(24, Math.min(...items.map(n => n.h || 240), 240) * 0.45);
+            byY.forEach(item => {
+                let row = rows.find(row => Math.abs(item.y - row.y) <= tolerance);
+                if (!row) { row = {y: item.y, items: []}; rows.push(row); }
+                row.items.push(item);
+            });
+            return rows.flatMap(row => row.items.sort((a, b) => a.x - b.x || a.id.localeCompare(b.id)));
+        }
+
+        function syncOrder(group) {
+            const ordered = readingOrder(mediaMembers(group));
+            const rest = (group.items || []).filter(id => !ordered.some(n => n.id === id));
+            const next = [...ordered.map(n => n.id), ...rest];
+            if (JSON.stringify(next) === JSON.stringify(group.items || [])) return false;
+            group.items = next;
+            return true;
+        }
+
+        function grid(group, skip = '') {
+            group.items = group.items || [];
+            const members = mediaMembers(group);
+            const columns = outputColumns(group);
+            const oldWidth = Number(group.w) || 300, oldHeight = Number(group.h) || 180;
+            group.platformLayoutVersion = 1;
+            const others = otherMembers(group);
+            const slots = sequenced(group) ? outputSlots(group) : null;
+            members.forEach((n, index) => {
+                if(slots) index = slots.findIndex(slot => slot.node === n);
+                n.w = 240; n.h = 240; n.preserveOutputThumbnailSize = true;
+                if (n.id === skip) return;
+                moveCanvasNodeAtom(n, group.x + 24 + (index % columns) * 268,
+                    group.y + 58 + Math.floor(index / columns) * 268);
+                const element = canvasNodeDomIndex.get(n.id);
+                if (element) { element.style.left = `${n.x}px`; element.style.top = `${n.y}px`; }
+            });
+            // 提示词等普通节点保留在图片网格下面，避免压住图片。
+            let bottom = group.y + 58 + Math.ceil((slots?.length || members.length) / columns) * 268 - 28;
+            others.forEach(n => {
+                moveCanvasNodeAtom(n, group.x + 24, bottom + 28);
+                const element=canvasNodeDomIndex.get(n.id);
+                if(element){element.style.left=`${n.x}px`;element.style.top=`${n.y}px`;}
+                bottom += estimatedNodeRect(n).h + 28;
+            });
+            group.w = Math.max(300, !members.length && !others.length ? Number(group.w) || 300 : 0,
+                members.length || others.length || (group._pending || []).length ? columns * 268 + 20 : 0,
+                ...others.map(n => estimatedNodeRect(n).w + 48));
+            group.h = outputMinimumHeight(group);
+            const element = canvasNodeDomIndex.get(group.id);
+            if (element) { element.style.width = `${group.w}px`; element.style.height = `${group.h}px`; }
+            invalidateCanvasGeometry([group.id, ...members.map(n => n.id)]);
+            markClassicConnectionsDirtyForNodes([group.id, ...members.map(n => n.id)]);
+            group.platformLayoutVersion = 1;
+            // 图片尺寸异步测量不应触发旧输入组整理器覆盖平台组的顺序。
+            group.autoArrangeInputGroup = false;
+            if (!dragSession && (group.w > oldWidth || group.h > oldHeight)) {
+                const bounds = {x:group.x,y:group.y,w:group.w,h:group.h};
+                connections.filter(c => c.from === group.id).forEach(connection => {
+                    const target = nodes.find(n => n.id === connection.to);
+                    if (target && !group.items.includes(target.id) && canvasRectsOverlap(bounds,estimatedNodeRect(target))) {
+                        const dx = group.x+group.w+CANVAS_NODE_LAYOUT_GAP-target.x;
+                        const moved = new Set([group.id,...group.items]);
+                        const shift = node => {
+                            if (moved.has(node.id)) return;
+                            translateCanvasNodeWithMembers(node,dx,0,moved);
+                            connections.filter(c=>c.from===node.id).forEach(c=>{
+                                const next=nodes.find(n=>n.id===c.to);if(next)shift(next);
+                            });
+                        };
+                        shift(target);
+                    }
+                });
+            }
+        }
+
+
+        function synchronizeOutputs() {
+            let changed = false;
+            const byId = new Map(nodes.map(n => [n.id, n]));
+            // 普通组接入生成结果后使用旧任务收集协议，界面和操作保持同一种组。
+            groups().forEach(group => {
+                const incoming = connections.filter(c => c.to === group.id).map(c => byId.get(c.from)).filter(Boolean);
+                if (group.type === 'group' && incoming.some(source => source.type === 'image' || CANVAS_MEDIA_OUTPUT_TYPES.includes(source.type)
+                    || ['relight','autoCutout','poseReplicate','colorFidelityFit','depthMap','depthVideo','angle','dwpose','panorama','storyboardMerge'].includes(source.type))) {
+                    group.type = 'output'; group.images = group.images || []; changed = true;
+                }
+                if (group.type !== 'output') return;
+                group.items = group.items || [];
+                const oldRecords = group.platformMedia || [];
+                const oldByKey = new Map(oldRecords.map(record => [record.key, record]));
+                const incomingState = group.platformIncoming || {};
+                incoming.forEach(source => {
+                    const refs = source.type === 'image' ? [{url:source.url,kind:mediaKindForNode(source),name:source.name}]
+                        : CANVAS_MEDIA_OUTPUT_TYPES.includes(source.type) ? [latestGeneratedOutputItem(source)]
+                        : [window.CanvasSpecialNodes?.outputItem?.(source)];
+                    const ref = refs.find(item => outputUrlValue(item));
+                    const url = outputUrlValue(ref);
+                    if (incomingState[source.id] === url) return;
+                    incomingState[source.id] = url;
+                    if (url && !(group.images || []).some(item => outputUrlValue(item) === url)) {
+                        group.images = [...(group.images || []), typeof ref === 'string' ? {url:ref} : {...ref}];
+                        changed = true;
+                    }
+                });
+                group.platformIncoming = incomingState;
+                const liveItems = new Set(group.items);
+                const detached = new Set();
+                oldRecords.forEach(record => {
+                    const child = byId.get(record.id);
+                    if (!child || !liveItems.has(record.id)) {
+                        detached.add(record.key);
+                        if (child?.platformOwnerId === group.id) { delete child.platformOwnerId; delete child.platformMediaKey; }
+                        changed = true;
+                    }
+                });
+                const normalized = (group.images || []).map(item => typeof item === 'string' ? {url:item} : item).filter(Boolean);
+                const desired = normalized.filter(item => !detached.has(item.platformMediaId));
+                const records = [];
+                desired.forEach(item => {
+                    if (!outputUrlValue(item)) return;
+                    if (!item.platformMediaId) { item.platformMediaId = uid('media'); changed = true; }
+                    const previous = oldByKey.get(item.platformMediaId);
+                    let child = previous && byId.get(previous.id);
+                    // 子节点自行替换/清空图片时同步回收集记录，不恢复旧图片。
+                    if (child && child.url !== previous.url && outputUrlValue(item) === previous.url) {
+                        if (!child.url) {
+                            delete child.platformOwnerId; delete child.platformMediaKey;
+                            changed = true; return;
+                        }
+                        item.url = child.url; item.name = child.name; item.kind = mediaKindForNode(child);
+                        item.natural_w=child.natural_w || child.width || 0;
+                        item.natural_h=child.natural_h || child.height || 0;
+                        changed = true;
+                    }
+                    if (!child) {
+                        child = {id:uid('img'),type:'image',x:group.x+24,y:group.y+58,w:240,h:240,preserveOutputThumbnailSize:true};
+                        nodes.push(child); byId.set(child.id, child); group.items.push(child.id); changed = true;
+                    }
+                    const url = outputUrlValue(item), kind = mediaKindForOutputItem(item);
+                    const sameUrl=child.url===url;
+                    Object.assign(child, {url, name:item.name || outputImageName(url), mediaKind:kind,
+                        platformMultiViewSequence:item.multiViewSequence || 0,
+                        platformOwnerId:group.id, platformMediaKey:item.platformMediaId,
+                        platformRunMs:outputGenerationRunMs(item), natural_w:item.natural_w || item.width || (sameUrl ? child.natural_w : 0) || 0,
+                        natural_h:item.natural_h || item.height || (sameUrl ? child.natural_h : 0) || 0});
+                    records.push({key:item.platformMediaId,id:child.id,url});
+                });
+                const retained = new Set(records.map(record => record.key));
+                const removed = new Set(oldRecords.filter(record => !retained.has(record.key) && !detached.has(record.key)).map(record => record.id));
+                if (removed.size) {
+                    nodes = nodes.filter(n => !removed.has(n.id));
+                    connections = connections.filter(c => !removed.has(c.from) && !removed.has(c.to));
+                    group.items = group.items.filter(id => !removed.has(id)); changed = true;
+                }
+                const expectedOrder = records.map(record => record.key);
+                const previousOrder = oldRecords.map(record => record.key);
+                const currentOrder = group.items.map(id => byId.get(id)?.platformMediaKey).filter(key => retained.has(key));
+                // 后端批次排序/追加优先；只有用户改组内位置时反向更新images顺序。
+                const backendChanged = JSON.stringify(expectedOrder) !== JSON.stringify(previousOrder);
+                const childByKey = new Map(records.map(record => [record.key,record.id]));
+                const order = backendChanged ? expectedOrder : currentOrder;
+                const associated = new Set(records.map(record => record.id));
+                const orderedChildren = order.map(key => childByKey.get(key)).filter(Boolean);
+                group.items = group.items.map(id => associated.has(id) ? orderedChildren.shift() : id).filter(id => byId.has(id));
+                group.items.push(...orderedChildren);
+                const itemByKey = new Map(desired.map(item => [item.platformMediaId,item]));
+                group.images = order.map(key => itemByKey.get(key)).filter(Boolean);
+                const recordByKey = new Map(records.map(record => [record.key,record]));
+                group.platformMedia = order.map(key => recordByKey.get(key)).filter(Boolean);
+                const pendingChanged = group.platformPendingCount !== (group._pending || []).length;
+                group.platformPendingCount = (group._pending || []).length;
+                // 旧画布或缩放操作可能留下缺失/过小的高度；任务数未变时也必须修复，
+                // 否则 pending 的 top 会成为 NaN 或负数，卡片落到组框外。
+                if (backendChanged || detached.size || removed.size || pendingChanged || outputBoundsInvalid(group)) { grid(group, dragSession?.id); changed = true; }
+            });
+            nodes.forEach(child => {
+                if (child.platformOwnerId && !nodes.some(n => n.id === child.platformOwnerId)) {
+                    delete child.platformOwnerId; delete child.platformMediaKey;
+                }
+            });
+            return changed;
+        }
+
+        function media(group) {
+            return mediaMembers(group).filter(n => n.url).map(n => ({url:n.url,name:n.name,kind:mediaKindForNode(n),nodeId:n.id}));
+        }
+
+        function sources(group) {
+            const members = (group.items || []).map(id => nodes.find(n => n.id === id)).filter(Boolean);
+            const result = members.filter(n => n.type === 'image' && n.url).map(n => ({
+                id:`${group.id}:${n.id}`, type:`group-${mediaKindForNode(n)}`, groupId:group.id,imageId:n.id,
+                label:n.name || mediaKindForNode(n),preview:n.url,refs:[{url:n.url,name:n.name,role:n.role || '',kind:mediaKindForNode(n)}],prompt:''
+            }));
+            const prompt = members.filter(n => n.type === 'prompt').map(n => n.text || '').filter(Boolean).join('\n\n');
+            if (prompt) result.push({id:`${group.id}:prompts`,type:'groupPrompt',groupId:group.id,label:prompt.slice(0,32),refs:[],prompt});
+            return result;
+        }
+
+        function renderOutput(node, renderGroup) {
+            if (outputBoundsInvalid(node)) grid(node, dragSession?.id);
+            const type = node.type;
+            node.type = 'group';
+            let element;
+            try { element = renderGroup(node); } finally { node.type = type; }
+            element.classList.add('platform-output-group');
+            const pending = node._pending || [];
+            if (pending.length) {
+                const panel = document.createElement('div'); panel.className = 'platform-group-pending';
+                const columns = outputColumns(node);
+                panel.style.gridTemplateColumns = `repeat(${columns},minmax(0,1fr))`;
+                const slots = sequenced(node) ? outputSlots(node) : null;
+                panel.style.top = slots ? '58px' : `${node.h - Math.ceil(pending.length / columns) * 268}px`;
+                if(slots) panel.classList.add('platform-group-pending-sequenced');
+                panel.innerHTML = pending.map(item => renderPendingOutput(item)).join('');
+                panel.querySelectorAll('.output-img-wrap').forEach(wrap => {
+                    const item = pending.find(item => item.id === wrap.dataset.pendingId);
+                    if(slots){
+                        const index = slots.findIndex(slot => slot.pending === item);
+                        wrap.style.gridColumn = String(index % columns + 1);
+                        wrap.style.gridRow = String(Math.floor(index / columns) + 1);
+                    }
+                    if(item?.multiViewSequence){
+                        const badge = document.createElement('span'); badge.className = 'canvas-group-number';
+                        badge.textContent = item.multiViewSequence;
+                        badge.setAttribute('aria-label', `组内顺序 ${item.multiViewSequence}`);
+                        wrap.append(badge);
+                    }
+                    bindOutputWrap(wrap, node);
+                });
+                element.append(panel);
+            }
+            return element;
+        }
+
+        function refreshOutput(node) {
+            if (node?.type !== 'output') return false;
+            // 沿用画布的更新队列；任务写入字段保持旧协议。
+            prepare();
+            window.CanvasEngine.invalidate([node.id,...(node.items || [])]);
+            scheduleClassicRender();
+            return true;
+        }
+
+        function openMenu(id, x, y) {
+            const group = nodes.find(n => n.id === id && isCanvasPlatformGroup(n));
+            if (!group) return;
+            closeImageNodeMenu();
+            imageNodeMenu.innerHTML = '<div class="menu-section-title">平台组</div><button class="menu-btn" data-platform-download>下载全部媒体</button><button class="menu-btn" data-platform-arrange>整理组内节点</button><button class="menu-btn" data-platform-ungroup>取消编组</button>';
+            imageNodeMenu.style.left = `${Math.max(10,Math.min(innerWidth-270,x))}px`;
+            imageNodeMenu.style.top = `${Math.max(10,Math.min(innerHeight-170,y))}px`;
+            imageNodeMenu.classList.add('open');
+            imageNodeMenu.querySelector('[data-platform-download]').onclick = () => { closeImageNodeMenu();void saveCanvasItemsToDirectory('保存组内媒体',media(group)); };
+            imageNodeMenu.querySelector('[data-platform-arrange]').onclick = () => { closeImageNodeMenu();arrangeSelectedCanvasGroup(id); };
+            imageNodeMenu.querySelector('[data-platform-ungroup]').onclick = () => { closeImageNodeMenu();selected.clear();selected.add(id);ungroupSelectedCanvasGroups(); };
+        }
+
+        function arrange(id, options={}) {
+            const group=nodes.find(n=>n.id===id&&isCanvasPlatformGroup(n));
+            if(!group)return false;
+            if(!options.preserveOrder&&!dragSession)syncOrder(group);
+            grid(group,dragSession?.id);
+            return true;
+        }
+
+        function prepare() {
+            if (preparing) return;
+            preparing = true;
+            try {
+                let changed = synchronizeOutputs();
+                // Ctrl+G 新建组接管选中成员，避免同一图片同时归属旧组和新组。
+                groups().filter(group => group.type === 'group' && !group.platformLayoutVersion).forEach(group => {
+                    const ids = new Set(group.items || []);
+                    groups().filter(other => other !== group).forEach(other => {
+                        other.items = (other.items || []).filter(id => !ids.has(id));
+                    });
+                });
+                groups().forEach(group => {
+                    group.title = ['Group','Output','OUTPUT','Input','INPUT','输入组','输出组','导出组'].includes(group.title) || !group.title ? '平台组' : group.title;
+                    if (!group.platformLayoutVersion) { syncOrder(group); grid(group); changed = true; }
+                    else if (!dragSession) syncOrder(group);
+                });
+                if (changed && canvas && !migrationSave) {
+                    migrationSave = true;
+                    const id = canvas.id;
+                    requestAnimationFrame(() => { migrationSave = false; if (canvas?.id === id) scheduleSave(); });
+                }
+            } finally { preparing = false; }
+        }
+
+        function badges() {
+            if (!dragNode) {
+                dragSession = null;
+                CanvasGroupMotion.slot(null);
+            }
+            const numbered = new Map();
+            groups().forEach(group => mediaMembers(group).filter(n => contains(group, n)).forEach((n, i) => numbered.set(n.id, sequenced(group) ? n.platformMultiViewSequence || i + 1 : i + 1)));
+            nodesEl.querySelectorAll('.node.image-node').forEach(el => {
+                el.classList.toggle('canvas-group-dragging', dragNode?.node?.id === el.dataset.id);
+                const number = numbered.get(el.dataset.id);
+                let badge = el.querySelector('.canvas-group-number');
+                if (!number) badge?.remove();
+                else {
+                    if (!badge) { badge = document.createElement('span'); badge.className = 'canvas-group-number'; el.append(badge); }
+                    badge.textContent = number;
+                    badge.setAttribute('aria-label', `组内顺序 ${number}`);
+                }
+                const node = canvasNodeIndex.get(el.dataset.id) || nodes.find(n => n.id === el.dataset.id);
+                if (node && ['file','text'].includes(mediaKindForNode(node)) && el.dataset.platformFile !== node.url) {
+                    const body = el.querySelector('.node-body');
+                    if (body) {
+                        body.innerHTML = `<a class="platform-file-card" href="${escapeAttr(canvasDownloadResourceUrl(node.url,node.name))}" download="${escapeAttr(node.name || 'file')}"><span>FILE</span><strong>${escapeHtml(node.name || outputImageName(node.url))}</strong><small>点击下载文件</small></a>`;
+                        body.querySelector('a').onclick = event => event.stopPropagation();
+                        el.dataset.platformFile = node.url;
+                    }
+                }
+                let timing = el.querySelector('.platform-media-time');
+                if (node?.platformRunMs) {
+                    if (!timing) { timing = document.createElement('span');timing.className = 'platform-media-time';el.append(timing); }
+                    timing.textContent = formatRunDuration(node.platformRunMs);
+                } else timing?.remove();
+            });
+        }
+
+        function begin(event) {
+            if (dragNode?.node?.type !== 'image' || dragNode.children?.length) return;
+            dragSession = {id: dragNode.node.id};
+            CanvasGroupMotion.begin(dragNode.node, event);
+            badges();
+            const group = groups().find(g => g.items?.includes(dragSession.id));
+            if (group) CanvasGroupMotion.slot(group, mediaMembers(group).findIndex(n => n.id === dragSession.id));
+        }
+
+        function live() {
+            const before = CanvasGroupMotion.capture(nodesEl.querySelectorAll('.node.image-node'));
+            const oldOrder = JSON.stringify(groups().map(g => [g.id, g.items]));
+            if (dragNode?.node?.type === 'image' && !dragNode.children?.length) {
+                updateGroupMembership([dragNode.node]);
+                dragNode.el = canvasNodeDomIndex.get(dragNode.node.id) || null;
+            }
+            if (dragSession && dragNode?.node.id === dragSession.id) {
+                const dragged = dragNode.node;
+                let targetGroup = null, targetIndex = 0;
+                groups().forEach(group => {
+                    const members = mediaMembers(group);
+                    if (members.some(n => n.id === dragged.id)) {
+                        const columns = Math.max(1, Math.ceil(Math.sqrt(members.length)));
+                        const col = Math.max(0, Math.min(columns - 1, Math.round((dragged.x - group.x - 24) / 268)));
+                        const row = Math.max(0, Math.round((dragged.y - group.y - 58) / 268));
+                        targetIndex = Math.min(members.length - 1, row * columns + col);
+                        const ids = members.filter(n => n.id !== dragged.id).map(n => n.id);
+                        ids.splice(targetIndex, 0, dragged.id);
+                        group.items = [...ids, ...(group.items || []).filter(id => !members.some(n => n.id === id))];
+                        targetGroup = group;
+                    }
+                    grid(group, dragged.id);
+                });
+                CanvasGroupMotion.slot(targetGroup, targetIndex);
+            } else groups().forEach(syncOrder);
+            const changed = oldOrder !== JSON.stringify(groups().map(g => [g.id, g.items]));
+            badges();
+            if (changed) {
+                CanvasGroupMotion.play(before, nodesEl.querySelectorAll('.node.image-node'), {skip: dragNode?.node.id});
+                syncGeneratorInputs(); refreshGeneratorInputViews();
+                scheduleLinksRender();
+            }
+        }
+
+        function settle() {
+            const before = CanvasGroupMotion.capture(nodesEl.querySelectorAll('.node.image-node'));
+            groups().forEach(group => { if (!dragSession) syncOrder(group); grid(group); });
+            syncGeneratorInputs();
+            window.CanvasEngine.invalidate(nodes.map(n => n.id));
+            render(); refreshGeneratorInputViews(); scheduleSave();
+            CanvasGroupMotion.slot(null);
+            CanvasGroupMotion.play(before, nodesEl.querySelectorAll('.node.image-node'));
+            // 松手即发起保存，不等待正式画布的空闲期防抖。
+            saveCanvas();
+        }
+
+        return {prepare, badges, begin, live, settle, readingOrder, renderOutput, refreshOutput, sources, media, openMenu, arrange, layoutLimits};
+    })();
+
+    // inputs 仍保留不同连接块的相对位置；每个组占用的槽位始终遵从当前组内顺序。
+    const platformOriginalSources = orderedSources;
+    orderedSources = function (gen, sources) {
+        if(Array.isArray(gen.inputs)){
+            const available=new Set(sources.map(source=>source.id));
+            gen.inputs=[...new Set(gen.inputs.flatMap(id=>available.has(id)?[id]:sources.filter(source=>source.groupId===id).map(source=>source.id)))];
+        }
+        const ordered = platformOriginalSources(gen, sources);
+        const groupIds = [...new Set(sources.filter(s => s.groupId && s.imageId).map(s => s.groupId))];
+        groupIds.forEach(id => {
+            const block = sources.filter(s => s.groupId === id && s.imageId);
+            let index = 0;
+            ordered.forEach((s, slot) => { if (s.groupId === id && s.imageId) ordered[slot] = block[index++]; });
+        });
+        gen.inputs = ordered.map(s => s.id);
+        return ordered;
+    };
+
+    // 重排只换位置与编号，保留原来的图片元素、解码结果及加载状态。
+    // 原生列表渲染会先清空子项；只保留图片，仍重新绑定每个输入项的交互与文案。
+    function platformPreserveInputImages(renderList) {
+        return function (list, ...args) {
+            const before = CanvasGroupMotion.capture(list?.querySelectorAll('.input-item') || [], el => el.dataset.sourceId);
+            const previous = document.createElement('div');
+            list?.querySelectorAll('img[data-preview-src]').forEach(img => previous.append(img));
+            const result = renderList(list, ...args);
+            reuseCanvasNodeImages(previous, list);
+            if (list) {
+                CanvasGroupMotion.play(before, list.querySelectorAll('.input-item'), {key: el => el.dataset.sourceId});
+                CanvasInputOrderMotion.bind(list, args[0]);
+            }
+            return result;
+        };
+    }
+    renderImageInputList = platformPreserveInputImages(renderImageInputList);
+    renderVideoImageInputs = platformPreserveInputImages(renderVideoImageInputs);
+    const platformOriginalReplace = window.CanvasEngineBridge.onNodeReplace;
+    window.CanvasEngineBridge.onNodeReplace = function (node, previous, fresh) {
+        platformOriginalReplace(node, previous, fresh);
+        // 引擎重绘前会清除DOM索引，使用生命周期直接提供的旧元素。
+        for (const selector of ['.input-list', '.video-img-list']) {
+            reuseCanvasNodeImages(previous.querySelector(selector), fresh.querySelector(selector));
+        }
+    };
+
+    const platformOriginalStart = startNodeDrag;
+    startNodeDrag = function (event, node) {
+        if (event.button === 0 && !event.altKey && (node.type === 'image' || isCanvasPlatformGroup(node))) pushUndo();
+        const result = platformOriginalStart(event, node);
+        if (event.button === 0) platform.begin(event);
+        return result;
+    };
+    const platformOriginalConnect = canConnect;
+    canConnect = function (from, to, role = '') {
+        const target = nodes.find(n => n.id === to), source = nodes.find(n => n.id === from);
+        if (isCanvasPlatformGroup(target) && source && source.id !== target.id) {
+            return !target.items?.includes(source.id) && !wouldCreateGeneratorCycle(from, to)
+                && (source.type === 'image' || CANVAS_MEDIA_OUTPUT_TYPES.includes(source.type)
+                    || ['relight','autoCutout','poseReplicate','colorFidelityFit','depthMap','depthVideo','angle','dwpose','panorama','storyboardMerge'].includes(source.type));
+        }
+        return platformOriginalConnect(from, to, role);
+    };
+    // 旧 Output 创建入口与普通编组创建同一种平台组。
+
+    const platformOriginalReorder = reorderInput;
+    reorderInput = function (gen, moved, target) {
+        const sources = generatorSources(gen);
+        if (sources.some(s => (s.id === moved || s.id === target) && s.groupId && s.imageId)) {
+            setStatus('请在平台组中拖动图片，连接的生成节点会同步顺序');
+            return;
+        }
+        return platformOriginalReorder(gen, moved, target);
+    };
+
+    const originalSyncInputs = syncGeneratorInputs;
+    syncGeneratorInputs = function (...args) { platform.prepare(); return originalSyncInputs(...args); };
+
+
+    return platform;
+};

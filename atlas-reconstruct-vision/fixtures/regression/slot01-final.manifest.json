@@ -1,0 +1,26 @@
+{
+  "engine": "atlas-precision-replace/0.1.0",
+  "template_id": "wide_leg_jeans_collage_03",
+  "template_version": 7,
+  "slot_id": "SLOT_01",
+  "mode": "cutout_asset",
+  "cutout": "brown-pants-cutout.png",
+  "output": "slot01-final.png",
+  "support_mask": "slot01-final.mask.png",
+  "base_sha256": "7fb2db84aaa3ee8ffeeebdae07f2b491b53641edc25f2549597a6af23e66da3d",
+  "mask": "masks/SLOT_01.png",
+  "parameters": {
+    "inpaint_radius": 5.0,
+    "background_method": "paper_texture",
+    "anchor": "feet"
+  },
+  "qa": {
+    "output_sha256": "b668e1c2cb6089cb54b531f623e24c99482eaaa510ecf25a8d4bda20fcc08b20",
+    "changed_pixels": 86998,
+    "changed_inside_mask": 86998,
+    "changed_outside_mask": 0,
+    "active_mask_pixels": 88784,
+    "inside_change_ratio": 0.979884,
+    "deterministic": true
+  }
+}

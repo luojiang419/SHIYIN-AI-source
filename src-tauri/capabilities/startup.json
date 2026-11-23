@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/windows-schema.json",
+  "identifier": "startup",
+  "description": "本地启动占位页查询状态并重试后端，远程页面无此权限。",
+  "windows": ["main"],
+  "permissions": ["allow-startup-status", "allow-retry-backend"]
+}

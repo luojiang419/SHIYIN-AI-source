@@ -49,7 +49,7 @@ def verify(stage: Path, version: str) -> dict:
     gallery = stage / 'app/web/assets/pose-gallery/library'
     if gallery.exists():
         raise ValueError('安装包仍包含按需参考图库')
-    for name in ('pose_gallery_manifest.json', 'optional_workers_manifest.json'):
+    for name in ('optional_workers_manifest.json',):
         manifest_path = internal / 'canvas_core' / name
         if not manifest_path.is_file():
             raise ValueError('缺少按需资源清单：' + name)

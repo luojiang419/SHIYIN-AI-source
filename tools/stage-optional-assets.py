@@ -18,8 +18,8 @@ def copy_web(source, target):
             return [name for name in names if name == 'shiyin-tutorial.zip']
         if relative == 'tutorial/assets':
             return ['videos'] if 'videos' in names else []
-        if relative == 'assets/pose-gallery':
-            return ['library'] if 'library' in names else []
+        if relative == 'assets':
+            return ['pose-gallery'] if 'pose-gallery' in names else []
         return [name for name in names if name in {'prototypes', '__pycache__'}]
     shutil.copytree(source, target, ignore=ignore)
 
@@ -28,13 +28,13 @@ def validate(backend, require_published=False):
     forbidden = [path for path in Path(backend).rglob('*.exe') if path.name in {'person-depth-worker-512.exe', 'cpu.exe', 'cuda126.exe', 'cuda128.exe'}]
     if forbidden:
         raise ValueError('核心后端不得内置按需worker：' + str(forbidden[0]))
-    for name in ('pose_gallery_manifest.json', 'optional_workers_manifest.json', 'tutorial_manifest.json'):
+    for name in ('optional_workers_manifest.json', 'tutorial_manifest.json'):
         path = Path(backend) / '_internal/canvas_core' / name
         source = ROOT / 'canvas_core' / name
         if not path.is_file() or path.read_bytes() != source.read_bytes():
             raise ValueError('按需资源清单缺失或与源码不一致：' + name)
     if require_published:
-        for name in ('pose_gallery_manifest.json', 'optional_workers_manifest.json', 'tutorial_manifest.json'):
+        for name in ('optional_workers_manifest.json', 'tutorial_manifest.json'):
             raw = (ROOT / 'canvas_core' / name).read_bytes()
             manifest = json.loads(raw)
             version = manifest['version']

@@ -1192,17 +1192,7 @@ async function ensureTabData(tab=activeTab){
 }
 function render(){
     assetPageSession?.schedule();
-    if(activeTab === 'workflows') activeTab = 'assets';
-    const roleStudio = activeTab === 'role-studio';
-    root.hidden = roleStudio;
-    document.getElementById('poseGalleryRoot').hidden = !roleStudio;
-    document.getElementById('poseGalleryHeaderActions').hidden = !roleStudio;
-    if(roleStudio){
-        document.querySelectorAll('[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === activeTab));
-        window.PoseGalleryWorkbench?.mount(document.getElementById('poseGalleryRoot'));
-        refreshIcons();
-        return;
-    }
+    if(!['assets','prompts','reference-types','local','canvas-assets'].includes(activeTab)) activeTab = 'assets';
     const scrollState = [...document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll')]
         .map((el, index) => ({index, top:el.scrollTop, left:el.scrollLeft}));
     document.querySelectorAll('[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === activeTab));

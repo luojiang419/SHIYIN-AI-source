@@ -1,0 +1,15 @@
+Storyboarder / Shot Generator 浏览器适配
+
+来源：https://github.com/luojiang419/storyboarder
+固定提交：776c93efaecb7ce8387d19ae714d478dedd1bd80
+原项目：Wonder Unit, Inc.，https://github.com/wonderunit/storyboarder
+
+使用内容：
+- storyboarder-src/src/js/shared/IK/：原生 SGIkHelper、Ragdoll、IkSwitcher、TransformControls、PoleConstraint 与 three-ik.js 等。
+- storyboarder-src/src/js/xr/src/three/：原生 BonesHelper、HelperBonesPool 和其对象扩展。
+- storyboarder-src/src/js/shot-generator/helpers/cloneGltf.js 与 components/Three/Character.js：参考其骨架克隆、LOD 选择、姿态与材质管线，适配当前 Three.js 和本项目工程模型。
+- storyboarder-src/src/data/shot-generator/dummies：bone.glb 骨骼模型及 gltf 下 adult-male、adult-female、teen-male、teen-female、child、baby 六个人物。
+
+原项目随附的 Wonder Unit EULA 保留在 UPSTREAM-LICENSE.txt，并随本地构建附入导演台 NOTICE。
+本适配不声明上游代码或人物属于 MIT；本次交付仅更新已授权的本机安装版，未对外发布模型或安装包。
+后续对外分发前应核对 Wonder Unit 对代码与人物素材的适用授权，不将本机使用验证视为素材再分发授权。

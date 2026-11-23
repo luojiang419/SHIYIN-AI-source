@@ -1,0 +1,19 @@
+.group-order-lab-banner {
+    position:fixed; top:66px; left:50%; transform:translateX(-50%); z-index:10000;
+    display:flex; align-items:center; gap:8px; width:min(970px,calc(100vw - 32px));
+    padding:12px 16px; border:1px solid var(--line-2); border-radius:15px;
+    background:var(--group-panel); color:var(--group-ink); box-shadow:0 8px 30px var(--group-shadow); backdrop-filter:blur(20px);
+    font:12px/1.6 system-ui,sans-serif;
+}
+.group-order-lab-banner div {display:flex; flex:1; min-width:0; flex-direction:column; margin-right:10px}
+.group-order-lab-banner strong {font-size:14px}
+.group-order-lab-banner span {color:var(--group-caption); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.group-order-lab-banner :is(button,select) {white-space:nowrap; background:color-mix(in srgb,var(--group-glow) 6%,transparent); border:1px solid var(--line-2); color:var(--group-ink); padding:7px 10px; border-radius:8px; cursor:pointer; font:inherit}
+.group-order-lab-banner button:hover {background:color-mix(in srgb,var(--group-glow) 14%,transparent)}
+.group-order-lab-banner select {width:98px}
+.group-order-lab-banner select option {color:var(--group-ink); background:var(--group-panel)}
+@media(max-width:700px) {.group-order-lab-banner {flex-wrap:wrap; gap:6px; padding:10px}.group-order-lab-banner div{flex-basis:100%}.group-order-lab-banner button{flex:1}}
+@media(prefers-reduced-motion:reduce) {
+    .node.image-node,.group-order-slot {transition:none!important}
+    .node.group-order-dragging,.input-order-ghost .input-item {scale:1}
+}

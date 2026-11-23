@@ -1,0 +1,39 @@
+{
+  "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "SHIYIN 批量深度视频提取器",
+  "version": "1.0.4",
+  "identifier": "com.shiyin.depth.batch",
+  "build": {
+    "frontendDist": "../batch-prototype"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "SHIYIN 批量深度视频提取器",
+        "width": 1520,
+        "height": 940,
+        "minWidth": 1120,
+        "minHeight": 740,
+        "center": true,
+        "visible": false,
+        "resizable": true,
+        "fullscreen": false,
+        "dragDropEnabled": true
+      }
+    ],
+    "withGlobalTauri": true,
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob: asset: http://asset.localhost; media-src 'self' data: blob: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'",
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**"]
+      }
+    }
+  },
+  "bundle": {
+    "active": false,
+    "targets": [],
+    "icon": ["icons/icon.ico"]
+  }
+}

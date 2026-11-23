@@ -1,0 +1,121 @@
+{
+  "commit": "776c93efaecb7ce8387d19ae714d478dedd1bd80",
+  "files": [
+    {
+      "file": "shared/IK/IkHelper.js",
+      "sha256": "bba32e1d2ab96f253e98615c6da6e3ad87f0db3a2179d99ccea7608e40065ad6"
+    },
+    {
+      "file": "shared/IK/ResourceManager.js",
+      "sha256": "4a5796c8006f5f7e59eeb7251b9d971c4652022f8e8c88c8935b7c45c243d147"
+    },
+    {
+      "file": "shared/IK/SGIkHelper.js",
+      "sha256": "073fa4e8f19f7690020a37d3d2ababc6ca9995bbeefcf6b2eb66682c99ffe039"
+    },
+    {
+      "file": "shared/IK/XrIkObject.js",
+      "sha256": "f686ba5c149d0cb71948befadf029ebf3cdbe278a88f8d6deda05ad44f9c1a41"
+    },
+    {
+      "file": "shared/IK/XrRagdoll.js",
+      "sha256": "0ad700dc946cff9a5c4a820f3e6c73919e1627c7d29073474140d54fba33dad7"
+    },
+    {
+      "file": "shared/IK/constraints/CopyRotation.js",
+      "sha256": "40843ffa7418b8f19cb9418a213d8045acdf7c493a92e7f03739cdd4ef5f03bf"
+    },
+    {
+      "file": "shared/IK/constraints/IkConstraint.js",
+      "sha256": "1d67985daf24e9e2fde8506a0c20160ba269dbf28cb9b26b5a538ef11df6089c"
+    },
+    {
+      "file": "shared/IK/constraints/PoleConstraint.js",
+      "sha256": "83d1ead214007c1b76925ef57b80428f5aefba9ebbeaec91c5b54b6edcc41160"
+    },
+    {
+      "file": "shared/IK/core/three-ik.js",
+      "sha256": "7f93c8b716594e644018c6a863aa6209693fa60e02e580f52672a208fb7b9e7f"
+    },
+    {
+      "file": "shared/IK/core/three-ik.module.js",
+      "sha256": "fbc43cb7b0e76402ab48d40324cb3eef8ff7886c469813de48b9e9819a882f51"
+    },
+    {
+      "file": "shared/IK/objects/ControlTargetSelection.js",
+      "sha256": "30e20fcc5747306de13d8d64f41f3f8c7556c8957692d952e35c65c08f4a6bbc"
+    },
+    {
+      "file": "shared/IK/objects/ObjectRotationControl.js",
+      "sha256": "2d0b97203525b4adc6075cc3f8a325a5762549b75aac8ac3e85089c9bab06679"
+    },
+    {
+      "file": "shared/IK/objects/PoleTarget.js",
+      "sha256": "18243ede50f33f59ae7cb7fc939ab2ed6435d309df3165e8aed0f8200e901998"
+    },
+    {
+      "file": "shared/IK/objects/TargetControl.js",
+      "sha256": "4dd48a18c4663c2d04a837f5ed9bf07777c656014d81a91b5ae942447a4ac4c6"
+    },
+    {
+      "file": "shared/IK/objects/XrTargetControl.js",
+      "sha256": "0e5e53324fc844338b8f3f8cfe03b82ccfba2c72cad42a070c72c3ff0a87ea3f"
+    },
+    {
+      "file": "shared/IK/utils/axisUtils.js",
+      "sha256": "401497517cec51fe6a7b669b1a0da9a21e82189ed874181da8574f6161cefeb9"
+    },
+    {
+      "file": "shared/IK/utils/IkUtils.js",
+      "sha256": "79209e95aa15b1ebd062c96d9289e66d08306e2edc4716ecc5324ebc61a036fc"
+    },
+    {
+      "file": "shared/IK/utils/jsUtils.js",
+      "sha256": "53346617398a0588ca66c9154a8e856aa7a0128f36e7de97f058d5c3f0b4e80d"
+    },
+    {
+      "file": "shared/IK/utils/Object3dExtension.js",
+      "sha256": "ac20b4941905b2115378157ede237104f966bf0cf60174d950d2bc8a66a62081"
+    },
+    {
+      "file": "shared/IK/utils/SkeletonUtils.js",
+      "sha256": "25b294e2e87d32e753cd1554f223e8fa73d5f2dccd836cdfa108732a4e416bc9"
+    },
+    {
+      "file": "shared/IK/utils/TransformControls.js",
+      "sha256": "2e52a8c9f6d2c0da38d7e2f4291dcb02d3291a7003f88b0228271a956bc0f93f"
+    },
+    {
+      "file": "shared/IK/objects/IkObjects/ChainObject.js",
+      "sha256": "9bb03d6cd49e2f1d2f66f610cae380a07052fa448c40c57ce03b4242fb69fb2b"
+    },
+    {
+      "file": "shared/IK/objects/IkObjects/IkObject.js",
+      "sha256": "ab8b4ba2931f22f39b4cb8d10dbd3e5513e1ef6372dca3f9c5f3100ca9109055"
+    },
+    {
+      "file": "shared/IK/objects/IkObjects/IkSwitcher.js",
+      "sha256": "f3c134b0d7080f40732860ad4ffe90566aa447278206dbe45d9ae055d35fe64b"
+    },
+    {
+      "file": "shared/IK/objects/IkObjects/Ragdoll.js",
+      "sha256": "18e791a7ef6b963778ccb78490600d72b0aabaa04d644a8035725091fa538835"
+    },
+    {
+      "file": "shared/IK/objects/IkObjects/RagdollEvents.js",
+      "sha256": "a50fcf2790e3475ac7cf142b2eece5b5b3cb08230026a76dad2bd193c8ce0fa0"
+    },
+    {
+      "file": "xr/src/three/BonesHelper.js",
+      "sha256": "ada511f97845043af920a1ed9368e88e402bb3227a16bc31e55ba1208ad0bb21"
+    },
+    {
+      "file": "xr/src/three/HelperBonesPool.js",
+      "sha256": "14c7a55ae7a8689008365556c5539681a3b5b7015e9c8c918b734f5953f2b0ca"
+    },
+    {
+      "file": "xr/src/three/GPUPickers/utils/Object3dExtension.js",
+      "sha256": "94d4c4f9f96f7bf63fb4ac1d1a30095a6c8ffb8c5401f891e2b1263741e8e03d"
+    }
+  ]
+}

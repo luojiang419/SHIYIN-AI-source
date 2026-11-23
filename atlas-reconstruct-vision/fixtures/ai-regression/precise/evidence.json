@@ -1,0 +1,34 @@
+{
+  "job_id": "dfc4318a7811",
+  "mode": "precise",
+  "resolution": "2K",
+  "context": [
+    464,
+    109,
+    306,
+    494
+  ],
+  "generated_size": [
+    1696,
+    2528
+  ],
+  "alignment": {
+    "check": "protected_feature_geometry",
+    "matches": 520,
+    "max_drift_px": 1.859,
+    "tolerance_px": 2.47,
+    "passed": true,
+    "needs_visual_check": true
+  },
+  "qa": {
+    "changed_pixels": 93291,
+    "changed_outside_allowed_region": 0,
+    "output_sha256": "b59c62005d19c8e5d7137057a219c8b34043fc6b241187877c5524c00a96b163",
+    "width": 770,
+    "height": 884,
+    "pixel_protection_passed": true,
+    "visual_review": "pending",
+    "notice": "像素保护与视觉质量分别检查；请对照参考图审阅主体、描边和文字"
+  },
+  "human_review": "右侧人物替换为参考人物白衣棕裤站姿；白描边、胶片框、尺码标签保留；未出现定位标记。"
+}

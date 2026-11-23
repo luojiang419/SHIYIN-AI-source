@@ -1,0 +1,41 @@
+{
+  "job_id": "0fd0d828c43d",
+  "mode": "quick",
+  "resolution": "2K",
+  "slot_ids": [
+    "SLOT_03",
+    "SLOT_04"
+  ],
+  "context": [
+    0,
+    0,
+    770,
+    884
+  ],
+  "generated_size": [
+    1856,
+    2304
+  ],
+  "alignment": {
+    "check": "protected_feature_geometry",
+    "matches": 1177,
+    "max_drift_px": 3.404,
+    "tolerance_px": 4.42,
+    "passed": true,
+    "needs_visual_check": true
+  },
+  "qa": {
+    "changed_pixels": 113275,
+    "raw_candidate_changed_outside": 552522,
+    "protected_composite": true,
+    "compositor_revision": "2",
+    "changed_outside_allowed_region": 0,
+    "output_sha256": "ef04387973c20acde618a5458994cc004e62ee014101e48ea427e985afa4837d",
+    "width": 770,
+    "height": 884,
+    "pixel_protection_passed": true,
+    "visual_review": "pending",
+    "notice": "像素保护与视觉质量分别检查；请对照参考图审阅主体、描边和文字"
+  },
+  "human_review": "右上裤装及右侧人物均被替换；白描边和胶片框保留；原始候选误改中央人物，已根据通过的几何检查与冻结 Mask 恢复非目标区域。"
+}

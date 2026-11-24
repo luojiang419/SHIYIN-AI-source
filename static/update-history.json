@@ -1,6 +1,44 @@
 {
   "history": [
     {
+      "id": "baseline:2.0.31:20261124210130",
+      "version": "2.0.31",
+      "kind": "baseline",
+      "updated_at": "2026-11-24T21:01:30+08:00",
+      "record_status": "built",
+      "baseline": "20261124210130",
+      "min_desktop_version": "",
+      "items": [
+        {
+          "type": "baseline",
+          "text": "全量安装基线切换至 2.0.31，内置更新基线 20261124210130；历史更新日志持续保留。"
+        },
+        {
+          "type": "update",
+          "text": "Windows 客户端离开局域网后自动检查魔搭签名全量更新，继续支持魔搭和局域网热更新。"
+        },
+        {
+          "type": "update",
+          "text": "现有 2.0.x 客户端可使用完整兼容热更新升级桌面宿主与后端，保留 data、账号、工程和资源。"
+        }
+      ]
+    },
+    {
+      "id": "hot:20261124210130",
+      "version": "20261124210130",
+      "kind": "hot",
+      "updated_at": "2026-11-24T21:01:30+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.0",
+      "items": [
+        {
+          "type": "update",
+          "text": "公网兼容热更新：升级到 SHIYIN AI 2.0.31，新增魔搭全量自动检查并保留公网热更新。"
+        }
+      ]
+    },
+    {
       "id": "baseline:2.0.30:20261124174446",
       "version": "2.0.30",
       "kind": "baseline",

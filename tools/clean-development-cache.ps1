@@ -1,4 +1,4 @@
-param()
+param([switch]$KeepInstallerStage)
 
 $ErrorActionPreference = "Stop"
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -11,7 +11,6 @@ $targets = @(
     (Join-Path $projectRoot ".build\kling-backend-smoke.stderr.log"),
     (Join-Path $projectRoot ".build\dwpose-ui-repro"),
     (Join-Path $projectRoot ".build\installer"),
-    (Join-Path $projectRoot "dist\installer-stage"),
     (Join-Path $projectRoot ".build\desktop-smoke"),
     (Join-Path $projectRoot ".build\ecommerce-params-browser"),
     (Join-Path $projectRoot ".build\vision-live-smoke-data"),
@@ -26,6 +25,9 @@ $targets = @(
     (Join-Path $projectRoot "tests\__pycache__"),
     (Join-Path $projectRoot "tools\__pycache__")
 )
+if (-not $KeepInstallerStage) {
+    $targets += (Join-Path $projectRoot "dist\installer-stage")
+}
 $browserSmokeState = Join-Path $projectRoot ".build\browser-smoke-state.json"
 $targets += $browserSmokeState
 $browserSmokeResultFiles = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot ".build") -File -Filter "browser-smoke-*.json" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })

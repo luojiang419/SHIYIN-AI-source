@@ -2,12 +2,16 @@
 
 工具按用途查找；发布和组件脚本保持现有命令入口。
 
+Windows 公网更新由魔搭提供签名索引。全量包先用 `verify-installer-artifact.ps1` 校验，再运行 `python tools/publish-modelscope-hot-update.py --full-installer <安装器>`，由工具完整回读后激活 `public/full.json`。热更新使用 `python tools/publish-modelscope-hot-update.py <快照目录>` 更新 `public/latest.json`，并保留旧宿主读取的 `public/catalog.json`。
+
+同时发布全量与旧版兼容热更新时，从同一安装暂存目录给 `build-hot-update.py --legacy-bridge` 指定宿主、后端、前端及 `--skills-dir`。热更新序号使用该全量宿主的 `distribution-baseline.txt`，已安装本版的客户端不会重复应用该检查点。
+
 | 类别 | 位置 |
 | --- | --- |
 | 功能插件 | [plugins](plugins/README.md) |
 | 教程开发 | [tutorials](tutorials/README.md) |
 | Python 环境引导 | [bootstrap](bootstrap/README.md) |
-| 安装与热更新 | `build-installer.ps1`、`build-hot-update.py`、`publish-lan-hot-update.ps1`；遵循根目录 AGENTS.md |
+| 安装与热更新 | `build-installer.ps1`、`build-hot-update.py`、`publish-lan-hot-update.ps1`、`publish-modelscope-hot-update.py`；遵循根目录 AGENTS.md |
 | 模型与组件 | `build/prepare/publish/sync-*-depth-*`、`build-cutout-runtime-package.py` |
 | AI片场 | `build-ai-set.mjs`：独立程序化片场构建；`patch-ai-set-backend.py`：保留安装版既有模块的后端增量构建；`npm run ai-set:test` 运行数据与真实WebGL验证，见[源码说明](../src/ai-set/README.md) |
 | 回归检查 | `smoke-*`、`verify-*`、项目 `tests/` |

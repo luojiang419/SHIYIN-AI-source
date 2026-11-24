@@ -71,7 +71,6 @@ const DISABLED: &str = "disabled";
 const AUTOMATIC_PROXY: &str = "automaticProxy";
 const MANUAL_PROXY: &str = "manualProxy";
 const DIRECT: &str = "direct";
-const DOWNLOAD_ATTEMPTS: usize = 3;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const PROGRESS_PREPARE_START: u8 = 2;
 const PROGRESS_PREPARE_VERIFIED: u8 = 8;
@@ -127,6 +126,15 @@ struct GitHubAsset {
     size: u64,
     #[serde(default)]
     digest: String,
+}
+
+#[derive(Deserialize)]
+struct ModelScopeFullRelease {
+    protocol_version: u8,
+    version: String,
+    size: u64,
+    sha256: String,
+    notes: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -535,61 +543,86 @@ fn parse_release(raw: &str, agent: ureq::Agent) -> Result<ResolvedRelease, Strin
     })
 }
 
-fn resolve_release(data: &Path, settings: &UpdateSettings) -> Result<ResolvedRelease, String> {
-    let mut last_error = None;
-    let mut lan_release = None;
-    if settings.lan_update_enabled {
-        let agent = build_lan_update_agent();
-        let url = format!("{}/update/manifest.json", settings.lan_update_url);
-        let asset_prefix = format!("{}/update/files/", settings.lan_update_url);
-        match fetch_text(&agent, &url)
-            .and_then(|raw| parse_release(&raw, agent.clone()))
-            .and_then(|release| {
-                if !release
-                    .asset
-                    .browser_download_url
-                    .starts_with(&asset_prefix)
-                    || !release
-                        .checksum
-                        .browser_download_url
-                        .starts_with(&asset_prefix)
-                {
-                    return Err("局域网更新清单包含站外下载地址。".into());
-                }
-                Ok(release)
-            }) {
-            Ok(release) if version_is_newer(&release.version, env!("CARGO_PKG_VERSION")) => {
-                log(
-                    data,
-                    &format!(
-                        "发现局域网更新 v{}：{}",
-                        release.version, settings.lan_update_url
-                    ),
-                );
-                return Ok(release);
-            }
-            Ok(release) => lan_release = Some(release),
-            Err(error) => {
-                log(data, &format!("局域网更新源不可用，回退 GitHub：{error}"));
-                last_error = Some(error);
-            }
-        }
+fn parse_modelscope_full(raw: &str, agent: ureq::Agent) -> Result<ResolvedRelease, String> {
+    let payload = hot::verify_signed_payload(raw)?;
+    let release: ModelScopeFullRelease =
+        serde_json::from_str(&payload).map_err(|_| "魔搭全量清单格式错误")?;
+    if release.protocol_version != 1
+        || normalize_version(&release.version).as_deref() != Some(release.version.as_str())
+        || release.size == 0
+        || release.sha256.len() != 64
+        || !release.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("魔搭全量清单版本或安装包信息无效。".into());
     }
+    let version = release.version;
+    let name = installer_asset_name(&version);
+    let path = format!("installers/{version}");
+    Ok(ResolvedRelease {
+        version,
+        asset: GitHubAsset {
+            browser_download_url: hot::modelscope_file(&format!("{path}/{name}")),
+            name: name.clone(),
+            size: release.size,
+            digest: format!("sha256:{}", release.sha256),
+        },
+        checksum: GitHubAsset {
+            name: format!("{name}.sha256"),
+            browser_download_url: hot::modelscope_file(&format!("{path}/SHA256SUMS.txt")),
+            size: 0,
+            digest: String::new(),
+        },
+        notes: release.notes,
+        agent,
+    })
+}
+
+fn published_modelscope_full(settings: &UpdateSettings) -> Result<Option<ResolvedRelease>, String> {
+    let url = hot::modelscope_file("public/full.json");
+    let mut last_error = None;
     for agent in update_agents(settings)? {
-        let raw = match fetch_text(&agent, RELEASE_API_URL) {
-            Ok(raw) => raw,
+        let mut response = match agent.get(&url).header("User-Agent", "SHIYIN-AI-Updater").call() {
+            Ok(response) => response,
+            Err(ureq::Error::StatusCode(404)) => return Ok(None),
             Err(error) => {
-                last_error = Some(error);
+                last_error = Some(error.to_string());
                 continue;
             }
         };
-        return parse_release(&raw, agent);
+        const MAX_BYTES: u64 = 64 * 1024;
+        let mut raw = String::new();
+        response.body_mut().as_reader().take(MAX_BYTES + 1).read_to_string(&mut raw)
+            .map_err(|_| "读取魔搭全量更新清单失败")?;
+        if raw.len() as u64 > MAX_BYTES {
+            return Err("魔搭全量更新清单过大。".into());
+        }
+        return parse_modelscope_full(&raw, agent).map(Some);
     }
-    if let Some(release) = lan_release {
-        return Ok(release);
+    Err(format!("魔搭全量更新源不可用：{}", last_error.unwrap_or_default()))
+}
+
+fn resolve_release(data: &Path, settings: &UpdateSettings) -> Result<Option<ResolvedRelease>, String> {
+    let lan = if settings.lan_update_enabled { published_lan_full(settings)? } else { None };
+    if lan.as_ref().is_some_and(|release| version_is_newer(&release.version, env!("CARGO_PKG_VERSION"))) {
+        return Ok(lan);
     }
-    if let Some(error) = last_error {
-        log(data, &format!("更新服务器连接失败：{error}"));
+    match published_modelscope_full(settings) {
+        Ok(Some(release)) => return Ok(Some(release)),
+        Ok(None) => {}
+        Err(error) => {
+            if settings.lan_update_enabled && lan.is_none() {
+                return Err(error);
+            }
+            log(data, &error);
+        }
+    }
+    if settings.lan_update_enabled {
+        return Ok(lan);
+    }
+    for agent in update_agents(settings)? {
+        if let Ok(raw) = fetch_text(&agent, RELEASE_API_URL) {
+            return parse_release(&raw, agent).map(Some);
+        }
     }
     Err("无法连接更新服务器。请检查网络或代理设置后重试。".into())
 }
@@ -664,6 +697,24 @@ fn info(release: &ResolvedRelease, downloaded: bool) -> UpdateInfo {
     }
 }
 
+fn no_full_update(data: &Path) -> UpdateInfo {
+    let current = env!("CARGO_PKG_VERSION");
+    let target = active_catchup_target(data);
+    UpdateInfo {
+        kind: "full".into(),
+        current_version: current.into(),
+        latest_version: current.into(),
+        available: false,
+        downloaded: false,
+        asset_name: String::new(),
+        asset_size: 0,
+        release_notes: String::new(),
+        message: "暂无新的软件更新".into(),
+        continuation: target.is_some(),
+        plan_target: target.unwrap_or_default(),
+    }
+}
+
 fn download_release(data: &Path, release: &ResolvedRelease) -> Result<(), String> {
     let expected_hash = checksum_value(
         &fetch_text(&release.agent, &release.checksum.browser_download_url)?,
@@ -671,7 +722,7 @@ fn download_release(data: &Path, release: &ResolvedRelease) -> Result<(), String
     )?;
     if let Some(digest) = release.asset.digest.strip_prefix("sha256:") {
         if !digest.eq_ignore_ascii_case(&expected_hash) {
-            return Err("GitHub 资产摘要与校验文件不一致。".into());
+            return Err("安装包摘要与校验文件不一致。".into());
         }
     }
     let directory = update_dir(data).join("downloads");
@@ -686,42 +737,15 @@ fn download_release(data: &Path, release: &ResolvedRelease) -> Result<(), String
     {
         let part = destination.with_extension("part");
         let _ = fs::remove_file(&destination);
-        let mut last_error = String::new();
-        for attempt in 1..=DOWNLOAD_ATTEMPTS {
-            let _ = fs::remove_file(&part);
-            let result = (|| -> Result<(), String> {
-                let mut response = release
-                    .agent
-                    .get(&release.asset.browser_download_url)
-                    .header("Accept", "application/octet-stream")
-                    .header("User-Agent", "SHIYIN-AI-Updater")
-                    .call()
-                    .map_err(|e| format!("下载更新包失败：{e}"))?;
-                let mut file = File::create(&part).map_err(|e| e.to_string())?;
-                let written = io::copy(&mut response.body_mut().as_reader(), &mut file)
-                    .map_err(|e| format!("写入更新包失败：{e}"))?;
-                file.flush().map_err(|e| e.to_string())?;
-                file.sync_all().map_err(|e| e.to_string())?;
-                if written != release.asset.size || sha256(&part)? != expected_hash {
-                    return Err("更新包大小或 SHA-256 校验失败。".into());
-                }
-                Ok(())
-            })();
-            if result.is_ok() {
-                fs::rename(&part, &destination).map_err(|e| e.to_string())?;
-                break;
-            }
-            last_error = result.unwrap_err();
-            let _ = fs::remove_file(&part);
-            if attempt < DOWNLOAD_ATTEMPTS {
-                thread::sleep(Duration::from_millis(300 * attempt as u64));
-            }
-        }
-        if !destination.is_file() {
-            return Err(format!(
-                "下载更新包失败，已重试 {DOWNLOAD_ATTEMPTS} 次：{last_error}"
-            ));
-        }
+        hot::download_blob(
+            &release.agent,
+            &release.asset.browser_download_url,
+            &part,
+            release.asset.size,
+            &expected_hash,
+            &release.asset.name,
+        )?;
+        fs::rename(&part, &destination).map_err(|e| e.to_string())?;
     }
     save_pending(
         data,
@@ -783,21 +807,16 @@ pub async fn check_for_update(state: State<'_, DesktopState>) -> Result<UpdateIn
                 let downloaded = load_pending(&data_root).is_some_and(|p| p.kind == "hot" && p.version == manifest.version && hot::pending_valid(&data_root, &p));
                 return Ok(hot::information(&manifest, downloaded, continuation));
             }
-            // 局域网中心是正式更新源；没有发布时不悄悄升级到 GitHub 全量包。
-            if settings.lan_update_enabled {
-                if let Some(release)=published_lan_full(&settings)? {
-                    let downloaded=load_pending(&data_root).is_some_and(|p|p.kind=="full"&&p.version==release.version&&pending_valid(&data_root,&p));
-                    return Ok(info(&release,downloaded));
-                }
-                let target = active_catchup_target(&data_root);
-                return Ok(UpdateInfo { kind: "hot".into(), current_version: env!("CARGO_PKG_VERSION").into(), latest_version: env!("CARGO_PKG_VERSION").into(), available: false, downloaded: false, asset_name: String::new(), asset_size: 0, release_notes: String::new(), message: "暂无新的局域网热更新".into(), continuation: target.is_some(), plan_target: target.unwrap_or_default() });
-            }
-            let release = resolve_release(&data_root, &settings)?;
-            let downloaded = load_pending(&data_root)
-                .map(|pending| {
-                    pending.version == release.version && pending_valid(&data_root, &pending)
-                })
-                .unwrap_or(false);
+            let Some(release) = resolve_release(&data_root, &settings)? else {
+                return Ok(no_full_update(&data_root));
+            };
+            let downloaded = load_pending(&data_root).is_some_and(|pending| {
+                pending.kind == "full"
+                    && pending.version == release.version
+                    && pending.size == release.asset.size
+                    && release.asset.digest.strip_prefix("sha256:").is_none_or(|sha| sha.eq_ignore_ascii_case(&pending.sha256))
+                    && pending_valid(&data_root, &pending)
+            });
             Ok(info(&release, downloaded))
         })();
         release_lock(lock);
@@ -827,39 +846,14 @@ pub async fn download_update(state: State<'_, DesktopState>) -> Result<UpdateInf
                 hot::download(&install_root, &data_root, &manifest, &raw, &base)?;
                 return Ok(hot::information(&manifest, true, true));
             }
-            if settings.lan_update_enabled {
-                if let Some(release)=published_lan_full(&settings)? {
-                    if version_is_newer(&release.version,env!("CARGO_PKG_VERSION")) {
-                        download_release(&data_root,&release)?;
-                        return Ok(info(&release,true));
-                    }
-                }
-                return Err("没有可下载的新更新，请重新检查。".into());
-            }
-            let mut release = resolve_release(&data_root, &settings)?;
+            let Some(release) = resolve_release(&data_root, &settings)? else {
+                return Ok(no_full_update(&data_root));
+            };
             let available = version_is_newer(&release.version, env!("CARGO_PKG_VERSION"));
             if available {
-                if let Err(error) = download_release(&data_root, &release) {
-                    let lan_prefix = format!("{}/update/files/", settings.lan_update_url);
-                    if !settings.lan_update_enabled
-                        || !release.asset.browser_download_url.starts_with(&lan_prefix)
-                    {
-                        return Err(error);
-                    }
-                    log(
-                        &data_root,
-                        &format!("局域网更新包下载或校验失败，回退 GitHub：{error}"),
-                    );
-                    let mut github_settings = settings.clone();
-                    github_settings.lan_update_enabled = false;
-                    release = resolve_release(&data_root, &github_settings)?;
-                    if version_is_newer(&release.version, env!("CARGO_PKG_VERSION")) {
-                        download_release(&data_root, &release)?;
-                    }
-                }
+                download_release(&data_root, &release)?;
             }
-            let downloaded = version_is_newer(&release.version, env!("CARGO_PKG_VERSION"));
-            Ok(info(&release, downloaded))
+            Ok(info(&release, available))
         })();
         release_lock(lock);
         if let Err(error) = &result {
@@ -1501,6 +1495,33 @@ fn wait_for_exit_with_timeout(pid: u32, timeout: Duration) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "需要访问已经发布的魔搭全量索引和安装包"]
+    fn modelscope_full_download_when_lan_is_unreachable() {
+        let data = std::env::temp_dir().join(format!("shiyin-public-full-test-{}", Uuid::new_v4()));
+        let settings = UpdateSettings {
+            network_mode: DIRECT.into(),
+            lan_update_enabled: true,
+            lan_update_url: "http://127.0.0.1:1".into(),
+            ..UpdateSettings::default()
+        };
+        let expected = std::env::var("SHIYIN_TEST_PUBLIC_FULL_VERSION").unwrap();
+        let release = resolve_release(&data, &settings).unwrap().unwrap();
+        assert_eq!(release.version, expected);
+        assert!(release.asset.browser_download_url.starts_with("https://modelscope.cn/"));
+        assert!(release.asset.digest.starts_with("sha256:"));
+        let raw = fetch_text(&release.agent, &hot::modelscope_file("public/full.json")).unwrap();
+        let mut envelope: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        envelope["payload"] = format!("{} ", envelope["payload"].as_str().unwrap()).into();
+        assert!(parse_modelscope_full(&envelope.to_string(), release.agent.clone()).is_err());
+        download_release(&data, &release).unwrap();
+        let pending = load_pending(&data).unwrap();
+        assert_eq!(pending.version, expected);
+        assert_eq!(pending.size, release.asset.size);
+        assert_eq!(format!("sha256:{}", pending.sha256), release.asset.digest);
+        fs::remove_dir_all(data).unwrap();
+    }
     #[test]
     fn version_comparison_handles_release_boundaries() {
         assert!(version_is_newer("1.0.74", "1.0.73"));

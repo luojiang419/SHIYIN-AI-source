@@ -1494,13 +1494,19 @@ class CanvasDatabase:
             return
         with self.transaction(immediate=True) as connection:
             existing = {r['id']: r['payload_json'] for r in connection.execute('SELECT id,payload_json FROM work_list_entries')}
-            seen = set()
-            for item in works:
-                work_id = str(item['id'])
-                seen.add(work_id)
-                encoded = _json(item)
-                if existing.get(work_id) == encoded:
-                    continue
+            encoded_items = [(str(item['id']), _json(item), item) for item in works]
+            seen = {work_id for work_id, _, _ in encoded_items}
+            removed = existing.keys() - seen
+            changes = [row for row in encoded_items if existing.get(row[0]) != row[1]]
+            # 插入新作品会移动后续展示序号。大量变更逐条触发 FTS 按未索引的 id
+            # 删除，耗时随库大小平方增长。先清空派生索引，再在同一事务内顺序填回。
+            if len(changes) + len(removed) >= max(128, len(existing) // 2) and existing:
+                if connection.execute("SELECT 1 FROM sqlite_master WHERE name='work_list_fts'").fetchone():
+                    connection.execute('DELETE FROM work_list_fts')
+                connection.execute('DELETE FROM work_list_entries')
+                changes = encoded_items
+                removed = set()
+            for work_id, encoded, item in changes:
                 search = ' '.join(str(item.get(k) or '') for k in ('name','original_name','prompt','model','operation','url','canvas_title')).lower()
                 display = {k: item[k] for k in ('id','name','original_name','created_at','detected_extension','url','media_type','kind') if k in item}
                 connection.execute('INSERT INTO work_list_entries(id,created_at,kind,media_type,favorite,trashed,search_text,display_json,payload_json) '
@@ -1511,7 +1517,7 @@ class CanvasDatabase:
                                    (work_id,float(item.get('created_at') or 0),str(item.get('kind') or '').lower(),
                                     str(item.get('media_type') or 'image'),int(bool(item.get('favorite'))),int(bool(item.get('trashed'))),
                                     search,_json(display),encoded))
-            for work_id in existing.keys() - seen:
+            for work_id in removed:
                 connection.execute('DELETE FROM work_list_entries WHERE id=?', (work_id,))
         try:
             self._work_list_snapshot = weakref.ref(works)

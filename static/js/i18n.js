@@ -10,7 +10,11 @@
         '/static/js/i18n/ecommerce.js',
         '/static/js/i18n/works.js',
     ];
-    const resourceUrl = src => src + '?v=' + (src.endsWith('/api-settings.js') ? '20261105-connection-mode' : VERSION);
+    const moduleVersions = {
+        '/static/js/i18n/api-settings.js': '20261105-connection-mode',
+        '/static/js/i18n/ecommerce.js': '20261124-result-download',
+    };
+    const resourceUrl = src => src + '?v=' + (moduleVersions[src] || VERSION);
     const tags = scripts.map(src => '<script src="' + resourceUrl(src) + '"></script>').join('');
     if(document.readyState === 'loading' && document.currentScript){
         document.write(tags);

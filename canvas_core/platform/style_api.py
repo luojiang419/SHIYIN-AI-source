@@ -114,6 +114,23 @@ def include_style_routes(router: APIRouter, deps, live_platform) -> None:
                                        identity.account_id, dedupe_key=json.dumps(data, sort_keys=True))
         return {"job_id": job_id}
 
+    @router.post("/api/admin/platform/styles/templates/{template_id}/samples", status_code=202)
+    async def append_samples(template_id: str, request: Request, files: Annotated[list[UploadFile], File()]):
+        actor = deps.require_admin(request)
+        platform = live_platform()
+        template = platform.styles.admin_template(template_id)
+        draft = template['draft']
+        if not 1 <= len(files) <= 12:
+            raise HTTPException(400, '每批可追加 1 至 12 张图片')
+        prior = platform.styles.source(draft['source_id']) if draft.get('source_id') else None
+        blobs = [await run_in_threadpool(platform.media.store_image, item.file, item.content_type or '') for item in files]
+        source = await run_in_threadpool(platform.styles.create_source, draft['name'],
+            prior['prompt_text'] if prior else draft['compiled']['positive'], prior['note'] if prior else '',
+            blobs, actor.account_id, template['style_brand_id'], prior)
+        job = platform.jobs.enqueue('style_analysis', {'source_id':source['id'], 'template_id':template_id,
+            'expected_updated_at':template['updated_at']}, f'account:{actor.account_id}', actor.account_id)
+        return {'job_id':job}
+
     @router.post("/api/admin/platform/styles/batch", status_code=202)
     async def batch(request: Request, manifest: Annotated[str, Form(max_length=12_000)],
                     files: Annotated[list[UploadFile], File()]):

@@ -74,12 +74,18 @@ class AssetLibrary:
         return blob, name
 
     def submit(self, parts: list[tuple[MediaBlob, str]], identity: AccountIdentity, category_id: str,
-               *, note: str = "", tags: list[str] | None = None) -> list[dict]:
+               *, note: str = "", tags: list[str] | None = None, submission_id: str = "") -> list[dict]:
         timestamp = now_ms()
         result = []
         with self.store.write() as db:
             self._category(db, category_id)
             for blob, name in parts:
+                if submission_id:
+                    prior = db.execute("SELECT * FROM asset_items WHERE brand_id=? AND owner_account_id=? AND submit_note=? AND media_sha=?",
+                                       (self.brand, identity.account_id, note, blob.sha)).fetchone()
+                    if prior:
+                        result.append(self._public(prior, identity))
+                        continue
                 own_pending = " OR (owner_account_id=? AND category_id=? AND status='pending')" if not identity.is_admin else ""
                 values = (self.brand, blob.sha, identity.account_id, category_id) if own_pending else (self.brand, blob.sha)
                 existing = db.execute(

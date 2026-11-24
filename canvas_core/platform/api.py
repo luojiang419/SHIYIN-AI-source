@@ -16,6 +16,7 @@ from .accounts_admin import AdminAccounts, QuotaSettings
 from .asset_api import include_asset_routes
 from .config import PlatformConfig
 from .feedback_api import include_feedback_routes
+from .material_api import include_material_routes
 from .runtime import PlatformRuntime
 from .proxy import ClientConnection
 from .setup import RegistrationLimiter
@@ -71,6 +72,8 @@ class PlatformDependencies:
     agent_providers: Callable
     agent_save_provider: Callable
     agent_test_provider: Callable
+    material_work: Callable | None = None
+    material_provider: Callable | None = None
 
 
 def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
@@ -244,6 +247,7 @@ def register_platform_routes(app: FastAPI, deps: PlatformDependencies) -> None:
         return get_settings(request)
 
     include_asset_routes(router, deps, live_platform)
+    include_material_routes(router, deps, live_platform)
     include_style_routes(router, deps, live_platform)
     include_viral_routes(router, deps, live_platform)
     include_feedback_routes(router, deps, live_platform)

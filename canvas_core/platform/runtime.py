@@ -56,7 +56,10 @@ class PlatformRuntime:
         specs = self._asset_specs()
         self.assets.seed(specs)
         self.viral.seed([name for _,name in specs])
-        self.usage.recover(self.assessments.pending_usage())
+        with self.store.read() as db:
+            pending = [r[0] for r in db.execute("""SELECT usage_id FROM material_runs WHERE result_json IS NULL
+                AND usage_id IS NOT NULL AND created_at >= unixepoch()-86400""")]
+        self.usage.recover(self.assessments.pending_usage()+pending)
         self.audit.prune()
         self.jobs.start()
         self.ready = True

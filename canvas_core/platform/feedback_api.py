@@ -18,6 +18,7 @@ class MarkLaunched(Structured):
 
 
 class DNARequest(Structured):
+    style_brand_id: str = Field(default='default', pattern=r'^(default|[a-f0-9]{32})$')
     category: str = Field(default="",max_length=120)
     channel: str = Field(default="",max_length=120)
 

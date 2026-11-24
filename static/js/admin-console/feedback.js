@@ -149,6 +149,8 @@
         async mount(content,ctx){
             const {ui,api,signal}=ctx;
             const data=await api(root+'/brand-dna/reports');
+            const {items:brands}=await api(root+'/styles/brands');
+            const brand=ui.select(brands.map(b=>[b.id,b.name]),'default');
             const values=await api('/api/platform/assessment-context/defaults');
             if(signal.aborted)return;
             const panel=ui.node('div',null,'platform-actions');
@@ -175,14 +177,14 @@
                     ctx.go('brand-styles',{job:job_id});
                 })));
             }
-            panel.append(category,channel,ui.button('运行分析',guard(ctx,async()=>{
-                const {job_id}=await api(root+'/brand-dna/run',{method:'POST',body:{category:category.value,channel:channel.value}});
+            panel.append(ui.field('品牌',brand),category,channel,ui.button('运行分析',guard(ctx,async()=>{
+                const {job_id}=await api(root+'/brand-dna/run',{method:'POST',body:{style_brand_id:brand.value,category:category.value,channel:channel.value}});
                 await ui.jobProgress(progress,job_id,{signal});
                 await ctx.refresh();
             }),'is-primary'));
             ui.table(table,{rows:data.items,columns:[
                 {title:'品类',render:item=>item.category||'全部'},{title:'渠道',render:item=>item.channel||'全部'},
-                {title:'特征数',render:item=>item.result.length},{title:'生成时间',render:item=>ui.formatDate(item.created_at)},
+                {title:'品牌',render:item=>brands.find(b=>b.id===item.style_brand_id)?.name||'默认品牌'},{title:'特征数',render:item=>item.result.length},{title:'生成时间',render:item=>ui.formatDate(item.created_at)},
                 {title:'报告',render:item=>ui.button('查看',guard(ctx,()=>open(item)))},
             ]});
             content.replaceChildren(panel,progress,table);

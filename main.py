@@ -523,6 +523,8 @@ register_platform_routes(app, PlatformDependencies(
     lambda: public_api_providers(),
     lambda identity,values,request: save_agent_provider(identity,values,request),
     lambda identity: test_agent_provider(identity),
+    lambda row, blob: save_material_work(row, blob),
+    lambda provider, model: material_provider_connection(provider, model),
 ))
 
 
@@ -655,7 +657,8 @@ async def account_authentication_middleware(request: Request, call_next):
         )
     if not identity:
         if path == "/" or (not path.startswith("/api/") and "text/html" in request.headers.get("accept", "")):
-            return RedirectResponse("/login", status_code=303)
+            target = "/login?material=1" if path == "/static/material-studio.html" else "/login?console=1" if path == "/static/admin-console.html" else "/login"
+            return RedirectResponse(target, status_code=303)
         return JSONResponse({"detail": "请先登录或注册账号"}, status_code=401)
     request.state.account_identity = identity
     if surface == "admin" and not identity.is_admin:
@@ -7171,7 +7174,53 @@ def resolve_chat_transport(provider: str, model: str, ms_model: str):
     raise assistant_unavailable_error(attempts)
 
 
+def material_provider_connection(provider_id, model):
+    with account_scope("admin"):
+        provider = get_api_provider_exact(provider_id)
+        if model not in (provider.get("image_models") or []):
+            raise HTTPException(400, "模型已从平台生成资源中移除")
+        require_visible_model(provider, model)
+        secret = str(provider.get("api_key") or provider_env_key_value(provider_id) or "").strip()
+        if not secret:
+            raise HTTPException(503, "所选 API 平台尚未配置凭据")
+        if is_gemini_provider(provider):
+            return {"protocol": "gemini", "generation": gemini_endpoint_url(provider, model),
+                    "api_key": strip_auth_scheme(secret, "Bearer")}
+        if provider_protocol(provider) not in ("openai", "responses"):
+            raise HTTPException(400, "该平台需要专用生成协议，请选择 OpenAI 兼容或 Gemini 图像资源")
+        return {"protocol": effective_image_request_mode(provider, model),
+                "generation": provider_endpoint_url(provider, "image_generation_endpoint", "/v1/images/generations"),
+                "edit": provider_endpoint_url(provider, "image_edit_endpoint", "/v1/images/edits"),
+                "authorization": bearer_auth_value(secret)}
+
+
+def save_material_work(row, blob):
+    history_id = "material_" + row["id"]
+    filename = history_id + "." + blob.ext
+    url = "/assets/output/" + filename
+    work_id = work_item_id(history_id, 0, url)
+    if not DATABASE.get_work_item(work_id):
+        source = PLATFORM.media.resolve(blob.url, admin=True)
+        if not source:
+            raise HTTPException(404, "回传图片不存在")
+        destination = Path(os.fspath(OUTPUT_OUTPUT_DIR)) / filename
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_bytes(str(destination), source.read_bytes())
+        save_to_history({"id": history_id, "prompt": row["prompt"], "timestamp": time.time(),
+                         "images": [url], "image_items": [{"width": blob.width, "height": blob.height}],
+                         "type": "online", "model": row["model"], "provider_id": "material-studio",
+                         "params": {"style_ref": json.loads(row["style_json"]), "style_surface": "online"}},
+                        export_generated_files_first=False)
+    return {"work_id": work_id, "url": url, "prompt": row["prompt"], "model": row["model"]}
+
+
 def resolve_platform_analysis(has_images: bool, model_override: str = ""):
+    from canvas_core.platform.material_api import material_settings
+    settings = material_settings(PLATFORM)
+    if settings.vision_base and (not model_override or model_override == settings.vision_model):
+        return {"protocol": "chat", "provider": {"id": "local-vision:" + settings.vision_base},
+                "url": settings.vision_base + "/chat/completions", "model": settings.vision_model,
+                "headers": {"Content-Type": "application/json"}, "_platform_internal": True, "_local_visual": True}
     with account_scope("admin"):
         vision = configured_ecommerce_vision_route() or {}
         provider = PLATFORM_CONFIG.analysis_provider_id or vision.get("provider_id", "")
@@ -7190,10 +7239,17 @@ async def call_platform_analysis(transport, system: str, user: str, media: list[
             raise HTTPException(404, "解析引用的图片不存在")
         data_url = await asyncio.to_thread(image_path_to_data_url, str(path), 1024)
         parts.append({"type": "image_url", "image_url": {"url": data_url}})
-    result = await request_llm_json(transport, [
-        {"role": "system", "content": system},
-        {"role": "user", "content": parts if media else user},
-    ])
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": parts if media else user}]
+    if transport.get("_local_visual"):
+        schema = json.loads(system.rsplit("输出结构：\n", 1)[1])
+        body = {"model": transport["model"], "messages": messages, "temperature": 0,
+                "response_format": {"type": "json_schema", "json_schema": {"name": "analysis", "schema": schema}}}
+        async with httpx.AsyncClient(timeout=300, trust_env=False) as client:
+            response = await client.post(transport["url"], json=body)
+        response.raise_for_status()
+        result = response.json()
+    else:
+        result = await request_llm_json(transport, messages)
     return text_from_llm_response(result, transport["protocol"])
 
 

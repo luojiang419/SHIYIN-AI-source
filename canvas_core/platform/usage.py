@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import json
+from contextlib import nullcontext
 from contextvars import ContextVar
 from functools import wraps
 
@@ -54,11 +55,11 @@ class UsageMeter:
                 self._check(db, account_id, datetime.date.today().isoformat(), kind, limit, units)
 
     def reserve(self, kind: str, provider_id: str = "", model: str = "", units: float = 1,
-                ref: str = "") -> int:
+                ref: str = "", *, connection=None) -> int:
         account_id = current_account_id()
         limit = self._limit(account_id, kind)
         day = datetime.date.today().isoformat()
-        with self.store.write() as db:
+        with (self.store.write() if connection is None else nullcontext(connection)) as db:
             self._check(db, account_id, day, kind, limit, units)
             return db.execute(
                 "INSERT INTO usage_events(brand_id,account_id,kind,provider_id,model,units,status,ref,created_at,day) "

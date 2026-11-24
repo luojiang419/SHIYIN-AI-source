@@ -59,6 +59,9 @@
                     conversion:ui.input('number',row?.metrics.conversion??'',{min:0,max:1,step:'0.001'}),
                     gmv:ui.input('number',row?.metrics.gmv??'',{min:0,step:'0.01'})};
                 box.append(ui.field('销量',metrics.sales),ui.field('转化率 0–1',metrics.conversion),ui.field('GMV',metrics.gmv));
+                const brands=await api('/api/admin/platform/styles/brands');
+                const brand=ui.select(brands.items.map(b=>[b.id,b.name]),row?.style_brand_id||'default');
+                box.append(ui.field('所属品牌',brand));
                 const audience=jsonInput(ui,row?.audience||{},3);
                 const consumer=jsonInput(ui,row?.consumer||{},3);
                 box.append(ui.field('人群画像',audience),ui.field('消费画像',consumer));
@@ -67,7 +70,7 @@
                 if(!await ui.confirm({title:row?'编辑案例':'录入案例',body:box}))return;
                 const body={
                     ...Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,input.value.trim()])),
-                    metrics:readMetrics(metrics),audience:JSON.parse(audience.value),consumer:JSON.parse(consumer.value),
+                    style_brand_id:brand.value,metrics:readMetrics(metrics),audience:JSON.parse(audience.value),consumer:JSON.parse(consumer.value),
                 };
                 if(row)await api(apiRoot+'/cases/'+row.id,{method:'PUT',body});
                 else{

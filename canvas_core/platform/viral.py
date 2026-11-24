@@ -61,6 +61,7 @@ class ConsumerProfile(Structured):
 
 
 class CaseDraft(Structured):
+    style_brand_id: str = Field(default='default', pattern=r'^(default|[a-f0-9]{32})$')
     title: str = Field(min_length=1,max_length=120)
     sku: Short = ""
     category: str = Field(min_length=1,max_length=120)
@@ -180,6 +181,10 @@ class ViralDatabase:
                 if blobs and len(blobs)>8:
                     raise HTTPException(400,"每个案例最多 8 张图片")
                 values = payload.model_dump(mode="json",exclude={"metrics","audience","consumer"})
+                if old and 'style_brand_id' not in payload.model_fields_set:
+                    values['style_brand_id'] = old['style_brand_id']
+                if not db.execute("SELECT 1 FROM style_brands WHERE brand_id=? AND id=?", (self.brand,values['style_brand_id'])).fetchone():
+                    raise HTTPException(400,"案例所属品牌不存在")
                 values.update({
                     f"{key}_json": json.dumps(getattr(payload,key).model_dump(mode="json",exclude_none=True),ensure_ascii=False)
                     for key in ("metrics","audience","consumer")
@@ -302,11 +307,11 @@ class ViralDatabase:
                        (now_ms(),self.brand,identity,version))
         return self.model(identity,version)
 
-    def training_cases(self, signature: str) -> list[ScoredCase]:
+    def training_cases(self, signature: str, style_brand_id: str = '') -> list[ScoredCase]:
         with self.store.read() as db:
             rows = db.execute("SELECT id,category,channel,label,sales_percentile,features_json,media_json,embedding "
                               "FROM viral_cases WHERE brand_id=? AND deleted_at IS NULL AND analysis_status='ready' "
-                              "AND feature_version=?",(self.brand,signature)).fetchall()
+                              "AND feature_version=? AND (?='' OR style_brand_id=?)",(self.brand,signature,style_brand_id,style_brand_id)).fetchall()
         return [ScoredCase(id=row["id"],category=row["category"],channel=row["channel"],label=row["label"],
                            features=ViralFeatures.model_validate_json(row["features_json"]),sales_percentile=row["sales_percentile"],
                            asset_sha=json.loads(row["media_json"])[0]["sha"],

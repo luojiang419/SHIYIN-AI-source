@@ -19,11 +19,12 @@
     <script defer src="/static/vendor/js/lucide.js"></script>
     <script defer src="/static/js/platform-ui.js?v=340.4"></script>
     <script defer src="/static/js/platform-assessment-report.js?v=337.4"></script>
-    <script defer src="/static/js/admin-console/core.js?v=342.1"></script>
+    <script defer src="/static/js/admin-console/core.js?v=343.1"></script>
     <script defer src="/static/js/admin-console/overview.js?v=340.1"></script>
     <script defer src="/static/js/admin-console/users.js?v=337.1"></script>
     <script defer src="/static/js/admin-console/assets.js?v=341.1"></script>
-    <script defer src="/static/js/admin-console/styles.js?v=342.1"></script>
+    <script defer src="/static/js/admin-console/toolbox.js"></script>
+    <script defer src="/static/js/admin-console/styles.js?v=343.1"></script>
     <script defer src="/static/js/admin-console/viral.js?v=337.4"></script>
     <script defer src="/static/js/admin-console/feedback.js?v=337.5"></script>
     <script defer src="/static/js/admin-console/showcase.js?v=337.6"></script>
@@ -33,6 +34,7 @@
     <link rel="stylesheet" href="/static/css/studio-unified.css">
     <link rel="stylesheet" href="/static/css/platform.css?v=340.4">
     <link rel="stylesheet" href="/static/css/admin-console.css?v=342.1">
+    <link rel="stylesheet" href="/static/css/material-studio.css">
 </head>
 <body>
     <aside id="console-side">
@@ -50,6 +52,7 @@
             </div>
             <div class="platform-actions">
                 <div id="console-module-actions" class="platform-actions"></div>
+                <select id="console-theme" class="platform-input" aria-label="界面主题"><option value="system">跟随系统</option><option value="light">暖白</option><option value="pure-white">纯白</option><option value="dark">深色</option></select>
                 <form id="console-search-form">
                     <label class="platform-sr-only" for="console-search">搜索账号</label>
                     <i class="console-search-icon" data-lucide="search" aria-hidden="true"></i>

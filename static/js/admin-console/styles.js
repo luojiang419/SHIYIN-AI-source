@@ -45,13 +45,20 @@
                 const description=textarea(ui,brand?.description||'',3);
                 description.maxLength=1000;description.placeholder=ui.t('brand.descriptionPlaceholder');
                 form.append(ui.field(ui.t('brand.name'),name),ui.field(ui.t('brand.description'),description));
+                const profile={};
+                for(const [key,label,max] of [['copy_rules','文案规则',4000],['tone','品牌调性',2000],['story','品牌故事',8000],['visual_direction','图片风格与视觉禁忌',4000]]){
+                    const field=textarea(ui,brand?.[key],2);
+                    field.maxLength=max;
+                    profile[key]=field;
+                    form.append(ui.field(label,field));
+                }
                 if(!await ui.confirm({title:ui.t(brand?'brand.edit':'brand.add'),body:form,
                     confirmText:ui.t(brand?'brand.save':'brand.create'),validate:()=>{
                         if(name.value.trim())return true;
                         name.setCustomValidity(ui.t('brand.nameRequired'));name.reportValidity();return false;
                     }}))return;
                 const {brand:saved}=await api(endpoint+'/brands'+(brand?'/'+encodeURIComponent(brand.id):''),{
-                    method:brand?'PUT':'POST',body:{name:name.value.trim(),description:description.value.trim()},
+                    method:brand?'PUT':'POST',body:{name:name.value.trim(),description:description.value.trim(),...Object.fromEntries(Object.entries(profile).map(([key,input])=>[key,input.value.trim()]))},
                 });
                 ui.toast(ui.t(brand?'brand.saved':'brand.created'));
                 go('brand-styles',{brand:saved.id});
@@ -186,6 +193,14 @@
                     ui.drawer({title:'风格版本记录',content:view});
                 }));
                 actions.append(ui.button('保存草稿',guard(save)),publish,trial,history,
+                    ui.button('追加风格样本',guard(async()=>{
+                        const input=ui.input('file');input.multiple=true;input.accept='image/*';
+                        if(!await ui.confirm({title:'追加样本并重新解析',body:ui.field('每批 1–12 张，累计最多 120 张',input),validate:()=>input.files.length>0&&input.files.length<=12}))return;
+                        await save();
+                        const data=new FormData();for(const file of input.files)data.append('files',file);
+                        const {job_id}=await api(url+'/samples',{method:'POST',body:data});
+                        navigate({job:job_id});
+                    })),
                     ui.button('归档',guard(async()=>{
                         if(!await ui.confirm({title:'归档风格',body:name.value,danger:true}))return;
                         await api(url+'/archive',{method:'POST'});

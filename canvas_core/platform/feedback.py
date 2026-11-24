@@ -202,7 +202,9 @@ class FeedbackService:
         media=self.runtime.media.resolve(url,admin=True)
         if media is None:
             raise PermanentJobError("无法读取评估作品副本")
-        description=CaseDraft(title=f"投放作品 {item['sku'] or item['work_id'][:12]}",sku=item["sku"],
+        reference = json.loads(report["style_ref"] or "null") or {}
+        group = self.runtime.styles.brand_for_reference(reference) or "default"
+        description=CaseDraft(style_brand_id=group,title=f"投放作品 {item['sku'] or item['work_id'][:12]}",sku=item["sku"],
             category=item["category"],channel=item["channel"],period=f"{item['period_start']} 至 {item['period_end']}",
             metrics=item["metrics"],audience=item["audience"],consumer=item["consumer"],
             label=item["label"],label_source=item["label_source"],note=item["note"] or "")
@@ -264,7 +266,7 @@ class FeedbackService:
             with path.open("rb") as handle:
                 blobs.append(self.runtime.media.store_image(handle))
         prompt="品牌风格正向特征：\n"+"\n".join(f"{row['kind']} {row['value']}" for row in positive[:12])
-        source=self.runtime.styles.create_source("品牌风格基因草稿",prompt,f"brand_dna:{identity}",blobs,actor)
+        source=self.runtime.styles.create_source("品牌风格基因草稿",prompt,f"brand_dna:{identity}",blobs,actor,report["style_brand_id"])
         job_id=self.runtime.jobs.enqueue("style_analysis",{"source_id":source["id"]},f"account:{actor}",actor,
                                          dedupe_key=source["id"])
         return {"source_id":source["id"],"job_id":job_id}
@@ -314,15 +316,17 @@ class FeedbackService:
 
     def dna_job(self,ctx,payload) -> dict:
         model=self.runtime.viral.model()
-        cases=[item for item in self.runtime.viral.training_cases(model["feature_version"])
+        brand = payload.get("style_brand_id", "default")
+        self.runtime.styles.style_brand(brand)
+        cases=[item for item in self.runtime.viral.training_cases(model["feature_version"],brand)
                if (not payload["category"] or item.category==payload["category"])
                and (not payload["channel"] or item.channel==payload["channel"])]
         results=dna(cases)
         identity=uuid.uuid4().hex
         with self.store.write() as db:
-            db.execute("INSERT INTO brand_dna_reports VALUES(?,?,?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO brand_dna_reports VALUES(?,?,?,?,?,?,?,?,?,?)",
                        (identity,self.brand,payload["category"],payload["channel"],model["id"],model["version"],
-                        json.dumps(results,ensure_ascii=False),ctx.actor,now_ms()))
+                        json.dumps(results,ensure_ascii=False),ctx.actor,now_ms(),brand))
         return {"report_id":identity,"traits":len(results)}
 
     def dna_reports(self,identity:str|None=None) -> list[dict]:

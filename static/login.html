@@ -237,7 +237,7 @@ body{background:var(--bg)}main{box-shadow:none}.brand,.steps,.note{display:none}
         const response=await fetch(`/api/account/${submittedMode}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
         const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||`请求失败 (${response.status})`);
         if(data.account?.must_change_password){showPasswordChange();return}
-        message.className='success';message.textContent=mode==='register'?'注册成功，正在进入…':'登录成功，正在进入…';location.replace('/');
+        message.className='success';message.textContent=mode==='register'?'注册成功，正在进入…':'登录成功，正在进入…';location.replace(loginDestination());
       }catch(error){renderMode(submittedMode);message.className='error';message.textContent=error.message||String(error);password.select()}
     });
     changeForm.addEventListener('submit',async event=>{
@@ -254,10 +254,18 @@ body{background:var(--bg)}main{box-shadow:none}.brand,.steps,.note{display:none}
           body:JSON.stringify({old_password:oldPassword.value,new_password:newPassword.value}),
         });
         if(!response.ok)throw new Error((await response.json()).detail||'修改密码失败');
-        changeForm.reset();location.replace('/');
+        changeForm.reset();location.replace(loginDestination());
       }catch(error){message.className='error';message.textContent=error.message}
       finally{button.disabled=false}
     });
   </script>
+<script>
+function loginDestination(){
+  const search=new URLSearchParams(location.search);
+  if(search.get('material')==='1')return '/static/material-studio.html'+location.hash;
+  if(search.get('console')==='1')return '/static/admin-console.html'+location.hash;
+  return '/';
+}
+</script>
 </body>
 </html>

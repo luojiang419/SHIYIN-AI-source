@@ -25,6 +25,15 @@ class StyleBrand(Structured):
     description: str = Field(default="", max_length=1000)
 
 
+    copy_rules: str = Field(default='', max_length=4000)
+    tone: str = Field(default='', max_length=2000)
+    story: str = Field(default='', max_length=8000)
+    visual_direction: str = Field(default='', max_length=4000)
+
+
+BRAND_FIELDS = ('copy_rules', 'tone', 'story', 'visual_direction')
+
+
 class StyleDraft(Structured):
     style_brand_id: str = Field(default="default", pattern=r"^(default|[a-f0-9]{32})$")
     name: str = Field(min_length=1, max_length=80)
@@ -56,7 +65,7 @@ def render_strength(analysis: StyleAnalysis, references: list[dict]) -> Compiled
         positive=analysis.generation.positive_core, negative=analysis.generation.negative,
         keywords=analysis.generation.keywords, params=params,
         strength_levels={"light": light},
-        reference_images=[ReferenceImage(sha=item["sha"], ext=item["ext"]) for item in references],
+        reference_images=[ReferenceImage(sha=item["sha"], ext=item["ext"]) for item in references[:12]],
     )
 
 
@@ -83,16 +92,26 @@ class StyleLibrary:
         with self.store.read() as db:
             return dict(self._style_brand(db, identity))
 
+    def brand_for_reference(self, ref: dict | None) -> str:
+        if not ref or not ref.get("template_id"):
+            return ""
+        with self.store.read() as db:
+            row = db.execute("SELECT style_brand_id FROM style_templates WHERE brand_id=? AND id=?",
+                             (self.brand, ref["template_id"])).fetchone()
+        return row[0] if row else ""
+
     def brands(self, *, public: bool = False) -> list[dict]:
         with self.store.read() as db:
             rows = db.execute(
-                "SELECT b.id,b.name,b.description,COUNT(t.id) AS style_count,"
+                "SELECT b.id,b.name,b.description,b.copy_rules,b.tone,b.story,b.visual_direction,COUNT(t.id) AS style_count,"
                 "COALESCE(SUM(t.status='published'),0) AS published_count FROM style_brands b "
                 "LEFT JOIN style_templates t ON t.brand_id=b.brand_id AND t.style_brand_id=b.id "
                 "WHERE b.brand_id=? GROUP BY b.brand_id,b.id ORDER BY b.created_at,b.id", (self.brand,),
             ).fetchall()
-        return [{**dict(row), **({"style_count":row["published_count"]} if public else {})}
-                for row in rows if not public or row["published_count"]]
+        if public:
+            return [{key: row[key] for key in ('id', 'name', 'description', 'published_count')} |
+                    {'style_count': row['published_count']} for row in rows if row['published_count']]
+        return [dict(row) for row in rows]
 
     def save_brand(self, payload: StyleBrand, actor: str, identity: str | None = None) -> dict:
         timestamp = now_ms()
@@ -108,14 +127,18 @@ class StyleLibrary:
                                (payload.name, key, payload.description, timestamp, self.brand, identity))
                 else:
                     identity = uuid.uuid4().hex
-                    db.execute("INSERT INTO style_brands VALUES(?,?,?,?,?,?,?,?)",
+                    db.execute("INSERT INTO style_brands(brand_id,id,name,name_key,description,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
                                (self.brand, identity, payload.name, key, payload.description, actor, timestamp, timestamp))
+                fields = [key for key in BRAND_FIELDS if key in payload.model_fields_set]
+                if fields:
+                    db.execute('UPDATE style_brands SET ' + ','.join(key+'=?' for key in fields) +
+                               ' WHERE brand_id=? AND id=?', [*(getattr(payload, key) for key in fields), self.brand, identity])
         except sqlite3.IntegrityError as error:
             raise HTTPException(409, "已存在同名品牌") from error
         return self.style_brand(identity)
 
     def create_source(self, title: str, prompt: str, note: str, blobs: list[MediaBlob], account_id: str,
-                      style_brand_id: str = "default") -> dict:
+                      style_brand_id: str = "default", previous: dict | None = None) -> dict:
         if not title.strip():
             raise HTTPException(400, "请填写风格来源名称")
         if not blobs and not prompt.strip():
@@ -125,6 +148,10 @@ class StyleLibrary:
         source_id = uuid.uuid4().hex
         references = [{"sha": item.sha, "ext": item.ext, "width": item.width, "height": item.height}
                       for item in blobs]
+        if previous:
+            references = list({item['sha']: item for item in [*previous['media'], *references]}.values())
+            if len(references) > 120:
+                raise HTTPException(400, '每个风格最多保留 120 张解析样本')
         with self.store.write() as db:
             self._style_brand(db, style_brand_id)
             db.execute("INSERT INTO style_sources(id,brand_id,title,media_json,prompt_text,note,created_by,created_at,"
@@ -143,23 +170,35 @@ class StyleLibrary:
         source = dict(row)
         source["media"] = json.loads(source.pop("media_json"))
         brand = self.style_brand(source["style_brand_id"])
-        source.update(brand_name=brand["name"], brand_description=brand["description"])
+        source.update(brand_name=brand["name"], brand_description=brand["description"], profile={key: brand[key] for key in BRAND_FIELDS})
         return source
 
     def analyze_job(self, ctx, payload: dict) -> dict:
         source = self.source(payload["source_id"])
         videos = source["media"]
         user = (f"所属品牌：{source['brand_name']}\n品牌说明：{source['brand_description']}\n"
+                f"文案规则：{source['profile']['copy_rules']}\n品牌调性：{source['profile']['tone']}\n"
+                f"品牌故事：{source['profile']['story']}\n视觉方向：{source['profile']['visual_direction']}\n"
                 f"风格原始提示词：\n{source['prompt_text']}\n\n管理员备注：\n{source['note']}")
         model = payload.get("model", "")
         async def run():
             if len(videos) > 4:
                 parts = []
                 for index in range(0, len(videos), 4):
+                    ctx.check_cancelled()
                     ctx.progress(index / (len(videos) + 1), "正在分组解析参考图片")
                     value = await self.analysis.run(SCHEMA, StyleAnalysis, user=user, media=videos[index:index+4],
                                                     model_override=model)
                     parts.append(value["analysis"])
+                while len(parts) > 4:
+                    reduced = []
+                    for start in range(0, len(parts), 4):
+                        ctx.check_cancelled()
+                        combined = await self.analysis.run(SCHEMA, StyleAnalysis,
+                            user=user + "\n合并本组共有风格：\n" + json.dumps(parts[start:start+4], ensure_ascii=False),
+                            model_override=model)
+                        reduced.append(combined["analysis"])
+                    parts = reduced
                 ctx.progress(.85, "正在汇总共有风格")
                 result = await self.analysis.run(
                     SCHEMA, StyleAnalysis,
@@ -180,8 +219,11 @@ class StyleLibrary:
             cover=ReferenceImage(sha=videos[0]["sha"], ext=videos[0]["ext"]) if videos else None,
             model=result["model"],
         )
+        if payload.get('template_id'):
+            prior = self.admin_template(payload['template_id'])['draft']
+            draft = draft.model_copy(update={'category': prior['category'], 'disclose_prompt': prior['disclose_prompt']})
         ctx.check_cancelled()
-        template = self.save_draft(draft, ctx.account_id or "admin", template_id=payload.get("template_id"))
+        template = self.save_draft(draft, ctx.account_id or "admin", template_id=payload.get("template_id"), expected_updated_at=payload.get('expected_updated_at'))
         return {"template_id": template["id"], "model": result["model"]}
 
     def _template(self, db, template_id: str):
@@ -190,11 +232,13 @@ class StyleLibrary:
             raise HTTPException(404, "风格模板不存在")
         return row
 
-    def save_draft(self, draft: StyleDraft, actor: str, template_id: str | None = None) -> dict:
+    def save_draft(self, draft: StyleDraft, actor: str, template_id: str | None = None, expected_updated_at: int | None = None) -> dict:
         source = self.source(draft.source_id) if draft.source_id else None
         timestamp = now_ms()
         with self.store.write() as db:
             current = self._template(db, template_id) if template_id else None
+            if expected_updated_at is not None and current['updated_at'] != expected_updated_at:
+                raise PermanentJobError('草稿已更新，请基于最新草稿重新追加样本')
             if "style_brand_id" not in draft.model_fields_set:
                 group = current["style_brand_id"] if current is not None else source["style_brand_id"] if source else "default"
                 draft = draft.model_copy(update={"style_brand_id":group})

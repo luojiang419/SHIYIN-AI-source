@@ -57,7 +57,7 @@ class AssessmentService:
         sha = hashlib.sha256(data).hexdigest()
         model = self.runtime.viral.model()
         context = payload.context.model_dump()
-        key = hashlib.sha256(json.dumps([sha,model["id"],model["version"],context],sort_keys=True).encode()).hexdigest()
+        key = hashlib.sha256(json.dumps([sha,model["id"],model["version"],context,work.get("id") or payload.work_id,work.get("style_ref")],sort_keys=True).encode()).hexdigest()
         with self.submit_lock:
             if not payload.force:
                 with self.store.read() as db:
@@ -184,7 +184,12 @@ class AssessmentService:
         force=bool(payload.get("force"))
         features=asyncio.run(self.runtime.viral.extract(model,[image],context,force=force))
         sample=ViralFeatures.model_validate(features["analysis"])
-        cases=self.runtime.viral.training_cases(model["feature_version"])
+        brand = self.runtime.styles.brand_for_reference(json.loads(row["style_ref"] or "null"))
+        cases = self.runtime.viral.training_cases(model["feature_version"],brand)
+        comparison_scope = "同品牌" if brand else "全库"
+        if brand and not (any(c.label == "hit" for c in cases) and any(c.label in ("normal","poor") for c in cases)):
+            cases = self.runtime.viral.training_cases(model["feature_version"])
+            comparison_scope = "同品牌正反样本不足，参考全库"
         base=evaluate(sample,cases,spec,category=context["category"],channel=context["channel"],exclude_sha=image["sha"])
         ctx.progress(.55,"正在对比案例")
         similar=base["nearest_hit"][:4]+base["nearest_low"][:2]
@@ -212,7 +217,7 @@ class AssessmentService:
                         json.dumps(result["dimensions"],ensure_ascii=False),json.dumps(features["analysis"],ensure_ascii=False),
                         json.dumps(result["nearest_hit"],ensure_ascii=False),json.dumps(suggestions,ensure_ascii=False),
                         json.dumps({"extract_model":features["model"],"compare_model":review["model"] if review else "",
-                                    "feature_version":model["feature_version"],"case_ids":[item["case_id"] for item in similar],
+                                    "comparison_scope":comparison_scope,"feature_version":model["feature_version"],"case_ids":[item["case_id"] for item in similar],
                                     "rule_score":result["rule_score"],"relative_position":result["relative_position"]},
                                    ensure_ascii=False),now_ms(),identity))
             db.execute("UPDATE usage_events SET status='succeeded' WHERE brand_id=? AND id=? AND status='pending'",
@@ -227,6 +232,7 @@ def expose(row, admin: bool) -> dict:
     result.update(media_url=f"{PREFIX}{row['media_sha']}.{row['media_ext']}",notice="预评估，仅供参考，实际表现以投放数据为准")
     for key in ("dimensions","context","similar","suggestions"):
         result[key]=json.loads(row[key+"_json"]) if row[key+"_json"] else None
+    result["comparison_scope"] = json.loads(row["llm_meta_json"] or "{}").get("comparison_scope", "")
     result["style_ref"]=json.loads(row["style_ref"]) if row["style_ref"] else None
     if admin:
         result["account_id"]=row["account_id"]

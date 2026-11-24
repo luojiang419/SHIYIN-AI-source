@@ -43,6 +43,7 @@
         score.append(ui.node('strong',report.overall??'—'),ui.badge(report.grade||report.status),
                      ui.node('span',confidence[report.confidence]||''));
         content.append(score,ui.node('p',report.notice));
+        if(report.comparison_scope)content.append(ui.node('p','案例范围 · '+report.comparison_scope));
         if(report.probability!=null){
             content.append(ui.node('p',`校准爆款概率约 ${Math.round(report.probability*100)}%`));
         }

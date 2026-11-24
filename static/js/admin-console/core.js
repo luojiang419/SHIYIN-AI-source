@@ -3,6 +3,7 @@
     const ui=window.PlatformUI;
     const modules=new Map();
     const labels={content:'内容',system:'系统'};
+    const toolboxModules=new Set(['brand-styles','viral-cases','scoring-model','assessment-records','launch-feedback','brand-dna','asset-review']);
     let current=null;
     let requestController=null;
     const $=selector=>document.querySelector(selector);
@@ -43,13 +44,14 @@
         let group;
         list.replaceChildren();
         for(const module of ordered){
+            if(toolboxModules.has(module.id))continue;
             if(group!==module.group && labels[module.group])list.append(ui.node('p',labels[module.group],'console-group'));
             group=module.group;
             const link=ui.node('a',null,'console-module');
             link.href=`#/${module.id}`;
             link.title=module.title;
             link.setAttribute('aria-label',module.title);
-            if(module.id===active)link.setAttribute('aria-current','page');
+            if(module.id===active || (module.id==='toolbox'&&toolboxModules.has(active)))link.setAttribute('aria-current','page');
             const icon=ui.node('i');
             icon.dataset.lucide=module.icon || 'layout-grid';
             link.append(icon,ui.node('span',module.title));
@@ -116,6 +118,8 @@
             return;
         }
         $('#console-search-form').onsubmit=event=>{event.preventDefault();go('users',{q:$('#console-search').value.trim()});};
+        $('#console-theme').value=window.StudioTheme.getMode();
+        $('#console-theme').onchange=event=>window.StudioTheme.set(event.target.value);
         $('#console-refresh').onclick=mount;
         $('#console-collapse').onclick=event=>{
             const collapsed=document.body.classList.toggle('console-collapsed');

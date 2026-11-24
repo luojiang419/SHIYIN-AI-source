@@ -5,7 +5,7 @@
       "version": "2.0.31",
       "kind": "baseline",
       "updated_at": "2026-11-24T21:01:30+08:00",
-      "record_status": "built",
+      "record_status": "published",
       "baseline": "20261124210130",
       "min_desktop_version": "",
       "items": [
@@ -28,7 +28,7 @@
       "version": "20261124210130",
       "kind": "hot",
       "updated_at": "2026-11-24T21:01:30+08:00",
-      "record_status": "built",
+      "record_status": "published",
       "baseline": "",
       "min_desktop_version": "2.0.0",
       "items": [

@@ -17,6 +17,8 @@
             this.fullscreenButton = options.fullscreenButton || this.root.querySelector('[data-compare-fullscreen]');
             this.onChange = typeof options.onChange === 'function' ? options.onChange : null;
             this.divider = clamp(options.divider ?? 50,0,100);
+            this.comparisonEnabled = true;
+            this.panWithLeftInFullscreen = options.panWithLeftInFullscreen;
             this.scale = clamp(options.scale ?? 1,1,8);
             this.panX = Number(options.panX || 0);
             this.panY = Number(options.panY || 0);
@@ -74,12 +76,14 @@
             const onHandle = Boolean(event.target.closest('.compare-viewer-handle'));
             if(event.target.closest('.compare-viewer-tools, a, input, select') || (!onHandle && event.target.closest('button'))) return;
             this.dividerRect = this.root.getBoundingClientRect();
-            if(event.button === 1){
+            const fullscreen = document.fullscreenElement === this.root || this.fallbackFullscreen;
+            const leftPan = event.button === 0 && !onHandle && fullscreen && this.panWithLeftInFullscreen?.();
+            if(event.button === 1 || (leftPan && this.scale > 1)){
                 event.preventDefault();
                 this.dragMode = 'pan';
                 this.lastPoint = {x:event.clientX,y:event.clientY};
                 this.root.classList.add('is-panning');
-            } else if(event.button === 0){
+            } else if(event.button === 0 && this.comparisonEnabled && !leftPan){
                 this.dragMode = 'divider';
                 this.updateDividerFromPointer(event, true);
             } else return;
@@ -149,6 +153,11 @@
         setDivider(value,silent=false){
             this.divider = clamp(value,0,100);
             this.render(!silent);
+        }
+
+        setComparisonEnabled(enabled){
+            this.comparisonEnabled = enabled;
+            this.root.classList.toggle('is-result-only', !enabled);
         }
 
         setZoom(value,silent=false){

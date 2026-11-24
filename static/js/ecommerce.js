@@ -162,6 +162,7 @@
         tryOnPromptPreview:null,
         tryOnGuide:{task:null, submitting:false, loading:false, error:'', timer:null, view:'guide', compare:false},
         compareViewer:null,
+        compareResultEnabled:false,
         viewportWidth:window.innerWidth,
         settingsNeedsMigration:false,
         workspaces:Object.fromEntries(Object.keys(OPERATION_CONFIG).map(operation => [operation, createWorkspace()])),
@@ -203,7 +204,7 @@
             'operationControls','advancedSettings','modelPanelToggle','modelPanelBody',
             'modelPanelSelection','providerSelect','modelSelect','ratioSelect','resolutionSelect','qualitySelect','countSelect',
             'addUniversalReference','formError','analysisPreview','analysisPreviewTitle','analysisPreviewMode','analysisPreviewMessage','analysisPreviewOrder','analysisPreviewPrompt','generateButton','emptyResult','emptyResultNotice','emptyResultNoticeTitle','emptyResultNoticeMessage',
-            'resultWorkspace','universalResultSummary','downloadResultImage','compareReset','historyToggle','clearAbnormalCandidates',
+            'resultWorkspace','universalResultSummary','toggleResultCompare','downloadResultImage','compareReset','historyToggle','clearAbnormalCandidates',
             'compareStage','afterClip','compareHandle','beforeBackdrop','beforeImage','afterBackdrop','afterImage','compareBeforeLabel','candidateList','resultMeta',
             'generationOverlay','generationTimer','generationMessage','resultErrorOverlay','resultErrorTitle','resultErrorMessage','resultErrorClear',
             'taskDrawer','taskList','drawerBackdrop','closeHistory',
@@ -4424,6 +4425,7 @@
                 el.downloadResultImage.href = `/api/download-output?${new URLSearchParams({url:outputUrl,name})}`;
             } else el.downloadResultImage.removeAttribute('href');
         }
+        syncResultComparison(outputUrl, sourceUrl);
         if(active) {
             setGenerationVisible(true, state.operation === 'try_on' && task.progress_status
                 ? task.progress_status : t(task.status === 'queued' ? 'ecommerce.queued' : 'ecommerce.running'));
@@ -5152,6 +5154,7 @@
             zoomInButton:el.zoomIn,
             zoomOutButton:el.zoomOut,
             fullscreenButton:el.compareFullscreen,
+            panWithLeftInFullscreen:() => state.operation === 'universal' && !IS_FREE_CREATION,
             divider:state.compareValue,
             scale:state.zoom,
             onChange:next => {
@@ -5163,6 +5166,10 @@
                 scheduleSettingsPersistence();
             },
         });
+        el.toggleResultCompare?.addEventListener('click', () => {
+            state.compareResultEnabled = !state.compareResultEnabled;
+            syncResultComparison(el.afterImage.getAttribute('src'), el.beforeImage.getAttribute('src'));
+        });
         el.compareReset.addEventListener('click', () => {
             state.compareViewer.reset();
             state.compareValue = 50;
@@ -5170,6 +5177,22 @@
             persistSettings();
         });
         window.addEventListener('resize', syncCompareGeometry);
+    }
+
+    function syncResultComparison(outputUrl, sourceUrl){
+        const onDemand = state.operation === 'universal' && !IS_FREE_CREATION;
+        const available = Boolean(outputUrl && sourceUrl);
+        const enabled = available && state.compareResultEnabled;
+        if(el.toggleResultCompare){
+            el.toggleResultCompare.classList.toggle('hidden', !onDemand || !outputUrl);
+            el.toggleResultCompare.disabled = !available;
+            el.toggleResultCompare.setAttribute('aria-pressed', String(onDemand && enabled));
+        }
+        const fullscreenLabel = onDemand && !enabled ? 'ecommerce.fullscreenResult' : 'ecommerce.fullscreenCompare';
+        el.compareFullscreen.dataset.i18nTitle = fullscreenLabel;
+        el.compareFullscreen.title = t(fullscreenLabel);
+        el.compareFullscreen.setAttribute('aria-label', t(fullscreenLabel));
+        state.compareViewer?.setComparisonEnabled(!onDemand || enabled);
     }
 
     function compatibleModels(){

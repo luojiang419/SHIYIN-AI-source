@@ -55,6 +55,7 @@
      * @param {HTMLImageElement} [options.img] - 容器内的图片，默认取 .studio-preview-img 或第一个 img
      * @param {number} [options.minZoom=1]
      * @param {number} [options.maxZoom=6]
+     * @param {boolean} [options.middleButtonPan=false]
      * @returns {{reset:Function, apply:Function, getZoom:Function}|null}
      */
     function attach(container, options){
@@ -84,6 +85,7 @@
         }
 
         function onWheel(e){
+            if(img.hidden) return;
             e.preventDefault();
             e.stopPropagation();
             const rect = container.getBoundingClientRect();
@@ -104,9 +106,9 @@
         }
 
         function onDown(e){
-            if(e.button !== 0 || zoom <= 1.001) return;
+            if(img.hidden || zoom <= 1.001 || (e.button !== 0 && !(options.middleButtonPan && e.button === 1))) return;
             if(e.target.closest('[data-no-pan], button, a, input, textarea')) return;
-            drag = { sx:e.clientX, sy:e.clientY, ox:pan.x, oy:pan.y };
+            drag = { button:e.button, sx:e.clientX, sy:e.clientY, ox:pan.x, oy:pan.y };
             container.classList.add('panning');
             e.preventDefault();
             e.stopPropagation();
@@ -119,8 +121,8 @@
             };
             apply();
         }
-        function onUp(){
-            if(!drag) return;
+        function onUp(e){
+            if(!drag || e.button !== drag.button) return;
             drag = null;
             container.classList.remove('panning');
         }
@@ -135,6 +137,9 @@
 
         container.addEventListener('wheel', onWheel, { passive:false });
         container.addEventListener('mousedown', onDown);
+        if(options.middleButtonPan) container.addEventListener('auxclick', e => {
+            if(e.button === 1 && !img.hidden) e.preventDefault();
+        });
         container.addEventListener('dblclick', onDblClick);
         window.addEventListener('mousemove', onMove);
         window.addEventListener('mouseup', onUp);

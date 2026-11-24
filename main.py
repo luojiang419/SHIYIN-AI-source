@@ -32153,19 +32153,37 @@ def list_generated_works_sql(favorite, kind, search, limit, cursor, include_tras
         works = WORKS_SNAPSHOT_CACHE.get(snapshot_key, works_snapshot_stamp, works_list_snapshot, shared=True)
         version = WORKS_SNAPSHOT_CACHE.version_of(snapshot_key, works)
         DATABASE.sync_work_list(works)
-        page = DATABASE.query_work_list(favorite,kind,search,limit,cursor,include_trashed,sort_order,media_type,trashed_only)
-        # 前序条目只读小型展示字段，完整payload仅解码当前页，保持旧版重名处理及下载序号。
-        head = page['prefix'] + page['items']
-        normalize_work_display_names(head)
-        items = head[len(page['prefix']):]
-        normalize_work_display_names(items,page['offset'])
-        for item in items:
-            source = item.get('preview_source') or item.get('url') or ''
-            if internal_media_request_path(source) and item.get('resource_status') == 'local':
-                item['preview_url'] = '/api/media-preview?' + urllib.parse.urlencode({
-                    'url':source,'w':512,'rev':item.get('media_revision','')})
-        return {'works':items,'total':page['total'],'next_cursor':page['next_cursor'],
-                'revision':revision_token(version) if version is not None else ''}
+        revision = revision_token(version) if version is not None else ''
+        return read_indexed_work_page(favorite, kind, search, limit, cursor, include_trashed,
+                                      sort_order, media_type, trashed_only, revision)
+
+
+def read_indexed_work_page(favorite, kind, search, limit, cursor, include_trashed,
+                           sort_order, media_type, trashed_only, revision):
+    page = DATABASE.query_work_list(favorite,kind,search,limit,cursor,include_trashed,sort_order,media_type,trashed_only)
+    # 前序条目只读小型展示字段，完整payload仅解码当前页，保持旧版重名处理及下载序号。
+    head = page['prefix'] + page['items']
+    normalize_work_display_names(head)
+    items = head[len(page['prefix']):]
+    normalize_work_display_names(items,page['offset'])
+    for item in items:
+        source = item.get('preview_source') or item.get('url') or ''
+        if internal_media_request_path(source) and item.get('resource_status') == 'local':
+            item['preview_url'] = '/api/media-preview?' + urllib.parse.urlencode({
+                'url':source,'w':512,'rev':item.get('media_revision','')})
+    return {'works':items,'total':page['total'],'next_cursor':page['next_cursor'],
+            'revision':revision}
+
+
+@app.get("/api/works/indexed-page")
+def get_indexed_work_first_page(
+    favorite: Optional[bool] = None, kind: str = "", search: str = "", limit: int = 120,
+    include_trashed: bool = False, sort_order: str = "desc", media_type: str = "all", trashed_only: bool = False,
+):
+    """首屏可先显示本账号上次已提交的索引，完整请求随后核对新作品和文件变更。"""
+    return read_indexed_work_page(favorite, kind, search, limit, "", include_trashed,
+                                  sort_order, media_type, trashed_only, "")
+
 
 
 def list_generated_works_sync(

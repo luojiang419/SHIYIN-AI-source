@@ -119,9 +119,27 @@
     }
     async function fetchJson(url,options={}){
         const response = await fetch(url,options);
-        const data = await response.json().catch(() => ({}));
-        if(!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-        return data;
+        if(!response.ok){
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.detail || `HTTP ${response.status}`);
+        }
+        return response.json();
+    }
+    async function fetchListJson(url, signal, timeout=30000){
+        const request = new AbortController();
+        const cancel = () => request.abort();
+        if(signal?.aborted) cancel();
+        signal?.addEventListener('abort',cancel,{once:true});
+        const timer = setTimeout(cancel,timeout);
+        try {
+            return await fetchJson(url,{cache:'no-store',signal:request.signal});
+        } catch(error){
+            if(request.signal.aborted && !signal?.aborted) throw new Error('作品更新超时，请重试');
+            throw error;
+        } finally {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort',cancel);
+        }
     }
     function toast(message){
         el.worksToast.textContent = message;
@@ -425,6 +443,7 @@
     }
     let worksLoadId = 0;
     let worksLoadController = null;
+    let initialViewReady = false;
     let lastForegroundRefresh = 0;
     // 修订号未变时不重新拉列表；仍按此间隔做一次完整刷新，让外部删除/替换文件最多滞后约两分钟。
     const FULL_REFRESH_INTERVAL_MS = 120000;
@@ -432,7 +451,7 @@
     let revisionCheck = null;
     function refreshOnForeground(force=false){
         if(window.frameElement && !window.frameElement.classList.contains('active')) return;
-        if(document.hidden || (!force && Date.now()-lastForegroundRefresh<1500)) return;
+        if(!initialViewReady || document.hidden || (!force && Date.now()-lastForegroundRefresh<1500)) return;
         lastForegroundRefresh=Date.now();
         void refreshIfChanged();
     }
@@ -441,7 +460,7 @@
         revisionCheck=(async()=>{
             let revision='';
             // 旧后端没有修订号接口时请求失败，回退为原来的完整刷新。
-            try { revision=String((await fetchJson('/api/works/revision',{cache:'no-store'})).revision || ''); } catch(_) {}
+            try { revision=String((await fetchListJson('/api/works/revision',null,10000)).revision || ''); } catch(_) {}
             const stale=Date.now()-lastFullLoadAt>=FULL_REFRESH_INTERVAL_MS;
             if((revision && revision===state.revision && !stale) || state.loading) return;
             await loadWorks({reset:true,preserve:true});
@@ -461,7 +480,8 @@
     async function loadWorksPage({reset=false,preserve=false}={}){
         if(!reset && !state.nextCursor) return;
         worksLoadController?.abort();
-        worksLoadController = new AbortController();
+        const controller = new AbortController();
+        worksLoadController = controller;
         const loadId = ++worksLoadId;
         state.loading = true;
         state.loadError = '';
@@ -471,7 +491,9 @@
         // 页面状态只保存条数与滚动位置；恢复时按这些信息重新请求，而不是使用快照里的作品数组。
         const hadWorks = state.works.length > 0;
         const previousScroll = state.restoreScroll ?? el.worksGrid.scrollTop;
-        const previousCount = Math.max(state.works.length, Number(state.restoreCount) || 0);
+        const metrics = gridMetrics();
+        const visibleCount = metrics.columns * Math.ceil((previousScroll + el.worksGrid.clientHeight) / metrics.rowHeight);
+        const previousCount = Math.max(state.works.length, Math.min(state.restoreCount, visibleCount));
         state.restoreScroll = null;
         state.restoreCount = 0;
         el.worksRefresh.disabled=true;
@@ -488,13 +510,34 @@
             }
             if(!preserve || !hadWorks) renderVirtual(true);
             const requestedCursor = reset ? '' : state.nextCursor;
-            let data=await fetchJson(`/api/works?${queryParams(requestedCursor)}`,{cache:'no-store',signal:worksLoadController.signal});
+            const params = queryParams(requestedCursor);
+            const fetchPage = cursorParams => fetchListJson(`/api/works?${cursorParams}`,controller.signal);
+            if(reset && (!hadWorks || !preserve)){
+                // 即使全量核对正被写事务或另一请求占用，也能先展示已提交的账号索引。
+                void fetchJson(`/api/works/indexed-page?${params}`, {cache:'no-store',signal:controller.signal})
+                    .then(page=>{
+                        if(loadId !== worksLoadId || !state.loading || state.works.length || !page.works?.length) return;
+                        state.works=page.works;
+                        state.total=page.total;
+                        renderKinds();
+                        renderVirtual(true);
+                    }).catch(()=>{});
+            }
+            let data=await fetchPage(params);
+            if(loadId !== worksLoadId) return;
             const revisions=new Set([String(data.revision || '')]);
             if(preserve){
                 const seen=new Set();
+                if(!hadWorks && data.works?.length){
+                    state.works=data.works;
+                    state.total=data.total;
+                    renderKinds();
+                    renderVirtual(true);
+                }
                 while(data.next_cursor && (data.works || []).length < previousCount && !seen.has(data.next_cursor)){
                     seen.add(data.next_cursor);
-                    const next=await fetchJson(`/api/works?${queryParams(data.next_cursor)}`,{cache:'no-store',signal:worksLoadController.signal});
+                    const next=await fetchPage(queryParams(data.next_cursor));
+                    if(loadId !== worksLoadId) return;
                     revisions.add(String(next.revision || ''));
                     data={...next,works:[...(data.works || []),...(next.works || [])]};
                 }
@@ -530,11 +573,12 @@
         } catch(error){
             if(loadId === worksLoadId && error.name !== 'AbortError'){
                 state.loadError = error.message;
-                toast(error.message);
+                toast(state.loadError);
             }
         }
         finally {
             if(loadId !== worksLoadId) return;
+            controller.abort();
             state.loading=false;
             el.worksRefresh.disabled=false;
             if(!unchanged) renderVirtual(true);
@@ -1083,33 +1127,62 @@
             event.target.replaceWith(message);
         }, true);
         // 只保存恢复所需的筛选、条数、滚动和选中项；作品数组可达数千条，每次交互克隆写 IndexedDB 代价很高。
-        pageSession?.watch(()=>({
+        let restorePending = true;
+        const initialViewUnchanged = pageSession?.guard();
+        pageSession?.watch(()=>restorePending && initialViewUnchanged?.() ? undefined : ({
             tab:state.tab,search:state.search,kind:state.kind,sortOrder:state.sortOrder,mediaType:state.mediaType,
             selectedIds:[...state.selectedIds],selectionMode:state.selectionMode,
             loadedCount:state.works.length,total:state.total,scroll:el.worksGrid.scrollTop
         }));
-        const restored=await pageSession?.restore(saved=>{
-            const text=value=>typeof value==='string' ? value : '';
-            Object.assign(state,{
-                tab:['all','favorite','trash'].includes(saved.tab) ? saved.tab : state.tab,
-                search:text(saved.search),kind:text(saved.kind),
-                sortOrder:saved.sortOrder==='asc' ? 'asc' : saved.sortOrder==='desc' ? 'desc' : state.sortOrder,
-                mediaType:['all','image','video'].includes(saved.mediaType) ? saved.mediaType : state.mediaType,
-                selectedIds:new Set(saved.selectedIds || []),selectionMode:Boolean(saved.selectionMode),loading:false,
-            });
-            // 兼容旧快照：仍带作品数组时先用它即时显示，随后按同样条数从服务端刷新。
-            const legacyWorks=Array.isArray(saved.works) ? saved.works : null;
-            if(legacyWorks){
-                state.works=legacyWorks;
-                state.total=Number(saved.total || legacyWorks.length);
-                state.nextCursor=text(saved.nextCursor);
+        let defaultLoadId = 0;
+        const startDefault = ()=>{
+            initialViewReady=true;
+            if(!worksLoadId){
+                void loadWorks({reset:true});
+                defaultLoadId=worksLoadId;
             }
-            state.restoreCount=Math.max(legacyWorks?.length || 0, Number(saved.loadedCount) || 0);
-            state.restoreScroll=Number(saved.scroll) || 0;
-            el.worksSearch.value=state.search;renderKinds(true);el.worksKind.value=state.kind;
-            renderVirtual(true);el.worksGrid.scrollTop=state.restoreScroll;renderVirtual(true);
-        });
-        void loadWorks({reset:true,preserve:Boolean(restored)});
+        };
+        const restoreTimer=setTimeout(startDefault,350);
+        let applied=false;
+        try {
+            await pageSession?.restore(saved=>{
+                if(worksLoadId && worksLoadId!==defaultLoadId) return;
+                const previousQuery=queryParams().toString();
+                const text=value=>typeof value==='string' ? value : '';
+                Object.assign(state,{
+                    tab:['all','favorite','trash'].includes(saved.tab) ? saved.tab : state.tab,
+                    search:text(saved.search),kind:text(saved.kind),
+                    sortOrder:saved.sortOrder==='asc' ? 'asc' : saved.sortOrder==='desc' ? 'desc' : state.sortOrder,
+                    mediaType:['all','image','video'].includes(saved.mediaType) ? saved.mediaType : state.mediaType,
+                    selectedIds:new Set(saved.selectedIds || []),selectionMode:Boolean(saved.selectionMode),loading:false,
+                });
+                if(previousQuery!==queryParams().toString()){
+                    state.works=[];
+                    state.total=0;
+                    state.nextCursor='';
+                }
+                // 兼容旧快照，已有卡片可先显示。
+                const legacyWorks=Array.isArray(saved.works) ? saved.works : null;
+                if(legacyWorks){
+                    state.works=legacyWorks;
+                    state.total=Number(saved.total || legacyWorks.length);
+                    state.nextCursor=text(saved.nextCursor);
+                }
+                state.restoreCount=Math.max(legacyWorks?.length || 0, Number(saved.loadedCount) || 0);
+                state.restoreScroll=Number(saved.scroll) || 0;
+                el.worksSearch.value=state.search;renderKinds(true);el.worksKind.value=state.kind;
+                renderVirtual(true);el.worksGrid.scrollTop=state.restoreScroll;renderVirtual(true);
+                applied=true;
+            });
+        } catch(error){
+            console.warn('作品视图状态恢复失败',error);
+        } finally {
+            clearTimeout(restoreTimer);
+            restorePending=false;
+            initialViewReady=true;
+        }
+        if(applied) void loadWorks({reset:true,preserve:true});
+        else startDefault();
         lastForegroundRefresh=Date.now();
     });
 })();

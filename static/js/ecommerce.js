@@ -203,7 +203,7 @@
             'operationControls','advancedSettings','modelPanelToggle','modelPanelBody',
             'modelPanelSelection','providerSelect','modelSelect','ratioSelect','resolutionSelect','qualitySelect','countSelect',
             'addUniversalReference','formError','analysisPreview','analysisPreviewTitle','analysisPreviewMode','analysisPreviewMessage','analysisPreviewOrder','analysisPreviewPrompt','generateButton','emptyResult','emptyResultNotice','emptyResultNoticeTitle','emptyResultNoticeMessage',
-            'resultWorkspace','compareReset','historyToggle','clearAbnormalCandidates',
+            'resultWorkspace','universalResultSummary','downloadResultImage','compareReset','historyToggle','clearAbnormalCandidates',
             'compareStage','afterClip','compareHandle','beforeBackdrop','beforeImage','afterBackdrop','afterImage','compareBeforeLabel','candidateList','resultMeta',
             'generationOverlay','generationTimer','generationMessage','resultErrorOverlay','resultErrorTitle','resultErrorMessage','resultErrorClear',
             'taskDrawer','taskList','drawerBackdrop','closeHistory',
@@ -640,6 +640,13 @@
         const tryOn = state.operation === 'try_on';
         const batchOutfit = state.operation === 'batch_outfit';
         el.ecommercePage?.classList.toggle('is-universal', universal);
+        const showSummaryInHeader = universal && !IS_FREE_CREATION;
+        if(el.universalResultSummary && el.resultMeta) {
+            const inHeader = el.resultMeta.parentElement === el.universalResultSummary;
+            if(showSummaryInHeader && !inHeader) el.universalResultSummary.prepend(el.resultMeta);
+            if(!showSummaryInHeader && inHeader) el.compareStage.before(el.resultMeta);
+            el.universalResultSummary.classList.toggle('hidden', !showSummaryInHeader || el.resultWorkspace.classList.contains('hidden'));
+        }
         el.ecommercePage?.classList.toggle('is-try-on', tryOn);
         el.ecommercePage?.classList.toggle('is-batch-outfit', batchOutfit);
         el.ecommercePage?.classList.toggle('is-pose-transfer', state.operation === 'pose_transfer');
@@ -4107,6 +4114,7 @@
         hideResultPreviewError();
         el.emptyResult.classList.remove('hidden');
         el.resultWorkspace.classList.add('hidden');
+        el.universalResultSummary?.classList.add('hidden');
         syncTryOnLookPreview();
     }
 
@@ -4400,27 +4408,27 @@
         el.emptyResult.classList.add('hidden');
         el.resultWorkspace.classList.remove('hidden');
         hideResultPreviewError();
-        const active = ['queued','running'].includes(task?.status);
+        const active = isTaskActive(task);
+        if(!active && images.length && state.selectedOutput >= images.length) state.selectedOutput = 0;
+        const outputIndex = active ? 0 : state.selectedOutput;
+        const outputUrl = images[outputIndex];
+        const displayedUrl = outputUrl || sourceUrl;
+        setComparisonForeground(el.afterImage, displayedUrl);
+        setComparisonBackdrops(displayedUrl);
+        renderResultMeta(task, outputIndex);
+        if(el.universalResultSummary && state.operation === 'universal' && !IS_FREE_CREATION) {
+            el.universalResultSummary.classList.remove('hidden');
+            el.downloadResultImage.classList.toggle('hidden', !outputUrl);
+            if(outputUrl) {
+                const name = `ecommerce-work-${taskIdOf(task)}-${outputIndex + 1}`;
+                el.downloadResultImage.href = `/api/download-output?${new URLSearchParams({url:outputUrl,name})}`;
+            } else el.downloadResultImage.removeAttribute('href');
+        }
         if(active) {
-            const displayedUrl = images[0] || sourceUrl;
-            setComparisonForeground(el.afterImage, displayedUrl);
-            setComparisonBackdrops(displayedUrl);
-            renderResultMeta(task);
             setGenerationVisible(true, state.operation === 'try_on' && task.progress_status
                 ? task.progress_status : t(task.status === 'queued' ? 'ecommerce.queued' : 'ecommerce.running'));
         } else {
             setGenerationVisible(false);
-            if(images.length) {
-                if(state.selectedOutput >= images.length) state.selectedOutput = 0;
-                const displayedUrl = images[state.selectedOutput];
-                setComparisonForeground(el.afterImage, displayedUrl);
-                setComparisonBackdrops(displayedUrl);
-                renderResultMeta(task);
-            } else {
-                setComparisonForeground(el.afterImage, sourceUrl);
-                setComparisonBackdrops(sourceUrl);
-                renderResultMeta(task);
-            }
             if(['failed','interrupted'].includes(task?.status)) {
                 clearFormError();
                 showTaskResultError(task);
@@ -4595,28 +4603,31 @@
         return `<span>${escapeHtml(label)} <strong>${escapeHtml(value || '—')}</strong></span>`;
     }
 
-    function renderResultMeta(task){
+    function renderResultMeta(task, outputIndex){
         const result = task.result || {};
         const requestedRoute = (task.route_candidates || task.request?.route_candidates || [])[0] || {};
         const elapsed = Number(result.generation_elapsed_seconds || 0);
-        const imageItem = (result.image_items || [])[state.selectedOutput] || (result.image_items || [])[0] || {};
+        const imageItem = result.image_items?.[outputIndex] || result.image_items?.[0] || {};
         const actualSize = Number(imageItem.width) > 0 && Number(imageItem.height) > 0
             ? `${Number(imageItem.width)}x${Number(imageItem.height)}`
             : (result.size || task.size);
         const garmentAnalysis = result.garment_analysis || task.garment_analysis;
+        const duration = metaItem(t('ecommerce.durationMeta'), elapsed > 0 ? t('ecommerce.seconds',{count:elapsed.toFixed(1)}) : t(`ecommerce.${task.status || 'queued'}`));
         const items = [
             metaItem(t('ecommerce.platformMeta'), result.provider_name || result.provider_id || task.provider_name || task.provider_id || requestedRoute.provider_name || requestedRoute.provider_id),
             metaItem(t('ecommerce.modelMeta'), result.model || task.model || requestedRoute.model),
             metaItem(t('ecommerce.sizeMeta'), actualSize),
             metaItem(t('ecommerce.candidatesMeta'), t('ecommerce.imagesCount',{count:(result.images || []).length || Number(task.count || 0)})),
-            metaItem(t('ecommerce.durationMeta'), elapsed > 0 ? t('ecommerce.seconds',{count:elapsed.toFixed(1)}) : t(`ecommerce.${task.status || 'queued'}`)),
         ];
         const generationStyle = result.generation_style || task.options?.generation_style || task.request?.options?.generation_style;
         const promptPolicy = task.options?.prompt_policy || task.request?.options?.prompt_policy;
         if(!IS_FREE_CREATION && task.operation === 'universal' && !['free','lookbook'].includes(promptPolicy) && ['standard_product','lookbook'].includes(generationStyle)) items.unshift(metaItem(t('ecommerce.generationStyle'), t(generationStyle === 'lookbook' ? 'ecommerce.styleLookbook' : 'ecommerce.styleStandard')));
+        const inHeader = el.resultMeta.parentElement === el.universalResultSummary;
+        if(!inHeader) items.push(duration);
         if(garmentAnalysis?.status === 'succeeded') {
             items.push(metaItem(t('ecommerce.detectedGarmentMeta'), garmentAnalysis.garment_type || garmentAnalysis.category));
         }
+        if(inHeader) items.push(duration);
         el.resultMeta.innerHTML = items.join('');
     }
 

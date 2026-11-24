@@ -120,6 +120,7 @@
         "ecommerce.seconds": { zh:"{count} 秒", en:"{count}s" },
         "ecommerce.imagesCount": { zh:"{count} 张", en:"{count} images" },
         "ecommerce.downloadPreview": { zh:"下载预览", en:"Download Preview" },
+        "ecommerce.downloadImage": { zh:"下载图片", en:"Download image" },
         "ecommerce.downloadWork": { zh:"下载作品", en:"Download Work" },
         "ecommerce.qualityReview": { zh:"质量验收", en:"Quality Review" },
         "ecommerce.exportFinal": { zh:"导出上架成片", en:"Export Listing Image" },

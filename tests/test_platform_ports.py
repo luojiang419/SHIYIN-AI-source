@@ -7,12 +7,14 @@ import time
 from pathlib import Path
 
 import httpx
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_platform_uses_two_listeners_and_separate_sessions(tmp_path):
+@pytest.mark.parametrize("local_management", [False, True], ids=["accounts","development"])
+def test_platform_uses_two_listeners_and_separate_sessions(tmp_path, local_management):
     reservations = [socket.socket(), socket.socket()]
     for reservation in reservations:
         reservation.bind(("127.0.0.1", 0))
@@ -28,7 +30,7 @@ def test_platform_uses_two_listeners_and_separate_sessions(tmp_path):
         process = subprocess.Popen([
             sys.executable, "-X", "utf8", "backend_entry.py", "--runtime-mode", "server",
             "--host", "127.0.0.1", "--port", str(user_port), "--admin-port", str(admin_port),
-            "--data-dir", str(data),
+            "--data-dir", str(data), *(["--local-management"] if local_management else []),
         ], cwd=ROOT, env=environment, stdout=log, stderr=log)
         try:
             with httpx.Client(trust_env=False, follow_redirects=False, timeout=8) as browser:
@@ -50,6 +52,27 @@ def test_platform_uses_two_listeners_and_separate_sessions(tmp_path):
 
                 def post(origin, path, body=None):
                     return browser.post(origin + path, headers={"Origin": origin}, json=body)
+
+                if local_management:
+                    assert not (data / "system/setup-token.txt").exists()
+                    assert browser.get(admin_origin + "/").headers["location"].endswith("#/toolbox")
+                    assert browser.get(admin_origin + "/login").headers["location"].endswith("#/toolbox")
+                    assert browser.get(admin_origin + "/static/admin-console.html").status_code == 200
+                    brands = "/api/admin/platform/styles/brands"
+                    response = post(admin_origin, brands, {"name":"开发品牌", "tone":"自然"})
+                    assert response.status_code == 201, response.text
+                    assert not browser.cookies
+                    assert browser.get(admin_origin + brands, headers={"Host":"elsewhere.invalid"}).status_code == 403
+                    assert browser.get(admin_origin + brands, headers={"X-Forwarded-For":"203.0.113.10"}).status_code == 403
+                    assert not browser.get(user_origin + "/api/account/setup").json()["needs_setup"]
+                    assert browser.get(user_origin + "/api/platform/material-studio").status_code == 401
+                    member = post(user_origin, "/api/account/register", {"account":"Creator", "password":"pw"})
+                    assert member.status_code == 201, member.text
+                    assert browser.get(user_origin + "/api/account/me").json()["account"]["role"] == "user"
+                    assert browser.get(user_origin + "/api/platform/material-studio").status_code == 200
+                    assert browser.get(user_origin + brands).status_code == 404
+                    assert len(browser.get(admin_origin + brands).json()["items"]) == 2
+                    return
 
                 # 一个浏览器 Cookie 容器同时登录管理端和普通端，身份不能互相覆盖。
                 setup = (data / "system/setup-token.txt").read_text().strip()

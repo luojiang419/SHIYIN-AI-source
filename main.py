@@ -108,7 +108,7 @@ from canvas_core.platform.proxy import ClientConnection, SERVER_ADMIN_PREFIXES, 
 from canvas_core.platform.provider_access import allowed_model, require_visible_model, restrict_catalog
 from canvas_core.platform.runtime import PlatformRuntime
 from canvas_core.platform.setup import RegistrationLimiter, SetupToken
-from canvas_core.platform.surfaces import ADMIN_PAGES, ADMIN_SESSION_COOKIE, request_surface
+from canvas_core.platform.surfaces import local_management_identity, ADMIN_PAGES, ADMIN_SESSION_COOKIE, request_surface
 from canvas_core.platform.style_schema import StyleRef
 from canvas_core.sharing_service import SharingHost, SharingService
 from canvas_core.sharing_snapshot import SnapshotHost
@@ -613,6 +613,9 @@ def http_not_modified(etag: str, last_modified: str, if_none_match: str = "", if
 async def account_authentication_middleware(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
     surface = request_surface(request.scope)
+    workspace = local_management_identity(request)
+    if RUNTIME_OPTIONS.local_management and surface == 'admin' and workspace is None:
+        return JSONResponse({'detail': '开发工具箱仅接受本机直接访问'}, status_code=403)
     if surface == "user" and (
         path in ADMIN_ONLY_HTTP_PATHS or path.startswith(ADMIN_ONLY_HTTP_PREFIXES)
         or path.startswith(SERVER_ADMIN_PREFIXES) or is_agent_path(path)
@@ -644,7 +647,7 @@ async def account_authentication_middleware(request: Request, call_next):
     account_token = request_account_token(request)
     # 进程内会话缓存命中时直接在事件循环里取身份，省掉线程池切换和账号库查询；
     # 未命中（首次、TTL 到期或已失效）才回到线程池查库。
-    identity = ACCOUNT_STORE.cached_session(account_token)
+    identity = workspace or ACCOUNT_STORE.cached_session(account_token)
     try:
         if not isinstance(identity, AccountIdentity):
             identity = await asyncio.to_thread(ACCOUNT_STORE.resolve_session, account_token)
@@ -1019,7 +1022,7 @@ def sync_depth_model_preference(config: Optional[Dict[str, Any]] = None):
 
 
 async def startup_event():
-    if SERVER_MODE:
+    if SERVER_MODE and not RUNTIME_OPTIONS.local_management:
         await asyncio.to_thread(SETUP_TOKEN.initialize)
     await PLATFORM.start()
     start_browser_transcodes()
@@ -1091,12 +1094,16 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str = None):
     if SERVER_MODE and not CLIENT_CONNECTION.origin_allowed(websocket):
         await websocket.close(code=4403)
         return
+    workspace = local_management_identity(websocket)
+    if RUNTIME_OPTIONS.local_management and request_surface(websocket.scope) == 'admin' and workspace is None:
+        await websocket.close(code=4403)
+        return
     await websocket.accept()
     connected = False
     context_token = None
     try:
         session_token = request_account_token(websocket)
-        identity = ACCOUNT_STORE.resolve_session(session_token)
+        identity = workspace or ACCOUNT_STORE.resolve_session(session_token)
         if not identity:
             await websocket.close(code=4401, reason="请先登录")
             return
@@ -3597,14 +3604,14 @@ def is_desktop_account_request(request: Request) -> bool:
 
 @app.get("/api/account/setup")
 def account_setup_status(request: Request):
-    needs_setup = ACCOUNT_STORE.needs_setup()
+    needs_setup = not RUNTIME_OPTIONS.local_management and ACCOUNT_STORE.needs_setup()
     return JSONResponse({
         "needs_setup": needs_setup,
         "has_registered_accounts": ACCOUNT_STORE.has_registered_accounts(),
         "can_setup": SERVER_MODE or CLIENT_CONNECTION.is_local_request(request),
         "needs_setup_token": SERVER_MODE and needs_setup,
         "server_mode": SERVER_MODE,
-        "admin_login": request_surface(request.scope) == "admin",
+        "admin_login": request_surface(request.scope) == "admin" and not RUNTIME_OPTIONS.local_management,
         "platform_name": PLATFORM_CONFIG.platform_name if PLATFORM_CONFIG.enabled else "",
         "persistent_login": is_desktop_account_request(request),
     }, headers={"Cache-Control": "no-store"})
@@ -3626,7 +3633,7 @@ def start_account_session(identity: AccountIdentity, request: Request, *, status
 
 @app.post("/api/account/register")
 def register_account(payload: AccountRegistrationRequest, request: Request):
-    if request_surface(request.scope) == "admin" and not ACCOUNT_STORE.needs_setup():
+    if request_surface(request.scope) == "admin" and (RUNTIME_OPTIONS.local_management or not ACCOUNT_STORE.needs_setup()):
         raise HTTPException(403, "管理端不提供用户注册，请在美工端注册")
     remote_address = request_remote_address(request)
     key = f"register:{remote_address}:{account_lookup_key(payload.account)}"
@@ -3634,12 +3641,13 @@ def register_account(payload: AccountRegistrationRequest, request: Request):
         REGISTRATION_LIMITER.check_and_record(remote_address)
     ACCOUNT_STORE.rate_limiter.check(key)
     try:
-        if SERVER_MODE and payload.setup_token is not None:
+        if SERVER_MODE and not RUNTIME_OPTIONS.local_management and payload.setup_token is not None:
             identity = SETUP_TOKEN.create_admin(payload.account, payload.password, token=payload.setup_token)
         else:
             identity = ACCOUNT_STORE.register(
                 payload.account, payload.password,
                 allow_admin_setup=not SERVER_MODE and CLIENT_CONNECTION.is_local_request(request),
+                regular_user=RUNTIME_OPTIONS.local_management,
             )
         response = start_account_session(identity, request, status_code=201)
     except PermissionError as exc:
@@ -15431,6 +15439,8 @@ async def build_chat_text_reply(payload, conversation):
 
 @app.get("/login")
 async def login_page(request: Request):
+    if local_management_identity(request):
+        return RedirectResponse("/static/admin-console.html#/toolbox", status_code=303)
     identity = ACCOUNT_STORE.resolve_session(request_account_token(request))
     if identity and not identity.must_change_password:
         return RedirectResponse("/", status_code=303)
@@ -15495,7 +15505,8 @@ def account_asset_file(relative_path: str):
 @app.get("/")
 async def index(request: Request):
     if request_surface(request.scope) == "admin":
-        return RedirectResponse("/static/admin-console.html#/overview", status_code=303)
+        section = "toolbox" if RUNTIME_OPTIONS.local_management else "overview"
+        return RedirectResponse("/static/admin-console.html#/"+section, status_code=303)
     return static_html_response("index.html")
 
 @app.get("/api/view")

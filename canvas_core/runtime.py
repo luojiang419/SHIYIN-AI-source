@@ -27,6 +27,7 @@ class RuntimeOptions:
     mode: str
     create_admin: Optional[str] = None
     admin_port: Optional[int] = None
+    local_management: bool = False
 
 
 def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
@@ -35,6 +36,7 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--host", default=os.getenv("CANVAS_HOST"))
     parser.add_argument("--port", type=int, default=int(os.getenv("CANVAS_PORT", "3000")))
+    parser.add_argument("--local-management", action="store_true", help="本机开发工具箱免管理员登录")
     parser.add_argument("--admin-port", type=int, default=os.getenv("CANVAS_ADMIN_PORT"))
     parser.add_argument("--data-dir", default=os.getenv("CANVAS_DATA_DIR", ""))
     parser.add_argument("--app-root", default=os.getenv("CANVAS_APP_ROOT", ""))
@@ -82,6 +84,7 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
         mode=str(parsed.runtime_mode or "source"),
         create_admin=parsed.create_admin,
         admin_port=admin_port,
+        local_management=bool(parsed.local_management and parsed.runtime_mode == "server"),
     )
 
 
@@ -418,10 +421,14 @@ def run_uvicorn(app) -> None:
             # 任一端口冲突即整体失败，不启动只有一端可用的半成品服务。
             sockets.append(config.bind_socket())
             config.port = RUNTIME_OPTIONS.admin_port
+            original_host = config.host
+            if RUNTIME_OPTIONS.local_management:
+                config.host = '127.0.0.1'
             try:
                 sockets.append(config.bind_socket())
             finally:
                 config.port = RUNTIME_OPTIONS.port
+                config.host = original_host
         threading.Thread(target=publish_bound_port, name="canvas-port-publish", daemon=True).start()
         server.run(sockets=sockets or None)
     finally:

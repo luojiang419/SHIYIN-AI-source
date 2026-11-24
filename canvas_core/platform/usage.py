@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from ..account_storage import current_account_id
 from ..accounts import AccountStore, now_ms
+from ..runtime import RUNTIME_OPTIONS
 from .store import PlatformStore
 
 
@@ -26,7 +27,7 @@ class UsageMeter:
         self._active = ContextVar("platform_active_usage", default=frozenset())
 
     def _limit(self, account_id: str, kind: str) -> int | None:
-        if kind not in self.quota_kinds:
+        if kind not in self.quota_kinds or (RUNTIME_OPTIONS.local_management and account_id == 'admin'):
             return None
         account = self.accounts.account_by_id(account_id)
         if not account or account["disabled"] or account["deleted_at"]:

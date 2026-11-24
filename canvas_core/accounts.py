@@ -399,7 +399,7 @@ class AccountStore:
         return DataLayout.from_root(self.accounts_root / str(record["folder_name"]))
 
     def register(self, account: str, password: str, *, allow_admin_setup: bool = True,
-                 setup_only: bool = False) -> AccountIdentity:
+                 setup_only: bool = False, regular_user: bool = False) -> AccountIdentity:
         clean_account = validate_account(account)
         clean_password = validate_password(password)
         clean_account_key = account_lookup_key(clean_account)
@@ -411,7 +411,7 @@ class AccountStore:
             try:
                 # 跨进程串行判断与插入，防止两个首次注册同时获得管理员权限。
                 connection.execute("BEGIN IMMEDIATE")
-                first = not connection.execute("SELECT 1 FROM accounts WHERE role='admin'").fetchone()
+                first = not regular_user and not connection.execute("SELECT 1 FROM accounts WHERE role='admin'").fetchone()
                 if first and not allow_admin_setup:
                     raise PermissionError("请先在安装软件的本机设置管理员账号")
                 if setup_only and not first:

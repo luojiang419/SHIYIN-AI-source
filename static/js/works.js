@@ -29,6 +29,7 @@
         compareWork:null,
         compareViewer:null,
         previewController:null,
+        previewWorkId:'',
         localBaseUrl:'',
         localTargetUrl:'',
         selectedIds:new Set(),
@@ -464,8 +465,16 @@
         return revisionCheck;
     }
     const completedPageCursors = new Set();
-    async function loadWorks({reset=false,preserve=false}={}){
-        if(state.loading && !reset) return;
+    let currentWorksLoad;
+    function loadWorks(options={}){
+        if(!options.reset && currentWorksLoad) return currentWorksLoad;
+        const loading=loadWorksPage(options).finally(()=>{
+            if(currentWorksLoad===loading) currentWorksLoad=null;
+        });
+        currentWorksLoad=loading;
+        return loading;
+    }
+    async function loadWorksPage({reset=false,preserve=false}={}){
         if(!reset && !state.nextCursor) return;
         worksLoadController?.abort();
         const controller = new AbortController();
@@ -675,27 +684,63 @@
     function openPreview(workId=''){
         const work=state.works.find(item=>item.id===workId && item.url);
         if(!work) return;
+        state.previewWorkId=work.id;
         const isVideo = workMediaType(work) === 'video';
         el.worksPreviewImage.hidden=isVideo;
         el.worksPreviewVideo.hidden=!isVideo;
         if(isVideo) { el.worksPreviewVideo.src=mediaPlaybackUrl(work.url, work.name); el.worksPreviewVideo.load(); }
-        else { el.worksPreviewVideo.removeAttribute('src'); el.worksPreviewImage.src=mediaDisplayUrl(work.url, work.name); }
+        else { clearPreviewVideo(); el.worksPreviewImage.src=mediaDisplayUrl(work.url, work.name); }
         el.worksPreviewImage.alt=work.name || t('works.work');
         el.worksPreviewName.textContent=work.name || t('works.work');
         el.worksPreviewMeta.innerHTML=[kindLabel(work),work.model || '',work.width&&work.height?`${work.width}x${work.height}`:'',dateText(work.created_at)].filter(Boolean).map(value=>`<span>${escapeHtml(value)}</span>`).join('');
         el.worksPreviewDownload.onclick=()=>downloadWork(work);
-        el.worksPreviewDialog.showModal();
+        if(!el.worksPreviewDialog.open) el.worksPreviewDialog.showModal();
         if(!state.previewController && window.StudioImagePreview?.attach){
-            state.previewController=window.StudioImagePreview.attach(el.worksPreviewFrame,{img:el.worksPreviewImage,maxZoom:8});
+            state.previewController=window.StudioImagePreview.attach(el.worksPreviewFrame,{img:el.worksPreviewImage,maxZoom:8,middleButtonPan:true});
         }
         state.previewController?.reset?.();
     }
-    function closePreview(){
-        if(document.fullscreenElement === el.worksPreviewFrame) document.exitFullscreen?.().catch?.(()=>{});
-        el.worksPreviewDialog.close();
+    function clearPreviewVideo(){
+        const video=el.worksPreviewVideo;
+        if(!video.hasAttribute('src')) return;
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+    }
+    function resetPreview(){
+        if(el.worksPreviewDialog.open) return;
+        if(isWorkPreviewFullscreen()) document.exitFullscreen?.().catch?.(()=>{});
+        state.previewWorkId='';
         el.worksPreviewImage.removeAttribute('src');
-        el.worksPreviewVideo?.removeAttribute('src');
+        clearPreviewVideo();
         state.previewController?.reset?.();
+    }
+    function closePreview(){ el.worksPreviewDialog.close(); }
+    function isWorkPreviewFullscreen(){
+        const fullscreen=document.fullscreenElement;
+        return fullscreen === el.worksPreviewFrame || fullscreen === el.worksPreviewVideo;
+    }
+    async function navigatePreview(direction){
+        const current=state.previewWorkId;
+        const visibleWithMedia=work=>work.url && serverVisible(work);
+        let works=state.works.filter(visibleWithMedia);
+        let index=works.findIndex(work=>work.id===current);
+        if(index<0) return;
+        if(works.length<2 && !(direction>0 && state.nextCursor)) return;
+        // 视频自身的全屏仅能显示当前播放器，切换前将全屏交给作品预览容器。
+        if(document.fullscreenElement===el.worksPreviewVideo){
+            try { await el.worksPreviewFrame.requestFullscreen({navigationUI:'hide'}); }
+            catch(error) { toast(error.message || t('works.preview')); return; }
+        }
+        if(direction>0 && index===works.length-1 && state.nextCursor){
+            await loadWorks();
+            works=state.works.filter(visibleWithMedia);
+            index=works.findIndex(work=>work.id===current);
+            if(index===works.length-1 && (state.nextCursor || state.loadError)) return;
+        }
+        if(!el.worksPreviewDialog.open || !isWorkPreviewFullscreen() || state.previewWorkId!==current || index<0 || works.length<2) return;
+        const next=works[(index+direction+works.length)%works.length];
+        openPreview(next.id);
     }
     async function togglePreviewFullscreen(){
         if(document.fullscreenElement === el.worksPreviewFrame){
@@ -719,6 +764,16 @@
         if(event.type==='keyup' || event.repeat) return;
         if(video.paused || video.ended) video.play().catch(error=>toast(error.message || t('works.preview')));
         else video.pause();
+    }
+    function handlePreviewNavigationKeydown(event){
+        if(!el.worksPreviewDialog.open || !isWorkPreviewFullscreen()) return;
+        if(event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
+        if(event.key!=='ArrowLeft' && event.key!=='ArrowRight') return;
+        const action=window.ShortcutActions?.findAction(event,'editor');
+        if(action?.id!=='editor.previous' && action?.id!=='editor.next') return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if(!event.repeat) void navigatePreview(action.id==='editor.next' ? 1 : -1);
     }
     function openCompare(workId=''){
         const work=state.works.find(item=>item.id===workId) || state.works.find(item=>!item.trashed);
@@ -837,7 +892,9 @@
         el.compareTargetFile.addEventListener('change',event=>{const file=event.target.files?.[0];if(!file)return;state.localTargetUrl=URL.createObjectURL(file);renderTargetOptions('local');syncCompareTarget();});
         el.closeWorksPreview.addEventListener('click',closePreview);
         el.worksPreviewDialog.addEventListener('click',event=>{if(event.target===el.worksPreviewDialog)closePreview();});
+        el.worksPreviewDialog.addEventListener('close',resetPreview);
         el.worksPreviewFullscreen.addEventListener('click',togglePreviewFullscreen);
+        window.addEventListener('keydown',handlePreviewNavigationKeydown,true);
         window.addEventListener('keydown',handlePreviewFullscreenKeydown,true);
         window.addEventListener('keyup',handlePreviewFullscreenKeydown,true);
         el.worksGrid.addEventListener('scroll',handleScroll,{passive:true});

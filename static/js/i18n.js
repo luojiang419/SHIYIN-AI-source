@@ -12,7 +12,7 @@
     ];
     const moduleVersions = {
         '/static/js/i18n/api-settings.js': '20261105-connection-mode',
-        '/static/js/i18n/ecommerce.js': '20261124-result-download',
+        '/static/js/i18n/ecommerce.js': '20261124-result-compare',
     };
     const resourceUrl = src => src + '?v=' + (moduleVersions[src] || VERSION);
     const tags = scripts.map(src => '<script src="' + resourceUrl(src) + '"></script>').join('');

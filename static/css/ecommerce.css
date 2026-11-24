@@ -304,6 +304,8 @@ svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8;
 .ec-compare-label { position:absolute; top:14px; padding:6px 9px; border-radius:999px; background:rgba(18,20,17,.72); color:#fff; font-size:8px; font-weight:800; letter-spacing:.12em; backdrop-filter:blur(8px); }
 .ec-compare-label.before { left:14px; }
 .ec-compare-label.after { right:14px; }
+.ec-compare-stage.is-result-only .ec-after-clip { width:100%; }
+.ec-compare-stage.is-result-only > :is(.ec-before-image,.ec-compare-backdrop,.ec-compare-handle,.ec-compare-label) { display:none; }
 .ec-compare-tools { position:absolute; right:14px; bottom:14px; z-index:4; display:flex; gap:5px; padding:5px; border:1px solid rgba(255,255,255,.45); border-radius:11px; background:rgba(18,20,17,.72); backdrop-filter:blur(8px); }
 .ec-compare-tools button { min-width:30px; height:28px; padding:0 7px; border:0; border-radius:7px; background:rgba(255,255,255,.14); color:#fff; font-size:12px; cursor:pointer; }
 .ec-generation-overlay { position:absolute; inset:0; z-index:5; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:8px; background:var(--ec-overlay); backdrop-filter:blur(10px); }
@@ -780,7 +782,7 @@ body {
     flex:none;
     font-size:11px;
 }
-.ec-result-download {
+.ec-result-action {
     flex:none;
     padding:5px 9px;
     border:1px solid var(--ec-border);
@@ -789,13 +791,17 @@ body {
     color:var(--ec-text);
     font-size:11px;
     font-weight:700;
+    line-height:normal;
+    cursor:pointer;
     white-space:nowrap;
     text-decoration:none;
 }
-.ec-result-download:hover,
-.ec-result-download:focus-visible {
+.ec-result-action:hover,
+.ec-result-action:focus-visible,
+.ec-result-action[aria-pressed="true"] {
     border-color:var(--ec-accent);
 }
+.ec-result-action:disabled { opacity:.55; cursor:default; }
 .ec-page.is-universal .ec-result-body {
     place-items:stretch;
 }

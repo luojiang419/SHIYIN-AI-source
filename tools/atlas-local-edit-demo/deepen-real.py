@@ -102,7 +102,7 @@ def generation(submit, fixed=False):
     from canvas_core.atlas.submission import pad_for_model, restore_canvas
     cookies = http.cookiejar.CookieJar()
     client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
-    base = 'http://127.0.0.1:3000'
+    base = 'http://127.0.0.1:7777'
     client.open(base+'/api/auth/bootstrap', timeout=15).read()
 
     def request(path, data=None):

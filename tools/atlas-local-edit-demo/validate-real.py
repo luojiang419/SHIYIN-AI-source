@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / '.codex-artifacts/atlas-local-edit-demo/real-validation-20261015'
-BASE = 'http://127.0.0.1:3000'
+BASE = 'http://127.0.0.1:7777'
 
 
 def save(name, value):

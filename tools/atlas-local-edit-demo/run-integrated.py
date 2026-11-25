@@ -24,11 +24,11 @@ args=parser.parse_args()
 DATA=ROOT/'.codex-artifacts/atlas-local-edit-demo/integrated-data'
 DATA.mkdir(parents=True,exist_ok=True)
 client=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-client.open('http://127.0.0.1:3000/api/auth/bootstrap',timeout=15).read()
+client.open('http://127.0.0.1:7777/api/auth/bootstrap',timeout=15).read()
 
 
 def installed(path,payload=None,timeout=30):
-    request=urllib.request.Request('http://127.0.0.1:3000'+path,
+    request=urllib.request.Request('http://127.0.0.1:7777'+path,
         json.dumps(payload).encode() if payload is not None else None,{'Content-Type':'application/json'})
     return json.loads(client.open(request,timeout=timeout).read())
 
@@ -63,7 +63,7 @@ def generate(prompt,images,aspect,output,settings):
                 if generated['provider_id']!=settings['provider_id'] or generated['model']!=settings['model']:
                     raise ai_provider.ProviderError('实际平台或模型不匹配，未采用结果')
                 url=generated['images'][0]
-                raw=client.open('http://127.0.0.1:3000'+url,timeout=30).read()
+                raw=client.open('http://127.0.0.1:7777'+url,timeout=30).read()
                 target=output/'generated-image.bin';target.write_bytes(raw)
                 record.update(status='succeeded',generation_elapsed_seconds=generated.get('generation_elapsed_seconds'))
                 (output/'proxy-request.json').write_text(json.dumps(record,ensure_ascii=False,indent=2),encoding='utf8')

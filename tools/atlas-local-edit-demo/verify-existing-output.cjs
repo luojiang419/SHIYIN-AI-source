@@ -19,7 +19,7 @@ if (!/^[a-f0-9]{12}$/.test(documentId || '') || !/^[a-f0-9]{12}$/.test(candidate
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => errors.push(error.message));
   try {
-    await context.request.get('http://127.0.0.1:3000/api/auth/bootstrap');
+    await context.request.get('http://127.0.0.1:7777/api/auth/bootstrap');
     await page.route('**/static/atlas/**', route => {
       const name = new URL(route.request().url()).pathname.split('/').pop();
       return ['local-edit.js', 'local-edit.css', 'queue.js', 'ai.js'].includes(name)
@@ -37,7 +37,7 @@ if (!/^[a-f0-9]{12}$/.test(documentId || '') || !/^[a-f0-9]{12}$/.test(candidate
       localStorage.setItem('atlas-ai-document-tabs-v1', JSON.stringify([{ id, name: '现有结果验收' }]));
       localStorage.removeItem('atlas-ai-job');
     }, documentId);
-    await page.goto('http://127.0.0.1:3000/static/atlas/index.html');
+    await page.goto('http://127.0.0.1:7777/static/atlas/index.html');
     await page.waitForFunction(id => window.atlasLocalHost?.getDocument()?.document_id === id, documentId);
     const row = page.locator(`[data-job-id="local-${documentId}-${candidateId}"]`);
     await row.waitFor({ state: 'attached' });

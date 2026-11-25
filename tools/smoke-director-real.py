@@ -32,7 +32,7 @@ def main():
     if not row:
         raise SystemExit('未保存桌面登录，无法验证安装版助手接口')
     token = default_secret_protector().unprotect(bytes(row[0]))
-    with httpx.Client(base_url='http://127.0.0.1:3000', cookies={'canvas_account_session': token}, timeout=180) as client:
+    with httpx.Client(base_url='http://127.0.0.1:7777', cookies={'canvas_account_session': token}, timeout=180) as client:
         response = client.get('/api/providers')
         response.raise_for_status()
         config = response.json()
@@ -63,7 +63,7 @@ def main():
                         feedback = json.loads(payload['message']).get('toolError', '')
                     except (ValueError, AttributeError):
                         feedback = ''
-                    requests.append({'status': upstream.status_code, 'reply': upstream.json().get('text', '')[:3000], 'feedback': feedback})
+                    requests.append({'status': upstream.status_code, 'reply': upstream.json().get('text', '')[:7777], 'feedback': feedback})
                     self.send_response(upstream.status_code)
                     self.send_header('Content-Type', 'application/json')
                     self.end_headers()

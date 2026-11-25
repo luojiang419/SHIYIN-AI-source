@@ -254,7 +254,10 @@ body { margin:0; height:100vh; overflow:hidden; background:var(--page); color:va
 .ws-package-progress-track { height:8px; margin-top:14px; overflow:hidden; border-radius:999px; background:var(--soft-2); }
 .ws-package-progress-bar { display:block; width:0; height:100%; border-radius:inherit; background:var(--strong); transition:width .2s ease; }
 .ws-package-progress-message { min-height:18px; margin-top:12px; color:var(--muted); font-size:12px; line-height:1.5; font-weight:700; text-align:center; }
-.ws-package-progress-close { display:block; min-width:90px; height:34px; margin:16px auto 0; padding:0 14px; border:1px solid var(--line); border-radius:8px; background:var(--soft); color:var(--text); cursor:pointer; font-size:12px; font-weight:800; }
+.ws-package-progress-save, .ws-package-progress-close { display:block; min-width:90px; height:34px; margin:16px auto 0; padding:0 14px; border:1px solid var(--line); border-radius:8px; background:var(--soft); color:var(--text); cursor:pointer; font-size:12px; font-weight:800; }
+.ws-package-progress-save[hidden], .ws-package-progress-close[hidden] { display:none; }
+.ws-package-progress-save { background:var(--text); color:var(--surface, #202020); }
+.ws-package-progress-save:hover { opacity:.85; }
 .ws-package-progress-close:hover { background:var(--soft-2); border-color:var(--line-2); }
 .ws-package-progress[data-state="success"] .ws-package-progress-bar { background:var(--success); }
 .ws-package-progress[data-state="error"] .ws-package-progress-bar { background:var(--danger); }

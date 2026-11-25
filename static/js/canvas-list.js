@@ -925,6 +925,8 @@ async function createCanvasOnBoard(title, worldPt){
 /* ===== Import complete canvas package ===== */
 let canvasPackageProgressEl = null;
 let canvasPackageImporting = false;
+let canvasPackageExportController = null;
+let cancelCanvasPackageSavePrompt = null;
 
 function closeCanvasPackageProgress(){
     if(canvasPackageImporting) return;
@@ -939,11 +941,17 @@ function updateCanvasPackageProgress(percent, message, state = 'busy'){
     const valueEl = canvasPackageProgressEl.querySelector('.ws-package-progress-value');
     const messageEl = canvasPackageProgressEl.querySelector('.ws-package-progress-message');
     const closeBtn = canvasPackageProgressEl.querySelector('.ws-package-progress-close');
+    const saveBtn = canvasPackageProgressEl.querySelector('.ws-package-progress-save');
+    if(saveBtn) saveBtn.hidden = state !== 'ready';
     if(bar) bar.style.width = `${value}%`;
     if(valueEl) valueEl.textContent = `${value}%`;
     if(messageEl) messageEl.textContent = message || '';
     canvasPackageProgressEl.dataset.state = state;
-    if(closeBtn) closeBtn.hidden = state === 'busy';
+    if(closeBtn){
+        const cancellable = state === 'ready' || (state === 'busy' && !!canvasPackageExportController);
+        closeBtn.hidden = state === 'busy' && !cancellable;
+        closeBtn.textContent = cancellable ? L('取消导出','Cancel export') : L('关闭','Close');
+    }
 }
 
 function openCanvasPackageProgress(file, exporting = false){
@@ -958,11 +966,16 @@ function openCanvasPackageProgress(file, exporting = false){
         <div class="ws-package-progress-value">0%</div>
         <div class="ws-package-progress-track"><span class="ws-package-progress-bar"></span></div>
         <div class="ws-package-progress-message">${L('正在准备上传...','Preparing upload...')}</div>
+        <button class="ws-package-progress-save" type="button" hidden>${L('选择保存位置','Choose save location')}</button>
         <button class="ws-package-progress-close" type="button" hidden>${L('关闭','Close')}</button>
     </div>`;
     el.querySelector('.ws-package-progress-file').textContent = file?.name || '';
     el.addEventListener('click', event => { if(event.target === el && !canvasPackageImporting) closeCanvasPackageProgress(); });
-    el.querySelector('.ws-package-progress-close').onclick = closeCanvasPackageProgress;
+    el.querySelector('.ws-package-progress-close').onclick = () => {
+        if(canvasPackageExportController) canvasPackageExportController.abort();
+        else if(cancelCanvasPackageSavePrompt) cancelCanvasPackageSavePrompt();
+        else closeCanvasPackageProgress();
+    };
     document.body.appendChild(el);
     canvasPackageProgressEl = el;
     refreshIcons();
@@ -1010,8 +1023,8 @@ function importCanvasPackage(file){
             return;
         }
         updateCanvasPackageProgress(100, L('导入完成，正在进入画布...','Import complete. Opening canvas...'), 'success');
-        canvasPackageImporting = false;
         setTimeout(() => {
+            canvasPackageImporting = false;
             canvasPackageProgressEl?.remove();
             canvasPackageProgressEl = null;
             canvases = canvases.filter(item => item.id !== payload.canvas.id);
@@ -1209,6 +1222,25 @@ async function requestLegacyCanvasPackage(id, filename, signal){
     });
 }
 
+function waitForCanvasPackageSave(save){
+    const button = canvasPackageProgressEl.querySelector('.ws-package-progress-save');
+    return new Promise(resolve => {
+        const finish = result => {
+            cancelCanvasPackageSavePrompt = null;
+            button.onclick = null;
+            resolve(result);
+        };
+        cancelCanvasPackageSavePrompt = () => finish({handled:true, cancelled:true});
+        button.onclick = () => {
+            updateCanvasPackageProgress(95, L('正在保存工程包...','Saving project package...'));
+            try { finish(save()); }
+            catch(error) { finish(Promise.reject(error)); }
+        };
+        updateCanvasPackageProgress(95, L('工程包已生成，请选择保存位置','Package ready. Choose where to save it'), 'ready');
+        button.focus();
+    });
+}
+
 /* ===== Export canvas package ===== */
 async function exportCanvas(id, {legacy = false} = {}){
     if(canvasPackageImporting) return;
@@ -1216,11 +1248,13 @@ async function exportCanvas(id, {legacy = false} = {}){
     const suffix = legacy ? L('旧版兼容资源包','Legacy-compatible package') : '工程包';
     const filename = `${safeExportBase(c?.title || 'canvas')}-${suffix}.zip`;
     canvasPackageImporting = true;
+    const controller = new AbortController();
+    canvasPackageExportController = controller;
     openCanvasPackageProgress({name:filename}, true);
     updateCanvasPackageProgress(5, L('正在打包画布和资源，大工程可能需要一些时间...','Packing canvas and assets. Large projects may take a while...'));
     let objectUrl = '';
     try {
-        const signal = AbortSignal.timeout(300000);
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(300000)]);
         const response = legacy ? await requestLegacyCanvasPackage(id, filename, signal)
             : await fetch(`/api/canvases/${encodeURIComponent(id)}/export-package?name=${encodeURIComponent(filename)}`, {signal});
         if(!response.ok){
@@ -1228,13 +1262,25 @@ async function exportCanvas(id, {legacy = false} = {}){
             throw new Error(error.detail || `HTTP ${response.status}`);
         }
         const blob = await response.blob();
+        signal.throwIfAborted();
         if(!blob.size || !(response.headers.get('content-type') || '').includes('application/zip')){
             throw new Error(L('服务器未返回有效的 ZIP 工程包','The server did not return a ZIP project package'));
         }
-        updateCanvasPackageProgress(95, L('工程包已生成，正在保存...','Package ready. Saving...'));
-        // 统一交给保存器：桌面端手动模式打开目录选择器，静默模式写入快捷目录，
-        // 浏览器环境则回退为普通下载。直接 click anchor 会绕过桌面保存服务。
-        const saved = await window.ShiyinQuickSave?.saveAll([{blob, name:filename}]);
+        const quickSave = window.ShiyinQuickSave;
+        await quickSave?.ready;
+        signal.throwIfAborted();
+        canvasPackageExportController = null;
+        const save = () => quickSave?.saveAll([{blob, name:filename}]);
+        const needsClick = quickSave?.isDesktop() && !quickSave.isSilent()
+            && typeof window.showDirectoryPicker === 'function';
+        let saved;
+        if(needsClick){
+            // ZIP 请求完成后原菜单点击的用户激活可能已过期。直接在保存按钮的点击中打开选择器。
+            saved = await waitForCanvasPackageSave(save);
+        } else {
+            updateCanvasPackageProgress(95, L('工程包已生成，正在保存...','Package ready. Saving...'));
+            saved = await save();
+        }
         if(saved?.handled){
             if(saved.cancelled){
                 updateCanvasPackageProgress(0, L('已取消保存工程包','Saving the project package was cancelled'), 'error');
@@ -1254,10 +1300,17 @@ async function exportCanvas(id, {legacy = false} = {}){
         document.body.appendChild(a); a.click(); a.remove();
         updateCanvasPackageProgress(100, L('工程包已生成，请在保存窗口或浏览器下载列表中查看','Package ready. Check the save dialog or browser downloads'), 'success');
     } catch(e){
-        console.error(e);
-        updateCanvasPackageProgress(0, `${L('导出失败：','Export failed: ')}${e.message || e}`, 'error');
+        if(!controller.signal.aborted){
+            console.error(e);
+            updateCanvasPackageProgress(0, `${L('导出失败：','Export failed: ')}${e.message || e}`, 'error');
+        }
     } finally {
+        canvasPackageExportController = null;
         canvasPackageImporting = false;
+        if(controller.signal.aborted){
+            closeCanvasPackageProgress();
+            setStatus(L('已取消导出工程包','Project package export cancelled'));
+        }
         // WebView 下载异步读取 Blob，不能在 click 后立即释放。
         if(objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
     }
@@ -1591,6 +1644,11 @@ document.addEventListener('keydown', e => {
         return;
     }
     if(e.key !== 'Escape') return;
+    if(canvasPackageProgressEl){
+        e.preventDefault();
+        canvasPackageProgressEl.querySelector('.ws-package-progress-close:not([hidden])')?.click();
+        return;
+    }
     closeCardMenu();
     closeCreateCard();
     finishBoardGesture(true);

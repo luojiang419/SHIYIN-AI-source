@@ -129,6 +129,71 @@ async function ok(response){
                 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))',
                 file, entry], {encoding:'utf8'}));
         }
+        const progress = page.locator('.ws-package-progress-backdrop');
+        for(const [action, pattern, escape] of [
+            ['export-legacy', '**/api/canvas-workflows/export', false],
+            ['export-assets', '**/export-package?**', true]
+        ]){
+            let releaseRoute;
+            const held = new Promise(resolve => releaseRoute = resolve);
+            await page.route(pattern, async route => {
+                await held;
+                await route.abort().catch(() => {});
+            });
+            await menu.click();
+            const started = page.waitForRequest(url => url.url().includes(action === 'export-legacy'
+                ? '/api/canvas-workflows/export' : '/export-package?'));
+            await page.locator(`[data-act="${action}"]`).click();
+            const request = await started;
+            const failed = page.waitForEvent('requestfailed', candidate => candidate === request);
+            const cancel = progress.getByRole('button', {name:/取消导出|Cancel export/});
+            await cancel.waitFor();
+            if(escape) await page.keyboard.press('Escape');
+            else await cancel.click();
+            await progress.waitFor({state:'detached'});
+            await failed;
+            releaseRoute();
+            await page.unroute(pattern);
+        }
+
+        // 打包完成后等待用户激活过期，再验证独立的保存按钮可以打开选择器。
+        await page.evaluate(() => {
+            window.__TAURI__ = {core:{invoke:async () => null}};
+            window.testSavedPackage = null;
+            window.showDirectoryPicker = async () => {
+                if(!navigator.userActivation.isActive) throw new DOMException('Needs an active click', 'SecurityError');
+                return {
+                    async getFileHandle(name, options){
+                        if(!options?.create) throw new DOMException('Missing', 'NotFoundError');
+                        return {async createWritable(){
+                            return {
+                                async write(blob){ window.testSavedPackage = {name, bytes:await blob.slice(0, 2).text()}; },
+                                async close(){}
+                            };
+                        }};
+                    }
+                };
+            };
+        });
+        await menu.click();
+        await page.locator('[data-act="export-legacy"]').click();
+        await progress.locator('.ws-package-progress-save').waitFor();
+        await new Promise(resolve => setTimeout(resolve, 5500));
+        const cdp = await page.context().newCDPSession(page);
+        const activation = await cdp.send('Runtime.evaluate', {expression:'navigator.userActivation.isActive', returnByValue:true});
+        assert.equal(activation.result.value, false);
+        await cdp.detach();
+        await progress.locator('.ws-package-progress-save').click();
+        await page.locator('.ws-package-progress-backdrop[data-state="success"]').waitFor();
+        const manuallySaved = await page.evaluate(() => {
+            delete window.__TAURI__;
+            delete window.showDirectoryPicker;
+            return window.testSavedPackage;
+        });
+        assert.equal(manuallySaved.bytes, 'PK');
+        assert.match(manuallySaved.name, /\.zip$/);
+        await progress.locator('.ws-package-progress-close').click();
+
         const archive = await download('export-legacy');
         const workflow = archiveJson(archive, 'workflow.json');
         assert.equal(workflow.format, 'infinite-canvas-workflow');

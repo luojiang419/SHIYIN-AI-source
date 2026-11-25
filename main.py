@@ -37,7 +37,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple, Callable
 from threading import RLock
-from threading import Lock, RLock, Thread
+from threading import Event, Lock, RLock, Thread
 import httpx
 from PIL import Image, ImageFilter, ImageOps
 from io import BytesIO
@@ -6154,7 +6154,62 @@ def _canvas_package_path_under(root: str, path: str) -> bool:
         return False
 
 
-def build_canvas_package_archive(source: Dict[str, Any]) -> Tuple[bytes, Dict[str, Any]]:
+class CanvasPackageExportCancelled(Exception):
+    pass
+
+
+def check_canvas_export_cancelled(cancelled: Optional[Event]) -> None:
+    if cancelled is not None and cancelled.is_set():
+        raise CanvasPackageExportCancelled()
+
+
+def write_canvas_export_file(
+    archive: zipfile.ZipFile, path: str, name: str, cancelled: Optional[Event]
+) -> None:
+    if cancelled is None:
+        archive.write(path, name)
+        return
+    check_canvas_export_cancelled(cancelled)
+    entry = zipfile.ZipInfo.from_file(path, name)
+    entry.compress_type = archive.compression
+    with open(path, "rb") as source, archive.open(entry, "w") as target:
+        while chunk := source.read(1024 * 1024):
+            check_canvas_export_cancelled(cancelled)
+            target.write(chunk)
+
+
+async def run_canvas_export(request: Request, builder, source):
+    cancelled = Event()
+
+    async def wait_for_disconnect():
+        while (await request.receive()).get("type") != "http.disconnect":
+            pass
+
+    export = asyncio.create_task(asyncio.to_thread(builder, source, cancelled))
+    disconnected = asyncio.create_task(wait_for_disconnect())
+    try:
+        await asyncio.wait((export, disconnected), return_when=asyncio.FIRST_COMPLETED)
+        if export.done():
+            return export.result()
+        cancelled.set()
+        try:
+            await export
+        except CanvasPackageExportCancelled:
+            pass
+        raise HTTPException(status_code=499, detail="已取消导出")
+    finally:
+        cancelled.set()
+        disconnected.cancel()
+        await asyncio.gather(disconnected, return_exceptions=True)
+        if not export.done():
+            # 外层请求任务被取消时，收尾由工作线程负责。
+            export.add_done_callback(lambda task: None if task.cancelled() else task.exception())
+
+
+def build_canvas_package_archive(
+    source: Dict[str, Any], cancelled: Optional[Event] = None
+) -> Tuple[bytes, Dict[str, Any]]:
+    check_canvas_export_cancelled(cancelled)
     if not isinstance(source, dict) or not isinstance(source.get("nodes"), list):
         raise CanvasPackageError("画布数据无效")
     canvas = copy.deepcopy(source)
@@ -6167,6 +6222,7 @@ def build_canvas_package_archive(source: Dict[str, Any]) -> Tuple[bytes, Dict[st
     archive_buffer = BytesIO()
     with zipfile.ZipFile(archive_buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for url in urls:
+            check_canvas_export_cancelled(cancelled)
             path = output_file_from_url(url)
             if not path or not os.path.isfile(path):
                 skipped.append({"url": url, "reason": "本地文件不存在"})
@@ -6187,7 +6243,7 @@ def build_canvas_package_archive(source: Dict[str, Any]) -> Tuple[bytes, Dict[st
                 skipped.append({"url": url, "reason": "文件超过资源大小限制"})
                 continue
             archive_name = _canvas_package_unique_resource_path(os.path.basename(path), used_names)
-            archive.write(path, archive_name)
+            write_canvas_export_file(archive, path, archive_name, cancelled)
             resources.append({
                 "url": url,
                 "archive": archive_name,
@@ -6213,6 +6269,7 @@ def build_canvas_package_archive(source: Dict[str, Any]) -> Tuple[bytes, Dict[st
                 "skipped_resource_count": len(skipped),
             },
         }
+        check_canvas_export_cancelled(cancelled)
         archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         archive.writestr("canvas.json", json.dumps(canvas, ensure_ascii=False, indent=2))
     archive_buffer.seek(0)
@@ -29143,11 +29200,11 @@ async def get_canvas(canvas_id: str):
     return await asyncio.to_thread(load_canvas_with_media_versions, canvas_id)
 
 @app.get("/api/canvases/{canvas_id}/export-package")
-async def export_canvas_package(canvas_id: str, name: str = ""):
+async def export_canvas_package(canvas_id: str, request: Request, name: str = ""):
     """下载完整无限画布工程包，继续走浏览器/桌面端的原生保存流程。"""
     source = load_canvas(canvas_id)
     try:
-        archive, _ = await asyncio.to_thread(build_canvas_package_archive, source)
+        archive, _ = await run_canvas_export(request, build_canvas_package_archive, source)
     except CanvasPackageError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = sanitize_export_filename(
@@ -29343,7 +29400,10 @@ def canvas_workflow_payload(nodes, connections, resources=None):
         "resources": resources or [],
     }
 
-def build_canvas_workflow_archive(payload: CanvasWorkflowExportRequest) -> Tuple[bytes, Dict[str, Any]]:
+def build_canvas_workflow_archive(
+    payload: CanvasWorkflowExportRequest, cancelled: Optional[Event] = None
+) -> Tuple[bytes, Dict[str, Any]]:
+    check_canvas_export_cancelled(cancelled)
     nodes_payload = payload.nodes or []
     connections_payload = payload.connections or []
     if not nodes_payload:
@@ -29354,6 +29414,7 @@ def build_canvas_workflow_archive(payload: CanvasWorkflowExportRequest) -> Tuple
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         if payload.include_resources:
             for url in canvas_workflow_collect_resource_refs(nodes_payload):
+                check_canvas_export_cancelled(cancelled)
                 if any(item.get("url") == url for item in resources):
                     continue
                 path = output_file_from_url(url)
@@ -29361,21 +29422,22 @@ def build_canvas_workflow_archive(payload: CanvasWorkflowExportRequest) -> Tuple
                     continue
                 archive_name = canvas_workflow_unique_archive_name(os.path.basename(path), used)
                 archive_path = f"resources/{archive_name}"
-                zf.write(path, archive_path)
+                write_canvas_export_file(zf, path, archive_path, cancelled)
                 resources.append({
                     "url": url,
                     "archive": archive_path,
                     "name": os.path.basename(path),
                     "size": os.path.getsize(path),
                 })
+        check_canvas_export_cancelled(cancelled)
         workflow = canvas_workflow_payload(nodes_payload, connections_payload, resources)
         zf.writestr("workflow.json", json.dumps(workflow, ensure_ascii=False, indent=2))
     buffer.seek(0)
     return buffer.getvalue(), {"resources": resources, "node_count": len(nodes_payload), "connection_count": len(connections_payload)}
 
 @app.post("/api/canvas-workflows/export")
-async def export_canvas_workflow(payload: CanvasWorkflowExportRequest):
-    archive, _ = build_canvas_workflow_archive(payload)
+async def export_canvas_workflow(payload: CanvasWorkflowExportRequest, request: Request):
+    archive, _ = await run_canvas_export(request, build_canvas_workflow_archive, payload)
     filename = sanitize_export_filename(payload.filename or "canvas-workflow.zip", "canvas-workflow.zip")
     if not filename.lower().endswith(".zip"):
         filename += ".zip"

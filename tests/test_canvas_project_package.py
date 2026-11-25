@@ -1,6 +1,10 @@
+import asyncio
 import io
 import json
 import zipfile
+from types import SimpleNamespace
+
+import pytest
 
 import main
 
@@ -115,3 +119,27 @@ def test_canvas_package_rejects_broken_canvas_json(monkeypatch, tmp_path):
         assert "canvas.json" in str(exc)
     else:
         raise AssertionError("broken canvas JSON was accepted")
+
+
+def test_export_disconnect_stops_packaging_thread():
+    async def run():
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def build(_source, cancelled):
+            loop.call_soon_threadsafe(started.set)
+            assert cancelled.wait(timeout=5)
+            loop.call_soon_threadsafe(stopped.set)
+            main.check_canvas_export_cancelled(cancelled)
+
+        async def disconnect():
+            await started.wait()
+            return {"type": "http.disconnect"}
+
+        with pytest.raises(main.HTTPException) as exc:
+            await asyncio.wait_for(main.run_canvas_export(SimpleNamespace(receive=disconnect), build, None), timeout=6)
+        assert exc.value.status_code == 499
+        assert stopped.is_set()
+
+    asyncio.run(run())

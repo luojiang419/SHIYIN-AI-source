@@ -130,3 +130,20 @@ html:root[data-theme] .ai-bar{color:var(--ink)}html:root[data-theme] .assistant-
 .stage-tools-toggle svg{pointer-events:none}
 
 .assistant-program{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}.assistant-program>summary{cursor:pointer;font-size:10px;color:var(--muted)}.assistant-program pre{white-space:pre-wrap;overflow:auto;max-height:200px;font:10px/1.6 Consolas,monospace;background:var(--input);border-radius:6px;padding:8px;overflow-wrap:anywhere}.assistant-program>div{margin-top:8px}.assistant-program b{font-size:10px}
+
+.stage>#ai-assistant-panel{z-index:3}
+.assistant-references{position:relative;min-width:0}
+.assistant-reference-tools{display:flex;align-items:center;gap:4px;flex:none}
+.assistant-reference-tools button{font-size:11px;padding:4px 8px}
+.assistant-reference-strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;padding:3px 2px 5px}
+.assistant-reference{position:relative;flex:none}
+.assistant-reference>button:first-child{display:grid;justify-items:center;gap:2px;font-size:10px;padding:3px 4px;border-radius:7px}
+.assistant-reference img{width:48px;height:32px;object-fit:cover;border-radius:4px;background:var(--surface)}
+.assistant-reference-remove{position:absolute;top:0;right:0;min-width:21px;min-height:21px;padding:0;border-radius:50%;background:var(--panel);color:var(--ink)}
+.assistant-image-options{position:absolute;z-index:4;inset:auto 0 calc(100% + 4px);display:grid;gap:2px;max-height:min(190px,28vh);overflow:auto;overscroll-behavior:contain;padding:5px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 5px 16px #0004}
+.assistant-image-options button{display:flex;align-items:center;gap:7px;min-width:0;padding:4px;border:0;box-shadow:none;text-align:left;font-size:11px}
+.assistant-image-options button[aria-selected=true]{background:var(--studio-accent-soft);outline:1px solid var(--line)}
+.assistant-image-options img{width:28px;height:22px;object-fit:cover;border-radius:3px}
+.assistant-image-name,.assistant-message-images span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assistant-message .assistant-message-images{flex-wrap:wrap;font-size:10px;color:var(--muted);margin-top:5px}
+.assistant-message-images span{max-width:100%}

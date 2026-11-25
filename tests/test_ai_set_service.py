@@ -220,3 +220,21 @@ def test_live_without_share_reports_idle_and_skips_write(service, tmp_path):
         assert db.execute("SELECT live FROM workspaces WHERE owner='a' AND key='solo'").fetchone()[0] == "{}"
     finally:
         db.close()
+def test_assistant_history_survives_independent_sessions_and_stale_saves(service):
+    a, b = {"x-owner": "a"}, {"x-owner": "b"}
+    url = "/api/ai-set/assistant/history/stage-a"
+    first = {"id": "first", "savedAt": 10, "messages": [{"text": str(i)} for i in range(60)]}
+    second = {"id": "second", "savedAt": 20, "messages": [], "draft": "稍后继续"}
+    def save(task, selected_at):
+        return service.put(url, headers=a, json={"version": 1, "tasks": [task],
+                                                 "activeId": task["id"], "selectedAt": selected_at})
+    assert save(first, 10).json() == {"saved": True}
+    assert save(second, 20).json() == {"saved": True}
+    assert save({**first, "savedAt": 9, "messages": []}, 9).status_code == 200
+    response = service.get(url, headers=a)
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["activeId"] == "second"
+    assert {item["id"]: item for item in response.json()["tasks"]} == {"first": first, "second": second}
+    assert service.get(url, headers=b).json()["tasks"] == []
+    assert service.get(url.replace("stage-a", "stage-b"), headers=a).json()["tasks"] == []
+    assert service.get(url).status_code == 401

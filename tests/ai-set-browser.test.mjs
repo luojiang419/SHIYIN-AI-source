@@ -40,6 +40,7 @@ test('真实WebGL片场：搭景、角色走位、场次恢复、AI草稿、输�
   await frame.locator('[data-action="snapshot"]').first().click();await page.waitForFunction(()=>outputs.length===1);assert.equal(uploads[0].type,'image/png');assert.ok(uploads[0].bytes.length>10000);
   await frame.locator('[data-action="export-video"]').click();await page.waitForFunction(()=>outputs.some(x=>x.kind==='video'),undefined,{timeout:60000});assert.ok(uploads[1].bytes.includes(Buffer.from('ftyp')));await mkdir(output,{recursive:true});await writeFile(resolve(output,'白模预演.mp4'),uploads[1].bytes);
   // 取消后原场景保持；新一轮草稿先预览，应用后才写工程。
+  await frame.locator('#ai-assistant-launcher').click();
   delayAI=true;await frame.locator('#instruction').fill('把时间改为黄昏');await frame.locator('[data-action="run-ai"]').click();await frame.locator('[data-action="cancel"]').click();await frame.waitForFunction(()=>!AISet.busy);assert.equal(await frame.evaluate(()=>AISet.project.environment.hour),17);delayAI=false;aiRound=0;
   assert.equal(await frame.locator('#instruction').inputValue(),'');await frame.locator('[data-assistant-action="rewrite"]').last().click();await frame.locator('[data-action="run-ai"]').click();await frame.waitForFunction(()=>AISet.hasDraft);assert.equal(await frame.evaluate(()=>AISet.project.environment.hour),17);assert.equal(await frame.evaluate(()=>AISet.draft.project.environment.hour),18);await frame.locator('[data-action="apply-draft"]').click();assert.equal(await frame.evaluate(()=>AISet.project.environment.hour),18);
   await page.screenshot({path:resolve(output,'AI片场-已应用方案.png')});

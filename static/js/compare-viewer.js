@@ -46,6 +46,8 @@
             this.root.addEventListener('pointermove', event => this.pointerMove(event), {signal});
             this.root.addEventListener('pointerup', event => this.pointerUp(event), {signal});
             this.root.addEventListener('pointercancel', event => this.pointerUp(event), {signal});
+            this.root.addEventListener('lostpointercapture', event => this.pointerUp(event), {signal});
+            this.root.addEventListener('dragstart', event => { if(this.dragMode === 'pan') event.preventDefault(); }, {signal});
             this.root.addEventListener('auxclick', event => { if(event.button === 1) event.preventDefault(); }, {signal});
             this.root.addEventListener('wheel', event => {
                 event.preventDefault();
@@ -73,12 +75,14 @@
         }
 
         pointerDown(event){
+            if(this.pointerId !== null) return;
             const onHandle = Boolean(event.target.closest('.compare-viewer-handle'));
             if(event.target.closest('.compare-viewer-tools, a, input, select') || (!onHandle && event.target.closest('button'))) return;
             this.dividerRect = this.root.getBoundingClientRect();
             const fullscreen = document.fullscreenElement === this.root || this.fallbackFullscreen;
-            const leftPan = event.button === 0 && !onHandle && fullscreen && this.panWithLeftInFullscreen?.();
-            if(event.button === 1 || (leftPan && this.scale > 1)){
+            const leftPan = event.button === 0 && !onHandle &&
+                (!this.comparisonEnabled || (fullscreen && this.panWithLeftInFullscreen?.()));
+            if(event.button === 1 || (leftPan && (!this.comparisonEnabled || this.scale > 1))){
                 event.preventDefault();
                 this.dragMode = 'pan';
                 this.lastPoint = {x:event.clientX,y:event.clientY};

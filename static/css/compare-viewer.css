@@ -1,7 +1,8 @@
 .compare-viewer-stage { --compare-divider:50%; --compare-scale:1; --compare-pan-x:0px; --compare-pan-y:0px; position:relative; overflow:hidden; user-select:none; touch-action:none; }
 .compare-viewer-stage .compare-viewer-media { transform:translate3d(var(--compare-pan-x),var(--compare-pan-y),0) scale(var(--compare-scale)); transform-origin:50% 50%; transition:transform .14s ease; will-change:transform; }
-.compare-viewer-stage.is-panning .compare-viewer-media { transition:none; cursor:grabbing; }
-.compare-viewer-stage.is-zoomed { cursor:grab; }
+.compare-viewer-stage:is(.is-zoomed,.is-result-only) { cursor:grab; }
+.compare-viewer-stage.is-panning { cursor:grabbing; }
+.compare-viewer-stage.is-panning .compare-viewer-media { transition:none; }
 .compare-viewer-stage .compare-viewer-after-clip { width:var(--compare-divider); }
 .compare-viewer-stage .compare-viewer-handle { left:var(--compare-divider); }
 .compare-viewer-stage:fullscreen,

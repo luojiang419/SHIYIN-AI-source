@@ -1042,6 +1042,7 @@ function openCardMenu(canvasId, anchorBtn){
         <button class="ws-pop-item" data-act="rename"><i data-lucide="pencil" class="w-4 h-4"></i><span>${L('重命名','Rename')}</span></button>
         <button class="ws-pop-item" data-act="export"><i data-lucide="download" class="w-4 h-4"></i><span>${L('导出画布','Export canvas')}</span></button>
         <button class="ws-pop-item" data-act="export-assets"><i data-lucide="archive" class="w-4 h-4"></i><span>${L('导出画布 + 资源','Export with assets')}</span></button>
+        <button class="ws-pop-item" data-act="export-legacy"><i data-lucide="archive" class="w-4 h-4"></i><span>${L('导出旧版兼容资源包','Export legacy-compatible package')}</span></button>
         <button class="ws-pop-item" data-act="cut"><i data-lucide="scissors" class="w-4 h-4"></i><span>${L('剪切到其他项目','Cut to project')}</span></button>
         <div class="ws-pop-sep"></div>
         <button class="ws-pop-item danger" data-act="delete"><i data-lucide="trash-2" class="w-4 h-4"></i><span>${L('删除','Delete')}</span></button>`;
@@ -1056,6 +1057,7 @@ function openCardMenu(canvasId, anchorBtn){
     pop.querySelector('[data-act="rename"]').onclick = () => { closeCardMenu(); startCardRename(canvasId); };
     pop.querySelector('[data-act="export"]').onclick = () => { closeCardMenu(); exportCanvas(canvasId); };
     pop.querySelector('[data-act="export-assets"]').onclick = () => { closeCardMenu(); exportCanvasWithResources(canvasId); };
+    pop.querySelector('[data-act="export-legacy"]').onclick = () => { closeCardMenu(); exportCanvas(canvasId, {legacy:true}); };
     pop.querySelector('[data-act="cut"]').onclick = () => { closeCardMenu(); cutCanvas(canvasId); };
     pop.querySelector('[data-act="delete"]').onclick = () => { closeCardMenu(); showCardDeleteConfirm(canvasId); };
     refreshIcons();
@@ -1070,17 +1072,157 @@ function showCardDeleteConfirm(canvasId){
     card.classList.add('confirming-delete');
 }
 
-/* ===== Export canvas (download the full canvas JSON) ===== */
-async function exportCanvas(id){
+// 2026.08.28（20261019-1642）的节点渲染器和工作流导入器支持的类型。
+const LEGACY_CANVAS_NODE_TYPES = new Set([
+    'image', 'prompt', 'loop', 'promptGroup', 'group', 'output', 'llm',
+    'generator', 'midjourney', 'msgen', 'comfy', 'ltxDirector', 'video', 'rh', 'minimax'
+]);
+const LEGACY_CANVAS_LOCAL_ASSET = /^\/(?:assets|output)\/[^\s?#]+/;
+
+function legacyCanvasResourceKind(url){
+    const inlineKind = url.match(/^data:(image|video|audio)\//i)?.[1];
+    if(inlineKind) return inlineKind.toLowerCase();
+    const path = url.split(/[?#]/, 1)[0];
+    if(/\.(png|jpe?g|webp|gif|avif|bmp|svg|tiff?)$/i.test(path)) return 'image';
+    if(/\.(mp4|m4v|webm|mov|mkv|avi|ogv)$/i.test(path)) return 'video';
+    if(/\.(mp3|wav|ogg|oga|aac|flac|m4a|opus)$/i.test(path)) return 'audio';
+    return '';
+}
+
+function legacyCanvasLocalUrl(value){
+    const url = value.trim();
+    if(LEGACY_CANVAS_LOCAL_ASSET.test(url)) return url;
+    if(!/^https?:\/\//i.test(url)) return '';
+    try {
+        const parsed = new URL(url);
+        const local = parsed.origin === window.location.origin
+            || /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i.test(parsed.hostname);
+        return local && LEGACY_CANVAS_LOCAL_ASSET.test(parsed.pathname)
+            ? parsed.pathname + parsed.search + parsed.hash : '';
+    } catch {
+        return '';
+    }
+}
+
+function mapLegacyCanvasValues(value, mapString){
+    if(typeof value === 'string') return mapString(value);
+    if(Array.isArray(value)) return value.map(item => mapLegacyCanvasValues(item, mapString));
+    if(value && typeof value === 'object'){
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapLegacyCanvasValues(item, mapString)]));
+    }
+    return value;
+}
+
+function* legacyCanvasStrings(value){
+    if(typeof value === 'string') yield value;
+    else if(value && typeof value === 'object'){
+        for(const item of Object.values(value)) yield* legacyCanvasStrings(item);
+    }
+}
+
+function legacyCanvasGroupLinks(nodesById, connections){
+    // 旧版导入时会丢弃重新编号后的组成员。保留组连线，并补齐实际传入下游的成员连线。
+    const linked = new Set(connections.map(link => JSON.stringify([link.from, link.to])));
+    const members = [];
+    for(const link of connections){
+        const group = nodesById.get(link.from);
+        if(!['group', 'promptGroup'].includes(group.type) || !Array.isArray(group.items)) continue;
+        const target = nodesById.get(link.to);
+        for(const id of group.items){
+            const type = nodesById.get(id)?.type;
+            if(type !== 'prompt' && !(type === 'image' && group.type === 'group')) continue;
+            if(target.type === 'loop' && !(type === 'image' ? target.imageInput : target.showPrompt)) continue;
+            const key = JSON.stringify([id, link.to]);
+            if(linked.has(key)) continue;
+            linked.add(key);
+            members.push({...link, id:`legacy-member-${members.length + 1}-${link.id || ''}`, from:id});
+        }
+    }
+    return members;
+}
+
+function legacyCanvasWorkflow(source, filename){
+    const sourceNodes = source.nodes.filter(node => node?.id);
+    const nodes = sourceNodes.filter(node => LEGACY_CANVAS_NODE_TYPES.has(node.type));
+    const nodesById = new Map(nodes.map(node => [node.id, node]));
+    const sourceConnections = source.connections || [];
+    const connections = sourceConnections.filter(link => nodesById.has(link?.from) && nodesById.has(link?.to));
+    connections.push(...legacyCanvasGroupLinks(nodesById, connections));
+    const normalizeUrl = value => legacyCanvasLocalUrl(value) || value;
+    const visibleUrls = new Set();
+    for(const node of nodes){
+        const urls = node.type === 'image' ? [node.url] : node.type === 'output' ? (node.images || []) : [];
+        for(const item of urls){
+            const url = typeof item === 'string' ? item : item?.url;
+            if(url) visibleUrls.add(normalizeUrl(url));
+        }
+    }
+    const resources = new Map();
+    for(const node of sourceNodes.filter(node => !nodesById.has(node.id))){
+        for(const value of legacyCanvasStrings(node)){
+            const local = legacyCanvasLocalUrl(value);
+            const url = local || value.trim();
+            const kind = legacyCanvasResourceKind(url);
+            const remoteMedia = kind && /^(https?:\/\/\S+$|data:)/i.test(url);
+            if((local || remoteMedia) && !visibleUrls.has(url)){
+                resources.set(url, {url, kind:kind || 'file'});
+            }
+        }
+    }
+    // 现有打包接口从节点取资源引用，连线里的本地文件也要随包保存。
+    for(const value of legacyCanvasStrings(sourceConnections)){
+        const url = legacyCanvasLocalUrl(value);
+        if(url && !visibleUrls.has(url) && !resources.has(url)){
+            resources.set(url, {url, kind:legacyCanvasResourceKind(url) || 'file'});
+        }
+    }
+    const workflowNodes = mapLegacyCanvasValues(nodes, normalizeUrl);
+    for(const node of workflowNodes){
+        if((node.type === 'group' || node.type === 'promptGroup') && Array.isArray(node.items)){
+            node.items = node.items.filter(id => nodesById.has(id));
+        }
+    }
+    if(resources.size){
+        const sourceIds = new Set(sourceNodes.map(node => node.id));
+        let id = 'legacy-resources';
+        while(sourceIds.has(id)) id += '-output';
+        const origin = nodes[0] || sourceNodes[0];
+        const x = nodes.reduce((right, node) => Math.max(right, (Number(node.x) || 0) + (Number(node.w) || 320) + 40), Number(origin?.x) || 0);
+        const y = Number(origin?.y) || 0;
+        workflowNodes.push({id, type:'output', x, y, images:[...resources.values()]});
+    }
+    if(!workflowNodes.length){
+        throw new Error(L('这个画布没有旧版可导入的节点或资源','This canvas has no nodes or assets the legacy version can import'));
+    }
+    return {nodes:workflowNodes, connections:mapLegacyCanvasValues(connections, normalizeUrl), include_resources:true, filename};
+}
+
+async function requestLegacyCanvasPackage(id, filename, signal){
+    const response = await fetch(`/api/canvases/${encodeURIComponent(id)}`, {signal});
+    const data = await response.json();
+    if(!response.ok || !Array.isArray(data.canvas?.nodes)){
+        throw new Error(data.detail || L('读取画布失败','Could not load the canvas'));
+    }
+    const workflow = legacyCanvasWorkflow(data.canvas, filename);
+    return fetch('/api/canvas-workflows/export', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(workflow), signal
+    });
+}
+
+/* ===== Export canvas package ===== */
+async function exportCanvas(id, {legacy = false} = {}){
     if(canvasPackageImporting) return;
     const c = canvases.find(x => x.id === id);
-    const filename = `${safeExportBase(c?.title || 'canvas')}-工程包.zip`;
+    const suffix = legacy ? L('旧版兼容资源包','Legacy-compatible package') : '工程包';
+    const filename = `${safeExportBase(c?.title || 'canvas')}-${suffix}.zip`;
     canvasPackageImporting = true;
     openCanvasPackageProgress({name:filename}, true);
     updateCanvasPackageProgress(5, L('正在打包画布和资源，大工程可能需要一些时间...','Packing canvas and assets. Large projects may take a while...'));
     let objectUrl = '';
     try {
-        const response = await fetch(`/api/canvases/${encodeURIComponent(id)}/export-package?name=${encodeURIComponent(filename)}`, {signal:AbortSignal.timeout(300000)});
+        const signal = AbortSignal.timeout(300000);
+        const response = legacy ? await requestLegacyCanvasPackage(id, filename, signal)
+            : await fetch(`/api/canvases/${encodeURIComponent(id)}/export-package?name=${encodeURIComponent(filename)}`, {signal});
         if(!response.ok){
             const error = await response.json().catch(() => ({}));
             throw new Error(error.detail || `HTTP ${response.status}`);

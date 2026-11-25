@@ -1,0 +1,194 @@
+// 用指定旧开发版的原样后端与界面导入新版导出的 ZIP。
+const assert = require('node:assert/strict');
+const {spawn, execFileSync} = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+
+const root = path.resolve(__dirname, '../..');
+const oldRoot = process.env.CANVAS_LEGACY_SOURCE;
+assert.ok(oldRoot, '需要设置 CANVAS_LEGACY_SOURCE 为 2026.08.28（20261019-1642）源码目录');
+const python = process.env.PYTHON || 'python';
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-legacy-export-'));
+const oldCopy = path.join(work, 'legacy');
+const port = Number(process.env.CANVAS_TEST_PORT || 13152);
+const base = `http://127.0.0.1:${port}`;
+const legacy = `http://127.0.0.1:${port + 1}`;
+const servers = [];
+
+function start(command, args, cwd, env = {}){
+    const process = spawn(command, args, {cwd, env, windowsHide:true, stdio:['ignore','pipe','pipe']});
+    const server = {process, output:''};
+    servers.push(server);
+    process.stdout.on('data', data => server.output += data);
+    process.stderr.on('data', data => server.output += data);
+    process.on('error', error => server.output += error.message);
+    return server;
+}
+
+async function ready(server, url){
+    for(let n = 0; n < 120 && server.process.exitCode === null; n++){
+        try {
+            if((await fetch(url)).ok) return;
+        } catch {}
+        await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    throw new Error(`服务未就绪 ${url}\n${server.output}`);
+}
+
+async function ok(response){
+    assert.ok(response.ok(), `${response.status()} ${await response.text()}`);
+    return response.json();
+}
+
+(async () => {
+    fs.mkdirSync(oldCopy);
+    for(const name of ['static', 'main.py', 'endpoint_lock.py', 'VERSION']){
+        fs.cpSync(path.join(oldRoot, name), path.join(oldCopy, name), {recursive:true});
+    }
+    assert.equal(fs.readFileSync(path.join(oldCopy, 'VERSION'), 'utf8').trim(), '2026.08.28');
+    const oldPython = path.join(oldRoot, 'python', 'python.exe');
+    const runtimeEnv = {...process.env, PYTHONUTF8:'1', CANVAS_DWPOSE_AUTO_DOWNLOAD:'0', CANVAS_DEPTH_AUTO_DOWNLOAD:'0'};
+    const oldServer = start(oldPython, ['-c',
+        'import sys; sys.path.insert(0, "."); import main, uvicorn; uvicorn.run(main.app, host="127.0.0.1", port=int(sys.argv[1]))',
+        String(port + 1)], oldCopy, runtimeEnv);
+    const installed = process.env.CANVAS_TEST_BACKEND;
+    const newServer = start(installed || python, installed
+        ? ['--app-root', process.env.CANVAS_TEST_APP_ROOT, '--host', '127.0.0.1', '--port', String(port)]
+        : ['-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', String(port)],
+    root, {...runtimeEnv, CANVAS_DATA_DIR:path.join(work, 'data'), CANVAS_PORT:String(port)});
+    let browser;
+    try {
+        await Promise.all([ready(newServer, `${base}/api/health`), ready(oldServer, `${legacy}/api/canvases`)]);
+        browser = await chromium.launch({headless:true, channel:'chrome'});
+        const page = await browser.newPage({viewport:{width:1440, height:960}, acceptDownloads:true});
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const registration = await page.request.post(`${base}/api/account/register`, {data:{account:'旧版测试管理员', password:'旧版测试密码123'}});
+        assert.equal(registration.status(), 201, await registration.text());
+        const fixtureScript = [
+            'from PIL import Image',
+            'import sys, wave',
+            'from pathlib import Path',
+            'root = Path(sys.argv[1])',
+            'Image.new("RGB", (36, 24), "orange").save(root / "source.png")',
+            'Image.new("RGB", (48, 32), "purple").save(root / "result.png")',
+            'with wave.open(str(root / "sound.wav"), "wb") as track:',
+            '    track.setparams((1, 2, 8000, 0, "NONE", "not compressed"))',
+            '    track.writeframes(bytes(1600))',
+            '(root / "notes.txt").write_text("Legacy package test", encoding="utf-8")'
+        ].join('\n');
+        execFileSync(python, ['-c', fixtureScript, work]);
+        execFileSync(process.env.FFMPEG || 'ffmpeg', ['-v','error','-f','lavfi','-i',
+            'color=c=orange:s=64x48:r=5:d=1','-pix_fmt','yuv420p','-movflags','+faststart',path.join(work, 'clip.mp4')]);
+        const fixtures = {};
+        for(const [name, mimeType] of [['source.png', 'image/png'], ['result.png', 'image/png'],
+            ['sound.wav', 'audio/wav'], ['notes.txt', 'text/plain'], ['clip.mp4', 'video/mp4']]){
+            const buffer = fs.readFileSync(path.join(work, name));
+            const uploaded = await ok(await page.request.post(`${base}/api/ai/upload`, {
+                multipart:{files:{name, mimeType, buffer}}
+            }));
+            fixtures[name] = {url:uploaded.files[0].url, buffer};
+        }
+        const image = fixtures['source.png'].url;
+        const result = fixtures['result.png'].url;
+        const sound = fixtures['sound.wav'].url;
+        const notes = fixtures['notes.txt'].url;
+        const video = fixtures['clip.mp4'].url;
+        const canvas = (await ok(await page.request.post(`${base}/api/canvases`, {data:{title:'旧版兼容验证'}}))).canvas;
+        const nodes = [
+            {id:'image', type:'image', x:0, y:300, url:image, mediaKind:'image'},
+            {id:'prompt', type:'prompt', x:0, y:0, text:'保留这条原始提示词'},
+            {id:'group', type:'group', x:-20, y:260, w:320, h:300, items:['image', 'new-text']},
+            {id:'gen', type:'generator', x:400, y:0, prompt:'保留模型节点设置'},
+            {id:'out', type:'output', x:800, y:0, images:[{url:image, kind:'image'}]},
+            {id:'modern', type:'film-storyboard', x:600, y:600, frames:[{imageUrl:`${base}${result}`, audioUrl:sound, sourceUrl:image, documentUrl:notes, videoUrl:video}]},
+            {id:'new-text', type:'text', x:500, y:700, text:'新版节点正文'}
+        ];
+        const connections = [
+            {id:'prompt-gen', from:'prompt', to:'gen'}, {id:'group-gen', from:'group', to:'gen'},
+            {id:'gen-out', from:'gen', to:'out'}, {id:'modern-out', from:'modern', to:'out'}
+        ];
+        await ok(await page.request.put(`${base}/api/canvases/${canvas.id}`, {data:{title:canvas.title, nodes, connections}}));
+        await page.goto(`${base}/static/canvas-list.html`);
+        const menu = page.locator(`[data-canvas-id="${canvas.id}"] .ws-card-menu`);
+        let downloadCount = 0;
+        async function download(action){
+            await menu.click();
+            const pending = page.waitForEvent('download');
+            await page.locator(`[data-act="${action}"]`).click();
+            const downloaded = await pending;
+            const file = path.join(work, `${++downloadCount}-${downloaded.suggestedFilename()}`);
+            await downloaded.saveAs(file);
+            await page.locator('.ws-package-progress-close').click();
+            return file;
+        }
+        function archiveJson(file, entry){
+            return JSON.parse(execFileSync(python, ['-c',
+                'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))',
+                file, entry], {encoding:'utf8'}));
+        }
+        const archive = await download('export-legacy');
+        const workflow = archiveJson(archive, 'workflow.json');
+        assert.equal(workflow.format, 'infinite-canvas-workflow');
+        assert.deepEqual(workflow.nodes.map(node => node.type), ['image','prompt','group','generator','output','output']);
+        assert.deepEqual(workflow.nodes.find(node => node.type === 'group').items, ['image']);
+        assert.deepEqual(workflow.connections.slice(0, 3), connections.slice(0, 3));
+        assert.deepEqual(workflow.connections.slice(3).map(({from,to}) => [from,to]), [['image','gen']]);
+        assert.equal(workflow.resources.length, 5);
+        const standard = await download('export-assets');
+        assert.equal(archiveJson(standard, 'canvas.json').nodes.length, nodes.length);
+        const nativeOnly = nodes.filter(node => ['image', 'prompt', 'generator', 'output'].includes(node.type));
+        const nativeLinks = [{id:'native', from:'image', to:'gen'}];
+        await ok(await page.request.put(`${base}/api/canvases/${canvas.id}`, {
+            data:{title:'通用节点验证', nodes:nativeOnly, connections:nativeLinks}
+        }));
+        const native = archiveJson(await download('export-legacy'), 'workflow.json');
+        assert.deepEqual(native.nodes, nativeOnly);
+        assert.deepEqual(native.connections, nativeLinks);
+        await ok(await page.request.put(`${base}/api/canvases/${canvas.id}`, {
+            data:{title:'仅资源验证', nodes:nodes.slice(5), connections:[]}
+        }));
+        const resourcesOnly = archiveJson(await download('export-legacy'), 'workflow.json');
+        assert.deepEqual(resourcesOnly.nodes.map(node => node.type), ['output']);
+        assert.equal(resourcesOnly.resources.length, 5);
+
+        const target = (await ok(await page.request.post(`${legacy}/api/canvases`, {data:{title:'旧版接收画布'}}))).canvas;
+        await page.goto(`${legacy}/static/canvas.html?id=${target.id}`);
+        await page.locator('#workflowTransferToggle').click();
+        const save = page.waitForResponse(response => response.url() === `${legacy}/api/canvases/${target.id}`
+            && response.request().method() === 'PUT');
+        await page.locator('#workflowImportInput').setInputFiles(archive);
+        const loaded = (await ok(await save)).canvas;
+        assert.equal(loaded.nodes.length, 6);
+        assert.equal(loaded.connections.length, 4);
+        assert.equal(loaded.nodes.find(node => node.type === 'prompt').text, '保留这条原始提示词');
+        assert.equal(loaded.nodes.find(node => node.type === 'generator').prompt, '保留模型节点设置');
+        const importedImage = loaded.nodes.find(node => node.type === 'image');
+        const importedGenerator = loaded.nodes.find(node => node.type === 'generator');
+        assert.ok(loaded.connections.some(link => link.from === importedImage.id && link.to === importedGenerator.id));
+        assert.ok(importedGenerator.inputs.includes(importedImage.id));
+        const importedImages = loaded.nodes.find(node => node.type === 'output' && node.images.length === 4).images;
+        assert.deepEqual(importedImages.map(item => item.kind), ['image','audio','file','video']);
+        const importedUrls = [loaded.nodes.find(node => node.type === 'image').url, ...importedImages.map(item => item.url)];
+        for(const [index, fixture] of Object.values(fixtures).entries()){
+            const url = importedUrls[index];
+            assert.match(url, /^\/assets\/input\/workflow_import_/);
+            const media = await page.request.get(`${legacy}${url}`);
+            assert.ok(media.ok());
+            assert.deepEqual(await media.body(), fixture.buffer);
+        }
+        await page.reload();
+        await page.locator('.output-audio-wrap').waitFor();
+        await page.locator('.output-file-wrap').waitFor();
+        await page.locator('.output-video-badge').waitFor();
+        assert.deepEqual(errors, []);
+        process.stdout.write(JSON.stringify({work, archive, nodes:loaded.nodes.length,
+            connections:loaded.connections.length, resources:workflow.resources.length,
+            groupItemsAfterImport:loaded.nodes.find(node => node.type === 'group').items.length}) + '\n');
+    } finally {
+        await browser?.close();
+        for(const {process} of servers) process.kill();
+    }
+})().catch(error => { console.error(error); process.exitCode = 1; });

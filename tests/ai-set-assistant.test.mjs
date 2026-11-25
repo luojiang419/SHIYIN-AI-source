@@ -121,3 +121,134 @@ test('真实助手工作区：双栏宽度、右侧停靠、Ctrl多选名称、�
   for(const [size,theme]of [[{width:1280,height:720},'light'],[{width:1050,height:960},'pure-white']]){await page.setViewportSize(size);await page.evaluate(theme=>document.querySelector('.ai-set-overlay iframe').contentWindow.postMessage({type:'storyai:ai-set-theme',payload:{mode:theme}},location.origin),theme);await frame.waitForFunction(theme=>document.documentElement.dataset.theme===theme,theme);const contrast=await frame.locator('.assistant-message.assistant').first().evaluate(e=>{const style=getComputedStyle(e),luminance=color=>{const a=color.match(/[0-9.]+/g).slice(0,3).map(v=>{const x=Number(v)/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;});return a[0]*.2126+a[1]*.7152+a[2]*.0722;},a=luminance(style.color),b=luminance(style.backgroundColor);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);});assert.ok(contrast>=4.5,'助手正文对比度：'+theme+' '+contrast);const inputStyle=await frame.locator('#instruction').evaluate(e=>{const s=getComputedStyle(e);return {style:s.borderStyle,width:parseFloat(s.borderWidth),color:s.borderColor,padding:parseFloat(s.paddingLeft)};});assert.equal(inputStyle.style,'solid');assert.ok(inputStyle.width>=1&&inputStyle.padding>=10,'输入框描边与留白：'+theme);await checkComposer('主题与尺寸 '+theme);await frame.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('main .stage').getBoundingClientRect().width>=359);const stage=await frame.locator('main .stage').boundingBox();assert.ok(stage.width>=359,JSON.stringify({size,stage,layout:await frame.evaluate(()=>({width:innerWidth,left:getComputedStyle(document.documentElement).getPropertyValue('--library-width'),right:getComputedStyle(document.documentElement).getPropertyValue('--inspector-width'),dock:getComputedStyle(document.documentElement).getPropertyValue('--dock-width'),columns:getComputedStyle(document.querySelector('main')).gridTemplateColumns}))}));assert.ok((await frame.locator('#assistant-chat').boundingBox()).height>=39,'小窗口仍保留可阅读的对话区域');await page.screenshot({path:resolve(out,`助手布局-${size.width}.png`)});}await frame.locator('[data-assistant-action=new]').click();await checkComposer('空对话仍贴底');assert.deepEqual(errors,[]);await writeFile(resolve(out,process.env.AI_SET_WEB_ROOT?'安装版固定输入区验收.json':'源码固定输入区验收.json'),JSON.stringify({web,composerChecks,realWheelScroll:true,emptyConversationPinned:true,errors},null,2));
   await writeFile(resolve(out,process.env.AI_SET_WEB_ROOT?'安装版验收.json':'源码验收.json'),JSON.stringify({web,widths,resizeCancel:true,dockAndIcon:true,launcherOpensAssistantDirectly:true,sentInputCleared:true,draftActionsInsideReply:true,inputBorder:true,multiSelectionNamesAndIds:true,pureChatNoMutation:true,conversationalDrafts:true,historyRewriteAndIsolation:true,reopened:true,escapedMessages:true,requests:bodies.length,errors},null,2));
 });
+
+test('参考图多选、@ 引用、三维草稿和对话重开',{timeout:90000},async t=>{
+  const project=freshProject();
+  project.objects=[];
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+tm1sAAAAASUVORK5CYII=','base64');
+  const requested=[];
+  let uploadCount=0, round=0;
+  const actions=[
+    {tool:'read',arguments:{section:'objects'}},
+    {tool:'program',arguments:{code:`
+      scene.add({kind:'wall',id:'reference-wall',position:[0,0,-4],params:{width:7,height:3},color:'#e3d9ca'});
+      scene.mesh('参考餐椅',{type:'group',children:[
+        {type:'box',size:[0.5,0.08,0.5],position:[0,0.45,0],color:'#a64432'},
+        {type:'box',size:[0.5,0.5,0.06],position:[0,0.71,-0.22],color:'#a64432'},
+        ...[[-0.2,-0.2],[0.2,-0.2],[-0.2,0.2],[0.2,0.2]].map(([x,z])=>({type:'cylinder',radiusTop:0.025,radiusBottom:0.025,height:0.45,position:[x,0.225,z]}))
+      ]},{id:'reference-chair',position:[1,0,0]});
+    `}},
+    {tool:'finish',arguments:{summary:'已按参考图搭建墙面和餐椅，等待应用。'}},
+  ];
+  const uploadUrls=['/output/uploaded-room.png','/output/uploaded-chair.png','/output/uploaded-unused.png'];
+  const titles=['房间.png','椅子.png','可移除.png'];
+  const server=createServer(async(req,res)=>{try{
+    const path=new URL(req.url,'http://localhost').pathname;
+    if(path==='/api/ai/upload'){
+      const chunks=[];
+      for await(const chunk of req)chunks.push(chunk);
+      const raw=Buffer.concat(chunks);
+      const count=raw.toString('latin1').split('name="files"').length-1;
+      assert.equal(count,3);
+      uploadCount++;
+      res.setHeader('Content-Type','application/json');
+      res.end(JSON.stringify({files:uploadUrls.map((url,index)=>({kind:'image',url,name:titles[index]}))}));
+      return;
+    }
+    if(path==='/api/ai-set/assistant/stream'){
+      let raw='';
+      for await(const chunk of req)raw+=chunk;
+      requested.push(JSON.parse(raw));
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      res.end('data: '+JSON.stringify({type:'done',result:{text:JSON.stringify(actions[round++])}})+'\n\n');
+      return;
+    }
+    if(path==='/host'){
+      res.setHeader('Content-Type','text/html;charset=utf-8');
+      res.end(`<!doctype html><iframe title="AI片场" style="width:99%;height:96vh" src="/static/ai-set/index.html"></iframe><script>
+        window.addEventListener('message',event=>{
+          if(event.data?.type==='storyai:ai-set-ready')event.source.postMessage({
+            type:'storyai:ai-set-session',
+            payload:{accountId:'test',instanceId:'reference-set',project:${JSON.stringify(project)},references:[{kind:'image',name:'画布图',url:'/output/canvas.png'}]}
+          },location.origin);
+        });
+      </script>`);
+      return;
+    }
+    if(path.startsWith('/output/')){res.setHeader('Content-Type','image/png');res.end(png);return;}
+    if(path.startsWith('/api/')){
+      res.setHeader('Content-Type','application/json');
+      res.end(JSON.stringify(path.includes('providers')?{providers:[{id:'fixture',name:'视觉模型',chat_models:['fixture-model']}]}:{}));
+      return;
+    }
+    const file=resolve(web,path.replace(/^\/static\//,''));
+    assert.ok(path.startsWith('/static/')&&file.startsWith(web));
+    res.setHeader('Content-Type',{'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css;charset=utf-8','.wasm':'application/wasm'}[extname(file)]||'application/octet-stream');
+    res.end(await readFile(file));
+  }catch(error){res.statusCode=500;res.end(error.message);}});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const origin='http://127.0.0.1:'+server.address().port;
+  await page.goto(origin+'/host');
+  const frame=page.frameLocator('iframe');
+  const input=frame.locator('#instruction');
+  const tiles=frame.locator('.assistant-reference');
+  const tags=frame.getByRole('listbox',{name:'选择要引用的参考图'});
+  try {
+    await frame.getByRole('button',{name:/引用 @图1 画布图/}).waitFor({timeout:12000});
+  } catch(error) {
+    const iframe=page.frames().find(frame=>frame.url().includes('/ai-set/index.html'));
+    const state=await iframe?.evaluate(()=>({
+      panel:document.querySelector('#ai-assistant-panel')?.hidden,
+      status:document.querySelector('#status')?.textContent,
+      images:document.querySelector('.assistant-reference-strip')?.innerText,
+      title:document.title,
+    }));
+    throw new Error(JSON.stringify({errors,state}),{cause:error});
+  }
+  await frame.locator('#assistant-reference-file').setInputFiles(titles.map(name=>({name,mimeType:'image/png',buffer:png})));
+  await frame.getByRole('button',{name:'移除 @图4'}).waitFor();
+  assert.equal(await tiles.count(),4);
+  assert.equal(uploadCount,1);
+  await frame.getByRole('button',{name:'移除 @图4'}).click();
+  await input.fill('按@图4搭建场景');
+  await frame.getByRole('button',{name:/发送/}).click();
+  await frame.getByRole('status').filter({hasText:'找不到参考图 @图4'}).waitFor();
+  assert.equal(requested.length,0);
+
+  await input.fill('按@');
+  await tags.waitFor();
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(),'按@图2 ');
+  await input.pressSequentially('build; ');
+  await frame.getByRole('button',{name:'引用参考图',exact:true}).click();
+  await tags.getByRole('option',{name:/椅子.png/}).click();
+  await input.fill((await input.inputValue()).replace('build; ','搭建场景，用')+'创建餐椅。');
+  assert.match(await input.inputValue(),/@图2.*@图3/);
+  const outDir=resolve(out,'多图参考');
+  await mkdir(outDir,{recursive:true});
+  await page.screenshot({path:resolve(outDir,process.env.AI_SET_WEB_ROOT?'安装版.png':'源码版.png')});
+  await frame.getByRole('button',{name:/发送/}).click();
+  await frame.getByRole('button',{name:'应用方案'}).waitFor({timeout:40000});
+  assert.equal(requested.length,3);
+  for(const body of requested){
+    assert.deepEqual(body.images,uploadUrls.slice(0,2));
+    assert.deepEqual(body.image_labels,['@图2 房间.png','@图3 椅子.png']);
+  }
+  const inner=page.frames().find(item=>item.url().includes('/ai-set/index.html'));
+  assert.deepEqual(await inner.evaluate(()=>AISet.draft.project.objects.map(o=>[o.id,o.kind])),[['reference-wall','wall'],['reference-chair','custom']]);
+  await frame.getByRole('button',{name:'应用方案'}).click();
+  assert.equal(await inner.evaluate(()=>AISet.viewport.meshes.has('reference-chair')),true);
+  assert.match(await frame.locator('.assistant-message-images').innerText(),/@图2 · 房间.png/);
+  await page.reload();
+  await frame.getByRole('button',{name:/引用 @图2 房间.png/}).waitFor();
+  await frame.getByRole('button',{name:'再次编辑'}).click();
+  assert.match(await input.inputValue(),/@图2.*@图3/);
+  assert.equal(await tiles.count(),3);
+  assert.deepEqual(errors,[]);
+});

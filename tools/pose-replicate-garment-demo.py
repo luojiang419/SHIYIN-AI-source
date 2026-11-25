@@ -38,7 +38,7 @@ def main():
     parser.add_argument('--source', type=Path)
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--resume', action='store_true', help='Only poll/download the saved task; never resubmit')
-    parser.add_argument('--base-url', default='http://127.0.0.1:3000')
+    parser.add_argument('--base-url', default='http://127.0.0.1:7777')
     parser.add_argument('--output-dir', type=Path, default=OUT)
     parser.add_argument('--model', default='gemini-3-pro-image-preview', help='Use an explicitly configured model for a controlled comparison')
     parser.add_argument('--prompt-file', type=Path, help='Optional reviewed full prompt for a case-specific calibration, saved verbatim in audit')

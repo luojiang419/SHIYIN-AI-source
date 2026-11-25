@@ -389,7 +389,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=3037)
     parser.add_argument('--data-dir', type=Path, default=ROOT / '本地资料/产出/验证输出/batch-outfit-unified-confirmation-data')
-    parser.add_argument('--upstream', default='http://127.0.0.1:3000')
+    parser.add_argument('--upstream', default='http://127.0.0.1:7777')
     parser.add_argument('--sample-dir', type=Path)
     args = parser.parse_args()
     if urlsplit(args.upstream).hostname not in {'127.0.0.1', 'localhost', '::1'}:

@@ -41,13 +41,13 @@ const SIDEPANEL_PREVIEW_POSITION_STORAGE_KEY = 'webPreviewPositionSidePanel';
 const isSidePanelView = location.pathname.endsWith('/sidepanel.html');
 function apiBase(){
   let value = String(els.server.value || '').trim();
-  if(!value) value = '127.0.0.1:3000';
+  if(!value) value = '127.0.0.1:7777';
   if(!/^https?:\/\//i.test(value)) value = `http://${value}`;
   try {
     const parsed = new URL(value);
     return `${parsed.protocol}//${parsed.host}`;
   } catch {
-    return 'http://127.0.0.1:3000';
+    return 'http://127.0.0.1:7777';
   }
 }
 
@@ -565,7 +565,7 @@ async function saveSettings(){
 
 function getSettingsPayload(){
   return {
-    server: els.server.value || '127.0.0.1:3000',
+    server: els.server.value || '127.0.0.1:7777',
     folder: els.folder.value || '网页采集',
     classify: Boolean(els.classify.checked),
     autoScroll: Boolean(els.autoScroll.checked),
@@ -579,7 +579,7 @@ function getSettingsPayload(){
 
 async function loadSettings(){
   const data = await chrome.storage.local.get(['server', 'port', 'folder', 'classify', 'autoScroll', 'filterLowRes', 'provider', 'model', 'prompt', 'settingsCollapsed']);
-  els.server.value = data.server || (data.port ? `127.0.0.1:${data.port}` : '127.0.0.1:3000');
+  els.server.value = data.server || (data.port ? `127.0.0.1:${data.port}` : '127.0.0.1:7777');
   els.folder.value = data.folder || '网页采集';
   els.classify.checked = data.classify !== false;
   els.autoScroll.checked = Boolean(data.autoScroll);
@@ -1476,5 +1476,5 @@ window.addEventListener('keydown', event => {
 (async function init(){
   await loadSettings();
   try { await loadProviders(); setStatus('连接成功，可以扫描当前页面图片。'); }
-  catch { setStatus('请输入服务地址后点击连接，例如 192.168.1.10:3000。'); }
+  catch { setStatus('请输入服务地址后点击连接，例如 192.168.1.10:7777。'); }
 })();

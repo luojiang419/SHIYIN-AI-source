@@ -2,7 +2,7 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet("start", "stop", "status")]
     [string]$Action = "start",
-    [int]$Port = 3000,
+    [int]$Port = 7777,
     [switch]$NoBrowser
 )
 

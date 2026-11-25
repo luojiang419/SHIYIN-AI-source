@@ -17,7 +17,7 @@ async function main() {
     fs.mkdirSync(output, {recursive:true});
     const reportPath = path.join(output, 'results.json');
     if (fs.existsSync(reportPath)) throw new Error('已有测试记录；请使用新目录，避免重复付费或覆盖证据');
-    const base = plan.base || 'http://127.0.0.1:3000';
+    const base = plan.base || 'http://127.0.0.1:7777';
     if (new URL(base).hostname !== '127.0.0.1') throw new Error('此入口仅测本机安装版');
     if (!plan.references?.length || !plan.shots?.length) throw new Error('计划需要 references 和 shots');
     const commandLine = execFileSync('powershell', ['-NoProfile', '-Command',

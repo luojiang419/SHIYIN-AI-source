@@ -278,7 +278,7 @@
 
   async function connect() {
     const host = net.parseHost(els.server.value);
-    if (!host) { setConnMsg('请输入地址，例如 192.168.1.10:3000', 'err'); return; }
+    if (!host) { setConnMsg('请输入地址，例如 192.168.1.10:7777', 'err'); return; }
     state.host = host;
     state.connected = false;
     state.raw = { assets: null, canvas: null, local: null };   // 换后端：清空数据与网格缓存
@@ -397,7 +397,7 @@
 
   /* ---------- 初始化 ---------- */
   (function init() {
-    els.server.value = localStorage.getItem(DX.LS.host) || '127.0.0.1:3000';
+    els.server.value = localStorage.getItem(DX.LS.host) || '127.0.0.1:7777';
     state.exportLayer = localStorage.getItem(DX.LS.exportLayer) === '1';
     els.exportLayer.checked = state.exportLayer;
     const savedSource = localStorage.getItem(DX.LS.source);

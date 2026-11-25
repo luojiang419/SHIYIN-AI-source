@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 import sys
 from pathlib import Path
 
@@ -39,6 +40,10 @@ class AppPathsTests(unittest.TestCase):
 
 
 class RuntimeOptionsTests(unittest.TestCase):
+    def test_default_backend_port(self):
+        with patch.dict("os.environ", clear=True):
+            self.assertEqual(bootstrap_runtime([]).port, 7777)
+
     def test_cli_flags_are_parsed(self):
         options = bootstrap_runtime([
             "--host", "127.0.0.1",

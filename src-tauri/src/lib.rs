@@ -195,6 +195,8 @@ struct AppConfig {
     host: String,
     #[serde(default = "default_port")]
     port: u16,
+    #[serde(default)]
+    port_defaults_revision: u8,
     #[serde(default = "default_true")]
     lan_enabled: bool,
     #[serde(default = "default_cache")]
@@ -207,7 +209,7 @@ fn default_host() -> String {
     "0.0.0.0".to_string()
 }
 fn default_port() -> u16 {
-    3000
+    7777
 }
 fn default_true() -> bool {
     true
@@ -410,6 +412,7 @@ impl Default for AppConfig {
         Self {
             host: default_host(),
             port: default_port(),
+            port_defaults_revision: 1,
             lan_enabled: true,
             cache_max_bytes: default_cache(),
             close_behavior: default_close_behavior(),
@@ -510,6 +513,10 @@ fn read_config(data_root: &Path) -> Result<AppConfig, String> {
     let raw = fs::read_to_string(&path).map_err(|e| format!("无法读取 app.json：{e}"))?;
     let mut config: AppConfig =
         serde_json::from_str(&raw).map_err(|e| format!("app.json 格式错误：{e}"))?;
+    // 旧版 app.json 始终写入当时的默认值。新版已标记的显式端口照常使用。
+    if config.port == 3000 && config.port_defaults_revision == 0 {
+        config.port = default_port();
+    }
     config.close_behavior = normalize_close_behavior(&config.close_behavior);
     Ok(config)
 }
@@ -1498,6 +1505,25 @@ mod tests {
             ShortcutState::Pressed,
             true
         ));
+    }
+
+    #[test]
+    fn reads_new_default_and_migrates_legacy_port() {
+        let root = std::env::temp_dir().join(format!("shiyin-port-test-{}", uuid::Uuid::new_v4()));
+        assert_eq!(super::read_config(&root).unwrap().port, 7777);
+        let path = root.join("config/app.json");
+        for (config, expected) in [
+            (r#"{"port":3000}"#, 7777),
+            (r#"{"port":3000,"port_defaults_revision":1}"#, 3000),
+            (r#"{"port":8088}"#, 8088),
+        ] {
+            fs::write(&path, config).unwrap();
+            assert_eq!(super::read_config(&root).unwrap().port, expected);
+            assert_eq!(fs::read_to_string(&path).unwrap(), config);
+        }
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(path.parent().unwrap()).unwrap();
+        fs::remove_dir(root).unwrap();
     }
 
     #[test]

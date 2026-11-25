@@ -57,6 +57,7 @@ if (Test-Path -LiteralPath $configPath -PathType Leaf) {
     $config = [pscustomobject]@{ host = '127.0.0.1'; lan_enabled = $false; close_behavior = 'exit' }
 }
 $existingPort = $config.PSObject.Properties['port']
+$portRevision = $config.PSObject.Properties['port_defaults_revision']
 
 if ($Port) {
     if ($Port -lt 1 -or $Port -gt 65535 -or -not (Test-DevPortAvailable $Port)) {
@@ -64,16 +65,22 @@ if ($Port) {
     }
     $chosenPort = $Port
 } else {
-    $preferredPort = if ($existingPort) { [int]$config.port } else { 3000 }
+    $preferredPort = if ($existingPort -and ($config.port -ne 3000 -or $config.port_defaults_revision)) {
+        [int]$config.port
+    } else {
+        7777
+    }
     $chosenPort = @($preferredPort) + @(13170..13220) |
         Where-Object { $_ -ge 1 -and $_ -le 65535 -and (Test-DevPortAvailable $_) } |
         Select-Object -First 1
-    if (-not $chosenPort) { throw '没有可用的源码开发端口（3000、13170-13220）' }
+    if (-not $chosenPort) { throw '没有可用的源码开发端口（7777、13170-13220）' }
 }
 
-if (-not $existingPort -or [int]$config.port -ne $chosenPort) {
+if (-not $existingPort -or [int]$config.port -ne $chosenPort -or -not $config.port_defaults_revision) {
     if ($existingPort) { $config.port = [int]$chosenPort }
     else { $config | Add-Member -NotePropertyName port -NotePropertyValue ([int]$chosenPort) }
+    if ($portRevision) { $config.port_defaults_revision = 1 }
+    else { $config | Add-Member -NotePropertyName port_defaults_revision -NotePropertyValue 1 }
     $json = $config | ConvertTo-Json -Depth 20
     [IO.File]::WriteAllText($configPath, $json + "`n", [Text.UTF8Encoding]::new($false))
 }

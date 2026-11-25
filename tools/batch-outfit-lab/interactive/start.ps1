@@ -9,7 +9,7 @@ $taskRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 if (-not $DataDir) { $DataDir = Join-Path $taskRoot '本地资料/产出/验证输出/batch-outfit-unified-confirmation-data' }
 if (-not $SampleDir) { $SampleDir = Join-Path $taskRoot '本地资料/产出/验证输出/batch-outfit-action-20261101' }
 $taskMetadataPath = Join-Path $InstallDir 'data/run/backend.json'
-$taskUpstream = 'http://127.0.0.1:3000'
+$taskUpstream = 'http://127.0.0.1:7777'
 if (Test-Path -LiteralPath $taskMetadataPath) {
     $taskMetadata = Get-Content -LiteralPath $taskMetadataPath -Raw | ConvertFrom-Json
     $taskCommand = (Get-CimInstance Win32_Process -Filter "ProcessId=$($taskMetadata.pid)").CommandLine

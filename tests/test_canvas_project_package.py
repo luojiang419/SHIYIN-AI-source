@@ -143,3 +143,60 @@ def test_export_disconnect_stops_packaging_thread():
         assert stopped.is_set()
 
     asyncio.run(run())
+
+def test_streamed_export_reports_large_resource_and_returns_zip(monkeypatch, tmp_path):
+    _input_dir, output_dir = _patch_package_paths(monkeypatch, tmp_path)
+    data = b"resource block" * 160000
+    (output_dir / "sample.png").write_bytes(data)
+    reports = []
+    archive, _ = main.build_canvas_package_archive(
+        _source_canvas(), progress=lambda stage, **details: reports.append({"stage": stage, **details})
+    )
+    assert reports[0] == {
+        "stage": "pack", "current": 1, "total": 1, "skipped": 0,
+        "file": "sample.png", "written": 0, "size": len(data),
+    }
+    assert reports[1]["written"] == 1024 * 1024
+    assert reports[-2]["written"] == len(data)
+    assert reports[-1] == {"stage": "finalize", "packed": 1, "skipped": 0}
+    with zipfile.ZipFile(io.BytesIO(archive)) as package:
+        assert package.read("resources/sample.png") == data
+
+    async def stream():
+        response = main.canvas_export_progress_response(main.build_canvas_package_archive, _source_canvas())
+        iterator = response.body_iterator
+        events = []
+        async for line in iterator:
+            event = json.loads(line)
+            events.append(event)
+            if event.get("stage") == "download":
+                break
+        assert events[0] == {"stage": "scan"}
+        assert events[-2]["stage"] == "finalize"
+        body = b"".join([block async for block in iterator])
+        assert len(body) == events[-1]["size"]
+        with zipfile.ZipFile(io.BytesIO(body)) as package:
+            assert package.read("resources/sample.png") == data
+
+    asyncio.run(stream())
+
+
+def test_closing_progress_stream_cancels_worker():
+    async def run():
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def build(_source, cancelled, _report):
+            loop.call_soon_threadsafe(started.set)
+            assert cancelled.wait(timeout=5)
+            loop.call_soon_threadsafe(stopped.set)
+            main.check_canvas_export_cancelled(cancelled)
+
+        iterator = main.canvas_export_progress_response(build, None).body_iterator
+        assert json.loads(await anext(iterator)) == {"stage": "scan"}
+        await asyncio.wait_for(started.wait(), timeout=5)
+        await iterator.aclose()
+        await asyncio.wait_for(stopped.wait(), timeout=5)
+
+    asyncio.run(run())

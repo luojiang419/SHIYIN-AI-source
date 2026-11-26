@@ -325,39 +325,47 @@ fn download_save_dialog(filename: &str) -> FileDialog {
     dialog
 }
 
+fn notify_download_result(webview: &tauri::Webview, url: &tauri::Url, success: bool,
+                          cancelled: bool, path: Option<&Path>) {
+    let payload = serde_json::json!({
+        "type": "desktop.download.finished",
+        "url": url.as_str(),
+        "success": success,
+        "cancelled": cancelled,
+        "path": path.map(|value| value.display().to_string()),
+    });
+    let script = format!(
+        "(()=>{{const message={payload};function notify(w){{w.postMessage(message,location.origin);for(const f of w.document.querySelectorAll('iframe')){{try{{notify(f.contentWindow)}}catch(_error){{}}}}}}notify(window);}})();"
+    );
+    let _ = webview.eval(&script);
+}
+
 fn native_download_handler(webview: tauri::Webview, event: DownloadEvent<'_>) -> bool {
     match event {
         DownloadEvent::Requested { url, destination } => {
             let suggested_name = suggested_download_name(&url, destination);
-            if let Some(path) = download_save_dialog(&suggested_name).save_file() {
-                let corrected = download_destination(path.clone(), &suggested_name);
-                if corrected != path && corrected.exists() {
-                    let answer = MessageDialog::new()
-                        .set_title("确认替换文件")
-                        .set_description(format!("{} 已存在，是否替换？", corrected.display()))
-                        .set_level(MessageLevel::Warning)
-                        .set_buttons(MessageButtons::YesNo)
-                        .show();
-                    if answer != MessageDialogResult::Yes {
-                        return false;
-                    }
+            let Some(path) = download_save_dialog(&suggested_name).save_file() else {
+                notify_download_result(&webview, &url, false, true, None);
+                return false;
+            };
+            let corrected = download_destination(path.clone(), &suggested_name);
+            if corrected != path && corrected.exists() {
+                let answer = MessageDialog::new()
+                    .set_title("确认替换文件")
+                    .set_description(format!("{} 已存在，是否替换？", corrected.display()))
+                    .set_level(MessageLevel::Warning)
+                    .set_buttons(MessageButtons::YesNo)
+                    .show();
+                if answer != MessageDialogResult::Yes {
+                    notify_download_result(&webview, &url, false, true, None);
+                    return false;
                 }
-                *destination = corrected;
-                true
-            } else {
-                false
             }
+            *destination = corrected;
+            true
         }
-        DownloadEvent::Finished { path, success, .. } => {
-            let payload = serde_json::json!({
-                "type": "desktop.download.finished",
-                "success": success,
-                "path": path.map(|value| value.display().to_string()).unwrap_or_default(),
-            });
-            let script = format!(
-                "(()=>{{const message={payload};window.postMessage(message,'*');document.querySelectorAll('iframe').forEach(frame=>{{try{{frame.contentWindow.postMessage(message,'*')}}catch(_error){{}}}});}})();"
-            );
-            let _ = webview.eval(&script);
+        DownloadEvent::Finished { url, path, success } => {
+            notify_download_result(&webview, &url, success, false, path.as_deref());
             true
         }
         _ => true,
@@ -1203,6 +1211,7 @@ pub fn run() {
                 .disable_drag_drop_handler()
                 // 宿主直接允许读取剪贴板，避免 WebView2 弹出文本/图片访问确认。
                 .enable_clipboard_access()
+                .initialization_script("window.__SHIYIN_NATIVE_DOWNLOAD_RESULT__ = true;")
                 .on_download(native_download_handler);
             #[cfg(target_os = "windows")]
             {

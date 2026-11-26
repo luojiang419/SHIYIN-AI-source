@@ -1225,6 +1225,46 @@ async function requestLegacyCanvasPackage(id, filename, signal){
     });
 }
 
+function downloadCanvasPackage(url, name){
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.dataset.quickSaveBypass = '1';
+    document.body.appendChild(link);
+    try { link.click(); }
+    finally { link.remove(); }
+}
+
+function saveCanvasPackageNatively(url, name){
+    let reportsResult = false;
+    try { reportsResult = window.top.__SHIYIN_NATIVE_DOWNLOAD_RESULT__ === true; } catch(error) {}
+    if(!reportsResult){
+        downloadCanvasPackage(url, name);
+        return {handled:true, mode:'download'};
+    }
+    return new Promise((resolve, reject) => {
+        function cleanup(){
+            clearTimeout(timer);
+            window.removeEventListener('message', receive);
+        }
+        function receive(event){
+            const data = event.data;
+            if(event.origin !== location.origin || event.source !== window.top
+                || data?.type !== 'desktop.download.finished' || data.url !== url) return;
+            cleanup();
+            if(data.cancelled || data.success) resolve({handled:true, cancelled:data.cancelled, mode:'manual'});
+            else reject(new Error(L('写入工程包失败，请检查目标位置后重试','Writing the project package failed. Check the destination and try again')));
+        }
+        const timer = setTimeout(() => {
+            cleanup();
+            reject(new Error(L('等待保存结果超时，请检查系统保存窗口','Timed out waiting for the system save dialog')));
+        }, 600000);
+        window.addEventListener('message', receive);
+        try { downloadCanvasPackage(url, name); }
+        catch(error){ cleanup(); reject(error); }
+    });
+}
+
 function waitForCanvasPackageSave(save){
     const button = canvasPackageProgressEl.querySelector('.ws-package-progress-save');
     return new Promise(resolve => {
@@ -1372,20 +1412,20 @@ async function exportCanvas(id, {legacy = false} = {}){
         await quickSave?.ready;
         signal.throwIfAborted();
         canvasPackageExportController = null;
-        const save = () => quickSave?.saveAll([{blob, name:filename}]);
-        const needsClick = quickSave?.isDesktop() && !quickSave.isSilent()
-            && typeof window.showDirectoryPicker === 'function';
         let saved;
-        if(needsClick){
-            // ZIP 请求完成后原菜单点击的用户激活可能已过期。直接在保存按钮的点击中打开选择器。
-            saved = await waitForCanvasPackageSave(save);
+        if(quickSave?.isDesktop() && !quickSave.isSilent()){
+            objectUrl = URL.createObjectURL(blob);
+            // 原菜单点击可能已过期，使用保存按钮直接打开宿主的原生文件保存窗口。
+            saved = await waitForCanvasPackageSave(() => saveCanvasPackageNatively(objectUrl, filename));
         } else {
             updateCanvasPackageProgress(95, L('工程包已生成，正在保存...','Package ready. Saving...'));
-            saved = await save();
+            saved = await quickSave?.saveAll([{blob, name:filename}]);
         }
         if(saved?.handled){
             if(saved.cancelled){
                 updateCanvasPackageProgress(0, L('已取消保存工程包','Saving the project package was cancelled'), 'error');
+            } else if(saved.mode === 'download'){
+                updateCanvasPackageProgress(100, L('请在系统保存窗口中完成保存','Complete the download in the system save dialog'), 'success');
             } else {
                 const message = saved.mode === 'silent'
                     ? L('工程包已保存到快捷保存目录','Package saved to quick-save directory')
@@ -1395,11 +1435,7 @@ async function exportCanvas(id, {legacy = false} = {}){
             return;
         }
         objectUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = objectUrl;
-        a.download = filename;
-        a.dataset.quickSaveBypass = '1';
-        document.body.appendChild(a); a.click(); a.remove();
+        downloadCanvasPackage(objectUrl, filename);
         updateCanvasPackageProgress(100, L('工程包已生成，请在保存窗口或浏览器下载列表中查看','Package ready. Check the save dialog or browser downloads'), 'success');
     } catch(e){
         if(!controller.signal.aborted){

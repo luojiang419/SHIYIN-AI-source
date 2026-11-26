@@ -160,20 +160,18 @@ async function ok(response){
         await page.evaluate(() => {
             window.__TAURI__ = {core:{invoke:async () => null}};
             window.testSavedPackage = null;
-            window.showDirectoryPicker = async () => {
-                if(!navigator.userActivation.isActive) throw new DOMException('Needs an active click', 'SecurityError');
-                return {
-                    async getFileHandle(name, options){
-                        if(!options?.create) throw new DOMException('Missing', 'NotFoundError');
-                        return {async createWritable(){
-                            return {
-                                async write(blob){ window.testSavedPackage = {name, bytes:await blob.slice(0, 2).text()}; },
-                                async close(){}
-                            };
-                        }};
-                    }
-                };
+            window.__SHIYIN_NATIVE_DOWNLOAD_RESULT__ = true;
+            window.showDirectoryPicker = () => { throw new Error('工程包不应调用网页目录选择'); };
+            window.captureNativeSave = async event => {
+                const link = event.target.closest('a[download]');
+                if(!link?.dataset.quickSaveBypass) return;
+                event.preventDefault();
+                if(!navigator.userActivation.isActive) throw new Error('原生保存需要新的点击');
+                const response = await fetch(link.href);
+                window.testSavedPackage = {name:link.download, bytes:await (await response.blob()).slice(0, 2).text()};
+                window.postMessage({type:'desktop.download.finished', url:link.href, success:true}, location.origin);
             };
+            document.addEventListener('click', window.captureNativeSave);
         });
         await menu.click();
         await page.locator('[data-act="export-legacy"]').click();
@@ -187,7 +185,9 @@ async function ok(response){
         await page.locator('.ws-package-progress-backdrop[data-state="success"]').waitFor();
         const manuallySaved = await page.evaluate(() => {
             delete window.__TAURI__;
+            document.removeEventListener('click', window.captureNativeSave);
             delete window.showDirectoryPicker;
+            delete window.__SHIYIN_NATIVE_DOWNLOAD_RESULT__;
             return window.testSavedPackage;
         });
         assert.equal(manuallySaved.bytes, 'PK');

@@ -14,6 +14,7 @@
     "allow-download-update",
     "allow-defer-downloaded-update",
     "allow-apply-downloaded-update",
-    "allow-run-update-session"
+    "allow-run-update-session",
+    "allow-reveal-canvas-export"
   ]
 }

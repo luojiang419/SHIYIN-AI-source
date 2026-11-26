@@ -158,7 +158,10 @@ async function ok(response){
 
         // 打包完成后等待用户激活过期，再验证独立的保存按钮可以打开选择器。
         await page.evaluate(() => {
-            window.__TAURI__ = {core:{invoke:async () => null}};
+            window.__TAURI__ = {core:{invoke:async (command, args) => {
+                if(command === 'reveal_canvas_export') window.testRevealedPackage = args.path;
+            }}};
+            window.__SHIYIN_REVEAL_CANVAS_EXPORT__ = true;
             window.testSavedPackage = null;
             window.__SHIYIN_NATIVE_DOWNLOAD_RESULT__ = true;
             window.showDirectoryPicker = () => { throw new Error('工程包不应调用网页目录选择'); };
@@ -169,7 +172,7 @@ async function ok(response){
                 if(!navigator.userActivation.isActive) throw new Error('原生保存需要新的点击');
                 const response = await fetch(link.href);
                 window.testSavedPackage = {name:link.download, bytes:await (await response.blob()).slice(0, 2).text()};
-                window.postMessage({type:'desktop.download.finished', url:link.href, success:true}, location.origin);
+                window.postMessage({type:'desktop.download.finished', url:link.href, success:true, path:'/fixture/另存的新文件名.zip'}, location.origin);
             };
             document.addEventListener('click', window.captureNativeSave);
         });
@@ -183,11 +186,15 @@ async function ok(response){
         await cdp.detach();
         await progress.locator('.ws-package-progress-save').click();
         await page.locator('.ws-package-progress-backdrop[data-state="success"]').waitFor();
+        await progress.getByRole('button', {name:'打开导出路径', exact:true}).click();
+        assert.equal(await page.evaluate(() => window.testRevealedPackage), '/fixture/另存的新文件名.zip');
+        assert.deepEqual(await progress.locator('.ws-package-progress-actions button:visible').allTextContents(), ['打开导出路径','关闭']);
         const manuallySaved = await page.evaluate(() => {
             delete window.__TAURI__;
             document.removeEventListener('click', window.captureNativeSave);
             delete window.showDirectoryPicker;
             delete window.__SHIYIN_NATIVE_DOWNLOAD_RESULT__;
+            delete window.__SHIYIN_REVEAL_CANVAS_EXPORT__;
             return window.testSavedPackage;
         });
         assert.equal(manuallySaved.bytes, 'PK');

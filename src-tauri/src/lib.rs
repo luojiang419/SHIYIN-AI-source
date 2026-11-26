@@ -373,6 +373,39 @@ fn native_download_handler(webview: tauri::Webview, event: DownloadEvent<'_>) ->
 }
 
 #[tauri::command]
+fn reveal_canvas_export(path: String) -> Result<(), String> {
+    let file = Path::new(&path);
+    if !file.is_absolute() || !file.is_file()
+        || !file.extension().and_then(|value| value.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
+        return Err("找不到已导出的 ZIP 文件".into());
+    }
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        if path.contains('"') {
+            return Err("导出路径无效".into());
+        }
+        let windows = std::env::var_os("SystemRoot").ok_or("找不到 Windows 资源管理器")?;
+        let mut explorer = Command::new(PathBuf::from(windows).join("explorer.exe"));
+        explorer.raw_arg(format!("/select,\"{}\"", file.display()));
+        explorer
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut finder = Command::new("/usr/bin/open");
+        finder.arg("-R").arg(file);
+        finder
+    };
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut command = {
+        let mut manager = Command::new("xdg-open");
+        manager.arg(file.parent().ok_or("找不到导出目录")?);
+        manager
+    };
+    command.spawn().map(|_| ()).map_err(|error| format!("打开导出路径失败：{error}"))
+}
+
+#[tauri::command]
 fn choose_download_directory() -> Option<String> {
     FileDialog::new()
         .set_title("选择文件保存文件夹")
@@ -1214,7 +1247,7 @@ pub fn run() {
                 .disable_drag_drop_handler()
                 // 宿主直接允许读取剪贴板，避免 WebView2 弹出文本/图片访问确认。
                 .enable_clipboard_access()
-                .initialization_script("window.__SHIYIN_NATIVE_DOWNLOAD_RESULT__ = true;")
+                .initialization_script("window.__SHIYIN_NATIVE_DOWNLOAD_RESULT__ = true; window.__SHIYIN_REVEAL_CANVAS_EXPORT__ = true;")
                 .on_download(native_download_handler);
             #[cfg(target_os = "windows")]
             {
@@ -1343,6 +1376,7 @@ pub fn run() {
             updater::apply_downloaded_update,
             choose_download_directory,
             write_download_file,
+            reveal_canvas_export,
         ]);
     let mut context = tauri::generate_context!();
     // 隔离副本验收使用独立单实例标识，避免唤起用户正在使用的正式安装版。

@@ -259,13 +259,15 @@ body { margin:0; height:100vh; overflow:hidden; background:var(--page); color:va
 .ws-package-progress-backdrop[data-indeterminate="true"] .ws-package-progress-bar { width:28%; animation:ws-package-progress-scan 1.4s ease-in-out infinite alternate; }
 @keyframes ws-package-progress-scan { from { transform:translateX(0); } to { transform:translateX(257%); } }
 @media (prefers-reduced-motion: reduce) { .ws-package-progress-backdrop[data-indeterminate="true"] .ws-package-progress-bar { animation:none; } }
-.ws-package-progress-save, .ws-package-progress-close { display:block; min-width:90px; height:34px; margin:16px auto 0; padding:0 14px; border:1px solid var(--line); border-radius:8px; background:var(--soft); color:var(--text); cursor:pointer; font-size:12px; font-weight:800; }
-.ws-package-progress-save[hidden], .ws-package-progress-close[hidden] { display:none; }
-.ws-package-progress-save { background:var(--text); color:var(--surface, #202020); }
-.ws-package-progress-save:hover { opacity:.85; }
+.ws-package-progress-actions { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; }
+.ws-package-progress-actions:has(button:not([hidden])) { margin-top:16px; }
+.ws-package-progress-actions button { min-width:90px; min-height:34px; padding:0 14px; border:1px solid var(--line); border-radius:8px; background:var(--soft); color:var(--text); cursor:pointer; font-size:12px; font-weight:800; }
+.ws-package-progress-actions button[hidden] { display:none; }
+.ws-package-progress-actions .ws-package-progress-save, .ws-package-progress-actions .ws-package-progress-reveal { background:var(--text); color:var(--surface, #202020); }
+.ws-package-progress-save:hover, .ws-package-progress-reveal:hover { opacity:.85; }
 .ws-package-progress-close:hover { background:var(--soft-2); border-color:var(--line-2); }
-.ws-package-progress[data-state="success"] .ws-package-progress-bar { background:var(--success); }
-.ws-package-progress[data-state="error"] .ws-package-progress-bar { background:var(--danger); }
+.ws-package-progress-backdrop[data-state="success"] .ws-package-progress-bar { background:var(--success); }
+.ws-package-progress-backdrop[data-state="error"] .ws-package-progress-bar { background:var(--danger); }
 .ws-package-progress-backdrop button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
 /* ===== Trash panel ===== */

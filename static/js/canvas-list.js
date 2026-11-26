@@ -934,7 +934,7 @@ function closeCanvasPackageProgress(){
     canvasPackageProgressEl = null;
 }
 
-function updateCanvasPackageProgress(percent, message, state = 'busy'){
+function updateCanvasPackageProgress(percent, message, state = 'busy', savedPath = ''){
     if(!canvasPackageProgressEl) return;
     const value = percent === null ? null : Math.max(0, Math.min(100, Math.round(percent)));
     const bar = canvasPackageProgressEl.querySelector('.ws-package-progress-bar');
@@ -942,6 +942,13 @@ function updateCanvasPackageProgress(percent, message, state = 'busy'){
     const messageEl = canvasPackageProgressEl.querySelector('.ws-package-progress-message');
     const closeBtn = canvasPackageProgressEl.querySelector('.ws-package-progress-close');
     const saveBtn = canvasPackageProgressEl.querySelector('.ws-package-progress-save');
+    const revealBtn = canvasPackageProgressEl.querySelector('.ws-package-progress-reveal');
+    const exported = state === 'success' && canvasPackageProgressEl.dataset.exporting === 'true';
+    if(revealBtn){
+        revealBtn.hidden = !(exported && savedPath && canvasExportHost());
+        revealBtn.title = revealBtn.hidden ? '' : savedPath;
+        revealBtn.onclick = revealBtn.hidden ? null : () => revealCanvasExport(savedPath);
+    }
     if(saveBtn) saveBtn.hidden = state !== 'ready';
     if(bar) bar.style.width = value === null ? '' : `${value}%`;
     if(valueEl) valueEl.textContent = value === null ? '…' : `${value}%`;
@@ -959,6 +966,7 @@ function openCanvasPackageProgress(file, exporting = false){
     canvasPackageProgressEl?.remove();
     const el = document.createElement('div');
     el.className = 'ws-package-progress-backdrop';
+    el.dataset.exporting = String(exporting);
     el.innerHTML = `<div class="ws-package-progress" role="dialog" aria-modal="true" aria-labelledby="wsPackageProgressTitle">
         <div class="ws-package-progress-head">
             <div class="ws-package-progress-icon"><i data-lucide="package" class="w-5 h-5"></i></div>
@@ -969,8 +977,11 @@ function openCanvasPackageProgress(file, exporting = false){
         <div class="ws-package-progress-message" role="status">${L('正在准备上传...','Preparing upload...')}</div>
         ${exporting ? `<div class="ws-package-progress-detail" hidden></div>
             <div class="ws-package-progress-elapsed"></div>` : ''}
-        <button class="ws-package-progress-save" type="button" hidden>${L('选择保存位置','Choose save location')}</button>
-        <button class="ws-package-progress-close" type="button" hidden>${L('关闭','Close')}</button>
+        <div class="ws-package-progress-actions">
+            <button class="ws-package-progress-save" type="button" hidden>${L('选择保存位置','Choose save location')}</button>
+            ${exporting ? `<button class="ws-package-progress-reveal" type="button" hidden>${L('打开导出路径','Open export location')}</button>` : ''}
+            <button class="ws-package-progress-close" type="button" hidden>${L('关闭','Close')}</button>
+        </div>
     </div>`;
     el.querySelector('.ws-package-progress-file').textContent = file?.name || '';
     el.addEventListener('click', event => { if(event.target === el && !canvasPackageImporting) closeCanvasPackageProgress(); });
@@ -1277,6 +1288,28 @@ async function requestLegacyCanvasPackage(id, filename, signal){
     });
 }
 
+function canvasExportHost(){
+    try {
+        const host = window.top;
+        if(host.__SHIYIN_REVEAL_CANVAS_EXPORT__ && typeof host.__TAURI__?.core?.invoke === 'function') return host;
+    } catch(error) {}
+    return null;
+}
+
+async function revealCanvasExport(path){
+    const modal = canvasPackageProgressEl;
+    try {
+        const host = canvasExportHost();
+        if(!host) throw new Error(L('桌面文件定位不可用','Desktop file location is unavailable'));
+        await host.__TAURI__.core.invoke('reveal_canvas_export', {path});
+    } catch(error){
+        if(modal === canvasPackageProgressEl){
+            modal.querySelector('.ws-package-progress-message').textContent =
+                L('打开导出路径失败','Could not open the export location') + ' · ' + (error.message || error);
+        }
+    }
+}
+
 function downloadCanvasPackage(url, name){
     const link = document.createElement('a');
     link.href = url;
@@ -1304,7 +1337,7 @@ function saveCanvasPackageNatively(url, name){
             if(event.origin !== location.origin || event.source !== window.top
                 || data?.type !== 'desktop.download.finished' || data.url !== url) return;
             cleanup();
-            if(data.cancelled || data.success) resolve({handled:true, cancelled:data.cancelled, mode:'manual'});
+            if(data.cancelled || data.success) resolve({handled:true, cancelled:data.cancelled, mode:'manual', path:data.path});
             else reject(new Error(L('写入工程包失败，请检查目标位置后重试','Writing the project package failed. Check the destination and try again')));
         }
         const timer = setTimeout(() => {
@@ -1469,6 +1502,9 @@ async function exportCanvas(id, {legacy = false} = {}){
             objectUrl = URL.createObjectURL(blob);
             // 原菜单点击可能已过期，使用保存按钮直接打开宿主的原生文件保存窗口。
             saved = await waitForCanvasPackageSave(() => saveCanvasPackageNatively(objectUrl, filename));
+        } else if(quickSave?.isSilent()){
+            updateCanvasPackageProgress(95, L('正在保存工程包...','Saving project package...'));
+            saved = {...await quickSave.save({blob, name:filename}), mode:'silent'};
         } else {
             updateCanvasPackageProgress(95, L('工程包已生成，正在保存...','Package ready. Saving...'));
             saved = await quickSave?.saveAll([{blob, name:filename}]);
@@ -1482,7 +1518,7 @@ async function exportCanvas(id, {legacy = false} = {}){
                 const message = saved.mode === 'silent'
                     ? L('工程包已保存到快捷保存目录','Package saved to quick-save directory')
                     : L('工程包已保存','Project package saved');
-                updateCanvasPackageProgress(100, message, 'success');
+                updateCanvasPackageProgress(100, message, 'success', saved.path);
             }
             return;
         }

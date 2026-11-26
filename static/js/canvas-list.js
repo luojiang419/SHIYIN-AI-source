@@ -936,16 +936,17 @@ function closeCanvasPackageProgress(){
 
 function updateCanvasPackageProgress(percent, message, state = 'busy'){
     if(!canvasPackageProgressEl) return;
-    const value = Math.max(0, Math.min(100, Math.round(percent)));
+    const value = percent === null ? null : Math.max(0, Math.min(100, Math.round(percent)));
     const bar = canvasPackageProgressEl.querySelector('.ws-package-progress-bar');
     const valueEl = canvasPackageProgressEl.querySelector('.ws-package-progress-value');
     const messageEl = canvasPackageProgressEl.querySelector('.ws-package-progress-message');
     const closeBtn = canvasPackageProgressEl.querySelector('.ws-package-progress-close');
     const saveBtn = canvasPackageProgressEl.querySelector('.ws-package-progress-save');
     if(saveBtn) saveBtn.hidden = state !== 'ready';
-    if(bar) bar.style.width = `${value}%`;
-    if(valueEl) valueEl.textContent = `${value}%`;
-    if(messageEl) messageEl.textContent = message || '';
+    if(bar) bar.style.width = value === null ? '' : `${value}%`;
+    if(valueEl) valueEl.textContent = value === null ? '…' : `${value}%`;
+    canvasPackageProgressEl.dataset.indeterminate = String(value === null);
+    if(messageEl && messageEl.textContent !== (message || '')) messageEl.textContent = message || '';
     canvasPackageProgressEl.dataset.state = state;
     if(closeBtn){
         const cancellable = state === 'ready' || (state === 'busy' && !!canvasPackageExportController);
@@ -965,7 +966,9 @@ function openCanvasPackageProgress(file, exporting = false){
         </div>
         <div class="ws-package-progress-value">0%</div>
         <div class="ws-package-progress-track"><span class="ws-package-progress-bar"></span></div>
-        <div class="ws-package-progress-message">${L('正在准备上传...','Preparing upload...')}</div>
+        <div class="ws-package-progress-message" role="status">${L('正在准备上传...','Preparing upload...')}</div>
+        ${exporting ? `<div class="ws-package-progress-detail" hidden></div>
+            <div class="ws-package-progress-elapsed"></div>` : ''}
         <button class="ws-package-progress-save" type="button" hidden>${L('选择保存位置','Choose save location')}</button>
         <button class="ws-package-progress-close" type="button" hidden>${L('关闭','Close')}</button>
     </div>`;
@@ -1217,7 +1220,7 @@ async function requestLegacyCanvasPackage(id, filename, signal){
         throw new Error(data.detail || L('读取画布失败','Could not load the canvas'));
     }
     const workflow = legacyCanvasWorkflow(data.canvas, filename);
-    return fetch('/api/canvas-workflows/export', {
+    return fetch('/api/canvas-workflows/export?progress=1', {
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(workflow), signal
     });
 }
@@ -1241,6 +1244,98 @@ function waitForCanvasPackageSave(save){
     });
 }
 
+function setCanvasExportDetail(text){
+    const detail = canvasPackageProgressEl?.querySelector('.ws-package-progress-detail');
+    if(!detail) return;
+    detail.textContent = text;
+    detail.hidden = !text;
+}
+
+function canvasExportBytes(bytes){
+    const mib = bytes / (1024 * 1024);
+    return mib >= 1 ? `${mib.toFixed(1)} MiB` : `${Math.round(bytes / 1024)} KiB`;
+}
+
+function showCanvasExportStage(event){
+    if(event.stage === 'scan'){
+        updateCanvasPackageProgress(null, L('正在扫描画布引用的本地资源…','Scanning local assets referenced by the canvas…'));
+    } else if(event.stage === 'pack'){
+        const fraction = event.size ? Math.min(1, event.written / event.size) : 0;
+        updateCanvasPackageProgress(5 + 65 * (event.current - 1 + fraction) / event.total,
+            L(`正在打包资源 ${event.current} / ${event.total}`, `Packing asset ${event.current} / ${event.total}`));
+        const skipped = event.skipped ? L(` · 已跳过 ${event.skipped} 项`, ` · ${event.skipped} skipped`) : '';
+        setCanvasExportDetail(`${event.file} · ${canvasExportBytes(event.written)} / ${canvasExportBytes(event.size)}${skipped}`);
+    } else if(event.stage === 'finalize'){
+        updateCanvasPackageProgress(70, L('正在写入清单并完成 ZIP…','Writing the manifest and finalizing the ZIP…'));
+        setCanvasExportDetail(L(`已打包 ${event.packed} 项资源 · 跳过 ${event.skipped} 项`,
+            `${event.packed} assets packed · ${event.skipped} skipped`));
+    }
+}
+
+async function readCanvasExport(response, signal){
+    const type = response.headers.get('content-type') || '';
+    const streaming = type.includes('application/vnd.shiyin.canvas-export');
+    if(!streaming && !type.includes('application/zip')){
+        throw new Error(L('服务器未返回有效的 ZIP 工程包','The server did not return a ZIP project package'));
+    }
+    if(!response.body) throw new Error(L('导出数据为空','The export response is empty'));
+
+    const reader = response.body.getReader();
+    const decode = new TextDecoder();
+    const chunks = [];
+    let header = '';
+    let receiving = !streaming;
+    let total = receiving ? Number(response.headers.get('content-length')) || 0 : 0;
+    let received = 0;
+    try {
+        while(true){
+            signal.throwIfAborted();
+            const {done, value} = await reader.read();
+            if(done) break;
+            let chunk = value;
+            // 进度帧以换行分隔，收到长度声明后，剩余字节直接写入 ZIP。
+            while(!receiving && chunk.length){
+                const newline = chunk.indexOf(10);
+                if(newline === -1){
+                    header += decode.decode(chunk, {stream:true});
+                    if(header.length > 16384) throw new Error(L('导出进度格式无效','Invalid export progress response'));
+                    break;
+                }
+                const event = JSON.parse(header + decode.decode(chunk.subarray(0, newline)));
+                header = '';
+                chunk = chunk.subarray(newline + 1);
+                if(event.stage === 'error') throw new Error(event.detail);
+                if(event.stage === 'download'){
+                    total = event.size;
+                    if(!Number.isSafeInteger(total) || total <= 0) throw new Error(L('工程包大小无效','Invalid package size'));
+                    receiving = true;
+                    updateCanvasPackageProgress(72, L('正在接收工程包…','Receiving the project package…'));
+                    setCanvasExportDetail(`0 KiB / ${canvasExportBytes(total)}`);
+                } else {
+                    showCanvasExportStage(event);
+                }
+            }
+            if(receiving && chunk.length){
+                chunks.push(chunk);
+                received += chunk.length;
+                if(streaming && received > total) throw new Error(L('工程包大小不匹配','The package size does not match'));
+                updateCanvasPackageProgress(total ? 72 + 20 * received / total : null,
+                    L('正在接收工程包…','Receiving the project package…'));
+                setCanvasExportDetail(total
+                    ? `${canvasExportBytes(received)} / ${canvasExportBytes(total)}`
+                    : canvasExportBytes(received));
+            }
+        }
+        if(!received || (streaming && received !== total)){
+            throw new Error(L('工程包接收中断，请重新导出','The package download was interrupted. Export again to retry'));
+        }
+        return new Blob(chunks, {type:'application/zip'});
+    } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+    }
+}
+
 /* ===== Export canvas package ===== */
 async function exportCanvas(id, {legacy = false} = {}){
     if(canvasPackageImporting) return;
@@ -1251,21 +1346,28 @@ async function exportCanvas(id, {legacy = false} = {}){
     const controller = new AbortController();
     canvasPackageExportController = controller;
     openCanvasPackageProgress({name:filename}, true);
-    updateCanvasPackageProgress(5, L('正在打包画布和资源，大工程可能需要一些时间...','Packing canvas and assets. Large projects may take a while...'));
+    updateCanvasPackageProgress(null, L('正在读取画布…','Reading the canvas…'));
+    const started = performance.now();
+    const elapsed = canvasPackageProgressEl.querySelector('.ws-package-progress-elapsed');
+    const updateElapsed = () => {
+        const seconds = Math.floor((performance.now() - started) / 1000);
+        const time = new Intl.NumberFormat(L('zh-CN','en'), {style:'unit', unit:'second'}).format(seconds);
+        elapsed.textContent = L(`已用时 ${time}`, `Elapsed ${time}`);
+    };
+    updateElapsed();
+    const timer = setInterval(updateElapsed, 1000);
     let objectUrl = '';
     try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(300000)]);
         const response = legacy ? await requestLegacyCanvasPackage(id, filename, signal)
-            : await fetch(`/api/canvases/${encodeURIComponent(id)}/export-package?name=${encodeURIComponent(filename)}`, {signal});
+            : await fetch(`/api/canvases/${encodeURIComponent(id)}/export-package?progress=1&name=${encodeURIComponent(filename)}`, {signal});
         if(!response.ok){
             const error = await response.json().catch(() => ({}));
             throw new Error(error.detail || `HTTP ${response.status}`);
         }
-        const blob = await response.blob();
+        const blob = await readCanvasExport(response, signal);
         signal.throwIfAborted();
-        if(!blob.size || !(response.headers.get('content-type') || '').includes('application/zip')){
-            throw new Error(L('服务器未返回有效的 ZIP 工程包','The server did not return a ZIP project package'));
-        }
+        setCanvasExportDetail(`ZIP · ${canvasExportBytes(blob.size)}`);
         const quickSave = window.ShiyinQuickSave;
         await quickSave?.ready;
         signal.throwIfAborted();
@@ -1305,6 +1407,7 @@ async function exportCanvas(id, {legacy = false} = {}){
             updateCanvasPackageProgress(0, `${L('导出失败：','Export failed: ')}${e.message || e}`, 'error');
         }
     } finally {
+        clearInterval(timer);
         canvasPackageExportController = null;
         canvasPackageImporting = false;
         if(controller.signal.aborted){

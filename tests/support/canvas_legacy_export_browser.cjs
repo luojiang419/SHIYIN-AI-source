@@ -131,7 +131,7 @@ async function ok(response){
         }
         const progress = page.locator('.ws-package-progress-backdrop');
         for(const [action, pattern, escape] of [
-            ['export-legacy', '**/api/canvas-workflows/export', false],
+            ['export-legacy', url => url.pathname === '/api/canvas-workflows/export', false],
             ['export-assets', '**/export-package?**', true]
         ]){
             let releaseRoute;

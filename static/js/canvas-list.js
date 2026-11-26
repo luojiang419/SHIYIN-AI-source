@@ -1157,14 +1157,47 @@ function legacyCanvasGroupLinks(nodesById, connections){
     return members;
 }
 
+function legacyCanvasOutputChildren(nodes, connections, normalizeUrl){
+    const outputs = new Map();
+    const usedChildren = new Set();
+    for(const node of nodes){
+        if(node.type === 'output' && Array.isArray(node.images)){
+            const urls = node.images.map(item => typeof item === 'string' ? item : item?.url).filter(Boolean);
+            outputs.set(node.id, new Set(urls.map(normalizeUrl)));
+        }
+    }
+    for(const connection of connections){
+        usedChildren.add(connection?.from);
+        usedChildren.add(connection?.to);
+    }
+    for(const node of nodes){
+        if(node.type === 'output' || !Array.isArray(node.items)) continue;
+        for(const id of node.items) usedChildren.add(id);
+    }
+    const duplicates = new Set();
+    const detached = new Set();
+    for(const node of nodes){
+        const outputUrls = outputs.get(node.platformOwnerId);
+        if(node.type !== 'image' || !node.url || !outputUrls) continue;
+        // 旧版从 output.images 渲染结果。独立引用和未同步到输出列表的内容要保留。
+        if(usedChildren.has(node.id) || !outputUrls.has(normalizeUrl(node.url))) detached.add(node.id);
+        else duplicates.add(node.id);
+    }
+    return {duplicates, detached};
+}
+
 function legacyCanvasWorkflow(source, filename){
     const sourceNodes = source.nodes.filter(node => node?.id);
-    const nodes = sourceNodes.filter(node => LEGACY_CANVAS_NODE_TYPES.has(node.type));
-    const nodesById = new Map(nodes.map(node => [node.id, node]));
     const sourceConnections = source.connections || [];
-    const connections = sourceConnections.filter(link => nodesById.has(link?.from) && nodesById.has(link?.to));
-    connections.push(...legacyCanvasGroupLinks(nodesById, connections));
     const normalizeUrl = value => legacyCanvasLocalUrl(value) || value;
+    const supported = sourceNodes.filter(node => LEGACY_CANVAS_NODE_TYPES.has(node.type));
+    const supportedIds = new Set(supported.map(node => node.id));
+    const supportedConnections = sourceConnections.filter(link => supportedIds.has(link?.from) && supportedIds.has(link?.to));
+    const {duplicates, detached} = legacyCanvasOutputChildren(supported, supportedConnections, normalizeUrl);
+    const nodes = supported.filter(node => !duplicates.has(node.id));
+    const nodesById = new Map(nodes.map(node => [node.id, node]));
+    const connections = supportedConnections;
+    connections.push(...legacyCanvasGroupLinks(nodesById, connections));
     const visibleUrls = new Set();
     for(const node of nodes){
         const urls = node.type === 'image' ? [node.url] : node.type === 'output' ? (node.images || []) : [];
@@ -1174,7 +1207,7 @@ function legacyCanvasWorkflow(source, filename){
         }
     }
     const resources = new Map();
-    for(const node of sourceNodes.filter(node => !nodesById.has(node.id))){
+    for(const node of sourceNodes.filter(node => !supportedIds.has(node.id))){
         for(const value of legacyCanvasStrings(node)){
             const local = legacyCanvasLocalUrl(value);
             const url = local || value.trim();
@@ -1193,6 +1226,25 @@ function legacyCanvasWorkflow(source, filename){
         }
     }
     const workflowNodes = mapLegacyCanvasValues(nodes, normalizeUrl);
+    if(duplicates.size || detached.size){
+        const right = workflowNodes.reduce((edge, node) => Math.max(edge, (Number(node.x) || 0) + (Number(node.w) || 460)), 0);
+        const top = Math.min(...workflowNodes.map(node => Number(node.y) || 0));
+        let y = top;
+        for(const node of workflowNodes){
+            if(node.type === 'output'){
+                if(Array.isArray(node.items)) node.items = node.items.filter(id => !duplicates.has(id) && !detached.has(id));
+                if(Array.isArray(node.platformMedia)){
+                    node.platformMedia = node.platformMedia.filter(record => !duplicates.has(record?.id) && !detached.has(record?.id));
+                }
+            } else if(detached.has(node.id)){
+                delete node.platformOwnerId;
+                delete node.platformMediaKey;
+                node.x = right + 40;
+                node.y = y;
+                y += (Number(node.h) || 320) + 28;
+            }
+        }
+    }
     for(const node of workflowNodes){
         if((node.type === 'group' || node.type === 'promptGroup') && Array.isArray(node.items)){
             node.items = node.items.filter(id => nodesById.has(id));

@@ -248,6 +248,43 @@ async function ok(response){
         await page.locator('.output-audio-wrap').waitFor();
         await page.locator('.output-file-wrap').waitFor();
         await page.locator('.output-video-badge').waitFor();
+        // 新版输出同时存有媒体列表和带 platformOwnerId 的展示卡片。
+        const pictureNodes = [
+            {id:'owner', type:'output', x:100, y:100, w:556, h:322,
+                images:[{url:image, kind:'image'}, {url:result, kind:'image'}], items:['owned-redundant','owned-input'],
+                platformMedia:[{id:'owned-redundant',url:image},{id:'owned-input',url:result}]},
+            {id:'owned-redundant', type:'image', platformOwnerId:'owner', url:image, x:124, y:158, w:240, h:240},
+            {id:'owned-input', type:'image', platformOwnerId:'owner', url:result, x:392, y:158, w:240, h:240},
+            {id:'same-file-independent', type:'image', url:image, x:12, y:480, w:240, h:240},
+            {id:'downstream', type:'generator', x:750, y:100, w:440},
+        ];
+        await ok(await page.request.put(`${base}/api/canvases/${canvas.id}`, {data:{title:'输出节点去重验证',
+            nodes:pictureNodes, connections:[{id:'exact-asset', from:'owned-input', to:'downstream'}]}}));
+        await page.goto(`${base}/static/canvas-list.html`);
+        const outputArchive = await download('export-legacy');
+        const outputWorkflow = archiveJson(outputArchive, 'workflow.json');
+        assert.deepEqual(outputWorkflow.nodes.map(n => n.id), ['owner','owned-input','same-file-independent','downstream']);
+        const output = outputWorkflow.nodes[0];
+        assert.deepEqual(output.images.map(item => item.url), [image,result]);
+        assert.deepEqual(output.items, []);
+        assert.deepEqual(output.platformMedia, []);
+        assert.equal(outputWorkflow.nodes[1].platformOwnerId, undefined);
+        assert.ok(outputWorkflow.nodes[1].x > output.x + output.w);
+        assert.deepEqual(outputWorkflow.connections.map(({from,to}) => [from,to]), [['owned-input','downstream']]);
+        const oldOutputTarget = (await ok(await page.request.post(`${legacy}/api/canvases`, {data:{title:'旧版输出验证'}}))).canvas;
+        await page.goto(`${legacy}/static/canvas.html?id=${oldOutputTarget.id}`);
+        await page.locator('#workflowTransferToggle').click();
+        const outputSave = page.waitForResponse(response => response.url() === `${legacy}/api/canvases/${oldOutputTarget.id}`
+            && response.request().method() === 'PUT');
+        await page.locator('#workflowImportInput').setInputFiles(outputArchive);
+        const outputResult = (await ok(await outputSave)).canvas;
+        const oldOutput = outputResult.nodes.find(n => n.type === 'output');
+        const oldImages = outputResult.nodes.filter(n => n.type === 'image');
+        assert.equal(oldOutput.images.length, 2);
+        assert.equal(oldImages.length, 2);
+        assert.ok(oldImages.every(n => n.x >= oldOutput.x + oldOutput.w || n.y >= oldOutput.y + oldOutput.h));
+        assert.equal(outputResult.connections.length, 1);
+        assert.equal(await page.locator('.node.image-node').count(), 2);
         assert.deepEqual(errors, []);
         process.stdout.write(JSON.stringify({work, archive, nodes:loaded.nodes.length,
             connections:loaded.connections.length, resources:workflow.resources.length,

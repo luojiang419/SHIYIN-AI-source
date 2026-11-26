@@ -1,6 +1,44 @@
 {
   "history": [
     {
+      "id": "baseline:2.0.33:20261126093551",
+      "version": "2.0.33",
+      "kind": "baseline",
+      "updated_at": "2026-11-26T09:35:51+08:00",
+      "record_status": "published",
+      "baseline": "20261126093551",
+      "min_desktop_version": "",
+      "items": [
+        {
+          "type": "baseline",
+          "text": "全量安装基线切换至 2.0.33，内置更新基线 20261126093551；历史更新日志持续保留。"
+        },
+        {
+          "type": "update",
+          "text": "导出普通工程包和旧版兼容资源包时，显示当前阶段、文件名、资源数量、打包大小、接收进度和已用时间。"
+        },
+        {
+          "type": "update",
+          "text": "打包和接收过程中均可取消导出，随后可重新发起。"
+        }
+      ]
+    },
+    {
+      "id": "hot:20261126093551",
+      "version": "20261126093551",
+      "kind": "hot",
+      "updated_at": "2026-11-26T09:35:51+08:00",
+      "record_status": "published",
+      "baseline": "",
+      "min_desktop_version": "2.0.0",
+      "items": [
+        {
+          "type": "update",
+          "text": "导出普通工程包和旧版兼容资源包时，显示当前阶段、文件名、资源数量、打包大小、接收进度和已用时间。 打包和接收过程中均可取消导出，随后可重新发起。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261126090252",
       "version": "20261126090252",
       "kind": "hot",

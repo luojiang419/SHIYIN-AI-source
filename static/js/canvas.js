@@ -4739,6 +4739,17 @@ function addGeneratorNode(point){
     const model = selection.model;
     return addNode(applyPersonalGenerationDefaults({id:uid('gen'), type:'generator', x:p.x, y:p.y, apiProvider:providerId, model, prompt:'', ratio:'wide', resolution:'2k', customRatio:'', customSize:'', customRatioWidth:'', customRatioHeight:'', customWidth:'', customHeight:'', inputs:[]}, 'image'));
 }
+function addBatchProcessNode(point){
+    const p = point || defaultPoint(120, 0);
+    const selection = defaultImageGenerationSelection();
+    return addNode(applyPersonalGenerationDefaults({
+        id:uid('batch'), type:'batchGenerator', batchMode:'per-image', x:p.x, y:p.y,
+        apiProvider:selection.providerId, model:selection.model,
+        prompt:'', ratio:'source', resolution:'2k', quality:'auto',
+        customRatio:'', customSize:'', customRatioWidth:'', customRatioHeight:'',
+        customWidth:'', customHeight:'', inputs:[]
+    }, 'image'));
+}
 function addBatchGeneratorNode(point){
     const p = point || defaultPoint(120, 0);
     const selection = defaultImageGenerationSelection();
@@ -5859,6 +5870,7 @@ function linkCreateOptions(state){
             {type:'topazVideo', label:'TOPAZ 视频超分', icon:'scan-line'}
         ];
         if(node.type === 'generator' || (node.type === 'image' && (!node.url || mediaKindForNode(node) === 'image'))) return [
+            {type:'batchProcess', label:'批量处理', icon:'layers-3'},
             {type:'generator', label:'图片生成', icon:'wand-sparkles'},
             {type:'video', label:'视频生成', icon:'clapperboard'},
             {type:'lookbook', label:'lookbook', icon:'book-open', inputRole:'lookbook-person'},
@@ -5880,6 +5892,7 @@ function linkCreateOptions(state){
         if(['image','prompt','loop','group','promptGroup','llm','output','panorama','dwpose','autoCutout','relight','depthMap','director3d','aiSet','poseReplicate','angle','storyboardMerge'].includes(node.type)){
             return [
                 ...(['group','image'].includes(node.type) ? [{type:'film-prepare-assets',label:'准备资产',icon:'boxes'}] : []),
+                {type:'batchProcess', label:'批量处理', icon:'layers-3'},
                 {type:'generator', label:tr('canvas.apiGenerate'), icon:'wand-sparkles'},
                 {type:'resultCompare', label:'结果对比', icon:'columns-2'},
                 {type:'video', label:tr('canvas.videoGenerateNode'), icon:'clapperboard'},
@@ -6660,6 +6673,7 @@ function createNodeByType(type, point){
     if(type === 'group') return addGroupNode(point);
     if(type === 'llm') return addLLMNode(point);
     if(type === 'generator') return addGeneratorNode(point);
+    if(type === 'batchProcess') return addBatchProcessNode(point);
     if(type === 'batchGenerator') return addBatchGeneratorNode(point);
     if(type === 'video') return addVideoNode(point);
     if(type === 'topazVideo') return addTopazVideoNode(point);
@@ -6701,6 +6715,7 @@ function menuAdd(type){
         else if(type === 'loop') created = addLoopNode(point);
         else if(type === 'llm') created = addLLMNode(point);
         else if(type === 'generator') created = addGeneratorNode(point);
+        else if(type === 'batchProcess') created = addBatchProcessNode(point);
         else if(type === 'batchGenerator') created = addBatchGeneratorNode(point);
         else if(type === 'video') created = addVideoNode(point);
         else if(type === 'topazVideo') created = addTopazVideoNode(point);

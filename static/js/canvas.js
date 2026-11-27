@@ -5917,6 +5917,7 @@ function linkCreateOptions(state){
         return [
             {type:'image', label:tr('canvas.imageCard'), icon:'image-plus'},
             {type:'prompt', label:tr('canvas.prompt'), icon:'text-cursor-input'},
+            {type:'loop', label:tr('canvas.loopNode'), icon:'repeat-2'},
             {type:'group', label:tr('canvas.group'), icon:'group'},
             {type:'llm', label:'AI助手', icon:'message-square-text'},
             {type:'panorama', label:'720°取景器', icon:'scan-line'},
@@ -6655,7 +6656,7 @@ function createNodeByType(type, point){
     if(type === 'image') return addImageNode(point);
     if(type === 'prompt') return addPromptNode(point);
     if(type === 'text') return addTextNode(point);
-    if(type === 'loop') return null;
+    if(type === 'loop') return addLoopNode(point);
     if(type === 'group') return addGroupNode(point);
     if(type === 'llm') return addLLMNode(point);
     if(type === 'generator') return addGeneratorNode(point);
@@ -6697,6 +6698,7 @@ function menuAdd(type){
         else if(type === 'image') created = addImageNode(point);
         else if(type === 'prompt') created = addPromptNode(point);
         else if(type === 'text') created = addTextNode(point);
+        else if(type === 'loop') created = addLoopNode(point);
         else if(type === 'llm') created = addLLMNode(point);
         else if(type === 'generator') created = addGeneratorNode(point);
         else if(type === 'batchGenerator') created = addBatchGeneratorNode(point);

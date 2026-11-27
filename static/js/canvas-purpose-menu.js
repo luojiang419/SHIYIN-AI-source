@@ -10,7 +10,7 @@
             if (id && !originals.has(id)) originals.set(id, button);
         }
         const definitions = [
-            {id:'input', name:'输入与文字', icon:'text-cursor-input', groups:[['', ['image','prompt','text']]]},
+            {id:'input', name:'输入与文字', icon:'text-cursor-input', groups:[['', ['image','prompt','loop','text']]]},
             {id:'generate', name:'AI 生成', icon:'wand-sparkles', groups:[['', ['llm','generator','video','linkfox-video','batchGenerator','multiView','poseReplicate']]]},
             {id:'image', name:'图像与空间', icon:'scan', groups:[['图像处理', ['colorFidelityFit']], ['空间与动作', ['depthMap','dwpose','panorama','director3d','blenderDirector']]]},
             {id:'design', name:'设计与排版', icon:'layout-template', groups:[['', ['storyboardMerge','lookbook']]]},

@@ -11,7 +11,7 @@
     }
     function applyMode(){
         const box=document.getElementById('outputLightbox');
-        if(box)box.dataset.previewMode=context?.kind==='video'?'compact':mode;
+        if(box)box.dataset.previewMode=context?.kind&&context.kind!=='image'?'compact':mode;
         const historyButton=document.getElementById('outputPromptHistoryBtn');if(historyButton){historyButton.disabled=!provenanceAvailable;historyButton.title=provenanceAvailable?'提交提示词记录':'重启软件后启用提示词追溯';}
         document.querySelectorAll('[name="fullscreenViewMode"]').forEach(input=>input.checked=input.value===mode);
     }
@@ -37,7 +37,7 @@
         <footer class="fullscreen-detail-footer"><button type="button" id="outputFavoriteBtn" class="preview-text-btn secondary">${icon('bookmark-plus')}<span>添加到收藏</span></button><button id="outputRerunBtn" class="preview-text-btn" type="button">${icon('refresh-cw')}<span>重新生成</span></button><small>${icon('layers-3')}图片、提示词与参数一并收藏</small></footer>`;
         const actions=document.createElement('div');actions.className='fullscreen-compact-actions';
         actions.innerHTML=`<button type="button" id="outputCompactCopyPromptBtn" class="preview-text-btn secondary">${icon('copy')}<span>复制提示词</span></button><button type="button" id="outputCompactRerunBtn" class="preview-text-btn secondary">${icon('refresh-cw')}<span>重新生成</span></button>`;
-        document.getElementById('outputPreview').append(actions);
+        document.getElementById('outputLightbox').querySelector('.output-preview').append(actions);
         actions.onclick=event=>event.stopPropagation();actions.onmousedown=event=>event.stopPropagation();
         document.getElementById('outputCompactCopyPromptBtn').onclick=()=>document.getElementById('outputCopyPromptBtn').click();
         document.getElementById('outputCompactRerunBtn').onclick=()=>document.getElementById('outputRerunBtn').click();
@@ -92,7 +92,7 @@
     function renderFavorite(){
         const button=document.getElementById('outputFavoriteBtn');if(!button||!context)return;
         const saved=favorites.some(item=>item.favorite_key===context.favoriteKey||item.source_key===context.sourceKey&&(item.source_url===context.url||item.generation?.url===context.url));
-        button.querySelector('span').textContent=saved?'已添加到收藏':'添加到收藏';button.setAttribute('aria-pressed',String(saved));button.disabled=saved||favoriteBusy||!context.url||context.kind!=='image';
+        button.querySelector('span').textContent=saved?'已添加到收藏':'添加到收藏';button.setAttribute('aria-pressed',String(saved));button.disabled=saved||favoriteBusy||!context.url||context.kind!=='image'||context.canFavorite===false;
     }
     async function favorite(){
         if(!context||favoriteBusy)return;const active={...context,meta:JSON.parse(JSON.stringify(context.meta||{}))};
@@ -129,7 +129,7 @@
         document.getElementById('outputCompactCopyPromptBtn').disabled=copy.disabled;
         document.getElementById('outputCompactRerunBtn').disabled=rerun.disabled;
         status(value.meta?.generation_source?'来源：'+value.meta.generation_source:!value.prompt?'此图片没有保存生成记录，暂不能复制提示词或重新生成。':!value.canRerun?'生成配置或参考图不完整，可复制提示词后重新配置。':'');renderFavorite();
-        if(provenanceAvailable && value.kind==='image' && value.url){
+        if(provenanceAvailable && value.kind==='image' && value.url && value.allowMetadataLookup!==false){
             const key=value.sourceKey+'\n'+value.url,active=value;
             const current=()=>context?.sourceKey===active.sourceKey && context?.url===active.url;
             if(!value.prompt){
@@ -145,7 +145,8 @@
         if(!loadedFavorites)void refreshFavorites().catch(()=>{});
         if(window.lucide)window.lucide.createIcons({root:panel});
     }
-    window.CanvasFullscreenPreview={update,loadMode,saveMode,closeGallery(){for(const id of ['outputFavoriteGallery','outputPromptHistory']){const el=document.getElementById(id);if(el)el.hidden=true;}}};
+    function closeGallery(){for(const id of ['outputFavoriteGallery','outputPromptHistory']){const el=document.getElementById(id);if(el)el.hidden=true;}}
+    window.CanvasFullscreenPreview={update,loadMode,saveMode,closeGallery,clear(){context=null;closeGallery();}};
     void loadMode();
     const options=[...document.querySelectorAll('[name="fullscreenViewMode"]')],settingStatus=document.getElementById('fullscreenViewStatus');
     options.forEach(input=>input.addEventListener('change',async()=>{

@@ -17,12 +17,12 @@ def test_works_video_surfaces_use_stream_proxy_for_remote_urls():
     assert "/api/download-output?inline=1&url=" in WORKS
     assert "item.preview_url || mediaDisplayUrl(item.url, item.name)" in WORKS
     assert '<video src="${escapeHtml(mediaPlaybackUrl(item.url' not in WORKS
-    assert "mediaPlaybackUrl(work.url, work.name)" in WORKS
+    assert "player.src=mediaPlaybackUrl(source,work.name)" in WORKS
     assert "function workMediaType(item)" in WORKS
     assert "item?.original_name" in WORKS
     assert "item?.filename" in WORKS
     assert "const isVideo = workMediaType(item) === 'video'" in WORKS
-    assert "el.worksPreviewImage.hidden=isVideo" in WORKS
+    assert "image.hidden=kind!=='image'" in WORKS
     assert "function handlePreviewFullscreenKeydown(event)" in WORKS
     assert "el.worksPreviewDialog?.open && video && !video.hidden" in WORKS
     assert "[contenteditable=\"true\"]" in WORKS

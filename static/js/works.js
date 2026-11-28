@@ -29,7 +29,7 @@
         compareWork:null,
         compareViewer:null,
         previewController:null,
-        previewWorkId:'',
+        preview:null,
         localBaseUrl:'',
         localTargetUrl:'',
         selectedIds:new Set(),
@@ -46,6 +46,7 @@
         restoreScroll:null,
     };
     const el = {};
+    const previewReruns = new Set();
     const byId = id => document.getElementById(id);
     const t = key => window.StudioI18n?.t?.(key) || key;
     const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g,ch => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch]));
@@ -112,7 +113,9 @@
     }
 
     function cache(){
-        ['worksCount','worksTabs','worksSearch','worksKind','worksMediaFilter','worksSortOrder','worksRefresh','worksQuickCompare','worksClearAll','worksDownloadAll','worksGrid','worksEmpty','worksSelectionModeToggle','worksSelectionActions','worksSelectionCount','worksBatchFavorite','worksBatchDelete','worksBatchTrash','worksClearSelection','worksCompareDialog','compareWorkName','compareFavorite','closeWorksCompare','compareTargetSelect','compareTargetFileButton','compareTargetFile','compareBaseSelect','compareBaseFileButton','compareBaseFile','compareHint','worksCompareStage','worksBeforeImage','worksAfterImage','worksAfterClip','worksCompareHandle','worksZoomOut','compareWork','worksZoomReset','worksZoomIn','worksFullscreen','compareMeta','compareDownload','worksPreviewDialog','closeWorksPreview','worksPreviewFrame','worksPreviewImage','worksPreviewVideo','worksPreviewName','worksPreviewMeta','worksPreviewDownload','worksPreviewFullscreen','worksToast'].forEach(id => el[id]=byId(id));
+        ['worksCount','worksTabs','worksSearch','worksKind','worksMediaFilter','worksSortOrder','worksRefresh','worksQuickCompare','worksClearAll','worksDownloadAll','worksGrid','worksEmpty','worksSelectionModeToggle','worksSelectionActions','worksSelectionCount','worksBatchFavorite','worksBatchDelete','worksBatchTrash','worksClearSelection','worksCompareDialog','compareWorkName','compareFavorite','closeWorksCompare','compareTargetSelect','compareTargetFileButton','compareTargetFile','compareBaseSelect','compareBaseFileButton','compareBaseFile','compareHint','worksCompareStage','worksBeforeImage','worksAfterImage','worksAfterClip','worksCompareHandle','worksZoomOut','compareWork','worksZoomReset','worksZoomIn','worksFullscreen','compareMeta','compareDownload','worksToast'].forEach(id => el[id]=byId(id));
+        el.worksPreviewDialog=byId('outputLightbox');
+        ['closeWorksPreview','worksPreviewFrame','worksPreviewImage','worksPreviewVideo','worksPreviewAudio','worksPreviewName','worksPreviewDownload','worksPreviewFullscreen','worksPreviewFit','worksPreviewCopy','worksPreviewPrevious','worksPreviewNext','worksPreviewMessage','outputGroupNumber','outputResolution','outputPromptText','outputCopyPromptBtn','outputRerunBtn','outputCompactRerunBtn'].forEach(id => el[id]=byId(id));
     }
     async function fetchJson(url,options={}){
         const response = await fetch(url,options);
@@ -637,64 +640,233 @@
         renderBaseOptions(target);
         applyComparison();
     }
-    function openPreview(workId=''){
-        const work=state.works.find(item=>item.id===workId && item.url);
-        if(!work) return;
-        state.previewWorkId=work.id;
-        const isVideo = workMediaType(work) === 'video';
-        el.worksPreviewImage.hidden=isVideo;
-        el.worksPreviewVideo.hidden=!isVideo;
-        if(isVideo) { el.worksPreviewVideo.src=mediaPlaybackUrl(work.url, work.name); el.worksPreviewVideo.load(); }
-        else { clearPreviewVideo(); el.worksPreviewImage.src=mediaDisplayUrl(work.url, work.name); }
-        el.worksPreviewImage.alt=work.name || t('works.work');
-        el.worksPreviewName.textContent=work.name || t('works.work');
-        el.worksPreviewMeta.innerHTML=[kindLabel(work),work.model || '',work.width&&work.height?`${work.width}x${work.height}`:'',dateText(work.created_at)].filter(Boolean).map(value=>`<span>${escapeHtml(value)}</span>`).join('');
-        el.worksPreviewDownload.onclick=()=>downloadWork(work);
-        if(!el.worksPreviewDialog.open) el.worksPreviewDialog.showModal();
-        if(!state.previewController && window.StudioImagePreview?.attach){
-            state.previewController=window.StudioImagePreview.attach(el.worksPreviewFrame,{img:el.worksPreviewImage,maxZoom:8,middleButtonPan:true});
-        }
-        state.previewController?.reset?.();
+    function previewWorks(){
+        return state.works.filter(work=>work.url && serverVisible(work));
     }
-    function clearPreviewVideo(){
-        const video=el.worksPreviewVideo;
-        if(!video.hasAttribute('src')) return;
-        video.pause();
-        video.removeAttribute('src');
-        video.load();
+    function previewMessage(message, transient=false){
+        clearTimeout(previewMessage.timer);
+        el.worksPreviewMessage.textContent=message;
+        if(transient) previewMessage.timer=setTimeout(()=>previewMessage(''),2600);
+    }
+    function previewRequest(preview, prompt){
+        const run=preview.generation?.run;
+        const request=run?.image_request || run?.request;
+        const references=request?.reference_images || run?.refs || [];
+        if(!prompt || !request?.provider_id || !request.model || !request.size || !request.quality || references.some(ref=>!ref?.url)) return null;
+        const {provider_id,model,size,quality,operation}=request;
+        const {style_reference_url,generation_parameters}={...preview.generation.parameters,...request};
+        return {prompt,provider_id,model,size,quality,operation,style_reference_url,generation_parameters,
+            reference_images:references,n:1,auto_optimize_prompt:false,prompt_context:{node_type:'fullscreen-rerun',reference_count:references.length}};
+    }
+    function renderPreviewDetails(preview){
+        const {work,kind,generation,loadingMetadata,source}=preview;
+        // 画布列表会用节点标题作搜索索引，详情仅显示确实保存的提示词。
+        const listedPrompt=work.source==='canvas' ? '' : (work.prompt || '');
+        const prompt=generation?.run?.request?.prompt_optimized || generation?.run?.prompt || listedPrompt;
+        const meta=generation || {run:{prompt,refs:work.references || [],image_request:{
+            provider_id:work.provider_id,model:work.model,size:work.width&&work.height?`${work.width}x${work.height}`:''
+        }}};
+        const payload=kind==='image' ? previewRequest(preview,prompt) : null;
+        el.outputPromptText.textContent=prompt || (loadingMetadata ? '正在读取生成记录…' : '此图片未保存生成提示词。');
+        el.outputCopyPromptBtn.onclick=async()=>{
+            const copied=await window.copyTextToClipboard(prompt);
+            if(state.preview===preview) previewMessage(copied?'已复制提示词':'复制失败，请选中提示词后手动复制',true);
+        };
+        el.outputRerunBtn.onclick=()=>void rerunPreviewWork(preview,payload);
+        window.CanvasFullscreenPreview.update({
+            meta:{...meta,url:source},prompt,url:source,name:work.name,kind,
+            sourceKey:work.source_key || `works:${work.id}`,favoriteKey:work.favorite_key,
+            platform:work.provider_name,downloadUrl:mediaDisplayUrl(source,work.name),
+            canRerun:!!payload && !previewReruns.has(work.id),canFavorite:!loadingMetadata && !['missing','invalid'].includes(work.resource_status),
+            allowMetadataLookup:false,
+            openSaved:item=>openPreview('',item)
+        });
+    }
+    async function loadPreviewMetadata(preview){
+        try{
+            const data=await fetchJson('/api/canvas-preview/metadata?url='+encodeURIComponent(preview.source));
+            if(data.generation) preview.generation={...data.generation,generation_source:data.source};
+        }catch(_){
+            // 旧作品、非本地媒体继续显示作品列表中已保存的字段。
+        }
+        preview.loadingMetadata=false;
+        if(state.preview===preview) renderPreviewDetails(preview);
+    }
+    function updatePreviewPosition(preview){
+        const works=previewWorks();
+        const index=preview.saved ? -1 : works.findIndex(work=>work.id===preview.work.id);
+        const more=!!state.nextCursor || state.total>works.length;
+        el.outputGroupNumber.hidden=index<0;
+        el.outputGroupNumber.textContent=index<0 ? '' : String(index+1);
+        el.outputGroupNumber.setAttribute('aria-label',index<0 ? '' : `列表第 ${index+1} 项`);
+        el.worksPreviewPrevious.hidden=el.worksPreviewNext.hidden=index<0 || (!more && works.length<2);
+    }
+    function openPreview(workId='', saved=null){
+        const work=saved || state.works.find(item=>item.id===workId && item.url);
+        if(!work?.url) return;
+        const kind=saved ? 'image' : workMediaType(work);
+        const source=work.preview_source || work.url;
+        const preview={work,kind,source,saved,generation:work.generation,loadingMetadata:kind==='image' && !work.generation};
+        state.preview=preview;
+        window.CanvasFullscreenPreview.closeGallery();
+        previewMessage('');
+        const dialog=el.worksPreviewDialog;
+        const image=el.worksPreviewImage;
+        const isVideo=kind==='video';
+        dialog.dataset.mediaKind=kind;
+        image.hidden=kind!=='image';
+        el.worksPreviewVideo.hidden=!isVideo;
+        el.worksPreviewAudio.hidden=kind!=='audio';
+        el.worksPreviewFit.hidden=el.worksPreviewCopy.hidden=image.hidden;
+        el.worksPreviewName.textContent=work.name || t('works.work');
+        el.outputResolution.textContent=work.width&&work.height ? `${work.width} × ${work.height}` : '';
+        image.alt=work.name || t('works.work');
+        clearPreviewMedia(el.worksPreviewVideo);
+        clearPreviewMedia(el.worksPreviewAudio);
+        image.removeAttribute('src');
+        if(kind==='image'){
+            const url=mediaDisplayUrl(source,work.name);
+            const original=new Image();
+            original.src=url;
+            preview.original=original.decode().then(()=>original);
+            image.src=work.preview_url || url;
+            void preview.original.then(decoded=>{
+                if(state.preview!==preview) return;
+                image.src=url;
+                el.outputResolution.textContent=`${decoded.naturalWidth} × ${decoded.naturalHeight}`;
+            },()=>{
+                if(state.preview===preview) previewMessage('原图加载失败');
+            });
+        }else{
+            const player=isVideo ? el.worksPreviewVideo : el.worksPreviewAudio;
+            player.src=mediaPlaybackUrl(source,work.name);
+        }
+        state.previewController.reset();
+        updatePreviewPosition(preview);
+        renderPreviewDetails(preview);
+        if(!dialog.open){
+            dialog.showModal();
+            el.closeWorksPreview.focus({preventScroll:true});
+        }else if(!dialog.contains(document.activeElement)){
+            el.closeWorksPreview.focus({preventScroll:true});
+        }
+        void window.CanvasFullscreenPreview.loadMode();
+        if(preview.loadingMetadata) void loadPreviewMetadata(preview);
+    }
+    function clearPreviewMedia(player){
+        if(!player.hasAttribute('src')) return;
+        player.pause();
+        player.removeAttribute('src');
+        player.load();
     }
     function resetPreview(){
         if(el.worksPreviewDialog.open) return;
         if(isWorkPreviewFullscreen()) document.exitFullscreen?.().catch?.(()=>{});
-        state.previewWorkId='';
+        state.preview=null;
+        window.CanvasFullscreenPreview.clear();
         el.worksPreviewImage.removeAttribute('src');
-        clearPreviewVideo();
-        state.previewController?.reset?.();
+        clearPreviewMedia(el.worksPreviewVideo);
+        clearPreviewMedia(el.worksPreviewAudio);
+        state.previewController.reset();
     }
     function closePreview(){ el.worksPreviewDialog.close(); }
+    async function copyPreviewText(text){
+        try{
+            await navigator.clipboard.writeText(text);
+            return true;
+        }catch(_){
+            const field=document.createElement('textarea');
+            const focus=document.activeElement;
+            field.value=text;
+            field.style.cssText='position:absolute;opacity:0;pointer-events:none';
+            el.worksPreviewDialog.append(field);
+            field.select();
+            try{return document.execCommand('copy');}
+            catch(_){return false;}
+            finally{field.remove();focus?.focus({preventScroll:true});}
+        }
+    }
+    async function copyPreviewImage(){
+        const preview=state.preview;
+        if(!preview?.original) return;
+        const button=el.worksPreviewCopy;
+        button.setAttribute('aria-busy','true');
+        try{
+            const png=preview.original.then(image=>{
+                const canvas=document.createElement('canvas');
+                canvas.width=image.naturalWidth;
+                canvas.height=image.naturalHeight;
+                canvas.getContext('2d').drawImage(image,0,0);
+                return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob ? resolve(blob) : reject(new Error('无法读取原图')),'image/png'));
+            });
+            await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
+            if(state.preview===preview) previewMessage('已复制原图',true);
+        }catch(_){
+            if(state.preview===preview) previewMessage('复制原图失败，可使用下载保存原图',true);
+        }finally{
+            button.removeAttribute('aria-busy');
+        }
+    }
+    async function rerunPreviewWork(preview,payload){
+        const id=preview.work.id;
+        if(!payload || previewReruns.has(id)) return;
+        previewReruns.add(id);
+        renderPreviewDetails(preview);
+        const report=(message,transient=true)=>{
+            if(el.worksPreviewDialog.open && state.preview?.work.id===id) previewMessage(message,transient);
+            else if(!el.worksPreviewDialog.open) toast(message);
+        };
+        try{
+            report('正在提交重新生成…',false);
+            const task=await fetchJson('/api/online-image-tasks',{
+                method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
+            });
+            report('已提交，成图后会出现在作品管理',false);
+            const taskUrl='/api/online-image-tasks/'+encodeURIComponent(task.task_id);
+            let status=task;
+            while(['queued','running'].includes(status.status)){
+                await new Promise(resolve=>setTimeout(resolve,1800));
+                status=await fetchJson(taskUrl,{cache:'no-store'});
+            }
+            if(status.status==='succeeded'){
+                await loadWorks({reset:true,preserve:true});
+                if(el.worksPreviewDialog.open && state.preview) updatePreviewPosition(state.preview);
+                report('重新生成完成，已更新作品列表');
+            }else if(status.status==='jimeng_pending'){
+                report(`即梦仍在排队，提交 ID：${status.submit_id}`,false);
+            }else{
+                throw new Error(status.error || '重新生成失败');
+            }
+        }catch(error){
+            report(error.message || '重新生成失败',false);
+        }finally{
+            previewReruns.delete(id);
+            if(el.worksPreviewDialog.open && state.preview?.work.id===id) renderPreviewDetails(state.preview);
+        }
+    }
     function isWorkPreviewFullscreen(){
         const fullscreen=document.fullscreenElement;
         return fullscreen === el.worksPreviewFrame || fullscreen === el.worksPreviewVideo;
     }
     async function navigatePreview(direction){
-        const current=state.previewWorkId;
-        const visibleWithMedia=work=>work.url && serverVisible(work);
-        let works=state.works.filter(visibleWithMedia);
-        let index=works.findIndex(work=>work.id===current);
+        const current=state.preview;
+        if(!current || current.saved) return;
+        let works=previewWorks();
+        let index=works.findIndex(work=>work.id===current.work.id);
         if(index<0) return;
         if(works.length<2 && !(direction>0 && state.nextCursor)) return;
         // 视频自身的全屏仅能显示当前播放器，切换前将全屏交给作品预览容器。
         if(document.fullscreenElement===el.worksPreviewVideo){
             try { await el.worksPreviewFrame.requestFullscreen({navigationUI:'hide'}); }
-            catch(error) { toast(error.message || t('works.preview')); return; }
+            catch(error) { previewMessage(error.message || t('works.preview'),true); return; }
         }
         if(direction>0 && index===works.length-1 && state.nextCursor){
             await loadWorks();
-            works=state.works.filter(visibleWithMedia);
-            index=works.findIndex(work=>work.id===current);
+            works=previewWorks();
+            index=works.findIndex(work=>work.id===current.work.id);
             if(index===works.length-1 && (state.nextCursor || state.loadError)) return;
         }
-        if(!el.worksPreviewDialog.open || !isWorkPreviewFullscreen() || state.previewWorkId!==current || index<0 || works.length<2) return;
+        if(!el.worksPreviewDialog.open || state.preview!==current || index<0 || works.length<2) return;
         const next=works[(index+direction+works.length)%works.length];
         openPreview(next.id);
     }
@@ -704,7 +876,7 @@
             return;
         }
         try { await el.worksPreviewFrame.requestFullscreen?.({navigationUI:'hide'}); }
-        catch(error) { toast(error.message || t('works.preview')); }
+        catch(error) { previewMessage(error.message || t('works.preview'),true); }
     }
     function handlePreviewFullscreenKeydown(event){
         const video=el.worksPreviewVideo;
@@ -722,8 +894,19 @@
         else video.pause();
     }
     function handlePreviewNavigationKeydown(event){
-        if(!el.worksPreviewDialog.open || !isWorkPreviewFullscreen()) return;
-        if(event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
+        if(!el.worksPreviewDialog.open) return;
+        const overlay=[byId('outputFavoriteGallery'),byId('outputPromptHistory')].find(item=>!item.hidden);
+        if(event.key==='Escape'){
+            if(!overlay && isWorkPreviewFullscreen()) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if(overlay){
+                window.CanvasFullscreenPreview.closeGallery();
+                byId(overlay.id==='outputFavoriteGallery' ? 'outputFavoritesOpen' : 'outputPromptHistoryBtn').focus();
+            }else closePreview();
+            return;
+        }
+        if(overlay || event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
         if(event.key!=='ArrowLeft' && event.key!=='ArrowRight') return;
         const action=window.ShortcutActions?.findAction(event,'editor');
         if(action?.id!=='editor.previous' && action?.id!=='editor.next') return;
@@ -839,10 +1022,22 @@
         el.compareTargetFileButton.addEventListener('click',()=>el.compareTargetFile.click());
         el.compareBaseFile.addEventListener('change',event=>{const file=event.target.files?.[0];if(!file)return;state.localBaseUrl=URL.createObjectURL(file);renderBaseOptions(selectedTarget());applyComparison();});
         el.compareTargetFile.addEventListener('change',event=>{const file=event.target.files?.[0];if(!file)return;state.localTargetUrl=URL.createObjectURL(file);renderTargetOptions('local');syncCompareTarget();});
+        state.previewController=window.StudioImagePreview.attach(el.worksPreviewFrame,{img:el.worksPreviewImage,maxZoom:8,middleButtonPan:true});
+        window.copyTextToClipboard=copyPreviewText;
+        window.lucide.createIcons({root:el.worksPreviewDialog});
         el.closeWorksPreview.addEventListener('click',closePreview);
         el.worksPreviewDialog.addEventListener('click',event=>{if(event.target===el.worksPreviewDialog)closePreview();});
         el.worksPreviewDialog.addEventListener('close',resetPreview);
         el.worksPreviewFullscreen.addEventListener('click',togglePreviewFullscreen);
+        el.worksPreviewFit.addEventListener('click',()=>state.previewController.reset());
+        el.worksPreviewCopy.addEventListener('click',()=>void copyPreviewImage());
+        el.worksPreviewDownload.addEventListener('click',()=>downloadWork(state.preview?.work));
+        el.worksPreviewPrevious.addEventListener('click',()=>void navigatePreview(-1));
+        el.worksPreviewNext.addEventListener('click',()=>void navigatePreview(1));
+        el.worksPreviewVideo.addEventListener('loadedmetadata',()=>{
+            const {videoWidth,videoHeight}=el.worksPreviewVideo;
+            if(videoWidth && videoHeight) el.outputResolution.textContent=`${videoWidth} × ${videoHeight}`;
+        });
         window.addEventListener('keydown',handlePreviewNavigationKeydown,true);
         window.addEventListener('keydown',handlePreviewFullscreenKeydown,true);
         window.addEventListener('keyup',handlePreviewFullscreenKeydown,true);

@@ -22,8 +22,9 @@
     <script src="/static/js/i18n.js?v=2026.07.26.ecommerce-prompts.1"></script>
     <link rel="stylesheet" href="/static/css/theme.css?v=2026.07.22.1">
     <link rel="stylesheet" href="/static/css/compare-viewer.css?v=2026.07.22.1">
-    <link rel="stylesheet" href="/static/css/works.css?v=2026.07.26.bulk-download.1">
+    <link rel="stylesheet" href="/static/css/works.css?v=20261128.works-fullscreen.1">
     <link rel="stylesheet" href="/static/css/studio-unified.css?v=2026.08.02.ivory-surfaces.1">
+    <link rel="stylesheet" href="/static/css/fullscreen-preview.css?v=20261128.works-fullscreen.1">
 
     <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
     <script defer src="/static/js/text-focus-editor.js?v=20261025.3"></script>
@@ -93,17 +94,31 @@
         </div>
     </dialog>
 
-    <dialog id="worksPreviewDialog" class="works-preview-dialog">
-        <div class="works-preview-shell">
-            <header>
-                <div><small data-i18n="works.preview">作品预览</small><h2 id="worksPreviewName">—</h2></div>
-                <div class="works-dialog-actions"><button id="worksPreviewFullscreen" type="button" aria-label="全屏">⛶</button><button id="closeWorksPreview" type="button" aria-label="关闭">×</button></div>
-            </header>
-            <div id="worksPreviewFrame" class="works-preview-frame">
-                <img id="worksPreviewImage" class="studio-preview-img" alt="作品预览" draggable="false">
-                <video id="worksPreviewVideo" class="studio-preview-video" controls playsinline hidden></video>
+    <dialog id="outputLightbox" class="output-lightbox works-preview-dialog" aria-label="作品全屏浏览" data-preview-mode="detailed">
+        <div class="output-lightbox-shell">
+            <div id="worksPreviewFrame" class="output-preview works-preview-frame">
+                <img id="worksPreviewImage" class="studio-preview-img" alt="" draggable="false" hidden>
+                <video id="worksPreviewVideo" controls playsinline preload="metadata" hidden></video>
+                <audio id="worksPreviewAudio" controls preload="metadata" hidden></audio>
+                <div class="output-preview-bar">
+                    <div class="output-preview-info">
+                        <span id="outputGroupNumber" class="output-group-number" aria-live="polite"></span>
+                        <span id="outputResolution" class="output-resolution"></span>
+                        <span id="worksPreviewName" class="works-preview-name"></span>
+                    </div>
+                    <div class="output-preview-actions">
+                        <button id="worksPreviewFit" class="preview-icon-btn" type="button" title="适应窗口" aria-label="适应窗口"><i data-lucide="scan"></i></button>
+                        <button id="worksPreviewCopy" class="preview-icon-btn" type="button" title="复制原图" aria-label="复制原图"><i data-lucide="copy"></i></button>
+                        <button id="worksPreviewDownload" class="preview-icon-btn" type="button" title="下载" aria-label="下载"><i data-lucide="download"></i></button>
+                        <button id="worksPreviewFullscreen" class="preview-icon-btn" type="button" title="切换屏幕全屏" aria-label="切换屏幕全屏"><i data-lucide="maximize"></i></button>
+                        <button id="closeWorksPreview" class="preview-icon-btn" type="button" title="关闭 · Esc" aria-label="关闭"><i data-lucide="x"></i></button>
+                    </div>
+                </div>
+                <button id="worksPreviewPrevious" class="works-preview-step preview-icon-btn" type="button" title="上一项 · ←" aria-label="上一项"><i data-lucide="chevron-left"></i></button>
+                <button id="worksPreviewNext" class="works-preview-step preview-icon-btn" type="button" title="下一项 · →" aria-label="下一项"><i data-lucide="chevron-right"></i></button>
+                <p id="worksPreviewMessage" class="works-preview-message" role="status"></p>
             </div>
-            <footer><div id="worksPreviewMeta" class="works-compare-meta"></div><button id="worksPreviewDownload" type="button" data-i18n="works.download">下载</button></footer>
+            <aside id="outputPromptPanel" class="output-prompt-panel" aria-label="作品生成详情"></aside>
         </div>
     </dialog>
 
@@ -113,6 +128,8 @@
     <script src="/static/js/compare-viewer.js?v=2026.07.22.1"></script>
     <script src="/static/js/image-preview.js?v=2026.08.05.works-preview.1"></script>
     <script src="/static/js/shortcut-actions.js?v=2026.11.24.works-preview.1"></script>
-    <script src="/static/js/works.js?v=2026.09.28.route-refresh.1&state=2026.09.10.1&entry-fixes=20260910.2"></script>
+    <script src="/static/vendor/js/lucide.js?v=20261031.creative.1"></script>
+    <script src="/static/js/fullscreen-preview.js?v=20261128.works-fullscreen.1"></script>
+    <script src="/static/js/works.js?v=20261128.works-fullscreen.1&state=2026.09.10.1&entry-fixes=20260910.2"></script>
 </body>
 </html>

@@ -82,8 +82,9 @@ const root=path.resolve(__dirname,'../..'),output=path.join(root,'.codex-tmp/ful
   const cleanUrl=(await clean.json()).files[0].url;
   await page.evaluate(url=>{openOutputLightbox(url,{id:'imported',type:'image',url,name:'导入图片.png'});},cleanUrl);
   assert.equal(await page.locator('#outputCompactCopyPromptBtn').isDisabled(),true);assert.equal(await page.locator('#outputCompactRerunBtn').isDisabled(),true);
-  await ctx.request.put(base+'/api/canvas-preview/settings',{data:{mode:'detailed'}});
-  await page.evaluate(async url=>{await CanvasFullscreenPreview.loadMode();openOutputLightbox(url,{id:'long-prompt',type:'image',url,name:'长提示词检查',run:{nodeType:'generator',node:{apiProvider:'mock-provider',model:'mock-model'},prompt:'保持人物和服装一致，使用柔和自然光。\n'.repeat(160),refs:[]}});},url);
+  await settings.evaluate(()=>CanvasFullscreenPreview.saveMode('detailed'));
+  await page.waitForFunction(()=>document.getElementById('outputLightbox').dataset.previewMode==='detailed');
+  await page.evaluate(url=>{openOutputLightbox(url,{id:'long-prompt',type:'image',url,name:'长提示词检查',run:{nodeType:'generator',node:{apiProvider:'mock-provider',model:'mock-model'},prompt:'保持人物和服装一致，使用柔和自然光。\n'.repeat(160),refs:[]}});},url);
   await page.setViewportSize({width:430,height:1000});await page.screenshot({path:path.join(output,(installed?'installed-':'')+'mobile.png')});
   assert.ok(await page.locator('#outputLightboxShell').evaluate(el=>el.scrollWidth<=el.clientWidth+2),'窄屏水平溢出');
   assert.ok(await page.locator('#outputRerunBtn').isVisible());

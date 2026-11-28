@@ -47,7 +47,7 @@ const assert=require('node:assert/strict');
   await page.keyboard.press('Space');assert.equal(await video.evaluate(v=>v.paused),true);
   await page.evaluate(()=>document.exitFullscreen());
   await page.locator('#closeWorksPreview').focus();await toggleCheck();
-  assert.equal(await page.locator('#worksPreviewDialog').evaluate(el=>el.open),true,'空格释放不能点击关闭按钮');
+  assert.equal(await page.locator('#outputLightbox, #worksPreviewDialog').evaluate(el=>el.open),true,'空格释放不能点击关闭按钮');
   assert.deepEqual(errors,[]);
   console.log('PASS: focused native video, fullscreen margin, hold repeat, keyup button suppression, actual playback clock');
  }finally{await browser.close();}

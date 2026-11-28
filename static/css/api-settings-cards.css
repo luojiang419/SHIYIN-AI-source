@@ -6,6 +6,9 @@ html body.api-cards-page #settingsContent .content-head {box-shadow:none!importa
 html body.api-cards-page .api-editor-footer .save-btn,html body.api-cards-page .api-backup-footer .save-btn {background:var(--text)!important;color:var(--bg)!important;}
 body.api-cards-page .page {padding:32px 36px 60px!important;}
 body.api-cards-page .wrap {max-width:1480px!important;}
+html.api-settings-embedded body.api-cards-page .page {padding-top:16px!important;}
+.api-settings-embedded .page-head {padding:0;}
+.api-settings-embedded .api-page-heading,.api-settings-embedded .page-head .status:empty {display:none;}
 body.api-cards-page .layout {display:block!important;}
 body.api-cards-page .sidebar {position:static!important;width:100%!important;max-height:none!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;overflow:visible!important;}
 body.api-cards-page .side-section-title,body.api-cards-page .sidebar>.add-btn {display:none!important;}

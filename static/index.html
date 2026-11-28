@@ -108,7 +108,7 @@
     <script defer src="/static/js/theme.js?v=2026.07.31.theme-picker.1&state=2026.09.10.1&entry-fixes=20260910.2"></script>
     <script defer src="/static/js/focus-guard.js?v=2026.08.02.ime-focus.1"></script>
     <script defer src="/static/js/media-cache-client.js?v=2026.09.02.media-cache-nonblocking-trim.3"></script>
-    <script defer src="/static/js/i18n.js?v=20261128.settings-tabs.1"></script>
+    <script defer src="/static/js/i18n.js?v=20261128.settings-tabs.2"></script>
     <style>
         @import url('/static/vendor/css/fonts.css?v=2026.06.30.1782781876');
 
@@ -539,26 +539,41 @@
         }
 
         .stage.settings-open { display: flex; flex-direction: column; }
-        .studio-settings-header { flex: 0 0 auto; border-bottom: 1px solid var(--stage-border); }
+        .studio-settings-header { flex: 0 0 auto; border-bottom: 1px solid var(--stage-border); container-type: inline-size; }
         .studio-settings-toolbar {
-            width: min(1480px, calc(100% - 48px));
+            width: min(1480px, calc(100% - 72px));
             margin: 0 auto;
-            padding: 12px 0;
+            padding: 8px 0;
             display: flex;
-            flex-wrap: wrap;
             align-items: center;
-            justify-content: space-between;
-            gap: 8px 20px;
+            gap: 12px;
         }
-        .studio-settings-tabs, .studio-settings-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+        .studio-settings-tabs, .studio-settings-actions { display: flex; gap: 6px; }
+        .studio-settings-tabs { overflow-x: auto; scrollbar-width: none; padding: 4px; margin: -4px; }
+        .studio-settings-actions { flex: none; margin-left: auto; }
+        .studio-settings-actions svg { display: none; width: 16px; height: 16px; }
+        .studio-settings-context {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            color: var(--muted);
+            font-size: 12px;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
         .studio-settings-toolbar button {
+            display: inline-flex;
+            flex: none;
+            align-items: center;
+            justify-content: center;
             border: 1px solid transparent;
             border-radius: 10px;
-            padding: 8px 12px;
+            padding: 6px 10px;
             color: var(--muted);
             font: inherit;
             font-size: 13px;
             font-weight: 600;
+            white-space: nowrap;
             cursor: pointer;
         }
         .studio-settings-toolbar button:hover { background: var(--nav-hover-bg); color: var(--text); }
@@ -594,10 +609,14 @@
             cursor: pointer;
         }
         .studio-language-options input { accent-color: var(--text); }
-        @media (max-width: 650px) {
-            .studio-settings-toolbar, .studio-language-panel { width: calc(100% - 24px); }
+        @container (max-width: 760px) {
+            .studio-settings-toolbar { width: calc(100% - 24px); gap: 8px; }
             .studio-settings-toolbar button { padding-inline: 8px; }
+            .studio-settings-actions svg { display: block; }
+            .studio-settings-actions span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
         }
+        @container (max-width: 500px) { .studio-settings-context { display: none; } }
+        @media (max-width: 650px) { .studio-language-panel { width: calc(100% - 24px); } }
 
         /* 左下角监视器 */
         .nano-monitor {
@@ -2462,15 +2481,16 @@
                         <button id="settings-tab-app" type="button" role="tab" data-settings-page="app-settings" data-admin-only hidden aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.softwareSettings">软件设置</button>
                         <button id="settings-tab-language" type="button" role="tab" data-settings-page="language-settings" aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.interfaceLanguage">语言</button>
                     </div>
+                    <span id="studio-settings-api-summary" class="studio-settings-context" hidden data-i18n="api.catalogSubtitle" data-i18n-title="api.catalogSubtitle">按用途管理 API 配置、模型和密钥。旧配置可直接编辑，无需重新添加。</span>
                     <div class="studio-settings-actions">
-                        <button id="settings-preferences" onclick="switchUI(null, 'personal-preferences')" type="button" aria-controls="studio-settings-panel" data-i18n="common.personalPreferences">个人偏好</button>
-                        <button id="account-logout-btn" onclick="logoutStudioAccount()" type="button"><span id="account-logout-text">退出账号</span></button>
+                        <button id="settings-preferences" onclick="switchUI(null, 'personal-preferences')" type="button" aria-controls="studio-settings-panel" title="个人偏好" data-i18n-title="common.personalPreferences"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9M13 4v6M7 14v6"/></svg><span data-i18n="common.personalPreferences">个人偏好</span></button>
+                        <button id="account-logout-btn" onclick="logoutStudioAccount()" type="button" title="退出账号"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/></svg><span id="account-logout-text">退出账号</span></button>
                     </div>
                 </div>
             </header>
             <div id="studio-settings-panel" class="studio-settings-panel" role="tabpanel" hidden>
                 <iframe id="frame-accounts" title="账号管理" data-i18n-title="common.accountManagement" data-src="/admin?embedded=1&amp;v=20261128.settings-tabs.1"></iframe>
-                <iframe id="frame-api-settings" title="API 设置" data-i18n-title="common.apiSettings" data-src="/static/api-settings.html?v=2026.08.02.ivory-surfaces.1&editor=2026.10.17.category.1&api-network=20261105" loading="eager" scrolling="yes"></iframe>
+                <iframe id="frame-api-settings" title="API 设置" data-i18n-title="common.apiSettings" data-src="/static/api-settings.html?v=20261128.settings-tabs.2&amp;editor=2026.10.17.category.1&amp;api-network=20261105&amp;embedded=1" loading="eager" scrolling="yes"></iframe>
                 <iframe id="frame-app-settings" title="软件设置" data-i18n-title="common.softwareSettings" data-src="/static/app-settings.html?v=2026.10.17.navigation.4&amp;feature=shortcuts-runtime.2&amp;feature=depth-map-mode.1&amp;atlas-toolbar=20261017" loading="eager" scrolling="yes"></iframe>
                 <iframe id="frame-personal-preferences" title="个人偏好" data-i18n-title="common.personalPreferences" data-src="/static/personal-preferences.html?v=1" loading="eager" scrolling="yes"></iframe>
                 <section id="studio-language-panel" class="studio-language-panel" hidden>
@@ -3180,6 +3200,7 @@
         const studioSettingsButton = document.getElementById('studio-settings-button');
         const studioSettingsPanel = document.getElementById('studio-settings-panel');
         const studioSettingsTabs = document.getElementById('studio-settings-tabs');
+        const studioSettingsApiSummary = document.getElementById('studio-settings-api-summary');
         const studioSettingsPreferences = document.getElementById('settings-preferences');
         const studioLanguagePanel = document.getElementById('studio-language-panel');
         const visibleSettingsTabs = () => [...studioSettingsTabs.querySelectorAll('[role="tab"]:not([hidden])')];
@@ -3202,6 +3223,7 @@
             }
             studioSettingsButton.setAttribute('aria-current', 'page');
             localStorage.setItem(SETTINGS_PAGE_KEY, id);
+            studioSettingsApiSummary.hidden = id !== 'api-settings';
             studioLanguagePanel.hidden = id !== 'language-settings';
             const preferencesOpen = id === 'personal-preferences';
             if(preferencesOpen) studioSettingsPreferences.setAttribute('aria-current', 'page');
@@ -3570,6 +3592,7 @@
             if(!logoutText || !currentStudioAccount) return;
             const prefix = window.StudioI18n?.lang?.() === 'en' ? 'Sign out' : '退出';
             logoutText.textContent = `${prefix} ${currentStudioAccount.account}`;
+            logoutText.parentElement.title = logoutText.textContent;
         }
 
         async function logoutStudioAccount() {

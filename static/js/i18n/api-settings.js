@@ -2,6 +2,7 @@
     if(!window.StudioI18n) return;
     window.StudioI18n.register({
         "api.title": { zh: "API 设置", en: "API Settings" },
+        "api.catalogSubtitle": { zh: "按用途管理 API 配置、模型和密钥。旧配置可直接编辑，无需重新添加。", en: "Manage API configurations, models, and keys by purpose. Existing configurations can be edited directly." },
         "api.subtitle": { zh: "管理平台地址、模型列表和 Key。Key 写入后端 env，页面不会回显完整内容。", en: "Manage provider URLs, model lists, and keys. Keys are saved to the backend env and are never fully shown here." },
         "api.addProvider": { zh: "新增平台", en: "Add Provider" },
         "api.getApi": { zh: "获取API", en: "Get API" },

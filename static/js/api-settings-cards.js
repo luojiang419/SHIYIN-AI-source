@@ -396,7 +396,6 @@ async function confirmApiBackup(){
 }
 document.addEventListener('DOMContentLoaded',()=>{
     document.body.classList.add('api-cards-page');
-    document.querySelector('.page-head .sub').textContent='按用途管理 API 配置、模型和密钥。旧配置可直接编辑，无需重新添加。';
     document.querySelector('.provider-order-hint').textContent='单击卡片设为当前分类的默认 API；双击卡片或点击编辑按钮修改配置。所有配置均可编辑、删除。';
     document.querySelectorAll('[data-api-category]').forEach(button=>button.addEventListener('click',()=>{clearTimeout(apiCardClickTimer);apiCategory=button.dataset.apiCategory;renderProviderList();}));
     apiById('apiCatalogSearch').addEventListener('input',renderProviderList);

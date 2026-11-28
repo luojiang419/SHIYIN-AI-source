@@ -77,12 +77,12 @@ class DesktopUpdaterContractTests(unittest.TestCase):
             source.index("Command::new(&app_exe)"),
         )
 
-    def test_sidebar_replaces_api_slot_with_update_and_groups_api_under_settings(self):
+    def test_sidebar_keeps_update_and_api_is_a_settings_tab(self):
         source = INDEX.read_text(encoding="utf-8")
         self.assertIn('onclick="openDesktopUpdater()"', source)
         self.assertIn('>检查更新</span>', source)
         self.assertIn('>设置</span>', source)
-        self.assertRegex(source, re.compile(r'id="settings-fold-group".*?switchUI\(this, \'api-settings\'\)', re.S))
+        self.assertRegex(source, re.compile(r'id="studio-settings-tabs".*?role="tab" data-settings-page="api-settings"', re.S))
 
     def test_settings_exposes_both_update_dimensions(self):
         source = APP_SETTINGS.read_text(encoding="utf-8")

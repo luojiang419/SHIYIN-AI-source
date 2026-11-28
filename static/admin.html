@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>账号管理 · SHIYIN AI</title>
+  <script>
+    if (window.parent !== window && new URLSearchParams(location.search).get('embedded') === '1') {
+      document.documentElement.classList.add('settings-embedded');
+    }
+  </script>
+  <script defer src="/static/js/theme.js?v=2026.07.31.theme-picker.1"></script>
   <script defer src="/static/js/quick-save.js?v=2026.09.13.browser-download.1"></script>
   <style>
     :root{font-family:Inter,"Microsoft YaHei",system-ui,sans-serif;color:#25231f;background:#f4f1ea;color-scheme:light}
@@ -25,6 +31,17 @@
     .resource-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;max-height:490px;overflow:auto;padding-right:3px}.resource-card{min-width:0;border:1px solid #e0d9ce;border-radius:12px;overflow:hidden;background:#faf8f4;color:inherit;text-decoration:none}.preview{height:112px;background:#e9e4da;display:grid;place-items:center;overflow:hidden}.preview img,.preview video{width:100%;height:100%;object-fit:cover}.preview audio{width:92%}.file-icon{font-size:31px;color:#7e756a}.resource-copy{padding:9px}.resource-name{font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.resource-meta{margin-top:4px;color:#948c81;font-size:10px}
     body.image-viewer-open{overflow:hidden}.image-viewer[hidden]{display:none}.image-viewer{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;background:rgba(15,15,17,.96);color:#fff}.image-viewer-bar{display:flex;align-items:center;gap:12px;padding:12px 18px;background:rgba(0,0,0,.45)}.image-viewer-name{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}.image-viewer-count{color:#c9c9c9;font-size:12px}.image-viewer-controls{display:flex;gap:7px}.image-viewer button{border:1px solid #777;border-radius:8px;background:#2d2d30;color:#fff;padding:7px 11px}.image-viewer button:hover{background:#48484c}.image-viewer-stage{position:relative;flex:1;min-height:0;display:grid;place-items:center;overflow:hidden;touch-action:none;cursor:grab}.image-viewer-stage.dragging{cursor:grabbing}.image-viewer-image{max-width:100%;max-height:100%;object-fit:contain;user-select:none;pointer-events:none;will-change:transform}.image-viewer-foot{padding:10px 18px;text-align:center;color:#bebebe;font-size:12px;background:rgba(0,0,0,.45)}
     .data-lists{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.data-box{border:1px solid #e2dcd1;border-radius:12px;padding:11px;background:#faf8f4}.data-box h3{margin:0 0 8px;font-size:12px}.data-box ul{margin:0;padding-left:17px;max-height:130px;overflow:auto}.data-box li{font-size:11px;color:#6c655c;margin:5px 0}.message{min-height:20px;padding:0 18px 12px;color:#70695f;font-size:12px}.message.error{color:#ad3c34}.message.ok{color:#377a52}
+    :root.settings-embedded,.settings-embedded body{background:transparent}
+    .settings-embedded .head-actions{display:none}
+    .settings-embedded.studio-theme-dark{color:#f0eee9;color-scheme:dark}
+    .settings-embedded.studio-theme-dark :is(.panel,.stat,.resource-card,.data-box,.field,.mini,.scope-tab){background:#242424;border-color:#3d3d3d;color:inherit}
+    .settings-embedded.studio-theme-dark :is(.panel-head,.account-row){border-color:#3d3d3d}
+    .settings-embedded.studio-theme-dark :is(.title p,.panel-head span,label,.toggle,.account-meta,.empty,.stat span,.resource-meta,.data-box li,.message){color:#b5b2ad}
+    .settings-embedded.studio-theme-dark .notice{background:#292622;border-color:#52483b;color:#e3d6c1}
+    .settings-embedded.studio-theme-dark :is(.mark,.mini.primary,.scope-tab.active){background:#e5e2dc;color:#282622}
+    .settings-embedded.studio-theme-dark .preview{background:#171717}
+    .settings-embedded.studio-theme-dark .message.error{color:#f4a59e}
+    .settings-embedded.studio-theme-dark .message.ok{color:#a2d0ad}
     @media(max-width:1050px){.layout{grid-template-columns:1fr}.resource-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
     @media(max-width:720px){.shell{width:min(100% - 20px,1440px)}header{align-items:flex-start}.account-row{grid-template-columns:1fr}.account-meta{grid-column:1}.resource-summary{grid-template-columns:repeat(3,1fr)}.resource-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.image-viewer-bar{flex-wrap:wrap;padding:10px}.image-viewer-controls{width:100%;justify-content:center;flex-wrap:wrap}.image-viewer-foot{padding:8px}}
   </style>

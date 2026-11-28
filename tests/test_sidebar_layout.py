@@ -5,10 +5,21 @@ ROOT = Path(__file__).resolve().parents[1]
 INDEX = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
 
 
-def test_sidebar_settings_group_can_show_language_button():
-    assert ".side-actions .settings-fold-group:not(.is-collapsed)" in INDEX
-    assert "max-height: 300px;" in INDEX
-    assert 'id="lang-toggle-btn"' in INDEX
+def test_sidebar_has_four_actions_and_opens_settings_directly():
+    actions = INDEX.split('<div class="side-actions">', 1)[1].split('</div>', 1)[0]
+    assert actions.count('class="side-pill"') == 4
+    assert 'onclick="openStudioSettings()"' in actions
+    assert 'settings-fold-group' not in INDEX
+    assert 'id="account-logout-btn"' not in actions
+
+
+def test_settings_toolbar_contains_the_four_requested_tabs():
+    tabs = INDEX.split('id="studio-settings-tabs"', 1)[1].split('</div>', 1)[0]
+    assert tabs.count('role="tab"') == 4
+    for page in ('accounts', 'api-settings', 'app-settings', 'language-settings'):
+        assert f'data-settings-page="{page}"' in tabs
+    assert 'name="studio-language" value="zh"' in INDEX
+    assert 'name="studio-language" value="en"' in INDEX
 
 
 def test_sidebar_drops_unused_bottom_direction_badge():

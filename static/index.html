@@ -108,7 +108,7 @@
     <script defer src="/static/js/theme.js?v=2026.07.31.theme-picker.1&state=2026.09.10.1&entry-fixes=20260910.2"></script>
     <script defer src="/static/js/focus-guard.js?v=2026.08.02.ime-focus.1"></script>
     <script defer src="/static/js/media-cache-client.js?v=2026.09.02.media-cache-nonblocking-trim.3"></script>
-    <script defer src="/static/js/i18n.js?v=2026.08.09.universal-routes.1"></script>
+    <script defer src="/static/js/i18n.js?v=20261128.settings-tabs.1"></script>
     <style>
         @import url('/static/vendor/css/fonts.css?v=2026.06.30.1782781876');
 
@@ -538,6 +538,67 @@
             pointer-events: auto;
         }
 
+        .stage.settings-open { display: flex; flex-direction: column; }
+        .studio-settings-header { flex: 0 0 auto; border-bottom: 1px solid var(--stage-border); }
+        .studio-settings-toolbar {
+            width: min(1480px, calc(100% - 48px));
+            margin: 0 auto;
+            padding: 12px 0;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px 20px;
+        }
+        .studio-settings-tabs, .studio-settings-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+        .studio-settings-toolbar button {
+            border: 1px solid transparent;
+            border-radius: 10px;
+            padding: 8px 12px;
+            color: var(--muted);
+            font: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .studio-settings-toolbar button:hover { background: var(--nav-hover-bg); color: var(--text); }
+        .studio-settings-toolbar button[aria-selected="true"],
+        .studio-settings-toolbar button[aria-current="page"] {
+            background: var(--nav-hover-bg);
+            border-color: var(--stage-border);
+            color: var(--text);
+            box-shadow: inset 0 -2px var(--text);
+        }
+        .studio-settings-toolbar button:focus-visible,
+        .studio-language-options label:focus-within { outline: 2px solid var(--text); outline-offset: 2px; }
+        .studio-settings-panel { position: relative; flex: 1; min-height: 0; }
+        .studio-language-panel {
+            width: min(1480px, calc(100% - 48px));
+            height: 100%;
+            margin: 0 auto;
+            padding: 26px 0;
+            overflow: auto;
+            color: var(--text);
+        }
+        .studio-language-panel h1 { margin: 0 0 18px; font-size: 24px; font-weight: 600; }
+        .studio-language-options { display: flex; flex-wrap: wrap; gap: 10px; }
+        .studio-language-options label {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            min-width: 130px;
+            padding: 12px 16px;
+            border: 1px solid var(--stage-border);
+            border-radius: 12px;
+            background: var(--nav-hover-bg);
+            cursor: pointer;
+        }
+        .studio-language-options input { accent-color: var(--text); }
+        @media (max-width: 650px) {
+            .studio-settings-toolbar, .studio-language-panel { width: calc(100% - 24px); }
+            .studio-settings-toolbar button { padding-inline: 8px; }
+        }
+
         /* 左下角监视器 */
         .nano-monitor {
             position: absolute;
@@ -847,41 +908,6 @@
         }
 
         .side-pill svg { width: 16px; height: 16px; flex:0 0 auto; }
-        .settings-fold-chevron {
-            width: 13px !important;
-            height: 13px !important;
-            margin-left: -2px;
-            opacity: 0;
-            max-width: 0;
-            overflow: hidden;
-            transition: opacity 0.3s 0.5s, max-width 0.3s var(--fluid-ease) 0.5s, transform .22s var(--fluid-ease);
-        }
-        .sidebar:hover .settings-fold-chevron,
-        .sidebar.is-pinned .settings-fold-chevron {
-            opacity: .72;
-            max-width: 16px;
-            transition-delay: .15s, .15s, 0s;
-        }
-        .settings-fold-toggle[aria-expanded="true"] .settings-fold-chevron {
-            transform: rotate(180deg);
-        }
-        .settings-fold-group {
-            width: 100%;
-            max-height: 0;
-            opacity: 0;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 8px;
-            pointer-events: none;
-            transition: max-height .28s var(--fluid-ease), opacity .18s ease;
-        }
-        .settings-fold-group:not(.is-collapsed) {
-            max-height: 132px;
-            opacity: 1;
-            pointer-events: auto;
-        }
         .side-pill-text {
             opacity:0;
             max-width:0;
@@ -993,12 +1019,6 @@
                 scrollbar-width:thin;
                 scrollbar-color:rgba(148,163,184,.34) transparent;
             }
-            .sidebar nav {
-                flex:0 0 auto;
-                min-height:auto;
-                overflow:visible;
-                padding-bottom:0;
-            }
             .logo-ring { margin-bottom: 16px !important; }
             .nav-item {
                 height: 42px;
@@ -1020,12 +1040,6 @@
                 padding-top:8px;
                 border-top:1px solid var(--border);
             }
-            .settings-fold-group {
-                gap: 5px;
-            }
-            .settings-fold-group:not(.is-collapsed) {
-                max-height: 105px;
-            }
             .side-pill {
                 height:30px;
                 flex-basis:30px;
@@ -1037,12 +1051,6 @@
 
         @media (max-height: 660px) {
             .sidebar { padding: 12px 0; }
-            .sidebar nav {
-                flex:0 0 auto;
-                min-height:auto;
-                overflow:visible;
-                padding-bottom:0;
-            }
             .logo-ring {
                 width:32px;
                 height:32px;
@@ -1060,12 +1068,6 @@
             .side-actions {
                 gap:4px;
                 padding-top:6px;
-            }
-            .settings-fold-group {
-                gap: 4px;
-            }
-            .settings-fold-group:not(.is-collapsed) {
-                max-height: 102px;
             }
             .side-pill {
                 height:30px;
@@ -1621,10 +1623,6 @@
         .sidebar:not(.is-pinned):hover .nav-text {
             opacity: 0;
         }
-        .sidebar:not(.is-pinned):hover .settings-fold-chevron {
-            opacity: 0;
-            max-width: 0;
-        }
         .sidebar:not(.is-pinned):hover .side-pill {
             width: 44px;
             gap: 0;
@@ -1764,9 +1762,6 @@
             gap: 10px;
             margin: 14px 0 0;
         }
-        .side-actions .settings-fold-group:not(.is-collapsed) {
-            max-height: 300px;
-        }
         .side-pill {
             width: 56px;
             height: 46px;
@@ -1800,14 +1795,12 @@
             overflow: hidden;
             text-overflow: ellipsis;
         }
-        .sidebar.is-pinned .settings-fold-chevron {
-            display: block;
-            max-width: 16px;
-            margin-left: auto;
-            opacity: .72;
+        .sidebar #studio-settings-button.active {
+            background: var(--nav-hover-bg);
+            border-color: var(--muted);
+            color: var(--text);
         }
-        .sidebar:not(.is-pinned):hover .side-pill-text,
-        .sidebar:not(.is-pinned):hover .settings-fold-chevron {
+        .sidebar:not(.is-pinned):hover .side-pill-text {
             display: none;
             max-width: 0;
             opacity: 0;
@@ -2413,74 +2406,33 @@
                     </svg>
                     <span class="side-pill-text">检查更新</span>
                 </button>
-                <button class="side-pill" onclick="switchUI(this, 'personal-preferences')" type="button" title="个人偏好"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round"><path d="M4 7h9m4 0h3M4 17h3m4 0h9M13 4v6M7 14v6"/></svg><span class="side-pill-text">个人偏好</span></button>
-                <button class="side-pill settings-fold-toggle" id="settings-fold-toggle" onclick="toggleSidebarSettings()" type="button" title="设置" aria-expanded="false">
+                <button class="side-pill" id="studio-settings-button" onclick="openStudioSettings()" type="button" title="设置" data-i18n-title="common.moreSettings">
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="12" cy="12" r="3"></circle>
                         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.65 1.65 0 0 0 15 19.4a1.65 1.65 0 0 0-1 .6 1.65 1.65 0 0 0-.36 1.08V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-.6-1 1.65 1.65 0 0 0-1.08-.36H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-.6 1.65 1.65 0 0 0 .36-1.08V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.22.38.58.69 1 .86.2.08.42.13.65.14H21a2 2 0 1 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"></path>
                     </svg>
                     <span class="side-pill-text" data-i18n="common.moreSettings">设置</span>
-                    <svg class="settings-fold-chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="6 9 12 15 18 9"></polyline>
-                    </svg>
                 </button>
-                <div class="settings-fold-group is-collapsed" id="settings-fold-group">
-                    <a class="side-pill" data-admin-only hidden href="/admin" title="账号管理">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M19 8v6M22 11h-6"></path>
-                        </svg>
-                        <span class="side-pill-text">账号管理</span>
-                    </a>
-                    <button class="side-pill" data-admin-only hidden onclick="switchUI(this, 'api-settings')" type="button" title="API 设置">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M15 7h3a5 5 0 0 1 0 10h-3"></path>
-                            <path d="M9 17H6A5 5 0 0 1 6 7h3"></path>
-                            <line x1="8" y1="12" x2="16" y2="12"></line>
-                        </svg>
-                        <span class="side-pill-text" data-i18n="common.apiSettings">API 设置</span>
-                    </button>
-                    <button class="side-pill" data-admin-only hidden onclick="switchUI(this, 'app-settings')" type="button" title="软件设置">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <rect x="4" y="5" width="16" height="14" rx="3"></rect>
-                            <path d="M8 10h8M8 14h5"></path>
-                        </svg>
-                        <span class="side-pill-text" data-i18n="common.softwareSettings">软件设置</span>
-                    </button>
-                    <button class="side-pill" onclick="toggleTheme()" id="theme-toggle-btn" type="button" title="主题" aria-label="主题" aria-haspopup="dialog" aria-expanded="false">
-                        <svg id="icon-moon" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-                        </svg>
-                        <svg id="icon-sun" style="display:none" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <circle cx="12" cy="12" r="5"></circle>
-                            <line x1="12" y1="1" x2="12" y2="3"></line>
-                            <line x1="12" y1="21" x2="12" y2="23"></line>
-                            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-                            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-                            <line x1="1" y1="12" x2="3" y2="12"></line>
-                            <line x1="21" y1="12" x2="23" y2="12"></line>
-                            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-                            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-                        </svg>
-                        <svg id="icon-pure" style="display:none" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <circle cx="12" cy="12" r="8"></circle>
-                            <path d="M8.5 12h7M12 8.5v7"></path>
-                        </svg>
-                        <span class="side-pill-text" data-i18n="common.theme">主题</span>
-                    </button>
-                    <button class="side-pill" onclick="toggleLanguage()" id="lang-toggle-btn" type="button" title="Language">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <circle cx="12" cy="12" r="10"></circle>
-                            <path d="M2 12h20"></path>
-                            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-                        </svg>
-                        <span class="side-pill-text" data-i18n="common.language">中文</span>
-                    </button>
-                </div>
-                <button class="side-pill" id="account-logout-btn" onclick="logoutStudioAccount()" type="button" title="退出当前账号">
-                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M10 17l5-5-5-5"></path><path d="M15 12H3"></path><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+                <button class="side-pill" onclick="toggleTheme()" id="theme-toggle-btn" type="button" title="主题" aria-label="主题" aria-haspopup="dialog" aria-expanded="false">
+                    <svg id="icon-moon" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
                     </svg>
-                    <span class="side-pill-text" id="account-logout-text">退出账号</span>
+                    <svg id="icon-sun" style="display:none" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="5"></circle>
+                        <line x1="12" y1="1" x2="12" y2="3"></line>
+                        <line x1="12" y1="21" x2="12" y2="23"></line>
+                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                        <line x1="1" y1="12" x2="3" y2="12"></line>
+                        <line x1="21" y1="12" x2="23" y2="12"></line>
+                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+                    </svg>
+                    <svg id="icon-pure" style="display:none" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="8"></circle>
+                        <path d="M8.5 12h7M12 8.5v7"></path>
+                    </svg>
+                    <span class="side-pill-text" data-i18n="common.theme">主题</span>
                 </button>
             </div>
 
@@ -2502,14 +2454,38 @@
         </script>
 
         <main class="stage">
+            <header id="studio-settings-header" class="studio-settings-header" hidden>
+                <div class="studio-settings-toolbar">
+                    <div id="studio-settings-tabs" class="studio-settings-tabs" role="tablist" aria-labelledby="studio-settings-button">
+                        <button id="settings-tab-accounts" type="button" role="tab" data-settings-page="accounts" data-admin-only hidden aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.accountManagement">账号管理</button>
+                        <button id="settings-tab-api" type="button" role="tab" data-settings-page="api-settings" data-admin-only hidden aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.apiSettings">API 设置</button>
+                        <button id="settings-tab-app" type="button" role="tab" data-settings-page="app-settings" data-admin-only hidden aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.softwareSettings">软件设置</button>
+                        <button id="settings-tab-language" type="button" role="tab" data-settings-page="language-settings" aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.interfaceLanguage">语言</button>
+                    </div>
+                    <div class="studio-settings-actions">
+                        <button id="settings-preferences" onclick="switchUI(null, 'personal-preferences')" type="button" aria-controls="studio-settings-panel" data-i18n="common.personalPreferences">个人偏好</button>
+                        <button id="account-logout-btn" onclick="logoutStudioAccount()" type="button"><span id="account-logout-text">退出账号</span></button>
+                    </div>
+                </div>
+            </header>
+            <div id="studio-settings-panel" class="studio-settings-panel" role="tabpanel" hidden>
+                <iframe id="frame-accounts" title="账号管理" data-i18n-title="common.accountManagement" data-src="/admin?embedded=1&amp;v=20261128.settings-tabs.1"></iframe>
+                <iframe id="frame-api-settings" title="API 设置" data-i18n-title="common.apiSettings" data-src="/static/api-settings.html?v=2026.08.02.ivory-surfaces.1&editor=2026.10.17.category.1&api-network=20261105" loading="eager" scrolling="yes"></iframe>
+                <iframe id="frame-app-settings" title="软件设置" data-i18n-title="common.softwareSettings" data-src="/static/app-settings.html?v=2026.10.17.navigation.4&amp;feature=shortcuts-runtime.2&amp;feature=depth-map-mode.1&amp;atlas-toolbar=20261017" loading="eager" scrolling="yes"></iframe>
+                <iframe id="frame-personal-preferences" title="个人偏好" data-i18n-title="common.personalPreferences" data-src="/static/personal-preferences.html?v=1" loading="eager" scrolling="yes"></iframe>
+                <section id="studio-language-panel" class="studio-language-panel" hidden>
+                    <h1 id="studio-language-title" data-i18n="common.interfaceLanguage">语言</h1>
+                    <div class="studio-language-options" role="group" aria-labelledby="studio-language-title">
+                        <label><input type="radio" name="studio-language" value="zh" checked><span lang="zh-CN">简体中文</span></label>
+                        <label><input type="radio" name="studio-language" value="en"><span lang="en">English</span></label>
+                    </div>
+                </section>
+            </div>
             <iframe id="frame-tutorial" title="拾影学堂 · 使用教程" data-src="/static/tutorial/index.html?v=20261030.1" loading="lazy" scrolling="yes"></iframe>
             <iframe id="frame-ecommerce" data-src="/static/ecommerce.html?v=20261031.studio.4&style=20261031.studio.4" class="active" loading="eager" scrolling="yes" allowfullscreen></iframe>
             <iframe id="frame-atlas" data-src="/static/atlas/index.html?v=2026.08.02.ivory-surfaces.1&style=2026.11.01.compact-header.2&shortcuts=20261101&atlas-union=20261102&atlas-layers=20261102&atlas-editing=20261104&atlas-lasso=20261104&atlas-ellipse=20261105&atlas-history=20261111.2" loading="eager" scrolling="yes"></iframe>
             <iframe id="frame-asset-manager" data-src="/static/asset-manager.html?v=2026.08.02.ivory-surfaces.1" loading="eager" scrolling="yes"></iframe>
             <iframe id="frame-works" data-src="/static/works.html?v=20261128.works-fullscreen.1" loading="eager" scrolling="yes" allowfullscreen></iframe>
-            <iframe id="frame-api-settings" data-src="/static/api-settings.html?v=2026.08.02.ivory-surfaces.1&editor=2026.10.17.category.1&api-network=20261105" loading="eager" scrolling="yes"></iframe>
-            <iframe id="frame-personal-preferences" data-src="/static/personal-preferences.html?v=1" loading="eager" scrolling="yes"></iframe>
-            <iframe id="frame-app-settings" data-src="/static/app-settings.html?v=2026.10.17.navigation.4&amp;feature=shortcuts-runtime.2&amp;feature=depth-map-mode.1&amp;atlas-toolbar=20261017" loading="eager" scrolling="yes"></iframe>
             <iframe id="frame-depth-map-tuner" data-src="/static/depth-map-tuner.html?v=2026.09.06.integrated.1" loading="eager" scrolling="yes"></iframe>
             <iframe id="frame-canvas" data-src="/static/canvas-list.html?v=2026.08.14.canvas-neutral-no-blue.1&amp;feature=shortcuts-runtime.2" loading="eager" scrolling="yes"></iframe>
 
@@ -2736,13 +2712,14 @@
         const ACTIVE_PAGE_KEY = 'studio_active_page';
         const studioShellSession=window.StudioPageState?.session('shell');
         let studioRestoredCanvasUrl='';
-        const SIDEBAR_SETTINGS_COLLAPSED_KEY = 'studio_sidebar_settings_collapsed';
+        const SETTINGS_PAGE_KEY = 'studio_settings_page';
         const SIDEBAR_PINNED_KEY = 'studio_sidebar_pinned';
         const SIDEBAR_MANUAL_MODE_KEY = 'studio_sidebar_manual_mode_v1';
         const DEFAULT_PAGE_ID = 'ecommerce';
-        const PAGE_IDS = ['ecommerce','atlas','canvas','asset-manager','works','api-settings','app-settings','personal-preferences','depth-map-tuner','tutorial'];
+        const SETTINGS_PAGE_IDS = new Set(['accounts', 'api-settings', 'app-settings', 'language-settings', 'personal-preferences']);
+        const PAGE_IDS = ['ecommerce','atlas','canvas','asset-manager','works',...SETTINGS_PAGE_IDS,'depth-map-tuner','tutorial'];
         const PROJECT_URL = 'https://github.com/luojiang419/SHIYIN-AI-source';
-        const ADMIN_PAGE_IDS = new Set(['api-settings', 'app-settings', 'depth-map-tuner']);
+        const ADMIN_PAGE_IDS = new Set(['accounts', 'api-settings', 'app-settings', 'depth-map-tuner']);
         const STUDIO_BOOT_TIMEOUT_MS = 6000;
         let currentStudioAccount = null;
         let studioBootInFlight = false;
@@ -3199,26 +3176,66 @@
             setSidebarPinned(localStorage.getItem(SIDEBAR_PINNED_KEY) !== '0', { skipRemember:true });
         }
 
-        function setSidebarSettingsCollapsed(collapsed, options = {}) {
-            const group = document.getElementById('settings-fold-group');
-            const toggle = document.getElementById('settings-fold-toggle');
-            if(group) group.classList.toggle('is-collapsed', collapsed);
-            if(toggle) {
-                toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-                toggle.title = collapsed ? '展开设置' : '收起设置';
+        const studioSettingsHeader = document.getElementById('studio-settings-header');
+        const studioSettingsButton = document.getElementById('studio-settings-button');
+        const studioSettingsPanel = document.getElementById('studio-settings-panel');
+        const studioSettingsTabs = document.getElementById('studio-settings-tabs');
+        const studioSettingsPreferences = document.getElementById('settings-preferences');
+        const studioLanguagePanel = document.getElementById('studio-language-panel');
+        const visibleSettingsTabs = () => [...studioSettingsTabs.querySelectorAll('[role="tab"]:not([hidden])')];
+
+        function openStudioSettings() {
+            const remembered = localStorage.getItem(SETTINGS_PAGE_KEY);
+            const defaultPage = currentStudioAccount?.is_admin ? 'api-settings' : 'personal-preferences';
+            const canOpen = SETTINGS_PAGE_IDS.has(remembered) && (!ADMIN_PAGE_IDS.has(remembered) || currentStudioAccount?.is_admin);
+            switchUI(null, canOpen ? remembered : defaultPage);
+        }
+
+        function showStudioSettingsPage(id) {
+            const open = SETTINGS_PAGE_IDS.has(id);
+            studioSettingsHeader.hidden = studioSettingsPanel.hidden = !open;
+            studioSettingsPanel.parentElement.classList.toggle('settings-open', open);
+            studioSettingsButton.classList.toggle('active', open);
+            if(!open) {
+                studioSettingsButton.removeAttribute('aria-current');
+                return;
             }
-            if(!options.skipRemember) localStorage.setItem(SIDEBAR_SETTINGS_COLLAPSED_KEY, collapsed ? '1' : '0');
+            studioSettingsButton.setAttribute('aria-current', 'page');
+            localStorage.setItem(SETTINGS_PAGE_KEY, id);
+            studioLanguagePanel.hidden = id !== 'language-settings';
+            const preferencesOpen = id === 'personal-preferences';
+            if(preferencesOpen) studioSettingsPreferences.setAttribute('aria-current', 'page');
+            else studioSettingsPreferences.removeAttribute('aria-current');
+            const tabs = visibleSettingsTabs();
+            const selected = tabs.find(tab => tab.dataset.settingsPage === id);
+            tabs.forEach(tab => {
+                tab.setAttribute('aria-selected', String(tab === selected));
+                tab.tabIndex = tab === (selected || tabs[0]) ? 0 : -1;
+            });
+            studioSettingsPanel.setAttribute('role', preferencesOpen ? 'region' : 'tabpanel');
+            studioSettingsPanel.setAttribute('aria-labelledby', (selected || studioSettingsPreferences).id);
         }
 
-        function toggleSidebarSettings() {
-            const group = document.getElementById('settings-fold-group');
-            setSidebarSettingsCollapsed(!group?.classList.contains('is-collapsed'));
-        }
+        studioSettingsTabs.addEventListener('click', event => {
+            const tab = event.target.closest('[data-settings-page]');
+            if(tab) switchUI(null, tab.dataset.settingsPage);
+        });
 
-        function restoreSidebarSettings(id) {
-            const savedCollapsed = id === 'app-settings' ? false : localStorage.getItem(SIDEBAR_SETTINGS_COLLAPSED_KEY) !== '0';
-            setSidebarSettingsCollapsed(savedCollapsed, { skipRemember:true });
-        }
+        studioSettingsTabs.addEventListener('keydown', event => {
+            const tabs = visibleSettingsTabs();
+            const index = tabs.indexOf(event.target);
+            let next;
+            switch(event.key) {
+                case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+                case 'ArrowRight': next = (index + 1) % tabs.length; break;
+                case 'Home': next = 0; break;
+                case 'End': next = tabs.length - 1; break;
+                default: return;
+            }
+            event.preventDefault();
+            tabs[next].focus();
+            tabs[next].click();
+        });
 
         function resetStudioRootScroll() {
             try {
@@ -3392,24 +3409,26 @@
             if(el) el.classList.add('active');
             document.querySelectorAll('iframe.route-exiting').forEach(f => f.classList.remove('route-exiting'));
             const outgoing = document.querySelector('iframe.active');
-            if(outgoing && outgoing.id !== 'frame-' + id){
+            if(outgoing && outgoing.id !== 'frame-' + id && !SETTINGS_PAGE_IDS.has(id) && !studioSettingsPanel.contains(outgoing)){
                 outgoing.classList.add('route-exiting');
                 clearTimeout(outgoing._exitTimer);
                 outgoing._exitTimer = setTimeout(() => outgoing.classList.remove('route-exiting'), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200);
             }
             document.querySelectorAll('iframe').forEach(f => f.classList.remove('active'));
+            showStudioSettingsPage(id);
             const target = document.getElementById('frame-' + id);
-            target.classList.add('active');
-            ensureStudioFrameSource(target);
+            if(target) {
+                target.classList.add('active');
+                ensureStudioFrameSource(target);
+                touchFrameUsage(id);
+                syncThemeToFrame(target);
+                syncLanguageToFrame(target);
+            }
             if(id === 'canvas' && studioFrameDocumentState(target) === 'error') retryCanvasManagerFrame(target, true);
             window.CanvasSessionHost?.waitForEntry(id === 'canvas' ? target : null);
-            touchFrameUsage(id);
             broadcastRouteState();
             maybeUnloadIdleFrames();
             if(!options.skipRemember) localStorage.setItem(ACTIVE_PAGE_KEY, id);
-            // sync theme to newly activated iframe
-            syncThemeToFrame(target);
-            syncLanguageToFrame(target);
             if (id === 'canvas' && target.src) {
                 try { target.contentWindow?.postMessage({ type: 'canvas-focus' }, '*'); } catch(e) {}
                 if(target.src.includes('/static/canvas-list.html')){
@@ -3426,7 +3445,7 @@
                 const url=studioRestoredCanvasUrl;studioRestoredCanvasUrl='';window.CanvasSessionHost?.open(url);
             }
             studioShellSession?.checkpoint();
-            focusStudioFrame(target);
+            if(!SETTINGS_PAGE_IDS.has(id)) focusStudioFrame(target);
             resetStudioRootScroll();
         }
 
@@ -3474,10 +3493,7 @@
             }
             if(event.data?.type === 'studio-open-depth-map-tuner') switchUI(null, 'depth-map-tuner');
             if(event.data?.type === 'studio-open-api-settings' && event.source === document.getElementById('frame-atlas')?.contentWindow) switchUI(null, 'api-settings');
-            if(event.data?.type === 'studio-depth-map-tuner-back') {
-                const settingsButton = document.querySelector('[onclick*="\'app-settings\'"]');
-                switchUI(settingsButton, 'app-settings');
-            }
+            if(event.data?.type === 'studio-depth-map-tuner-back') switchUI(null, 'app-settings');
             forwardStudioApiChange(event.data);
             forwardShortcutSettingsChange(event.data);
             forwardDepthMapSettingsChange(event.data);
@@ -3593,7 +3609,6 @@
                 const id = PAGE_IDS.includes(remembered) && (!ADMIN_PAGE_IDS.has(remembered) || currentStudioAccount.is_admin)
                     ? remembered
                     : DEFAULT_PAGE_ID;
-                restoreSidebarSettings(id);
                 const trigger = document.querySelector(`[onclick*="'${id}'"],[onclick*='"${id}"']`);
                 switchUI(trigger, id, { skipRemember:true });
                 // 只为当前入口页等待一次就绪，超时后仍解除遮罩。
@@ -3727,15 +3742,19 @@
             closeThemePicker();
         }
 
-        function toggleLanguage() {
-            if(!window.StudioI18n) return;
-            window.StudioI18n.toggle();
-            document.querySelectorAll('iframe').forEach(frame => syncLanguageToFrame(frame));
+        studioLanguagePanel.addEventListener('change', event => {
+            window.StudioI18n.set(event.target.value);
+            broadcastLanguage();
             updateProjectUpdateTitle();
             refreshUpdateButtonText();
             refreshProjectUpdateModalText();
             updateAccountLogoutText();
-        }
+        });
+
+        window.addEventListener('studio-lang-change', event => {
+            const choice = studioLanguagePanel.querySelector(`input[value="${event.detail.lang === 'en' ? 'en' : 'zh'}"]`);
+            choice.checked = true;
+        });
 
         function syncLanguageToFrame(frame) {
             if(!window.StudioI18n) return;
@@ -3783,7 +3802,7 @@
                 syncThemeToFrame(f);
                 syncLanguageToFrame(f);
                 syncRouteStateToFrame(f);
-                if(f.classList.contains('active')) focusStudioFrame(f);
+                if(f.classList.contains('active') && !studioSettingsPanel.contains(f)) focusStudioFrame(f);
             });
         });
 

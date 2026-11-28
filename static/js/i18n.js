@@ -11,6 +11,7 @@
         '/static/js/i18n/works.js',
     ];
     const moduleVersions = {
+        '/static/js/i18n/common.js': '20261128-settings-tabs',
         '/static/js/i18n/api-settings.js': '20261105-connection-mode',
         '/static/js/i18n/ecommerce.js': '20261124-result-compare',
     };

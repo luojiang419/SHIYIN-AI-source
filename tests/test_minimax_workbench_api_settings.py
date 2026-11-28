@@ -69,7 +69,7 @@ def test_workbench_images_use_discovered_port_without_key(monkeypatch, tmp_path,
     ensure = AsyncMock(return_value='http://127.0.0.1:15775')
     monkeypatch.setattr(main.minimax_workbench, 'ensure_service', ensure)
     monkeypatch.setattr(main, 'provider_env_key_value', lambda _: '')
-    provider = main.attach_minimax_workbench_providers([])[-1]
+    provider = next(p for p in main.attach_minimax_workbench_providers([]) if p['id'] == 'minimax-workbench-image')
     monkeypatch.setattr(main, 'get_api_provider', lambda *args, **kwargs: provider)
     client_type = httpx.AsyncClient
     image = base64.b64encode(b'generated image').decode()
@@ -97,3 +97,71 @@ def test_workbench_images_use_discovered_port_without_key(monkeypatch, tmp_path,
     _, result = asyncio.run(main.generate_ai_image('test', '1024x1024', '', 'qwen-image-2.1', refs, provider['id']))
     assert result['data'][0]['b64_json'] == image
     ensure.assert_awaited_once_with([tmp_path], main.MINIMAX_H3_LOCAL_BASE_URL)
+
+
+def test_assistant_cards_expose_models_without_workbench_credentials(monkeypatch, tmp_path):
+    config = tmp_path / 'config'
+    config.mkdir()
+    (config / 'assistant-providers.json').write_text(json.dumps([
+        {'id': 'local', 'name': 'Local', 'defaultModel': 'local-model', 'baseUrl': 'local://assistant'},
+        {'id': 'remote', 'name': 'Remote', 'defaultModel': 'remote-model', 'models': ['alternate'],
+         'baseUrl': 'https://example.test/v1', 'encryptedKey': 'test-ciphertext', 'apiType': 'OpenAI Responses API'},
+        {'id': 'disabled', 'name': 'Disabled', 'defaultModel': 'ignored', 'baseUrl': 'local://assistant', 'enabled': False},
+    ]), encoding='utf-8')
+    monkeypatch.setattr(main.minimax_workbench, 'installed_workbenches', lambda: [tmp_path])
+    monkeypatch.setattr(main, 'provider_env_key_value', lambda _: '')
+    local, remote = [item for item in main.attach_minimax_workbench_providers([]) if item.get('workbench_category')]
+    assert local['workbench_chat_local']
+    assert local['chat_models'] == ['local-model']
+    assert remote['chat_models'] == ['remote-model', 'alternate']
+    public = main.public_provider(remote)
+    assert 'workbench_assistant' not in public
+    assert 'test-ciphertext' not in json.dumps(public)
+    modified = {**remote, 'chat_models': ['alternate'], 'enabled': False}
+    updated = next(item for item in main.attach_minimax_workbench_providers([modified]) if item['id'] == remote['id'])
+    assert updated['chat_models'] == ['alternate']
+    assert not updated['enabled']
+    monkeypatch.setattr(main, 'api_default_provider_ids', lambda: {})
+    monkeypatch.setattr(main, 'load_api_providers', lambda: [local, remote])
+    assert not main.default_api_provider_id('chat')
+    assert main.configured_image_prompt_optimizer_route(providers=[local, remote]) is None
+    monkeypatch.setattr(main, '_resolve_chat_transport_once', lambda *args: {})
+    chosen = main.resolve_chat_transport(local['id'], '', '')
+    assert not chosen['_assistant_candidates']
+    monkeypatch.setattr(main.minimax_workbench, 'installed_workbenches', lambda: [])
+    assert main.attach_minimax_workbench_providers([modified]) == []
+
+
+@pytest.mark.parametrize('base, api_type', [('local://assistant', 'OpenAI Chat Completions API'),
+                                          ('https://example.test/v1', 'OpenAI Responses API')])
+def test_assistant_chat_routes_workbench_profile_without_handling_key(monkeypatch, tmp_path, base, api_type):
+    roots = [tmp_path]
+    fallback = main.MINIMAX_H3_LOCAL_BASE_URL
+    profile = {'root': str(tmp_path), 'source_id': 'profile-id', 'base': base, 'api_type': api_type}
+    config = {'id': 'minimax-assistant-test', 'base_url': fallback, 'chat_models': ['assistant-model'],
+              'workbench_assistant': profile}
+    monkeypatch.setattr(main, 'get_api_provider', lambda *args, **kwargs: config)
+    ensure = AsyncMock(return_value='http://127.0.0.1:15775')
+    monkeypatch.setattr(main.minimax_workbench, 'ensure_service', ensure)
+    messages = [{'role': 'user', 'content': 'ping'}]
+    client_type = httpx.AsyncClient
+
+    def handler(request):
+        assert request.url.port == 15775
+        assert request.url.path == '/api/workbench/command/chat_assistant_api'
+        assert json.loads(request.content)['request'] == {
+            'providerId': 'profile-id', 'baseUrl': base, 'apiType': api_type,
+            'model': 'assistant-model', 'messages': messages,
+        }
+        assert 'authorization' not in request.headers
+        return httpx.Response(200, json='pong')
+
+    def client(**kwargs):
+        assert not kwargs['trust_env']
+        return client_type(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(main.minimax_workbench.httpx, 'AsyncClient', client)
+    transport = main._resolve_chat_transport_once(config['id'], 'old-model', '')
+    raw = asyncio.run(main._request_llm_json_once(transport, messages))
+    assert main.text_from_llm_response(raw) == 'pong'
+    ensure.assert_awaited_once_with(roots, fallback)

@@ -16,7 +16,7 @@ async function setCardDefault(id){
             const data = await apiRequest('/api/providers/defaults',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider_id:id,categories})});
             apiDefaultProviderIds=data.default_provider_ids||{};
             renderProviderList();broadcastStudioApiChange();
-            setStatus(`已将“${item.workbench_local?'MiniMax 工作台':item.name||id}”设为${categories.map(kind=>({image:'图片',video:'视频',chat:'AI 助手'})[kind]).join('、')}默认 API；偏好设置优先`);
+            setStatus(`已将“${apiCardName(item)}”设为${categories.map(kind=>({image:'图片',video:'视频',chat:'AI 助手'})[kind]).join('、')}默认 API；偏好设置优先`);
         }catch(error){setStatus(`设置默认失败：${error.message}`);}
     };
     apiDefaultSaveChain=apiDefaultSaveChain.then(run,run);
@@ -137,8 +137,12 @@ function apiCapabilities(item){
     const labels = [];
     if(item.image_models?.length) labels.push(['image','图片']);
     if(item.video_models?.length || item.id === LINKFOX_PROVIDER_ID) labels.push(['video','视频']);
-    if(item.chat_models?.length) labels.push(['chat','AI 助手']);
+    if(item.chat_models?.length || item.workbench_category==='chat') labels.push(['chat','AI 助手']);
     return labels;
+}
+function apiCardName(item){
+    if(item.workbench_category==='chat')return item.workbench_model_options ? `MiniMax 工作台 · ${item.name}` : item.name;
+    return item.workbench_local ? 'MiniMax 工作台' : item.name || item.id;
 }
 renderProviderList = function(){
     const search = (apiById('apiCatalogSearch')?.value || '').trim().toLowerCase();
@@ -156,13 +160,15 @@ renderProviderList = function(){
         const defaultLabels = apiCapabilities(item).filter(([kind])=>apiDefaultProviderIds[kind]===item.id && (apiCategory==='all'||apiCategory===kind)).map(([,label])=>label);
         const models = apiCategory === 'all' ? unique([...(item.image_models||[]),...(item.video_models||[]),...(item.chat_models||[])]) : (item[`${apiCategory}_models`] || []);
         const ready = item.has_key || item.has_wallet_key || item.configured || (item.base_url && apiCapabilities(item).length);
-        const state = item.enabled === false ? '已停用' : item.workbench_local ? '本机已安装' : ready ? '已配置' : ['jimeng','codex','kling-cli'].includes(item.protocol) ? '本机连接' : '待配置';
-        const name = item.workbench_local ? 'MiniMax 工作台' : item.name || item.id;
-        const address = item.workbench_local ? '自动连接本机服务' : item.base_url || '';
+        const workbenchChat = item.workbench_category==='chat';
+        const state = item.enabled === false ? '已停用' : workbenchChat && !models.length ? '待在工作台配置' : item.workbench_local ? '本机已安装' : ready ? '已配置' : ['jimeng','codex','kling-cli'].includes(item.protocol) ? '本机连接' : '待配置';
+        const name = apiCardName(item);
+        const address = workbenchChat ? '复用工作台助手配置' : item.workbench_local ? '自动连接本机服务' : item.base_url || '';
+        const protocol = workbenchChat ? (item.workbench_chat_local ? '本地模型' : '助手') : item.workbench_local ? '本机' : item.protocol || 'OpenAI';
         const actions = `<button type="button" data-card-action="edit" title="编辑配置" aria-label="编辑 ${escapeAttr(name)}"><i data-lucide="pencil"></i></button>${isFixedProvider(item) || item.workbench_local ? '' : '<button type="button" data-card-action="delete" title="删除配置" aria-label="删除配置"><i data-lucide="trash-2"></i></button>'}`;
         const icon = item.workbench_local ? '<img class="api-workbench-icon" src="/static/images/minimax-workbench.png" alt="" width="30" height="30">' : '';
         return `<article class="api-config-card ${item.workbench_local?'api-workbench-card':''} ${defaultLabels.length?'is-default':''}" tabindex="0" role="button" aria-pressed="${Boolean(defaultLabels.length)}" data-config-id="${escapeAttr(item.id)}" aria-label="${escapeAttr(name)}，点击设为默认 API">
-            <div class="api-card-head">${icon}<strong>${escapeHtml(name)}</strong><span class="api-card-protocol">${escapeHtml(item.workbench_local ? '本机' : item.protocol||'OpenAI')}</span></div>
+            <div class="api-card-head">${icon}<strong title="${escapeAttr(name)}">${escapeHtml(name)}</strong><span class="api-card-protocol">${escapeHtml(protocol)}</span></div>
             <div class="api-card-actions">${actions}</div>
             <div class="api-card-status">${escapeHtml(state)}<span>${apiCapabilities(item).map(([,label])=>label).join(' · ')||'待添加模型'}</span></div>
             <div class="api-card-address" title="${escapeAttr(address)}">${escapeHtml(address||'本机服务 / 未设置地址')}</div>
@@ -185,14 +191,22 @@ renderEditor = function(){
     settingsContent.toggleAttribute('data-workbench-managed',Boolean(item.workbench_managed));
     apiById('workbenchSettingsBlock').hidden = !item.workbench_local;
     if(item.workbench_local){
-        editorTitle.textContent = 'MiniMax 工作台';
+        editorTitle.textContent = apiCardName(item);
         apiById('deleteBtn').style.display = 'none';
         apiById('workbenchEnabled').checked = item.enabled !== false;
-        apiById('workbenchSettingsHint').textContent = item.workbench_model_options
-            ? '自动使用本机工作台，无需填写请求地址或 API Key。可勾选要用于图片生成的模型。'
-            : item.workbench_managed ? '自动连接本机工作台，并使用工作台默认的视频工作流。'
-            : '生成时自动连接工作台，具体视频工作流可在生成节点选择。';
-        if(item.workbench_model_options)showAvailableApiModels({image_models:item.workbench_model_options},item.id);
+        const kind = item.workbench_category || 'image';
+        apiById('workbenchEnabled').disabled = kind==='chat' && !item.workbench_model_options;
+        if(kind==='chat'){
+            apiById('workbenchSettingsHint').textContent = item.workbench_model_options
+                ? '地址和 API Key 沿用工作台设置。可勾选在 SHIYIN AI 使用的助手模型。'
+                : '请先在 MiniMax 工作台的 AI 助手设置中添加并启用助手，再返回此页刷新。';
+        }else{
+            apiById('workbenchSettingsHint').textContent = item.workbench_model_options
+                ? '自动使用本机工作台，无需填写请求地址或 API Key。可勾选要用于图片生成的模型。'
+                : item.workbench_managed ? '自动连接本机工作台，并使用工作台默认的视频工作流。'
+                : '生成时自动连接工作台，具体视频工作流可在生成节点选择。';
+        }
+        if(item.workbench_model_options)showAvailableApiModels({[`${kind}_models`]:item.workbench_model_options},item.id);
     }
     apiById('modelsDesc').textContent = `填写地址后自动读取${{image:'图片',video:'视频',chat:'AI 助手',all:'可用'}[apiEditorCategory]}模型，勾选即应用。免 Key 服务可留空 API Key。`;
     if(!item.has_key && ['openai','responses','gemini'].includes(protocolInput?.value || item.protocol || 'openai')){
@@ -323,7 +337,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(!apiEditorOpen || !item || (scope!=='all' && kind!==scope))return;
         const models=new Set(item[`${kind}_models`]||[]);
         if(input.checked)models.add(input.value);else models.delete(input.value);
-        if(item.workbench_managed && !models.size){input.checked=true;setStatus('请至少保留一个图片模型');return;}
+        if(item.workbench_managed && !models.size){input.checked=true;setStatus('请至少保留一个模型');return;}
         item[`${kind}_models`]=[...models];renderModels(kind);scheduleProviderAutoSave(0);
     });
     apiById('apiAvailableModels')?.addEventListener('input',event=>{

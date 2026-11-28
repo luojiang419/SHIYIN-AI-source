@@ -2423,6 +2423,7 @@ def load_api_providers():
 
 def attach_minimax_workbench_providers(providers):
     managed_ids = {'minimax-workbench-image', 'minimax-h3-workbench'}
+    managed_ids.update(p['id'] for p in providers if p['id'].startswith('minimax-assistant-'))
     settings = {p['id']: p for p in providers if p['id'] in managed_ids}
     items = [p for p in providers if p['id'] not in managed_ids]
     roots = minimax_workbench.installed_workbenches()
@@ -2454,6 +2455,20 @@ def attach_minimax_workbench_providers(providers):
             'base_url': MINIMAX_H3_LOCAL_BASE_URL, 'image_models': selected_models or models,
             'enabled': configured.get('enabled', True),
         }) | {'workbench_local': True, 'workbench_managed': True, 'workbench_model_options': models})
+    assistant_root = roots[0]
+    assistants = minimax_workbench.assistant_profiles(assistant_root)
+    for profile in assistants:
+        configured = settings.get(profile['id'], {})
+        models = [model for model in configured.get('chat_models', []) if model in profile['models']]
+        items.append(normalize_provider({
+            'id': profile['id'], 'name': profile['name'], 'base_url': MINIMAX_H3_LOCAL_BASE_URL,
+            'chat_models': models or profile['models'], 'enabled': configured.get('enabled', True),
+        }) | {'workbench_local': True, 'workbench_managed': True, 'workbench_category': 'chat',
+              'workbench_model_options': profile['models'], 'workbench_chat_local': profile['base'] == 'local://assistant',
+              'workbench_assistant': {**profile, 'root': str(assistant_root)}})
+    if not assistants:
+        items.append(normalize_provider({'id': 'minimax-assistant-setup', 'name': 'MiniMax 工作台 AI 助手'})
+                     | {'workbench_local': True, 'workbench_managed': True, 'workbench_category': 'chat'})
     return items
 
 
@@ -2650,7 +2665,8 @@ def default_api_provider_id(kind, providers=None):
     if explicit:
         return explicit
     items = providers if providers is not None else load_api_providers()
-    return next((p["id"] for p in items if p.get("enabled", True) and not p.get("workbench_unavailable") and p.get(f"{kind}_models")), "")
+    return next((p["id"] for p in items if p.get("enabled", True) and not p.get("workbench_unavailable")
+                 and not p.get('workbench_assistant') and p.get(f"{kind}_models")), "")
 
 
 def preferred_api_provider_id(kind, providers=None):
@@ -2726,6 +2742,7 @@ def public_provider(provider):
         "key_preview": mask_secret(key),
         "key_env": provider_key_env(provider["id"]),
     }
+    item.pop('workbench_assistant', None)
     readiness = image_generation_readiness(provider)
     item.update({
         "image_generation_ready": readiness["ready"],
@@ -6773,6 +6790,9 @@ def _resolve_chat_transport_once(provider: str, model: str, ms_model: str):
             "model": resolved_model,
         }
     provider_config = get_api_provider(provider or "", kind="chat")
+    if provider_config.get('workbench_assistant'):
+        selected = model if model in provider_config['chat_models'] else preferred_chat_model(provider_config)
+        return {'provider': provider_config, 'protocol': 'chat_completions', 'model': selected}
     base, headers, resolved_model = resolve_chat_provider(provider, model, ms_model)
     request_protocol = effective_request_protocol(provider_config, resolved_model)
     if request_protocol == "responses":
@@ -6812,7 +6832,7 @@ def resolve_chat_transport(provider: str, model: str, ms_model: str):
     first_model = first_model or (preferred_chat_model(primary) if primary else "")
     choices = [(requested, first_model)]
     for item in providers:
-        if not item.get("enabled", True):
+        if not item.get("enabled", True) or (item.get('workbench_assistant') and item['id'] != requested):
             continue
         for value in item.get("chat_models") or []:
             pair = (str(item["id"]), str(value).strip())
@@ -7125,6 +7145,19 @@ async def request_responses_stream_json(client, transport, body, on_text_delta=N
 
 async def _request_llm_json_once(transport, messages, retry_524=2, on_text_delta=None):
     """执行一次文本请求；Responses 使用 SSE，旧协议保持原有 JSON POST。"""
+    provider = transport.get('provider') or {}
+    if profile := provider.get('workbench_assistant'):
+        if profile['base'] != 'local://assistant' and any(not isinstance(message.get('content'), str) for message in messages):
+            raise HTTPException(422, '此工作台助手配置支持文本对话。请使用本地多模态模型处理图片。')
+        try:
+            text = await minimax_workbench.assistant_completion(
+                [Path(profile['root'])], profile, transport['model'], messages, provider['base_url'],
+            )
+        except (httpx.HTTPError, OSError, RuntimeError, ValueError) as exc:
+            raise HTTPException(502, 'MiniMax 工作台助手调用失败，请在工作台检查模型和助手配置。') from exc
+        if on_text_delta and text:
+            await on_text_delta(text)
+        return {'choices': [{'message': {'content': text}}]}
     use_responses_stream = str(transport.get("protocol") or "").strip().lower() == "responses"
     body = build_llm_request_body(transport, messages, stream=use_responses_stream)
     try:
@@ -17735,7 +17768,7 @@ def save_api_card(provider_id: str, payload: ApiProviderPayload, request: Reques
             update_env_values(before)
             raise
         reload_env_globals()
-    if provider_id in {'minimax-h3', 'minimax-workbench-image', 'minimax-h3-workbench'}:
+    if provider_id in {'minimax-h3', 'minimax-workbench-image', 'minimax-h3-workbench'} or provider_id.startswith('minimax-assistant-'):
         candidate = next((item for item in load_api_providers() if item['id'] == provider_id), candidate)
     return {"provider": public_provider(candidate)}
 
@@ -19886,6 +19919,8 @@ def configured_image_prompt_optimizer_route(
             continue
         current_id = str(provider.get("id") or "").strip().lower()
         if not current_id or is_codex_provider(provider):
+            continue
+        if provider.get('workbench_assistant') and current_id != requested_provider:
             continue
         readiness = chat_generation_readiness(provider)
         if not readiness["ready"]:
@@ -30897,7 +30932,13 @@ async def chat_stream(payload: ChatRequest, request: Request, x_user_id: str = H
         yield sse_event({"type": "meta", "conversation": conversation})
         try:
             async with httpx.AsyncClient(timeout=AI_REQUEST_TIMEOUT) as client:
-                if _stream_transport["protocol"] == "responses":
+                if _stream_provider.get('workbench_assistant'):
+                    raw = await _request_llm_json_once(_stream_transport, upstream_messages)
+                    delta = text_from_llm_response(raw)
+                    if delta:
+                        content_parts.append(delta)
+                        yield sse_event({'type': 'delta', 'delta': delta})
+                elif _stream_transport["protocol"] == "responses":
                     response = await client.post(
                         _stream_transport["url"],
                         headers=_stream_transport["headers"],
@@ -30944,6 +30985,9 @@ async def chat_stream(payload: ChatRequest, request: Request, x_user_id: str = H
                             if delta:
                                 content_parts.append(delta)
                                 yield sse_event({"type": "delta", "delta": delta})
+        except HTTPException as exc:
+            yield sse_event({'type': 'error', 'detail': exc.detail})
+            return
         except httpx.HTTPError as exc:
             log_net_error("对话(流式) 网络/TLS错误", exc)
             yield sse_event({"type": "error", "detail": f"请求上游接口失败：{exc}"})

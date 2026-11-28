@@ -48,4 +48,15 @@ SHIYIN AI 直接向工作台后端提交生成，工作台打开后在本地视�
 
 最终安装版文件替换前的回退目录为 `D:\Program Files\SHIYIN AI\backup\minimax-api-settings-icons-20261128-220929`。首次自动接入前的原始回退目录为 `D:\Program Files\SHIYIN AI\backup\minimax-api-settings-20261128-220530`。
 
+## AI 助手配置同步
+
+- 当前状态为本机安装版 2.0.34 已更新并重启，健康检查通过。
+- 下一步、TODO 和阻塞均为空。
+- 最近验证为 2026-11-28。103 项测试通过，图片提示词测试中一个缺少模拟字段的既有失败已在原基线复现。
+- 分支为 `feat/minimax-local-workflows`，本轮实现随本文档本地提交。
+
+设置页的 AI 助手分类根据安装状态显示工作台已启用的助手，每个已有配置带工作台图标和常驻编辑按钮。可在 SHIYIN AI 选择模型、启停配置并设为默认。调用复用工作台的原有本地或线上助手，地址和 Key 由工作台管理。没有可用配置时显示引导卡。线上助手沿用工作台文本对话接口。
+
+用真实工作台完成三个配置的浏览器验收，包括默认值、重新打开后的启停状态和本地模型的实际回复。线上 Responses 协议使用模拟服务验证。安装目录文件和冻结后端候选摘要匹配。回退目录为 `D:\Program Files\SHIYIN AI\backup\minimax-workbench-assistant-20261128-222325`。
+
 [CODEX_LONG_TASK_CONTINUE_V3]

@@ -2,6 +2,7 @@
 
 import asyncio
 import ctypes
+import hashlib
 import json
 import os
 import subprocess
@@ -65,6 +66,49 @@ def installed_workbenches():
 def runtime_python(root):
     bundled = root / "runtime/python/python.exe"
     return bundled if bundled.is_file() else root / ".venv/Scripts/python.exe"
+
+
+def assistant_profiles(root):
+    try:
+        settings = root / 'config/assistant-settings.json'
+        preferences = json.loads(settings.read_text(encoding='utf-8-sig')) if settings.is_file() else {}
+        if not isinstance(preferences, dict) or not preferences.get('enabled', True):
+            return []
+        rows = json.loads((root / 'config/assistant-providers.json').read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return []
+
+    profiles = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        source_id = row.get('id')
+        model = row.get('defaultModel')
+        base = str(row.get('baseUrl') or '').strip()
+        api_type = row.get('apiType') or 'OpenAI Chat Completions API'
+        if not (source_id and model and base and row.get('enabled', True)):
+            continue
+        if api_type not in {'OpenAI Chat Completions API', 'OpenAI Responses API'}:
+            continue
+        if base != 'local://assistant' and not row.get('encryptedKey') and urlsplit(base).hostname not in {'localhost', '127.0.0.1', '::1'}:
+            continue
+        models = list(dict.fromkeys([model, *(row.get('models') or [])]))
+        profiles.append({
+            'id': 'minimax-assistant-' + hashlib.sha256(source_id.encode()).hexdigest()[:16],
+            'name': row.get('name') or model, 'source_id': source_id, 'base': base,
+            'api_type': api_type, 'models': models,
+        })
+    return profiles
+
+
+async def assistant_completion(roots, profile, model, messages, fallback):
+    base_url = await ensure_service(roots, fallback)
+    packet = {'providerId': profile['source_id'], 'baseUrl': profile['base'],
+              'apiType': profile['api_type'], 'model': model, 'messages': messages}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=8), trust_env=False) as client:
+        response = await client.post(f'{base_url}/api/workbench/command/chat_assistant_api', json={'request': packet})
+        response.raise_for_status()
+        return response.json()
 
 
 def endpoint_record(root):

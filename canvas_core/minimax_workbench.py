@@ -173,7 +173,8 @@ async def ensure_service(roots, fallback):
 def offline_catalog(root):
     command = (
         "import json; from app.workflow_center import Center; "
-        "print(json.dumps(Center().choices(), ensure_ascii=True))"
+        "from app.h3_workflow import RESOLUTION_PRESETS; "
+        "print(json.dumps({**Center().choices(), 'resolutions': list(RESOLUTION_PRESETS)}, ensure_ascii=True))"
     )
     try:
         result = subprocess.run(

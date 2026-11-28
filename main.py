@@ -25091,6 +25091,14 @@ async def generate_yuli_openai_video(client, payload, provider, base_url, reques
     return {"videos": local_urls, "task_id": task_id, "raw": result}
 
 def minimax_h3_resolution(aspect_ratio: str = "", resolution: str = "") -> str:
+    return minimax_h3_resolution_from_presets(aspect_ratio, resolution, MINIMAX_H3_RESOLUTION_PRESETS)
+
+
+def minimax_h3_standard_presets(presets):
+    return [preset for preset in (presets or []) if "高显存实验" not in preset]
+
+
+def minimax_h3_resolution_from_presets(aspect_ratio, resolution, presets):
     requested = str(resolution or "").strip()
     target_aspect = str(aspect_ratio or "").strip()
     if target_aspect not in MINIMAX_H3_RESOLUTIONS:
@@ -25104,7 +25112,7 @@ def minimax_h3_resolution(aspect_ratio: str = "", resolution: str = "") -> str:
             "",
         )
 
-    if requested in MINIMAX_H3_RESOLUTION_PRESETS and (
+    if requested in presets and (
         not target_aspect or preset_aspect(requested) == target_aspect
     ):
         return requested
@@ -25116,7 +25124,7 @@ def minimax_h3_resolution(aspect_ratio: str = "", resolution: str = "") -> str:
             matching_preset = next(
                 (
                     preset
-                    for preset in MINIMAX_H3_RESOLUTION_PRESETS
+                    for preset in presets
                     if preset.startswith(prefix) and preset_aspect(preset) == target_aspect
                 ),
                 "",
@@ -25217,7 +25225,8 @@ async def build_minimax_h3_video_request(client, payload: CanvasVideoRequest, wo
 async def submit_minimax_h3_video(client, payload: CanvasVideoRequest, provider):
     base_url = minimax_h3_service_base(provider)
     workflow = None
-    if minimax_workbench.local_provider(provider, base_url):
+    local = minimax_workbench.local_provider(provider, base_url)
+    if local:
         roots = await asyncio.to_thread(minimax_workbench.installed_workbenches)
         try:
             base_url = await minimax_workbench.ensure_service(roots, base_url) if roots else base_url
@@ -25230,6 +25239,11 @@ async def submit_minimax_h3_video(client, payload: CanvasVideoRequest, provider)
                 raise HTTPException(status_code=400, detail="工作台未提供所选 MiniMax H3 工作流，请刷新工作流列表后重试。")
     body = await build_minimax_h3_video_request(client, payload, workflow) if workflow else await minimax_h3_video_request(client, payload)
     headers = minimax_h3_auth_headers(provider)
+    if local and payload.resolution and payload.resolution.strip() != body["resolution"]:
+        response = await client.get(f"{base_url}/api/config")
+        response.raise_for_status()
+        presets = minimax_h3_standard_presets(response.json().get("resolutions")) or MINIMAX_H3_RESOLUTION_PRESETS
+        body["resolution"] = minimax_h3_resolution_from_presets(payload.aspect_ratio, payload.resolution, presets)
     response = await client.post(f"{base_url}/api/generate", json=body, **({"headers": headers} if headers else {}))
     response.raise_for_status()
     result = response.json()
@@ -26701,14 +26715,16 @@ async def local_minimax_h3_status(base_url, headers):
                 error = "MiniMax H3 本地服务暂不可用，请检查工作台服务状态与 API Key。"
         if not active_url and roots:
             catalog = await asyncio.to_thread(minimax_workbench.offline_catalog, roots[0])
+            config = catalog
         if not active_url and not roots:
             error = "未找到可用的 MiniMax H3 工作台，请检查本机安装或服务地址。"
         return {
+            "local": True,
             "installed": bool(roots),
             "service_running": bool(active_url),
             "available": bool(active_url or roots),
             "generation_enabled": not error,
-            "resolutions": config.get("resolutions", []),
+            "resolutions": minimax_h3_standard_presets(config.get("resolutions")),
             "defaults": config.get("defaults", {}),
             "error": error,
             **minimax_workbench.video_catalog(catalog),

@@ -257,7 +257,7 @@ def test_classic_film_video_defaults_to_kling_video_3_0_omni_and_resolves_real_m
 
 
 def test_film_video_switches_to_minimax_h3_specific_settings_panel():
-    assert "const H3_RESOLUTION_PRESETS = [" in FILM
+    assert "MiniMaxH3Resolutions.options(node.apiProvider, node.aspectRatio, node.resolution)" in FILM
     assert "function h3VideoSettingsHtml(node" in FILM
     assert "film-video-settings-h3" in FILM
     assert "采样步数" in FILM
@@ -326,7 +326,7 @@ def test_smart_film_video_ignores_legacy_height_and_only_resizes_horizontally():
 
 
 def test_film_video_h3_settings_are_normalized_and_submitted_on_both_canvases():
-    assert "if(h3 && !isYouyunH3(node) && !H3_RESOLUTION_PRESETS.includes(node.resolution)) node.resolution = H3_DEFAULT_RESOLUTION;" in FILM
+    assert "MiniMaxH3Resolutions.forAspect(node.apiProvider, node.aspectRatio, node.resolution)" in FILM
     assert "key==='steps' && previousRule.id === 'minimax'" in FILM
     assert "previousRule.id !== 'minimax'" in FILM
     assert "const steps = providerId === 'minimax-h3'" in CLASSIC

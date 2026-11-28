@@ -1749,6 +1749,7 @@ async function loadMiniMaxH3Status({renderAfter=false,providerId='minimax-h3'}={
         minimaxH3StatusTask = (async () => {
             try {
                 const data = await fetchCanvasJson('/api/minimax-h3/status', {cache:'no-store'});
+                if(data.local) window.MiniMaxH3Resolutions.setLocalPresets(data.resolutions || []);
                 minimaxH3State = {
                     loaded:true,
                     loading:false,
@@ -2059,24 +2060,6 @@ async function ensureKlingGenerationAvailable(opts={}){
     showErrorModal(message, tr('canvas.apiFailed'));
     return false;
 }
-const MINIMAX_H3_VIDEO_RESOLUTIONS = Object.freeze([
-        '0.2MP 21:9 - 672x288','0.3MP 21:9 - 896x384','0.5MP 21:9 - 1120x480',
-        '0.2MP 16:9 - 608x352','0.3MP 16:9 - 736x416','0.4MP 16:9 - 864x480','0.5MP 16:9 - 960x544','0.6MP 16:9 - 1056x608',
-        '0.2MP 4:3 - 512x384','0.3MP 4:3 - 640x480','0.4MP 4:3 - 768x576','Square 512x512',
-        '0.2MP 3:4 - 384x512','0.3MP 3:4 - 480x640','0.4MP 3:4 - 576x768',
-        '0.2MP 9:16 - 352x608','0.3MP 9:16 - 416x736','0.4MP 9:16 - 480x864'
-]);
-function h3VideoAspectForResolution(resolution=''){
-    const value = String(resolution || '').trim();
-    if(value === 'Square 512x512') return '1:1';
-    return value.match(/\b(21:9|16:9|4:3|3:4|9:16)\b/)?.[1] || '';
-}
-function h3VideoResolutionForAspect(aspectRatio='', resolution=''){
-    const target = ['21:9','16:9','4:3','1:1','3:4','9:16'].includes(aspectRatio) ? aspectRatio : '16:9';
-    const candidates = MINIMAX_H3_VIDEO_RESOLUTIONS.filter(value => h3VideoAspectForResolution(value) === target);
-    const megapixels = String(resolution || '').match(/^(\d+(?:\.\d+)?)MP\b/i)?.[1] || '';
-    return candidates.find(value => megapixels && value.startsWith(`${megapixels}MP `)) || candidates[0] || MINIMAX_H3_VIDEO_DEFAULTS.resolution;
-}
 function syncMiniMaxH3VideoDimensions(node, changedField='aspectRatio'){
     if(isYouyunH3VideoNode(node)){
         node.aspectRatio = ['21:9','16:9','4:3','1:1','3:4','9:16','adaptive'].includes(node.aspectRatio) ? node.aspectRatio : '16:9';
@@ -2086,15 +2069,16 @@ function syncMiniMaxH3VideoDimensions(node, changedField='aspectRatio'){
     }
     if(!node) return node;
     if(changedField === 'resolution'){
-        node.aspectRatio = h3VideoAspectForResolution(node.resolution) || node.aspectRatio || MINIMAX_H3_VIDEO_DEFAULTS.aspectRatio;
+        node.aspectRatio = window.MiniMaxH3Resolutions.aspectOf(node.resolution) || node.aspectRatio || MINIMAX_H3_VIDEO_DEFAULTS.aspectRatio;
     } else {
         node.aspectRatio = ['21:9','16:9','4:3','1:1','3:4','9:16'].includes(node.aspectRatio) ? node.aspectRatio : MINIMAX_H3_VIDEO_DEFAULTS.aspectRatio;
-        node.resolution = h3VideoResolutionForAspect(node.aspectRatio, node.resolution);
+        node.resolution = window.MiniMaxH3Resolutions.forAspect(node.apiProvider, node.aspectRatio, node.resolution);
     }
     return node;
 }
-function h3VideoResolutionOptions(selected=''){
-    return MINIMAX_H3_VIDEO_RESOLUTIONS.map(value => `<option value="${escapeHtml(value)}" ${value === selected ? 'selected' : ''}>${escapeHtml(value)}</option>`).join('');
+function h3VideoResolutionOptions(node){
+    return window.MiniMaxH3Resolutions.options(node.apiProvider, node.aspectRatio, node.resolution)
+        .map(value => `<option value="${escapeHtml(value)}" ${value === node.resolution ? 'selected' : ''}>${escapeHtml(value)}</option>`).join('');
 }
 const MINIMAX_H3_VIDEO_DEFAULTS = Object.freeze({
     duration:5,
@@ -16443,7 +16427,7 @@ function h3VideoSettingsHtml(node){
             <label class="field"><div class="setting-title">${tr('canvas.videoAspect')}</div><select class="select-lite video-aspect compact-select">
                 ${['21:9','16:9','4:3','1:1','3:4','9:16'].map(value => `<option value="${value}" ${value === (node.aspectRatio || MINIMAX_H3_VIDEO_DEFAULTS.aspectRatio) ? 'selected' : ''}>${value}</option>`).join('')}
             </select></label>
-            <label class="field"><div class="setting-title">${tr('canvas.videoResolution')}</div><select class="select-lite video-resolution compact-select">${h3VideoResolutionOptions(node.resolution || MINIMAX_H3_VIDEO_DEFAULTS.resolution)}</select></label>
+            <label class="field"><div class="setting-title">${tr('canvas.videoResolution')}</div><select class="select-lite video-resolution compact-select">${h3VideoResolutionOptions(node)}</select></label>
         </div>
         <div class="gen-settings-row">
             <label class="field"><div class="setting-title">采样步数</div><input class="setting-input" data-h3-steps type="number" step="1" value="${Number(node.steps || 12)}"></label>
@@ -16652,7 +16636,10 @@ function renderVideoBody(node){
         node.aspectRatio = e.target.value;
         if(isH3){
             syncMiniMaxH3VideoDimensions(node, 'aspectRatio');
-            if(resolutionSelect) resolutionSelect.value = node.resolution;
+            if(resolutionSelect){
+                if(node.apiProvider === 'minimax-h3') resolutionSelect.innerHTML = h3VideoResolutionOptions(node);
+                resolutionSelect.value = node.resolution;
+            }
         }
         scheduleSave();
     };

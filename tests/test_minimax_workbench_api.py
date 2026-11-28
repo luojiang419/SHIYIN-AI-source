@@ -133,6 +133,49 @@ class MiniMaxWorkbenchApiTests(unittest.TestCase):
         self.assertEqual(ports, [7860, 17460])
         self.assertEqual(result["url"], local_url + "/api/jobs/shared-job/download")
 
+    def test_local_resolution_catalog_controls_high_resolution_submission(self):
+        native = [
+            "1.38MP 21:9 - 1792x768 (768P)",
+            "0.98MP 16:9 - 1344x768 (H3 原生上限)",
+            "0.8MP 4:3 - 1024x768 (768P)",
+            "0.6MP 1:1 - 768x768 (768P)",
+            "0.8MP 3:4 - 768x1024 (768P)",
+            "1.03MP 9:16 - 768x1344 (768P)",
+        ]
+        experimental = "2.0MP 16:9 - 1920x1088 (高显存实验)"
+        config = {"resolutions": [*native, experimental]}
+        provider = {"id": "minimax-h3", "base_url": "http://127.0.0.1:7860"}
+        submitted = []
+
+        def handler(request):
+            if request.url.path == "/api/config":
+                return httpx.Response(200, json=config)
+            self.assertEqual(request.url.path, "/api/generate")
+            submitted.append(json.loads(request.content)["resolution"])
+            return httpx.Response(200, json={"id": "job-fixture"})
+
+        async def run():
+            async with self.client_factory(handler)() as client:
+                for resolution in config["resolutions"]:
+                    payload = self.main.CanvasVideoRequest(
+                        provider_id="minimax-h3", model="MiniMax H3", prompt="测试镜头",
+                        aspect_ratio=resolution.split()[1], resolution=resolution,
+                    )
+                    await self.main.submit_minimax_h3_video(client, payload, provider)
+
+        workbench = self.main.minimax_workbench
+        with (
+            patch.object(workbench, "installed_workbenches", return_value=[Path("offline-h3-fixture")]),
+            patch.object(workbench, "ensure_service", new=AsyncMock(return_value=provider["base_url"])),
+            patch.object(workbench, "running_service", new=AsyncMock(return_value="")),
+            patch.object(workbench, "offline_catalog", return_value=config),
+        ):
+            status = asyncio.run(self.main.local_minimax_h3_status(provider["base_url"], {}))
+            self.assertTrue(status["local"])
+            self.assertEqual(status["resolutions"], native)
+            asyncio.run(run())
+        self.assertEqual(submitted, [*native, "0.2MP 16:9 - 608x352"])
+
     def test_protected_video_download_cannot_fall_back_to_remote_url(self):
         def handler(request):
             self.assertEqual(request.headers["authorization"], "Bearer " + TOKEN)

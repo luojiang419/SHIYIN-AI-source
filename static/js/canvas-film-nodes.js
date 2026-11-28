@@ -31,24 +31,6 @@
     const isYouyunH3 = node => node?.apiProvider === 'youyun-h3';
     const YOUYUN_H3_RESOLUTIONS = ['768P','1080P','2K'];
     const H3_DEFAULT_RESOLUTION = '0.2MP 16:9 - 608x352';
-    const H3_RESOLUTION_PRESETS = [
-        '0.2MP 21:9 - 672x288','0.3MP 21:9 - 896x384','0.5MP 21:9 - 1120x480',
-        '0.2MP 16:9 - 608x352','0.3MP 16:9 - 736x416','0.4MP 16:9 - 864x480','0.5MP 16:9 - 960x544','0.6MP 16:9 - 1056x608',
-        '0.2MP 4:3 - 512x384','0.3MP 4:3 - 640x480','0.4MP 4:3 - 768x576','Square 512x512',
-        '0.2MP 3:4 - 384x512','0.3MP 3:4 - 480x640','0.4MP 3:4 - 576x768',
-        '0.2MP 9:16 - 352x608','0.3MP 9:16 - 416x736','0.4MP 9:16 - 480x864'
-    ];
-    function h3AspectForResolution(resolution=''){
-        const value=String(resolution || '').trim();
-        if(value === 'Square 512x512') return '1:1';
-        return value.match(/\b(21:9|16:9|4:3|3:4|9:16)\b/)?.[1] || '';
-    }
-    function h3ResolutionForAspect(aspectRatio='', resolution=''){
-        const target=['21:9','16:9','4:3','1:1','3:4','9:16'].includes(aspectRatio) ? aspectRatio : '16:9';
-        const candidates=H3_RESOLUTION_PRESETS.filter(value=>h3AspectForResolution(value) === target);
-        const megapixels=String(resolution || '').match(/^(\d+(?:\.\d+)?)MP\b/i)?.[1] || '';
-        return candidates.find(value=>megapixels && value.startsWith(`${megapixels}MP `)) || candidates[0] || H3_DEFAULT_RESOLUTION;
-    }
     function syncH3Dimensions(node, changedField='aspectRatio'){
         if(isYouyunH3(node)){
             node.aspectRatio=['21:9','16:9','4:3','1:1','3:4','9:16','adaptive'].includes(node.aspectRatio) ? node.aspectRatio : '16:9';
@@ -57,10 +39,10 @@
             return node;
         }
         if(!node) return node;
-        if(changedField === 'resolution') node.aspectRatio=h3AspectForResolution(node.resolution) || node.aspectRatio || '16:9';
+        if(changedField === 'resolution') node.aspectRatio=window.MiniMaxH3Resolutions.aspectOf(node.resolution) || node.aspectRatio || '16:9';
         else {
             node.aspectRatio=['21:9','16:9','4:3','1:1','3:4','9:16'].includes(node.aspectRatio) ? node.aspectRatio : '16:9';
-            node.resolution=h3ResolutionForAspect(node.aspectRatio,node.resolution);
+            node.resolution=window.MiniMaxH3Resolutions.forAspect(node.apiProvider, node.aspectRatio, node.resolution);
         }
         return node;
     }
@@ -116,7 +98,6 @@
             node.aspectRatio = node.aspectRatio || '16:9';
             // H3 使用 MP/像素预设；其他影视模型保留原有 1080P 默认值。
             node.resolution = String(node.resolution || (h3 ? H3_DEFAULT_RESOLUTION : '1080p'));
-            if(h3 && !isYouyunH3(node) && !H3_RESOLUTION_PRESETS.includes(node.resolution)) node.resolution = H3_DEFAULT_RESOLUTION;
             if(h3) syncH3Dimensions(node,'aspectRatio');
             const rawSteps = Number(node.steps);
             node.steps = h3
@@ -387,9 +368,9 @@
         const stateHtml = connected ? '<span class="film-input-status-dot" aria-hidden="true"></span>已连接' + (count ? ` ${count} 张` : '') : state;
         return `<div class="film-input-row" data-input-role="${esc(port.role)}" data-port-index="${Number(options.index || 0)}"><span><i data-lucide="${connected ? 'circle-check' : 'circle-dashed'}"></i><strong>${esc(port.label)}</strong></span><b class="${connected ? 'has-input' : ''}">${stateHtml}</b></div>`;
     }
-    function h3ResolutionOptions(selected){
-        const value = H3_RESOLUTION_PRESETS.includes(String(selected || '')) ? String(selected) : H3_DEFAULT_RESOLUTION;
-        return H3_RESOLUTION_PRESETS.map(item => `<option value="${esc(item)}" ${item === value ? 'selected' : ''}>${esc(item)}</option>`).join('');
+    function h3ResolutionOptions(node){
+        return window.MiniMaxH3Resolutions.options(node.apiProvider, node.aspectRatio, node.resolution)
+            .map(item => `<option value="${esc(item)}" ${item === node.resolution ? 'selected' : ''}>${esc(item)}</option>`).join('');
     }
     function youyunH3VideoSettingsHtml(node, providerOptions='', modelOptions=''){
         return `<div class="film-video-settings film-video-settings-h3">
@@ -419,7 +400,7 @@
             <div class="gen-settings-row film-video-primary-grid">
                 <label class="field"><div class="setting-title">时长（1–15 秒）</div><input class="setting-input" data-film-field="duration" type="number" min="1" max="15" step="1" value="${Number(node.duration || 5)}"></label>
                 <label class="field"><div class="setting-title">画幅比例</div><select class="select-lite" data-film-field="aspectRatio">${['21:9','16:9','4:3','1:1','3:4','9:16'].map(value => `<option value="${value}" ${value === (node.aspectRatio || '16:9') ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
-                <label class="field"><div class="setting-title">分辨率</div><select class="select-lite" data-film-field="resolution">${h3ResolutionOptions(node.resolution)}</select></label>
+                <label class="field"><div class="setting-title">分辨率</div><select class="select-lite" data-film-field="resolution">${h3ResolutionOptions(node)}</select></label>
             </div>
             <div class="gen-settings-row film-video-secondary-grid">
                 <label class="field"><div class="setting-title">采样步数</div><input class="setting-input" data-film-field="steps" type="number" step="1" value="${Number(node.steps || 12)}"></label>
@@ -661,7 +642,6 @@
                     node.duration=clamp(node.duration,isYouyunH3(node) ? 4 : 1,isYouyunH3(node) ? 30 : 15);
                     const h3Steps = Number(node.steps);
                     node.steps=Number.isFinite(h3Steps) ? h3Steps : 12;
-                    if(!(isYouyunH3(node) ? YOUYUN_H3_RESOLUTIONS : H3_RESOLUTION_PRESETS).includes(node.resolution)) node.resolution=isYouyunH3(node) ? '768P' : H3_DEFAULT_RESOLUTION;
                     if(key==='resolution') syncH3Dimensions(node,'resolution');
                     else syncH3Dimensions(node,'aspectRatio');
                     if(previousRule.id !== 'minimax'){
@@ -707,5 +687,5 @@
         const ruleEl=root.querySelector('[data-film-model-rule]'); if(ruleEl) ruleEl.textContent=`当前规则：${rule.name}`;
     }
 
-    window.CanvasFilmNodes={TYPES,LINE_ART_TYPE,LINE_ART_PROMPT,MODEL_RULES,H3_RESOLUTION_PRESETS,h3AspectForResolution,h3ResolutionForAspect,syncH3Dimensions,isType,isGenerator,canOutput,title,size,normalize,createNode,effectiveActorCount,inputPorts,roleLabel,modelRule,assetList,mapping,buildPrompt,videoPromptSubmission,rememberVideoPromptResult,videoGenerationOutputs,lineArtPrompt,h3VideoSettingsHtml,bodyHtml,bind,parseScene,restoreOriginalVideoPrompt,videoPromptStatusHtml,setVideoPromptStatus};
+    window.CanvasFilmNodes={TYPES,LINE_ART_TYPE,LINE_ART_PROMPT,MODEL_RULES,syncH3Dimensions,isType,isGenerator,canOutput,title,size,normalize,createNode,effectiveActorCount,inputPorts,roleLabel,modelRule,assetList,mapping,buildPrompt,videoPromptSubmission,rememberVideoPromptResult,videoGenerationOutputs,lineArtPrompt,h3VideoSettingsHtml,bodyHtml,bind,parseScene,restoreOriginalVideoPrompt,videoPromptStatusHtml,setVideoPromptStatus};
 })();

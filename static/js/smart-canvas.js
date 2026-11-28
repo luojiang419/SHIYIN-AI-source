@@ -4464,6 +4464,7 @@ async function loadSmartMiniMaxH3Status(providerId='minimax-h3'){
                 const response = await fetch('/api/minimax-h3/status', {cache:'no-store'});
                 const data = await response.json().catch(() => ({}));
                 if(!response.ok) throw new Error(data.detail || '读取 MiniMax H3 状态失败');
+                if(data.local) window.MiniMaxH3Resolutions.setLocalPresets(data.resolutions || []);
                 smartMiniMaxH3State = {
                     loaded:true,
                     loading:false,
@@ -4656,24 +4657,7 @@ function isMiniMaxH3SmartSettings(source=settings){
 }
 function h3SmartVideoResolutions(source=settings){
     if(isYouyunH3SmartSettings(source)) return ['768P','1080P','2K'];
-    return [
-        '0.2MP 21:9 - 672x288','0.3MP 21:9 - 896x384','0.5MP 21:9 - 1120x480',
-        '0.2MP 16:9 - 608x352','0.3MP 16:9 - 736x416','0.4MP 16:9 - 864x480','0.5MP 16:9 - 960x544','0.6MP 16:9 - 1056x608',
-        '0.2MP 4:3 - 512x384','0.3MP 4:3 - 640x480','0.4MP 4:3 - 768x576','Square 512x512',
-        '0.2MP 3:4 - 384x512','0.3MP 3:4 - 480x640','0.4MP 3:4 - 576x768',
-        '0.2MP 9:16 - 352x608','0.3MP 9:16 - 416x736','0.4MP 9:16 - 480x864'
-    ];
-}
-function h3SmartAspectForResolution(resolution=''){
-    const value=String(resolution || '').trim();
-    if(value === 'Square 512x512') return '1:1';
-    return value.match(/\b(21:9|16:9|4:3|3:4|9:16)\b/)?.[1] || '';
-}
-function h3SmartResolutionForAspect(aspectRatio='', resolution=''){
-    const target=['21:9','16:9','4:3','1:1','3:4','9:16'].includes(aspectRatio) ? aspectRatio : '16:9';
-    const candidates=h3SmartVideoResolutions({videoProvider:'minimax-h3'}).filter(value=>h3SmartAspectForResolution(value) === target);
-    const megapixels=String(resolution || '').match(/^(\d+(?:\.\d+)?)MP\b/i)?.[1] || '';
-    return candidates.find(value=>megapixels && value.startsWith(`${megapixels}MP `)) || candidates[0] || '0.2MP 16:9 - 608x352';
+    return window.MiniMaxH3Resolutions.options(source.videoProvider, source.videoAspect, source.videoResolution);
 }
 function syncH3SmartVideoDimensions(target=settings, changedField='videoAspect'){
     if(!target || !isMiniMaxH3SmartSettings(target)) return target;
@@ -4684,10 +4668,10 @@ function syncH3SmartVideoDimensions(target=settings, changedField='videoAspect')
         return target;
     }
     target.videoDuration=Math.max(1,Math.min(15,Number(target.videoDuration)||5));
-    if(changedField === 'videoResolution') target.videoAspect=h3SmartAspectForResolution(target.videoResolution) || target.videoAspect || '16:9';
+    if(changedField === 'videoResolution') target.videoAspect=window.MiniMaxH3Resolutions.aspectOf(target.videoResolution) || target.videoAspect || '16:9';
     else {
         target.videoAspect=['21:9','16:9','4:3','1:1','3:4','9:16'].includes(target.videoAspect) ? target.videoAspect : '16:9';
-        target.videoResolution=h3SmartResolutionForAspect(target.videoAspect,target.videoResolution);
+        target.videoResolution=window.MiniMaxH3Resolutions.forAspect(target.videoProvider, target.videoAspect, target.videoResolution);
     }
     return target;
 }

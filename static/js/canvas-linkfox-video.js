@@ -311,7 +311,7 @@
         return payload;
     }
     function bind(root,node,options={}){
-        window.CanvasPromptReferences?.mount(root.querySelector('[data-linkfox-field="prompt"]'),node,{refs:()=>options.refs?.(node)||[],save:()=>options.onChange?.(node,{render:false})});
+        window.CanvasPromptReferences?.mount(root.querySelector('[data-linkfox-field="prompt"]'),node,{trackSource:true,refs:()=>options.refs?.(node)||[],save:()=>options.onChange?.(node,{render:false})});
         bindBalance(root);
         const rerender=()=>{ options.onChange?.(node,{render:true}); };
         root.querySelectorAll('[data-linkfox-field]').forEach(control=>{

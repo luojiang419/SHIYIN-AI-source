@@ -44,7 +44,26 @@
         updateTools(){this.toolbar.querySelector('[data-pre-undo]').disabled=!this.history.length;this.toolbar.querySelector('[data-pre-redo]').disabled=!this.future.length;}
         replace(value,start=null,end=null){const caret=this.caret();start??=caret.start;end??=caret.end;const current=this.input.value;this.render(current.slice(0,start)+value+current.slice(end));this.select(start+value.length);this.change();}
         insert(item,start=null,end=null){
-            this.remember();let ref=[...this.refs.values()].find(ref=>ref.url===item.url);if(!ref){ref={id:crypto.randomUUID(),url:item.url,name:item.name||'素材',kind:item.kind||'image',thumbnail_url:item.thumbnail_url||(item.kind==='video'?item.poster||'':item.preview_url||item.poster||'')};this.refs.set(ref.id,ref);}this.replace(`⟦ref:${ref.id}⟧ `,start,end);
+            this.remember();
+            const source=this.options.referenceSource
+                ? {referenceOrigin:item.referenceOrigin,referenceAssetId:item.referenceAssetId}
+                : {};
+            let ref=[...this.refs.values()].find(ref=>ref.url===item.url && Object.entries(source).every(([key,value])=>ref[key]===value));
+            if(!ref){
+                ref={id:crypto.randomUUID(),url:item.url,name:item.name||'素材',kind:item.kind||'image',thumbnail_url:item.thumbnail_url||(item.kind==='video'?item.poster||'':item.preview_url||item.poster||''),...source};
+                this.refs.set(ref.id,ref);
+            }
+            this.replace(`⟦ref:${ref.id}⟧ `,start,end);
+        }
+        syncReferences(value,refs){
+            const caret=this.range() ? this.caret() : null;
+            this.refs=new Map(refs.map(ref=>[ref.id,ref]));
+            this.input.value=value;
+            if(this.read()!==value){
+                this.render(value);
+                if(caret && document.activeElement===this.editor) this.select(Math.min(caret.start,value.length),Math.min(caret.end,value.length));
+                this.close();
+            }
         }
         undo(redo=false){const from=redo?this.future:this.history,to=redo?this.history:this.future,item=from.pop();if(!item)return;to.push(this.snapshot());this.refs=new Map(item.refs.map(ref=>[ref.id,ref]));this.render(item.value);this.input.value=item.value;this.select(item.caret.start,item.caret.end);this.change();this.close();}
         state(){const r=this.range();if(!r?.collapsed)return null;const end=this.caret().start;const value=this.input.value.slice(0,end);const match=value.match(/@([^@\s⟦⟧]{0,60})$/);return match?{start:end-match[0].length,end,query:match[1]}:null;}

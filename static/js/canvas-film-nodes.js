@@ -188,7 +188,7 @@
         if(text.includes('jimeng') || text.includes('即梦') || text.includes('seedance')) return MODEL_RULES.jimeng;
         return MODEL_RULES.default;
     }
-    function assetList(node, assets=[]){
+    function connectedAssets(node, assets=[]){
         normalize(node);
         const refs = [];
         const byRole = new Map();
@@ -205,6 +205,10 @@
             const roleRefs = byRole.get(port.role) || [];
             roleRefs.forEach(ref => refs.push({...ref, inputRole:port.role, roleLabel:roleLabel(node, port.role, ref)}));
         });
+        return refs;
+    }
+    function assetList(node, assets=[]){
+        const refs=connectedAssets(node,assets);
         const mentioned=window.CanvasPromptReferences?.compile(node.prompt||'',refs,{video:node.type==='film-video',provider:node.apiProvider,model:node.model});
         return mentioned?mentioned.refs.map(ref=>ref.inputRole?ref:{...ref,inputRole:'reference',roleLabel:ref.name||'提示词引用'}):refs;
     }
@@ -598,7 +602,7 @@
         const prompt=root.querySelector('[data-film-field="prompt"]');
         if(prompt){
             bindMentionMenu(root,prompt,node,options);
-            window.CanvasPromptReferences?.mount(prompt,node,{video:node.type==='film-video',refs:()=>assetList(node,options.assets?.(node)||[]),save:()=>notify(options,node,false)});
+            window.CanvasPromptReferences?.mount(prompt,node,{video:node.type==='film-video',trackSource:node.type==='film-video',refs:()=>connectedAssets(node,options.assets?.(node)||[]),save:()=>notify(options,node,false)});
             // 影视提示词编辑区必须截断滚轮事件，避免触发无限画布缩放。
             if(typeof options.bindScrollableText === 'function') options.bindScrollableText(prompt);
             else prompt.addEventListener('wheel', event => event.stopPropagation(), {passive:true});
@@ -687,5 +691,5 @@
         const ruleEl=root.querySelector('[data-film-model-rule]'); if(ruleEl) ruleEl.textContent=`当前规则：${rule.name}`;
     }
 
-    window.CanvasFilmNodes={TYPES,LINE_ART_TYPE,LINE_ART_PROMPT,MODEL_RULES,syncH3Dimensions,isType,isGenerator,canOutput,title,size,normalize,createNode,effectiveActorCount,inputPorts,roleLabel,modelRule,assetList,mapping,buildPrompt,videoPromptSubmission,rememberVideoPromptResult,videoGenerationOutputs,lineArtPrompt,h3VideoSettingsHtml,bodyHtml,bind,parseScene,restoreOriginalVideoPrompt,videoPromptStatusHtml,setVideoPromptStatus};
+    window.CanvasFilmNodes={TYPES,LINE_ART_TYPE,LINE_ART_PROMPT,MODEL_RULES,syncH3Dimensions,isType,isGenerator,canOutput,title,size,normalize,createNode,effectiveActorCount,inputPorts,roleLabel,modelRule,assetList,connectedAssets,mapping,buildPrompt,videoPromptSubmission,rememberVideoPromptResult,videoGenerationOutputs,lineArtPrompt,h3VideoSettingsHtml,bodyHtml,bind,parseScene,restoreOriginalVideoPrompt,videoPromptStatusHtml,setVideoPromptStatus};
 })();

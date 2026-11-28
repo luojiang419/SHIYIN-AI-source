@@ -1981,6 +1981,7 @@ async function fillKlingWebDraft(nodeId, autoSubmit=true){
     klingWebSendingNodes.add(nodeId);
     let setupDialog;
     try {
+        await prepareCanvasVideoPromptReferences(node);
         let prompt, refs;
         if(node.type==='film-video'){
             const built=window.CanvasFilmNodes.buildPrompt(node,classicFilmAssets(node),{provider:node.apiProvider,model:node.model,promptText:target=>connectedCanvasPromptTextForSubmission(target)});
@@ -1988,6 +1989,8 @@ async function fillKlingWebDraft(nodeId, autoSubmit=true){
         } else {
             const sources=orderedSources(node,generatorSources(node));
             prompt=combinedGeneratorPrompt(node,sources); refs=sources.flatMap(source=>source.refs || []);
+            const compiled=window.CanvasPromptReferences?.compile(prompt,refs,{video:true,provider:node.apiProvider,model:node.model});
+            if(compiled) ({prompt,refs}=compiled);
         }
         if(!String(prompt || '').trim()) throw new Error('请先输入提示词，再发送到可灵');
         if(!videoRefsOnly(refs).length) throw new Error('视频参考已断开，请重新连接后生成');
@@ -10272,6 +10275,7 @@ function engineNodeContentRevision(node){
     });
 }
 function prepareEngineNodeRevisions(){
+    syncCanvasVideoPromptReferences();
     const content = new Map(nodes.map(node => [node.id, engineNodeContentRevision(node)]));
     engineNodeDependencies = new Map();
     for(const edge of connections){
@@ -10320,6 +10324,7 @@ window.CanvasEngineBridge = {
         if(node.type === 'text') window.CanvasTextNode.sync(node, element);
     },
     onNodeDispose(node, element){
+        window.CanvasPromptReferences?.detach(element);
         if(detachedClassicNodeElements.get(node.id) === element) detachedClassicNodeElements.delete(node.id);
         window.CanvasSpecialNodes?.disposePanoramasIn?.(element);
     },
@@ -12856,6 +12861,7 @@ async function runFilmNode(nodeId, opts={}){
     if(node.type === 'film-storyboard') return runFilmStoryboardNode(node,opts);
     if(node.type === 'film-video' && shouldUseKlingWebBridge(node)) return fillKlingWebDraft(nodeId,true);
     if(node.type === 'film-video' && isKlingVideoNode(node) && !await ensureKlingGenerationAvailable(opts)) return;
+    if(node.type === 'film-video') await prepareCanvasVideoPromptReferences(node);
     const api=window.CanvasFilmNodes;
     const built=api.buildPrompt(node,classicFilmAssets(node),{provider:node.apiProvider,model:node.model,promptText:target => connectedCanvasPromptTextForSubmission(target)});
     if(!built.prompt && !built.refs.length){ showErrorModal('请先输入生成需求或连接影视参考资产','影视制作'); return; }
@@ -14511,6 +14517,7 @@ async function loadCanvasAssetLibrary({renderPanel=true}={}){
         const cats = canvasAssetCategories();
         if(!cats.some(cat => cat.id === activeCanvasAssetCategoryId)) activeCanvasAssetCategoryId = cats[0]?.id || '';
         if(renderPanel) renderCanvasAssetLibrary();
+        if(data.library && window.CanvasPromptReferences?.setLibrary(data.library)) syncCanvasVideoPromptReferences();
         return data;
     } catch(e) {
         setStatus('素材库加载失败');
@@ -14521,6 +14528,9 @@ function renderCanvasAssetLibrary(){
     if(!canvasAssetPanel || !canvasAssetGrid) return;
     hideCanvasAssetHoverPreview();
     const libs = canvasAssetSourceLibraries();
+    if(canvasAssetLibrary.id || Array.isArray(canvasAssetLibrary.libraries)){
+        if(window.CanvasPromptReferences?.setLibrary(canvasAssetLibrary)) syncCanvasVideoPromptReferences();
+    }
     if(!activeCanvasAssetLibraryId || !libs.some(lib => lib.id === activeCanvasAssetLibraryId)) activeCanvasAssetLibraryId = canvasAssetLibrary.active_library_id || canvasAssetLibraries()[0]?.id || LOCAL_CANVAS_ASSET_LIBRARY_ID;
     if(canvasAssetLibrarySelect){
         canvasAssetLibrarySelect.innerHTML = libs.map(lib => `<option value="${escapeAttr(lib.id)}" ${lib.id === activeCanvasAssetLibraryId ? 'selected' : ''}>${escapeHtml(lib.name || '素材库')}</option>`).join('');
@@ -16015,7 +16025,8 @@ function generatorInlinePromptHtml(node, connectedPromptCount=0){
 function bindGeneratorInlinePrompt(wrap, node){
     const input = wrap?.querySelector?.('.generator-prompt-input');
     if(!input || !node) return;
-    window.CanvasPromptReferences?.mount(input,node,{video:node.type==='video',refs:()=>generatorSources(node).flatMap(source=>source.refs||[]),save:scheduleSave,error:message=>toast(message)});
+    const video=['video','ecom-video'].includes(node.type);
+    window.CanvasPromptReferences?.mount(input,node,{video,trackSource:video,refs:()=>generatorSources(node).flatMap(source=>source.refs||[]),save:scheduleSave,error:message=>toast(message)});
     // 图片/视频提示词由 CSS 限高并内部滚动；引用编辑器挂载后 textarea 已隐藏，不能再用它测量节点高度。
     const fitPrompt = () => node.type === 'video' || node.type === 'generator' ? false : fitAutoTextNode(node, wrap.closest('.node'), [input], {
         minLines:3,
@@ -18661,6 +18672,7 @@ async function runVideoNode(nodeId, opts={}){
     }
     const cascadeTargetId = cascadeTargetIdFromOptions(opts);
     window.CanvasFilmNodes.restoreOriginalVideoPrompt(node);
+    await prepareCanvasVideoPromptReferences(node);
     const sources = orderedSources(node, generatorSources(node, opts));
     const prompt = combinedGeneratorPrompt(node, sources);
     const allRefs = sources.flatMap(s => s.refs || []);
@@ -19729,9 +19741,31 @@ function bindCascadeButtons(wrap, nodeId){
 function classicLinkfoxInputRefs(node){
     return window.CanvasLinkfoxVideo.inputRefs(node,nodes,connections,mediaRefsFromNode);
 }
+function syncCanvasVideoPromptReferences(targets=nodes){
+    const api=window.CanvasPromptReferences;
+    if(!api) return;
+    let changed=false;
+    for(const node of targets){
+        const type=node.type;
+        if(!['video','ecom-video','film-video','linkfox-video'].includes(type)) continue;
+        const getRefs=()=>type==='film-video'
+            ? window.CanvasFilmNodes.connectedAssets(node,classicFilmAssets(node))
+            : type==='linkfox-video' ? classicLinkfoxInputRefs(node)
+            : generatorSources(node).flatMap(source=>source.refs||[]);
+        if(api.reconcile(node,getRefs)) changed=true;
+    }
+    if(changed) scheduleSave();
+}
+async function prepareCanvasVideoPromptReferences(node){
+    if(node.promptMentions?.some(ref=>ref.referenceOrigin!=='input')){
+        await window.CanvasPromptReferences?.refreshLibrary().catch(()=>{});
+    }
+    syncCanvasVideoPromptReferences([node]);
+}
 async function runLinkfoxVideoNode(nodeId, opts={}){
     const node=nodes.find(item=>item.id===nodeId);
     if(!node || (node.running && !opts.cascade)) return;
+    await prepareCanvasVideoPromptReferences(node);
     const refs=classicLinkfoxInputRefs(node);
     node.running=true; node.runStatus='running'; node.runError=''; render(); scheduleSave();
     try {

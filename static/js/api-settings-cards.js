@@ -1,5 +1,6 @@
 // 分类默认独立保存，卡片显示顺序不参与默认选择。
-let apiCategory = new URLSearchParams(location.search).get('category') === 'chat' ? 'chat' : 'image';
+const requestedApiCategory = new URLSearchParams(location.search).get('category');
+let apiCategory = ['video','chat','all'].includes(requestedApiCategory) ? requestedApiCategory : 'image';
 let apiCardClickTimer = null;
 let apiEditorCategory = 'all';
 let apiDefaultSaveChain = Promise.resolve();
@@ -15,7 +16,7 @@ async function setCardDefault(id){
             const data = await apiRequest('/api/providers/defaults',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider_id:id,categories})});
             apiDefaultProviderIds=data.default_provider_ids||{};
             renderProviderList();broadcastStudioApiChange();
-            setStatus(`已将“${item.name||id}”设为${categories.map(kind=>({image:'图片',video:'视频',chat:'AI 助手'})[kind]).join('、')}默认 API；偏好设置优先`);
+            setStatus(`已将“${item.workbench_local?'MiniMax 工作台':item.name||id}”设为${categories.map(kind=>({image:'图片',video:'视频',chat:'AI 助手'})[kind]).join('、')}默认 API；偏好设置优先`);
         }catch(error){setStatus(`设置默认失败：${error.message}`);}
     };
     apiDefaultSaveChain=apiDefaultSaveChain.then(run,run);
@@ -39,7 +40,7 @@ const apiById = id => document.getElementById(id);
 function apiDiscoveryScope(){ return settingsContent.dataset.modelScope || apiEditorCategory || 'all'; }
 function apiDiscoveryRequest(){
     const item=provider();
-    if(!apiEditorOpen || !item || item.is_virtual)return null;
+    if(!apiEditorOpen || !item || item.is_virtual || item.workbench_managed)return null;
     const protocol=protocolInput?.value || item.protocol || 'openai';
     const localCli=['jimeng','codex','kling-cli'].includes(protocol);
     const key=currentProviderApiKey(item);
@@ -155,12 +156,16 @@ renderProviderList = function(){
         const defaultLabels = apiCapabilities(item).filter(([kind])=>apiDefaultProviderIds[kind]===item.id && (apiCategory==='all'||apiCategory===kind)).map(([,label])=>label);
         const models = apiCategory === 'all' ? unique([...(item.image_models||[]),...(item.video_models||[]),...(item.chat_models||[])]) : (item[`${apiCategory}_models`] || []);
         const ready = item.has_key || item.has_wallet_key || item.configured || (item.base_url && apiCapabilities(item).length);
-        const state = item.enabled === false ? '已停用' : ready ? '已配置' : ['jimeng','codex','kling-cli'].includes(item.protocol) ? '本机连接' : '待配置';
-        return `<article class="api-config-card ${defaultLabels.length?'is-default':''}" tabindex="0" role="button" aria-pressed="${Boolean(defaultLabels.length)}" data-config-id="${escapeAttr(item.id)}" aria-label="${escapeAttr(item.name||item.id)}，点击设为默认 API">
-            <div class="api-card-head"><strong>${escapeHtml(item.name||item.id)}</strong><span class="api-card-protocol">${escapeHtml(item.protocol||'OpenAI')}</span></div>
-            <div class="api-card-actions"><button type="button" data-card-action="edit" title="编辑配置" aria-label="编辑 ${escapeAttr(item.name||item.id)}"><i data-lucide="pencil"></i></button>${isFixedProvider(item)?'<span title="系统固定配置，可编辑"><i data-lucide="lock-keyhole"></i></span>':'<button type="button" data-card-action="delete" title="删除配置" aria-label="删除配置"><i data-lucide="trash-2"></i></button>'}</div>
+        const state = item.enabled === false ? '已停用' : item.workbench_local ? '本机已安装' : ready ? '已配置' : ['jimeng','codex','kling-cli'].includes(item.protocol) ? '本机连接' : '待配置';
+        const name = item.workbench_local ? 'MiniMax 工作台' : item.name || item.id;
+        const address = item.workbench_local ? '自动连接本机服务' : item.base_url || '';
+        const actions = `<button type="button" data-card-action="edit" title="编辑配置" aria-label="编辑 ${escapeAttr(name)}"><i data-lucide="pencil"></i></button>${isFixedProvider(item) || item.workbench_local ? '' : '<button type="button" data-card-action="delete" title="删除配置" aria-label="删除配置"><i data-lucide="trash-2"></i></button>'}`;
+        const icon = item.workbench_local ? '<img class="api-workbench-icon" src="/static/images/minimax-workbench.png" alt="" width="30" height="30">' : '';
+        return `<article class="api-config-card ${item.workbench_local?'api-workbench-card':''} ${defaultLabels.length?'is-default':''}" tabindex="0" role="button" aria-pressed="${Boolean(defaultLabels.length)}" data-config-id="${escapeAttr(item.id)}" aria-label="${escapeAttr(name)}，点击设为默认 API">
+            <div class="api-card-head">${icon}<strong>${escapeHtml(name)}</strong><span class="api-card-protocol">${escapeHtml(item.workbench_local ? '本机' : item.protocol||'OpenAI')}</span></div>
+            <div class="api-card-actions">${actions}</div>
             <div class="api-card-status">${escapeHtml(state)}<span>${apiCapabilities(item).map(([,label])=>label).join(' · ')||'待添加模型'}</span></div>
-            <div class="api-card-address" title="${escapeAttr(item.base_url||'')}">${escapeHtml(item.base_url||'本机服务 / 未设置地址')}</div>
+            <div class="api-card-address" title="${escapeAttr(address)}">${escapeHtml(address||'本机服务 / 未设置地址')}</div>
             <div class="api-card-models">${models.slice(0,3).map(model=>`<span>${escapeHtml(model)}</span>`).join('')||'<span>尚未选择模型</span>'}${models.length>3?`<span>+${models.length-3}</span>`:''}</div>
             <div class="api-card-foot"><span>${models.length} 个模型${item.id==='runninghub'?` · ${(item.rh_apps||[]).length} 应用 / ${(item.rh_workflows||[]).length} 工作流`:''}</span><span class="api-card-default">${defaultLabels.length?(apiCategory==='all'?defaultLabels.join(' / ')+'默认':'当前默认'):'点击设为默认'}</span></div>
         </article>`;
@@ -177,6 +182,18 @@ renderEditor = function(){
     Object.keys(item).forEach(key=>delete item[key]);
     Object.assign(item,original);
     settingsContent.dataset.modelScope = apiEditorCategory;
+    settingsContent.toggleAttribute('data-workbench-managed',Boolean(item.workbench_managed));
+    apiById('workbenchSettingsBlock').hidden = !item.workbench_local;
+    if(item.workbench_local){
+        editorTitle.textContent = 'MiniMax 工作台';
+        apiById('deleteBtn').style.display = 'none';
+        apiById('workbenchEnabled').checked = item.enabled !== false;
+        apiById('workbenchSettingsHint').textContent = item.workbench_model_options
+            ? '自动使用本机工作台，无需填写请求地址或 API Key。可勾选要用于图片生成的模型。'
+            : item.workbench_managed ? '自动连接本机工作台，并使用工作台默认的视频工作流。'
+            : '生成时自动连接工作台，具体视频工作流可在生成节点选择。';
+        if(item.workbench_model_options)showAvailableApiModels({image_models:item.workbench_model_options},item.id);
+    }
     apiById('modelsDesc').textContent = `填写地址后自动读取${{image:'图片',video:'视频',chat:'AI 助手',all:'可用'}[apiEditorCategory]}模型，勾选即应用。免 Key 服务可留空 API Key。`;
     if(!item.has_key && ['openai','responses','gemini'].includes(protocolInput?.value || item.protocol || 'openai')){
         keyInput.placeholder = '可选：服务需要鉴权时填写';
@@ -188,6 +205,8 @@ renderEditor = function(){
 syncEditor = function(){
     if(!apiEditorOpen)return;
     const item=provider(), endpoints={image_generation_endpoint:item?.image_generation_endpoint,image_edit_endpoint:item?.image_edit_endpoint};
+    if(item.workbench_local)item.enabled=apiById('workbenchEnabled').checked;
+    if(item.workbench_managed)return;
     apiOriginalSyncEditor();
     for(const [key,value] of Object.entries(endpoints))if(value!==undefined)item[key]=value;
 };
@@ -206,8 +225,8 @@ selectProvider = function(id){
     settingsContent.setAttribute('role','dialog');settingsContent.setAttribute('aria-modal','true');
     settingsContent.setAttribute('aria-label','编辑 API 配置');
     syncRecommendView();renderEditor();settingsContent.scrollTop=0;
-    nameInput?.focus();
     const item=provider();
+    (item.workbench_managed ? apiById('workbenchEnabled') : nameInput)?.focus();
     if(apiNewProviderId || !(apiEditorCategory==='all'?apiCapabilities(item).length:item[`${apiEditorCategory}_models`]?.length))scheduleApiModelDiscovery();
 };
 addProvider = function(){
@@ -277,10 +296,15 @@ persistProviders=async function(){
         payload.clear_volcengine_access_key_id=item._clearVolcengineAccessKey===true;
         payload.clear_volcengine_secret_access_key=item._clearVolcengineSecretKey===true;
         const data=await apiRequest(`/api/providers/cards/${encodeURIComponent(item.id)}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-        if(revision===apiEditRevision)Object.assign(item,data.provider);
+        if(revision===apiEditRevision){
+            delete item.workbench_local;
+            Object.assign(item,data.provider);
+        }
         else for(const key of ['has_key','key_preview','has_wallet_key','wallet_key_preview'])if(key in data.provider)item[key]=data.provider[key];
         ['api_key','wallet_api_key','volcengine_access_key_id','volcengine_secret_access_key','_clearKey','_clearWalletKey','_clearVolcengineAccessKey','_clearVolcengineSecretKey'].forEach(key=>delete item[key]);
-        apiNewProviderId='';apiPageDirty=revision!==apiEditRevision;apiPageSession?.checkpoint();renderProviderList();setStatus(apiPageDirty?'正在保存后续修改…':'配置已保存');broadcastStudioApiChange();return true;
+        apiNewProviderId='';apiPageDirty=revision!==apiEditRevision;
+        if(!apiPageDirty && item.id==='minimax-h3')await loadProviders();
+        apiPageSession?.checkpoint();renderProviderList();setStatus(apiPageDirty?'正在保存后续修改…':'配置已保存');broadcastStudioApiChange();return true;
     }catch(error){setStatus(`保存失败：${error.message}`);return false;}
 };
 document.addEventListener('DOMContentLoaded',()=>{
@@ -292,12 +316,14 @@ document.addEventListener('DOMContentLoaded',()=>{
     keyInput?.addEventListener('input',()=>{apiModelKeyRevision++;resetApiModelDiscovery();renderAvailableApiModels();scheduleApiModelDiscovery(700);});
     keyInput?.addEventListener('change',()=>scheduleApiModelDiscovery());
     protocolInput?.addEventListener('change',()=>{if(apiApplyingDiscoveredProtocol)return;resetApiModelDiscovery();renderAvailableApiModels();scheduleApiModelDiscovery();});
+    apiById('workbenchEnabled').addEventListener('change',()=>scheduleProviderAutoSave(0));
     apiById('apiAvailableModels')?.addEventListener('change',event=>{
         const input=event.target.closest('[data-api-discovery-kind]');if(!input)return;
         const item=provider(), kind=input.dataset.apiDiscoveryKind, scope=apiDiscoveryScope();
         if(!apiEditorOpen || !item || (scope!=='all' && kind!==scope))return;
         const models=new Set(item[`${kind}_models`]||[]);
         if(input.checked)models.add(input.value);else models.delete(input.value);
+        if(item.workbench_managed && !models.size){input.checked=true;setStatus('请至少保留一个图片模型');return;}
         item[`${kind}_models`]=[...models];renderModels(kind);scheduleProviderAutoSave(0);
     });
     apiById('apiAvailableModels')?.addEventListener('input',event=>{
@@ -396,7 +422,7 @@ async function confirmApiBackup(){
 }
 document.addEventListener('DOMContentLoaded',()=>{
     document.body.classList.add('api-cards-page');
-    document.querySelector('.provider-order-hint').textContent='单击卡片设为当前分类的默认 API；双击卡片或点击编辑按钮修改配置。所有配置均可编辑、删除。';
+    document.querySelector('.provider-order-hint').textContent='单击卡片设为当前分类的默认 API，点击铅笔图标编辑配置。';
     document.querySelectorAll('[data-api-category]').forEach(button=>button.addEventListener('click',()=>{clearTimeout(apiCardClickTimer);apiCategory=button.dataset.apiCategory;renderProviderList();}));
     apiById('apiCatalogSearch').addEventListener('input',renderProviderList);
     providerList.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)&&event.target.matches('[data-config-id]')){event.preventDefault();void setCardDefault(event.target.dataset.configId);}});
@@ -412,7 +438,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     });
     providerList.addEventListener('dblclick',event=>{
         const card=event.target.closest('[data-config-id]');
-        if(!card||event.target.closest('[data-card-action]'))return;
+        if(!card?.querySelector('[data-card-action="edit"]')||event.target.closest('[data-card-action]'))return;
         event.preventDefault();selectProvider(card.dataset.configId);
     });
     document.querySelectorAll('[data-api-backup-tab]').forEach(button=>button.addEventListener('click',()=>{if(!apiBackupBusy)openApiBackup(button.dataset.apiBackupTab);}));

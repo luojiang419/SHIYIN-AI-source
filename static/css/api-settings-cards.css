@@ -30,6 +30,9 @@ body.api-cards-page #providerList {display:grid!important;grid-template-columns:
 .api-config-card:hover .api-card-actions,.api-config-card:focus-within .api-card-actions {opacity:1;pointer-events:auto;}
 .api-card-actions button,.api-card-actions>span {display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--soft);}
 .api-card-actions svg {width:15px;height:15px;}
+.api-workbench-card .api-card-head {padding-right:34px;}
+.api-workbench-card .api-card-actions {opacity:1;pointer-events:auto;position:absolute;top:17px;right:17px;padding:0;}
+.api-workbench-icon {height:30px;width:30px;flex:0 0 30px;object-fit:contain;}
 .api-card-status,.api-card-foot {display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted);}
 .api-card-address {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted);}
 .api-card-models {display:flex;gap:7px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:14px;min-height:42px;}
@@ -45,6 +48,7 @@ body.api-editor-open.show-recommend-mode #recommendContent {display:flex!importa
 body.api-cards-page #settingsContent>.content-head,body.api-cards-page #recommendContent>.content-head {position:sticky;top:0;z-index:4;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;flex-shrink:0;padding:22px 0!important;background:var(--panel)!important;}
 body.api-cards-page #settingsContent .block {background:var(--panel)!important;border:0!important;box-shadow:none!important;padding:14px 0!important;flex-shrink:0;}
 body.api-cards-page #settingsContent .model-grid {display:grid!important;grid-template-columns:1fr!important;gap:14px!important;}
+#workbenchSettingsBlock[hidden],body.api-cards-page #settingsContent[data-workbench-managed] :is(#apiBasicSettings,#modelsHead,.model-grid) {display:none!important;}
 /* 分类仅控制可见字段，保留旧配置的其他模型与协议数据。 */
 #settingsContent[data-model-scope="image"] :is(.api-chat-model-block,.api-video-model-block),
 #settingsContent[data-model-scope="video"] :is(.api-image-model-block,.api-chat-model-block,.image-request-mode-wrap,.image-edit-route-wrap,#msLoraBlock),

@@ -2408,17 +2408,55 @@ def load_api_providers():
     defaults = [normalize_provider(item) for item in default_api_providers()]
     raw = ADMIN_DATABASE.load_providers()
     if not raw:
-        return merge_default_api_providers(defaults)
+        return attach_minimax_workbench_providers(merge_default_api_providers(defaults))
     try:
         providers = [
             normalize_provider(item)
             for item in raw
             if isinstance(item, dict)
         ]
-        return merge_default_api_providers(providers or defaults)
+        return attach_minimax_workbench_providers(merge_default_api_providers(providers or defaults))
     except Exception as e:
         print(f"加载 API 平台配置失败: {e}")
         return defaults
+
+
+def attach_minimax_workbench_providers(providers):
+    managed_ids = {'minimax-workbench-image', 'minimax-h3-workbench'}
+    settings = {p['id']: p for p in providers if p['id'] in managed_ids}
+    items = [p for p in providers if p['id'] not in managed_ids]
+    roots = minimax_workbench.installed_workbenches()
+    video = next((p for p in items if p['id'] == 'minimax-h3'), None)
+    video_base = (video or {}).get('base_url') or MINIMAX_H3_LOCAL_BASE_URL
+    if not roots:
+        if video and minimax_workbench.local_provider(video, video_base) and urllib.parse.urlsplit(video_base).port == 7860:
+            video['workbench_unavailable'] = True
+        return items
+
+    if video and minimax_workbench.local_provider(video, video_base):
+        video.update(workbench_local=True)
+    else:
+        items.append(normalize_provider({
+            'id': 'minimax-h3-workbench', 'name': 'MiniMax 工作台', 'protocol': 'minimax-h3',
+            'base_url': MINIMAX_H3_LOCAL_BASE_URL, 'video_models': MINIMAX_H3_DEFAULT_VIDEO_MODELS,
+            'enabled': settings.get('minimax-h3-workbench', {}).get('enabled', True),
+        }) | {'workbench_local': True, 'workbench_managed': True})
+
+    root = next((root for root in roots if (root / 'app/image_studio.py').is_file()), None)
+    if root:
+        models = ['qwen-image-2.1']
+        if (root / 'app/minimax_image_workflow.py').is_file():
+            models.insert(0, 'minimax-image')
+        configured = settings.get('minimax-workbench-image', {})
+        selected_models = [model for model in configured.get('image_models', []) if model in models]
+        items.append(normalize_provider({
+            'id': 'minimax-workbench-image', 'name': 'MiniMax 工作台',
+            'base_url': MINIMAX_H3_LOCAL_BASE_URL, 'image_models': selected_models or models,
+            'enabled': configured.get('enabled', True),
+        }) | {'workbench_local': True, 'workbench_managed': True, 'workbench_model_options': models})
+    return items
+
+
 
 def prune_removed_provider_presets_once() -> Dict[str, Any]:
     marker = ADMIN_DATABASE.get_setting(PROVIDER_PRESET_CLEANUP_SETTING, {})
@@ -2612,7 +2650,7 @@ def default_api_provider_id(kind, providers=None):
     if explicit:
         return explicit
     items = providers if providers is not None else load_api_providers()
-    return next((p["id"] for p in items if p.get("enabled", True) and p.get(f"{kind}_models")), "")
+    return next((p["id"] for p in items if p.get("enabled", True) and not p.get("workbench_unavailable") and p.get(f"{kind}_models")), "")
 
 
 def preferred_api_provider_id(kind, providers=None):
@@ -2716,7 +2754,7 @@ def public_provider(provider):
     return item
 
 def public_api_providers():
-    return [public_provider(p) for p in load_api_providers()]
+    return [public_provider(p) for p in load_api_providers() if not p.get('workbench_unavailable')]
 
 
 RUNTIME_PROVIDER_FIELDS = (
@@ -2771,7 +2809,7 @@ def runtime_api_providers() -> List[Dict[str, Any]]:
     items = [
         runtime_api_provider(provider)
         for provider in load_api_providers()
-        if provider.get("enabled", True) or provider["id"] in selected_ids
+        if not provider.get('workbench_unavailable') and (provider.get("enabled", True) or provider["id"] in selected_ids)
     ]
     if defaults.get("video") == "linkfox" and "linkfox" not in api_card_removal_ids() and not any(p["id"] == "linkfox" for p in items):
         items.append(linkfox_default_api_provider())
@@ -14112,6 +14150,18 @@ async def generate_runninghub_video(payload, provider):
         local_urls = [await save_remote_video_to_output(url, prefix="rh_video_") for url in urls]
         return {"videos": local_urls, "task_id": task_id, "raw": result}
 
+async def minimax_workbench_image_provider(provider):
+    roots = await asyncio.to_thread(minimax_workbench.installed_workbenches)
+    roots = [root for root in roots if (root / 'app/image_studio.py').is_file()]
+    if not roots:
+        raise HTTPException(503, '未找到支持图片生成的 MiniMax 工作台')
+    try:
+        base_url = await minimax_workbench.ensure_service(roots, provider['base_url'])
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(503, f'无法启动 MiniMax 工作台后台：{exc}') from exc
+    return {**provider, 'base_url': base_url}
+
+
 async def generate_ai_image(
     prompt,
     size,
@@ -14124,6 +14174,9 @@ async def generate_ai_image(
     generation_parameters=None,
 ):
     provider = get_api_provider(provider_id, kind="image")
+    local_workbench = provider['id'] == 'minimax-workbench-image'
+    if local_workbench:
+        provider = await minimax_workbench_image_provider(provider)
     from canvas_core.image_workflow_provider import prepare, multipart_parameters
     generation_parameters = prepare(provider, model, generation_parameters or {}, len(reference_images or []))
     if provider["id"] == "modelscope":
@@ -14157,15 +14210,15 @@ async def generate_ai_image(
     image_refs = refs if semantic_mask else [ref for ref in refs if ref not in mask_refs]
     image_request_mode = effective_image_request_mode(provider, model)
     workflow_request = any(item['id'] == model for item in provider.get('image_model_details', []))
-    if workflow_request:
+    if workflow_request or local_workbench:
         allow_edit_endpoint_fallback = False
-    request_timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0) if (workflow_request or is_gpt2 or is_apimart or image_request_mode == "openai-json") else AI_REQUEST_TIMEOUT
+    request_timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0) if (workflow_request or local_workbench or is_gpt2 or is_apimart or image_request_mode == "openai-json") else AI_REQUEST_TIMEOUT
     local_qwen = is_local_qwen_image_provider(provider)
     workbench_qwen = is_qwen21(model) and strip_auth_scheme(provider_env_key_value(provider["id"]), "Bearer").startswith("sk-shiying-")
-    inline_image_result = local_qwen or workbench_qwen
+    inline_image_result = local_qwen or local_workbench or workbench_qwen
     qwen_canvas_aligned = False
     qwen_request_size = qwen_local_edit_size(size) if local_qwen and is_qwen21(model) and image_refs and not mask_refs else size
-    async with httpx.AsyncClient(timeout=request_timeout, trust_env=not local_qwen) as client:
+    async with httpx.AsyncClient(timeout=request_timeout, trust_env=not (local_qwen or local_workbench)) as client:
         qwen_native_policy = await local_qwen_native_policy(client, provider, model) if local_qwen and is_qwen21(model) and image_refs and not mask_refs else {}
         if qwen_native_policy:
             qwen_request_size = qwen_local_edit_size(size, max_edge=qwen_native_policy["max_edge"], max_pixels=qwen_native_policy["max_pixels"])
@@ -17443,7 +17496,10 @@ def api_backup_providers():
     # 原始记录优先，保留当前界面尚不认识的字段；补全缺少的系统配置。
     raw = ADMIN_DATABASE.load_providers()
     raw_ids = {item.get("id") for item in raw}
-    return raw + [item for item in load_api_providers() if item.get("id") not in raw_ids]
+    return raw + [
+        {key: value for key, value in item.items() if key not in {'workbench_local', 'workbench_unavailable'}}
+        for item in load_api_providers() if item.get('id') not in raw_ids and not item.get('workbench_managed')
+    ]
 
 
 def api_card_removal_ids():
@@ -17679,6 +17735,8 @@ def save_api_card(provider_id: str, payload: ApiProviderPayload, request: Reques
             update_env_values(before)
             raise
         reload_env_globals()
+    if provider_id in {'minimax-h3', 'minimax-workbench-image', 'minimax-h3-workbench'}:
+        candidate = next((item for item in load_api_providers() if item['id'] == provider_id), candidate)
     return {"provider": public_provider(candidate)}
 
 
@@ -17724,7 +17782,7 @@ def set_api_default_provider(payload: ApiDefaultProviderRequest, request: Reques
         item = next((p for p in load_api_providers() if p["id"] == payload.provider_id), None)
         if payload.provider_id == "linkfox" and "linkfox" not in api_card_removal_ids():
             item = linkfox_default_api_provider()
-        if not item or not item.get("enabled", True):
+        if not item or not item.get("enabled", True) or item.get('workbench_unavailable'):
             raise HTTPException(status_code=400, detail="配置不存在或已停用，请先编辑配置")
         if any(not item.get(f"{kind}_models") for kind in categories):
             raise HTTPException(status_code=400, detail="此配置缺少对应分类的模型，请先编辑配置")
@@ -17798,7 +17856,7 @@ async def runtime_providers():
 async def runtime_image_models(provider_id: str):
     from canvas_core.image_workflow_provider import discover
     provider = get_api_provider_exact(provider_id)
-    if provider_protocol(provider) != 'openai':
+    if provider_id == 'minimax-workbench-image' or provider_protocol(provider) != 'openai':
         return {'provider': runtime_api_provider(provider)}
     try:
         await discover(provider, provider_env_key_value(provider['id']), force=True)

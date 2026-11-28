@@ -17,7 +17,7 @@ _started_services = {}
 
 
 def local_provider(provider, base_url):
-    return provider.get("id") == "minimax-h3" and urlsplit(base_url).hostname in {
+    return provider.get("id") in {"minimax-h3", "minimax-h3-workbench"} and urlsplit(base_url).hostname in {
         "localhost", "127.0.0.1", "::1", "0.0.0.0",
     }
 
@@ -26,6 +26,17 @@ def installed_workbenches():
     if os.name != "nt":
         return []
     import winreg
+
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        try:
+            location = (Path(appdata) / "MiniMax H3 Workbench/install-root.txt").read_text(encoding="utf-8").strip()
+            if location:
+                root = Path(location).resolve()
+                if (root / "app/server.py").is_file() and runtime_python(root).is_file():
+                    return [root]
+        except OSError:
+            pass
 
     uninstall = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
     installs = {}
@@ -48,18 +59,7 @@ def installed_workbenches():
                             continue
             except OSError:
                 continue
-    roots = sorted(installs, key=installs.get, reverse=True)
-    appdata = os.environ.get("APPDATA")
-    if appdata:
-        try:
-            location = (Path(appdata) / "MiniMax H3 Workbench/install-root.txt").read_text(encoding="utf-8").strip()
-            if location:
-                root = Path(location).resolve()
-                if (root / "app/server.py").is_file() and runtime_python(root).is_file():
-                    return [root]
-        except OSError:
-            pass
-    return roots
+    return sorted(installs, key=installs.get, reverse=True)
 
 
 def runtime_python(root):

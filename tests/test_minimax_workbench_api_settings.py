@@ -1,0 +1,99 @@
+import asyncio
+import base64
+import json
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+import main
+
+
+@pytest.mark.parametrize('installed,remote', [(False, False), (False, True), (True, False), (True, True)])
+def test_workbench_cards_match_installation_and_keep_remote_config(monkeypatch, tmp_path, installed, remote):
+    app = tmp_path / 'app'
+    app.mkdir()
+    (app / 'image_studio.py').touch()
+    (app / 'minimax_image_workflow.py').touch()
+    monkeypatch.setattr(main.minimax_workbench, 'installed_workbenches', lambda: [tmp_path] if installed else [])
+    monkeypatch.setattr(main, 'api_default_provider_ids', lambda: {})
+    monkeypatch.setattr(main, 'get_personal_preferences', lambda: {})
+    monkeypatch.setattr(main, 'provider_env_key_value', lambda _: '')
+    base = 'https://h3.example.com' if remote else main.MINIMAX_H3_LOCAL_BASE_URL
+    providers = main.attach_minimax_workbench_providers([main.normalize_provider({
+        'id': 'minimax-h3', 'protocol': 'minimax-h3', 'base_url': base,
+    })])
+    monkeypatch.setattr(main, 'load_api_providers', lambda: providers)
+    cards = {item['id']: item for item in main.public_api_providers()}
+    runtime = {item['id']: item for item in main.runtime_api_providers()}
+    image_id = 'minimax-workbench-image'
+    assert (image_id in cards) is installed
+    assert cards.keys() == runtime.keys()
+    if installed:
+        assert cards[image_id]['image_models'] == ['minimax-image', 'qwen-image-2.1']
+        assert not cards[image_id]['has_key']
+        video_id = 'minimax-h3-workbench' if remote else 'minimax-h3'
+        assert cards[video_id]['workbench_local']
+        assert runtime[video_id]['video_models'] == ['MiniMax H3']
+    if remote:
+        assert cards['minimax-h3']['base_url'] == base
+        assert not cards['minimax-h3'].get('workbench_local')
+    elif not installed:
+        assert 'minimax-h3' not in cards
+        assert not main.default_api_provider_id('video')
+
+
+def test_edited_image_settings_are_reused_only_when_workbench_is_installed(monkeypatch, tmp_path):
+    (tmp_path / 'app').mkdir()
+    (tmp_path / 'app/image_studio.py').touch()
+    (tmp_path / 'app/minimax_image_workflow.py').touch()
+    saved = main.normalize_provider({'id': 'minimax-workbench-image', 'enabled': False,
+                                     'image_models': ['qwen-image-2.1']})
+    monkeypatch.setattr(main.minimax_workbench, 'installed_workbenches', lambda: [tmp_path])
+    image = next(p for p in main.attach_minimax_workbench_providers([saved]) if p['id'] == saved['id'])
+    assert image['enabled'] is False
+    assert image['image_models'] == ['qwen-image-2.1']
+    assert image['workbench_model_options'] == ['minimax-image', 'qwen-image-2.1']
+    monkeypatch.setattr(main.minimax_workbench, 'installed_workbenches', lambda: [])
+    assert main.attach_minimax_workbench_providers([saved]) == []
+
+
+@pytest.mark.parametrize('edit', [False, True])
+def test_workbench_images_use_discovered_port_without_key(monkeypatch, tmp_path, edit):
+    (tmp_path / 'app').mkdir()
+    (tmp_path / 'app/image_studio.py').touch()
+    reference = tmp_path / 'reference.png'
+    reference.write_bytes(b'reference data')
+    monkeypatch.setattr(main, 'output_file_from_url', lambda _: str(reference))
+    monkeypatch.setattr(main.minimax_workbench, 'installed_workbenches', lambda: [tmp_path])
+    ensure = AsyncMock(return_value='http://127.0.0.1:15775')
+    monkeypatch.setattr(main.minimax_workbench, 'ensure_service', ensure)
+    monkeypatch.setattr(main, 'provider_env_key_value', lambda _: '')
+    provider = main.attach_minimax_workbench_providers([])[-1]
+    monkeypatch.setattr(main, 'get_api_provider', lambda *args, **kwargs: provider)
+    client_type = httpx.AsyncClient
+    image = base64.b64encode(b'generated image').decode()
+
+    def handler(request):
+        assert request.url.port == 15775
+        assert 'authorization' not in request.headers
+        if edit:
+            assert request.url.path == '/v1/images/edits'
+            assert b'reference data' in request.content
+            assert b'b64_json' in request.content
+        else:
+            assert request.url.path == '/v1/images/generations'
+            payload = json.loads(request.content)
+            assert payload['model'] == 'qwen-image-2.1'
+            assert payload['response_format'] == 'b64_json'
+        return httpx.Response(200, json={'data': [{'b64_json': image}]})
+
+    def client(**kwargs):
+        assert kwargs['trust_env'] is False
+        return client_type(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(main.httpx, 'AsyncClient', client)
+    refs = [{'url': '/output/reference.png'}] if edit else []
+    _, result = asyncio.run(main.generate_ai_image('test', '1024x1024', '', 'qwen-image-2.1', refs, provider['id']))
+    assert result['data'][0]['b64_json'] == image
+    ensure.assert_awaited_once_with([tmp_path], main.MINIMAX_H3_LOCAL_BASE_URL)

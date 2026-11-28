@@ -32,7 +32,7 @@
     <link rel="stylesheet" href="/static/css/theme.css?v=20260922101959">
     <link rel="stylesheet" href="/static/css/api-settings.css?v=20260922101959">
     <link rel="stylesheet" href="/static/css/studio-unified.css?v=20260922101959">
-<link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20261128.settings-tabs.2">
+<link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20261128.minimax-workbench.2">
 
     <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
     <script defer src="/static/js/text-focus-editor.js?v=20261025.3"></script>
@@ -118,7 +118,17 @@
                         </div>
                     </section>
 
-                    <section class="block">
+                    <section id="workbenchSettingsBlock" class="block" hidden>
+                        <div class="block-head">
+                            <div>
+                                <div class="block-title">本机工作台</div>
+                                <div id="workbenchSettingsHint" class="block-desc"></div>
+                            </div>
+                        </div>
+                        <label class="api-backup-check"><input id="workbenchEnabled" type="checkbox">启用此配置</label>
+                    </section>
+
+                    <section id="apiBasicSettings" class="block">
                         <div class="block-head">
                             <div>
                                 <div class="block-title" data-i18n="api.basicInfo">基本信息</div>
@@ -617,6 +627,6 @@
     </div>
 
     <script src="/static/js/api-settings.js?v=20261105-connection-mode&state=2026.09.10.1"></script>
-<script src="/static/js/api-settings-cards.js?v=20261128.settings-tabs.2"></script>
+<script src="/static/js/api-settings-cards.js?v=20261128.minimax-workbench.3"></script>
 </body>
 </html>

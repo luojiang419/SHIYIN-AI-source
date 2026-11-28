@@ -30,7 +30,7 @@
         "common.project": { zh: "项目主页", en: "Project" },
         "common.moreSettings": { zh: "设置", en: "Settings" },
         "common.softwareSettings": { zh: "软件设置", en: "App Settings" },
-        "common.accountManagement": { zh: "账号管理", en: "Accounts" },
+        "common.accountSettings": { zh: "账号设置", en: "Account Settings" },
         "common.interfaceLanguage": { zh: "语言", en: "Language" },
         "common.personalPreferences": { zh: "个人偏好", en: "Personal Preferences" },
         "appSettings.title": { zh: "软件设置", en: "App Settings" },

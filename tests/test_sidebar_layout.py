@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 
@@ -16,8 +17,10 @@ def test_sidebar_has_four_actions_and_opens_settings_directly():
 def test_settings_toolbar_contains_the_four_requested_tabs():
     tabs = INDEX.split('id="studio-settings-tabs"', 1)[1].split('</div>', 1)[0]
     assert tabs.count('role="tab"') == 4
-    for page in ('accounts', 'api-settings', 'app-settings', 'language-settings'):
-        assert f'data-settings-page="{page}"' in tabs
+    assert re.findall(r'data-settings-page="([^"]+)"', tabs) == [
+        'app-settings', 'api-settings', 'accounts', 'language-settings',
+    ]
+    assert '>账号设置</button>' in tabs
     assert 'name="studio-language" value="zh"' in INDEX
     assert 'name="studio-language" value="en"' in INDEX
 

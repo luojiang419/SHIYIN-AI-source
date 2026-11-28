@@ -108,7 +108,7 @@
     <script defer src="/static/js/theme.js?v=2026.07.31.theme-picker.1&state=2026.09.10.1&entry-fixes=20260910.2"></script>
     <script defer src="/static/js/focus-guard.js?v=2026.08.02.ime-focus.1"></script>
     <script defer src="/static/js/media-cache-client.js?v=2026.09.02.media-cache-nonblocking-trim.3"></script>
-    <script defer src="/static/js/i18n.js?v=20261128.settings-tabs.2"></script>
+    <script defer src="/static/js/i18n.js?v=20261128.settings-tabs.3"></script>
     <style>
         @import url('/static/vendor/css/fonts.css?v=2026.06.30.1782781876');
 
@@ -2476,9 +2476,9 @@
             <header id="studio-settings-header" class="studio-settings-header" hidden>
                 <div class="studio-settings-toolbar">
                     <div id="studio-settings-tabs" class="studio-settings-tabs" role="tablist" aria-labelledby="studio-settings-button">
-                        <button id="settings-tab-accounts" type="button" role="tab" data-settings-page="accounts" data-admin-only hidden aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.accountManagement">账号管理</button>
-                        <button id="settings-tab-api" type="button" role="tab" data-settings-page="api-settings" data-admin-only hidden aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.apiSettings">API 设置</button>
                         <button id="settings-tab-app" type="button" role="tab" data-settings-page="app-settings" data-admin-only hidden aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.softwareSettings">软件设置</button>
+                        <button id="settings-tab-api" type="button" role="tab" data-settings-page="api-settings" data-admin-only hidden aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.apiSettings">API 设置</button>
+                        <button id="settings-tab-accounts" type="button" role="tab" data-settings-page="accounts" data-admin-only hidden aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.accountSettings">账号设置</button>
                         <button id="settings-tab-language" type="button" role="tab" data-settings-page="language-settings" aria-controls="studio-settings-panel" aria-selected="false" tabindex="-1" data-i18n="common.interfaceLanguage">语言</button>
                     </div>
                     <span id="studio-settings-api-summary" class="studio-settings-context" hidden data-i18n="api.catalogSubtitle" data-i18n-title="api.catalogSubtitle">按用途管理 API 配置、模型和密钥。旧配置可直接编辑，无需重新添加。</span>
@@ -2489,7 +2489,7 @@
                 </div>
             </header>
             <div id="studio-settings-panel" class="studio-settings-panel" role="tabpanel" hidden>
-                <iframe id="frame-accounts" title="账号管理" data-i18n-title="common.accountManagement" data-src="/admin?embedded=1&amp;v=20261128.settings-tabs.1"></iframe>
+                <iframe id="frame-accounts" title="账号设置" data-i18n-title="common.accountSettings" data-src="/admin?embedded=1&amp;v=20261128.settings-tabs.1"></iframe>
                 <iframe id="frame-api-settings" title="API 设置" data-i18n-title="common.apiSettings" data-src="/static/api-settings.html?v=20261128.settings-tabs.2&amp;editor=2026.10.17.category.1&amp;api-network=20261105&amp;embedded=1" loading="eager" scrolling="yes"></iframe>
                 <iframe id="frame-app-settings" title="软件设置" data-i18n-title="common.softwareSettings" data-src="/static/app-settings.html?v=2026.10.17.navigation.4&amp;feature=shortcuts-runtime.2&amp;feature=depth-map-mode.1&amp;atlas-toolbar=20261017" loading="eager" scrolling="yes"></iframe>
                 <iframe id="frame-personal-preferences" title="个人偏好" data-i18n-title="common.personalPreferences" data-src="/static/personal-preferences.html?v=1" loading="eager" scrolling="yes"></iframe>

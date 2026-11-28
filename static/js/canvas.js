@@ -4832,7 +4832,8 @@ function addFilmNode(type, point){
     if(!api?.isType?.(type)) return null;
     const p = point || defaultPoint(type === 'film-video' ? 180 : 120, 0);
     const imageDefaults = defaultImageGenerationSelection();
-    const preferredVideoProvider = videoApiProviders().find(provider => provider.id === window.PersonalPreferences?.values.defaultVideoProvider) || videoApiProviders().find(provider => provider.id === 'kling-cli');
+    const videoPreference = window.PersonalPreferences?.values.defaultVideoProvider || apiDefaultProviderIds.video;
+    const preferredVideoProvider = videoApiProviders().find(provider => provider.id === videoPreference) || videoApiProviders().find(provider => provider.id === 'kling-cli');
     const videoProviderId = preferredVideoProvider?.id || videoApiProviders()[0]?.id || 'comfly';
     const videoModels = providerVideoModels(videoProviderId);
     const node = api.createNode(type, p, type === 'film-video' ? {

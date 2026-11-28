@@ -123,8 +123,8 @@ def test_assistant_cards_expose_models_without_workbench_credentials(monkeypatch
     assert not updated['enabled']
     monkeypatch.setattr(main, 'api_default_provider_ids', lambda: {})
     monkeypatch.setattr(main, 'load_api_providers', lambda: [local, remote])
-    assert not main.default_api_provider_id('chat')
-    assert main.configured_image_prompt_optimizer_route(providers=[local, remote]) is None
+    assert main.default_api_provider_id('chat') == local['id']
+    assert main.configured_image_prompt_optimizer_route(providers=[local, remote])['provider_id'] == local['id']
     monkeypatch.setattr(main, '_resolve_chat_transport_once', lambda *args: {})
     chosen = main.resolve_chat_transport(local['id'], '', '')
     assert not chosen['_assistant_candidates']
@@ -165,3 +165,80 @@ def test_assistant_chat_routes_workbench_profile_without_handling_key(monkeypatc
     raw = asyncio.run(main._request_llm_json_once(transport, messages))
     assert main.text_from_llm_response(raw) == 'pong'
     ensure.assert_awaited_once_with(roots, fallback)
+
+
+def test_workbench_defaults_only_fill_unconfigured_categories(monkeypatch, tmp_path):
+    app = tmp_path / 'app'
+    app.mkdir()
+    (app / 'image_studio.py').touch()
+    (app / 'image_model_api.py').touch()
+    monkeypatch.setattr(main.minimax_workbench, 'installed_workbenches', lambda: [tmp_path])
+    monkeypatch.setattr(main.minimax_workbench, 'assistant_profiles', lambda _: [
+        {'id': 'minimax-assistant-remote', 'name': 'Remote', 'base': 'https://example.test', 'models': ['cloud']},
+        {'id': 'minimax-assistant-local', 'name': 'Local', 'base': 'local://assistant', 'models': ['local']},
+    ])
+    explicit = {}
+    secrets = {}
+    preferences = {}
+    monkeypatch.setattr(main, 'api_default_provider_ids', lambda: dict(explicit))
+    monkeypatch.setattr(main, 'provider_env_key_value', lambda name: secrets.get(name, ''))
+    monkeypatch.setattr(main, 'linkfox_configured_key', lambda: '')
+    monkeypatch.setattr(main, 'get_personal_preferences', lambda: preferences)
+    presets = [main.normalize_provider(p) for p in main.default_api_providers()]
+    providers = main.attach_minimax_workbench_providers(presets)
+    auto = {'image': 'minimax-workbench-image', 'video': 'minimax-h3', 'chat': 'minimax-assistant-local'}
+    assert main.effective_api_default_provider_ids(providers) == auto
+    assert main.resolve_image_generation_selection(providers=providers)['model'] == '工作台默认'
+    assert explicit == {}
+    manual = main.normalize_provider({'id': 'custom-video', 'base_url': 'http://127.0.0.1:12345', 'video_models': ['video']})
+    assert main.effective_api_default_provider_ids(providers + [manual]) == {k: auto[k] for k in ('image', 'chat')}
+    secrets['grsai'] = 'existing-key'
+    assert main.effective_api_default_provider_ids(providers) == {k: auto[k] for k in ('video', 'chat')}
+    explicit['video'] = 'youyun-h3'
+    assert main.effective_api_default_provider_ids(providers)['video'] == 'youyun-h3'
+    preferences['defaultImageProvider'] = 'grsai'
+    assert main.resolve_image_generation_selection(providers=providers)['provider_id'] == 'grsai'
+
+
+def test_workbench_default_image_uses_current_default_workflow(monkeypatch):
+    provider = {'id': 'minimax-workbench-image', 'base_url': 'http://127.0.0.1:15775'}
+    monkeypatch.setattr(main, 'get_api_provider', lambda *args, **kwargs: provider)
+    monkeypatch.setattr(main, 'minimax_workbench_image_provider', AsyncMock(return_value=provider))
+    monkeypatch.setattr(main.minimax_workbench, 'live_catalog', AsyncMock(return_value={'defaults': {'图片': 'configured-image-workflow'}}))
+    client_type = httpx.AsyncClient
+    reference = 'data:image/png;base64,dGVzdA=='
+
+    def handler(request):
+        assert request.url.path == '/v1/images/generations'
+        body = json.loads(request.content)
+        assert 'model' not in body
+        assert body['workflow_id'] == 'configured-image-workflow'
+        assert body['image'] == [reference]
+        return httpx.Response(200, json={'data': [{'b64_json': 'dGVzdA=='}]})
+
+    monkeypatch.setattr(main.httpx, 'AsyncClient', lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs))
+    _, raw = asyncio.run(main.generate_ai_image('test', '512x512', '', '工作台默认', [{'url': reference}], provider['id']))
+    assert raw['data'][0]['b64_json'] == 'dGVzdA=='
+
+
+def test_workbench_video_default_leaves_workflow_selection_to_workbench(monkeypatch, tmp_path):
+    root = 'http://127.0.0.1:15775'
+    monkeypatch.setattr(main.minimax_workbench, 'installed_workbenches', lambda: [tmp_path])
+    monkeypatch.setattr(main.minimax_workbench, 'ensure_service', AsyncMock(return_value=root))
+    monkeypatch.setattr(main, 'minimax_h3_reference_value', AsyncMock(return_value='image-data'))
+    monkeypatch.setattr(main, 'provider_env_key_value', lambda _: '')
+
+    def handler(request):
+        assert request.url.path == '/api/generate'
+        body = json.loads(request.content)
+        assert body['mode'] == 'keyframes'
+        assert body['first_frame'] == 'image-data'
+        assert 'workflow_id' not in body
+        return httpx.Response(200, json={'id': 'test-job'})
+
+    async def submit():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            payload = main.CanvasVideoRequest(prompt='test', model='MiniMax H3', images=[{'url': '/output/image.png'}])
+            return await main.submit_minimax_h3_video(client, payload, {'id': 'minimax-h3', 'base_url': root})
+
+    assert asyncio.run(submit())['upstream_task_id'] == 'test-job'

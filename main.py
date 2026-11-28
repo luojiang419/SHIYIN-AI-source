@@ -2448,6 +2448,8 @@ def attach_minimax_workbench_providers(providers):
         models = ['qwen-image-2.1']
         if (root / 'app/minimax_image_workflow.py').is_file():
             models.insert(0, 'minimax-image')
+        if (root / 'app/image_model_api.py').is_file():
+            models.insert(0, '工作台默认')
         configured = settings.get('minimax-workbench-image', {})
         selected_models = [model for model in configured.get('image_models', []) if model in models]
         items.append(normalize_provider({
@@ -2660,11 +2662,51 @@ def api_default_provider_ids():
             if isinstance(value, dict) and isinstance(value.get(kind), str) and value[kind]}
 
 
-def default_api_provider_id(kind, providers=None):
-    explicit = api_default_provider_ids().get(kind, "")
-    if explicit:
-        return explicit
+def effective_api_default_provider_ids(providers=None):
+    defaults = api_default_provider_ids()
     items = providers if providers is not None else load_api_providers()
+    workbench = [p for p in items if p.get('workbench_local') and p.get('enabled', True)]
+    if not workbench:
+        return defaults
+    templates = {p['id']: p for p in [*api_provider_templates(), *default_api_providers()]}
+    for kind in ('image', 'video', 'chat'):
+        if kind in defaults:
+            continue
+        field = f'{kind}_models'
+        candidates = [p for p in workbench if p.get(field)]
+        if not candidates:
+            continue
+        if any(has_configured_api_connection(p, templates.get(p['id']))
+               for p in items if p.get(field) and p.get('enabled', True) and not p.get('workbench_local')):
+            continue
+        selected = next((p for p in candidates if p.get('workbench_chat_local')), candidates[0])
+        defaults[kind] = selected['id']
+    return defaults
+
+
+def has_configured_api_connection(provider, template):
+    if provider.get('workbench_unavailable'):
+        return False
+    provider_id = provider['id']
+    if provider_id == 'linkfox':
+        return bool(linkfox_configured_key())
+    if provider_id == 'runninghub' and runninghub_wallet_key_value():
+        return True
+    if provider_id == 'volcengine' and volcengine_access_key_value() and volcengine_secret_key_value():
+        return True
+    if provider_env_key_value(provider_id):
+        return True
+    base = str(provider.get('base_url') or '').rstrip('/')
+    if provider_id == 'minimax-h3':
+        return bool(base and not minimax_workbench.local_provider(provider, base))
+    return bool(base and base != str((template or {}).get('base_url') or '').rstrip('/'))
+
+
+def default_api_provider_id(kind, providers=None):
+    items = providers if providers is not None else load_api_providers()
+    selected = effective_api_default_provider_ids(items).get(kind)
+    if selected:
+        return selected
     return next((p["id"] for p in items if p.get("enabled", True) and not p.get("workbench_unavailable")
                  and not p.get('workbench_assistant') and p.get(f"{kind}_models")), "")
 
@@ -2684,7 +2726,7 @@ def resolve_image_generation_selection(
     from canvas_core.image_workflow_provider import enriched
     ordered = [enriched(p, provider_env_key_value(p['id'])) for p in (providers if providers is not None else load_api_providers())]
     requested_id = str(provider_id or "").strip().lower()
-    defaults = api_default_provider_ids()
+    defaults = effective_api_default_provider_ids(ordered)
     preferences = get_personal_preferences()
     default_id = str(preferences.get("defaultImageProvider") or defaults.get("image") or "")
     implicit = not requested_id or not any(p["id"] == requested_id for p in ordered)
@@ -14270,7 +14312,18 @@ async def generate_ai_image(
                 files=edit_files if edit_files is not None else {},
             )
 
-        if image_request_mode == "openai-json":
+        if local_workbench and model == '工作台默认':
+            # OpenAI 接口会将省略的模型解析为 Qwen，需传入工作台当前的图片工作流。
+            body = {'prompt': prompt, 'size': size, 'response_format': 'b64_json', 'n': 1}
+            catalog = await minimax_workbench.live_catalog(base_url)
+            if workflow_id := catalog.get('defaults', {}).get('图片'):
+                body['workflow_id'] = workflow_id
+            if image_refs:
+                body['image'] = [reference_to_data_url(ref) for ref in image_refs]
+            if mask_refs:
+                body['mask'] = reference_to_data_url(mask_refs[0], lossless=True)
+            response = await client.post(gen_url, headers=api_headers(provider=provider), json=body)
+        elif image_request_mode == "openai-json":
             # Agnes 等“OpenAI JSON 图片接口”统一走 /images/generations：
             # 不使用 /images/edits，不传顶层 response_format/n/quality；
             # 文生图只传 extra_body.response_format，图生图把参考图放进 extra_body.image。
@@ -17465,6 +17518,7 @@ async def jimeng_query_media(payload: JimengQueryMediaRequest):
 async def ai_config():
     preferred_chat_model = next((m for m in CHAT_MODELS if m == "gpt-5.5"), CHAT_MODELS[0] if CHAT_MODELS else CHAT_MODEL)
     providers = public_api_providers()
+    defaults = effective_api_default_provider_ids(providers)
     return {
         "base_url": AI_BASE_URL,
         "chat_model": preferred_chat_model,
@@ -17473,8 +17527,8 @@ async def ai_config():
         "image_models": IMAGE_MODELS,
         "video_models": VIDEO_MODELS,
         "api_providers": providers,
-        "primary_provider_id": get_primary_provider_id(providers),
-        "default_provider_ids": api_default_provider_ids(),
+        "primary_provider_id": defaults.get('chat') or get_primary_provider_id(providers),
+        "default_provider_ids": defaults,
         "has_api_key": bool(AI_API_KEY),
         "ms_chat_models": MODELSCOPE_CHAT_MODELS,
         "has_ms_key": bool(modelscope_api_key()),
@@ -17486,6 +17540,7 @@ async def runtime_ai_config():
     """普通创作页面使用的无密钥、无地址模型目录。"""
     preferred_chat_model = next((m for m in CHAT_MODELS if m == "gpt-5.5"), CHAT_MODELS[0] if CHAT_MODELS else CHAT_MODEL)
     providers = await asyncio.to_thread(runtime_api_providers)
+    defaults = await asyncio.to_thread(effective_api_default_provider_ids)
     return {
         "chat_model": preferred_chat_model,
         "image_model": IMAGE_MODEL,
@@ -17493,8 +17548,8 @@ async def runtime_ai_config():
         "image_models": IMAGE_MODELS,
         "video_models": VIDEO_MODELS,
         "api_providers": providers,
-        "primary_provider_id": get_primary_provider_id(providers),
-        "default_provider_ids": api_default_provider_ids(),
+        "primary_provider_id": defaults.get('chat') or get_primary_provider_id(providers),
+        "default_provider_ids": defaults,
         "ms_chat_models": MODELSCOPE_CHAT_MODELS,
     }
 
@@ -17504,7 +17559,8 @@ async def ai_models():
 
 @app.get("/api/providers")
 async def api_providers():
-    return {"providers": public_api_providers(), "default_provider_ids": api_default_provider_ids(),
+    providers = public_api_providers()
+    return {"providers": providers, "default_provider_ids": effective_api_default_provider_ids(providers),
             "removed_provider_ids": api_card_removal_ids()}
 
 
@@ -17724,7 +17780,7 @@ def apply_api_backup_locked(incoming, password):
     return {**summary, "restore_mode": restore_mode,
             "removed": summary["retained"] if restore_mode == "replace" else 0,
             "rollback_backup": rollback_path.name,
-            "default_provider_ids": api_default_provider_ids(),
+            "default_provider_ids": effective_api_default_provider_ids(),
             "removed_provider_ids": api_card_removal_ids(),
             "providers": public_api_providers()}
 
@@ -17786,7 +17842,7 @@ def delete_api_card(provider_id: str, request: Request):
         removed = set((setting.get("value") or {}).get("ids", [])) if isinstance(setting, dict) else set()
         removed.add(provider_id)
         ADMIN_DATABASE.save_setting("api_cards_removed", {"ids": sorted(removed)})
-    return {"deleted": provider_id, "default_provider_ids": defaults}
+    return {"deleted": provider_id, "default_provider_ids": effective_api_default_provider_ids()}
 
 
 @app.put("/api/providers/cards-order")
@@ -17823,7 +17879,7 @@ def set_api_default_provider(payload: ApiDefaultProviderRequest, request: Reques
         defaults.update({kind: payload.provider_id for kind in categories})
         ADMIN_DATABASE.save_setting("api_default_providers", defaults)
     publish_entity_changed("platform", "global")
-    return {"default_provider_ids": defaults}
+    return {"default_provider_ids": effective_api_default_provider_ids()}
 
 
 @app.get("/api/onboarding/ai-assistant")
@@ -19911,7 +19967,7 @@ def configured_image_prompt_optimizer_route(
 ) -> Optional[Dict[str, str]]:
     """选择用于图片提示词优化的 AI助手聊天/视觉模型。"""
     available = providers if providers is not None else load_api_providers()
-    requested_provider = str(provider_id or os.getenv("IMAGE_PROMPT_OPTIMIZER_PROVIDER_ID") or api_default_provider_ids().get("chat") or "ecommerce-vision").strip().lower()
+    requested_provider = str(provider_id or os.getenv("IMAGE_PROMPT_OPTIMIZER_PROVIDER_ID") or effective_api_default_provider_ids(available).get('chat') or 'ecommerce-vision').strip().lower()
     requested_model = str(model or os.getenv("IMAGE_PROMPT_OPTIMIZER_MODEL", "")).strip()
     candidates = []
     for provider_index, provider in enumerate(available or []):
@@ -26577,7 +26633,9 @@ async def create_canvas_video_task(payload: CanvasVideoTaskRequest):
         if str(existing.get("status") or "") in CANVAS_VIDEO_ACTIVE_STATUSES and existing.get("upstream_task_id"):
             start_canvas_video_task_runner(task_id)
         return existing
-    provider = get_api_provider(payload.provider_id)
+    provider = get_api_provider(payload.provider_id) if payload.provider_id else get_api_provider('', kind='video')
+    if not payload.provider_id:
+        payload = payload.model_copy(update={'provider_id': provider['id'], 'model': payload.model or provider['video_models'][0]})
     if not (payload.provider_id == 'linkfox' or is_kling_cli_provider(provider) or is_minimax_h3_provider(provider, payload.model) or is_youyun_h3_provider(provider)):
         raise HTTPException(status_code=400, detail="只有 LinkFox、H3 和可灵视频任务支持重启后自动续查")
     if payload.provider_id == 'linkfox' and not linkfox_configured_key():

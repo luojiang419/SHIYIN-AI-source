@@ -3,10 +3,16 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>个人偏好</title>
+  <script>
+    if(window.parent !== window && new URLSearchParams(location.search).get('embedded') === '1') {
+        document.documentElement.classList.add('settings-embedded');
+    }
+  </script>
   <script src="/static/js/studio-page-state.js?v=1"></script>
   <script src="/static/js/theme.js?v=1"></script>
   <link rel="stylesheet" href="/static/css/app-settings.css?v=1">
   <link rel="stylesheet" href="/static/css/personal-preferences.css?v=1">
+  <link rel="stylesheet" href="/static/css/settings-layout.css?v=20261128.1">
   <script defer src="/static/js/quick-save.js?v=1"></script>
   <script defer src="/static/js/app-settings-client.js?v=20261118.1"></script>
 <script defer src="/static/js/personal-preferences.js?v=1"></script>
@@ -16,7 +22,7 @@
     <script defer src="/static/js/text-focus-editor.js?v=20261025.3"></script>
 </head>
 <body>
-<main class="app-settings-page preferences-page">
+<main class="app-settings-page preferences-page settings-content-column">
   <header class="app-settings-header"><span>MAKE IT YOURS</span><h1>个人偏好</h1><p>让每一次创作，都从习惯的设置开始。</p></header>
   <div class="preferences-notice">按当前账号保存，应用于整个工作区。已有节点保留原参数。</div>
   <form id="preferencesForm" aria-busy="true">

@@ -10,6 +10,9 @@
     <script defer src="/static/js/quick-save.js?v=2026.09.13.browser-download.1"></script>
     <script>
         (function(){
+            if(window.parent !== window && new URLSearchParams(location.search).get('embedded') === '1') {
+                document.documentElement.classList.add('settings-embedded');
+            }
             try {
                 var theme = localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'system';
                 if(theme === 'system') theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -28,6 +31,7 @@
     <link rel="stylesheet" href="/static/css/app-settings.css?v=2026.10.17.navigation.1">
     <link rel="stylesheet" href="/static/css/studio-unified.css?v=2026.08.02.ivory-surfaces.1">
     <link rel="stylesheet" href="/static/css/app-settings-navigation.css?v=2026.10.17.4">
+    <link rel="stylesheet" href="/static/css/settings-layout.css?v=20261128.1">
 
     <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
     <script defer src="/static/js/text-focus-editor.js?v=20261025.3"></script>
@@ -35,7 +39,7 @@
     <script defer src="/static/js/fullscreen-preview.js?v=20261029.3"></script>
 </head>
 <body>
-    <main class="app-settings-page">
+    <main class="app-settings-page settings-content-column">
         <header class="app-settings-header">
             <h1 data-i18n="appSettings.title">软件设置</h1>
             <p>按用途分类，让每一项设置都更容易找到。</p>

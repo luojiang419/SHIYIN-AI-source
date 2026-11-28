@@ -9,7 +9,7 @@
     <script>
         (function(){
             if(window.parent !== window && new URLSearchParams(location.search).get('embedded') === '1') {
-                document.documentElement.classList.add('api-settings-embedded');
+                document.documentElement.classList.add('settings-embedded', 'api-settings-embedded');
             }
             try {
                 var theme = localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'light';
@@ -32,14 +32,15 @@
     <link rel="stylesheet" href="/static/css/theme.css?v=20260922101959">
     <link rel="stylesheet" href="/static/css/api-settings.css?v=20260922101959">
     <link rel="stylesheet" href="/static/css/studio-unified.css?v=20260922101959">
-<link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20261128.minimax-workbench.2">
+<link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20261128.settings-layout.1">
+    <link rel="stylesheet" href="/static/css/settings-layout.css?v=20261128.1">
 
     <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
     <script defer src="/static/js/text-focus-editor.js?v=20261025.3"></script>
 </head>
 <body>
     <div class="page">
-        <div class="wrap">
+        <div class="wrap settings-content-column">
             <header class="page-head">
                 <div class="api-page-heading">
                     <div class="title" data-i18n="api.title">API 设置</div>

@@ -1,0 +1,59 @@
+:root {
+    --settings-max-width: 1480px;
+    --settings-gutter: 36px;
+    --settings-content-top: 20px;
+}
+
+.studio-settings-toolbar,
+.studio-language-panel,
+.settings-embedded .settings-content-column {
+    --settings-column-width: min(var(--settings-max-width), calc(var(--settings-area-width) - 2 * var(--settings-gutter)));
+    --settings-column-start: max(var(--settings-gutter), calc((var(--settings-area-width) - var(--settings-max-width)) / 2));
+    box-sizing: border-box;
+    width: calc(var(--settings-column-width) / var(--settings-content-scale));
+    margin-inline: calc(var(--settings-column-start) / var(--settings-content-scale)) 0;
+}
+
+.studio-settings-toolbar,
+.studio-language-panel {
+    --settings-area-width: 100cqw;
+    --settings-content-scale: 1;
+}
+
+.settings-embedded .settings-content-column {
+    --settings-area-width: 100vw;
+    --settings-content-scale: var(--studio-ui-scale, 1);
+    max-width: none;
+    padding-block-start: calc(var(--settings-content-top) / var(--settings-content-scale));
+}
+
+.studio-language-panel {
+    padding-block-start: var(--settings-content-top);
+}
+
+.settings-embedded .app-settings-header {
+    padding-block-start: 0;
+}
+
+.settings-embedded :is(.brand .mark, .preferences-page .app-settings-header > span) {
+    display: none;
+}
+
+.settings-embedded .preferences-page .app-settings-header h1 {
+    margin-block-start: 0;
+}
+
+/* 缩放主题给账号页容器设置固定尺寸，嵌入时沿用设置页的列宽和文档滚动。 */
+html.settings-embedded.studio-ui-scaled body > .shell.settings-content-column {
+    width: calc(var(--settings-column-width) / var(--settings-content-scale)) !important;
+    height: auto !important;
+}
+
+@container (max-width: 760px) {
+    .studio-settings-toolbar,
+    .studio-language-panel { --settings-gutter: 16px; }
+}
+
+@media (max-width: 760px) {
+    :root.settings-embedded { --settings-gutter: 16px; }
+}

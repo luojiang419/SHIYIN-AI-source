@@ -265,10 +265,12 @@ let smartKlingCliState = {
     error:'',
     capabilities:{text_to_video:[], image_to_video:[]}
 };
+let smartMiniMaxH3StatusTask = null;
 let smartMiniMaxH3State = {
     loaded:false,
     loading:false,
     generationEnabled:true,
+    workflows:[],
     resolutions:[],
     defaults:{},
     error:''
@@ -2137,7 +2139,7 @@ function filmSmartModelOptions(node){
         : '';
     if(providerId === 'kling-cli' && smartKlingCliState.loaded && isSmartKlingOmni30Model(node.model) && preferred) node.model = preferred;
     const selected=node.model || preferred || models[0] || '';
-    return [...new Set([selected,...models].filter(Boolean))].map(model => `<option value="${escapeAttr(model)}" ${model===selected?'selected':''}>${escapeHtml(model)}</option>`).join('');
+    return [...new Set([selected,...models].filter(Boolean))].map(model => `<option value="${escapeAttr(model)}" ${model===selected?'selected':''}>${escapeHtml(smartH3WorkflowLabel(providerId, model))}</option>`).join('');
 }
 function isSmartKlingOmni30Model(value){
     const text=String(value || '').trim().toLowerCase();
@@ -4359,7 +4361,7 @@ function sanitizeSmartApiSelection(target=settings){
     }
     if(target.videoProvider){
         const models = providerVideoModels(target.videoProvider);
-        if(models.length && !models.includes(target.videoModel)) target.videoModel = models[0] || '';
+        if(models.length && (!target.videoModel || (target.videoProvider !== 'minimax-h3' && !models.includes(target.videoModel)))) target.videoModel = models[0] || '';
     }
     return target;
 }
@@ -4380,6 +4382,7 @@ function videoProviderById(providerId){
     return videoApiProviders().find(p => p.id === providerId) || videoApiProviders()[0] || null;
 }
 function providerVideoModels(providerId){
+    if(providerId === 'minimax-h3') return ['MiniMax H3', ...smartMiniMaxH3State.workflows.map(workflow => workflow.id)];
     if(providerId === 'volcengine') return volcengineVideoModels();
     const provider = videoApiProviders().find(p => p.id === providerId);
     const models = provider?.video_models || DEFAULT_VIDEO_MODELS;
@@ -4454,28 +4457,41 @@ async function loadSmartMiniMaxH3Status(providerId='minimax-h3'){
         if(!response.ok) throw new Error(data.detail || '读取 MiniMax H3 状态失败');
         return {generationEnabled:Boolean(data.generation_enabled),error:String(data.error || '')};
     }
-    if(smartMiniMaxH3State.loading) return smartMiniMaxH3State;
-    smartMiniMaxH3State = {...smartMiniMaxH3State, loading:true};
-    try {
-        const response = await fetch('/api/minimax-h3/status', {cache:'no-store'});
-        const data = await response.json().catch(() => ({}));
-        if(!response.ok) throw new Error(data.detail || '读取 MiniMax H3 状态失败');
-        smartMiniMaxH3State = {
-            loaded:true,
-            loading:false,
-            generationEnabled:Boolean(data.generation_enabled),
-            resolutions:Array.isArray(data.resolutions) ? data.resolutions : [],
-            defaults:data.defaults && typeof data.defaults === 'object' ? data.defaults : {},
-            error:String(data.error || '')
-        };
-    } catch(error) {
-        smartMiniMaxH3State = {...smartMiniMaxH3State, loaded:true, loading:false, generationEnabled:false, error:error.message || '读取 MiniMax H3 状态失败'};
+    if(!smartMiniMaxH3StatusTask){
+        smartMiniMaxH3State = {...smartMiniMaxH3State, loading:true};
+        smartMiniMaxH3StatusTask = (async () => {
+            try {
+                const response = await fetch('/api/minimax-h3/status', {cache:'no-store'});
+                const data = await response.json().catch(() => ({}));
+                if(!response.ok) throw new Error(data.detail || '读取 MiniMax H3 状态失败');
+                smartMiniMaxH3State = {
+                    loaded:true,
+                    loading:false,
+                    generationEnabled:Boolean(data.generation_enabled),
+                    installed:Boolean(data.installed),
+                    serviceRunning:Boolean(data.service_running),
+                    workflows:Array.isArray(data.workflows) ? data.workflows : [],
+                    resolutions:Array.isArray(data.resolutions) ? data.resolutions : [],
+                    defaults:data.defaults && typeof data.defaults === 'object' ? data.defaults : {},
+                    error:String(data.error || '')
+                };
+            } catch(error) {
+                smartMiniMaxH3State = {...smartMiniMaxH3State, loaded:true, loading:false, generationEnabled:false, error:error.message || '读取 MiniMax H3 状态失败'};
+            }
+            return smartMiniMaxH3State;
+        })().finally(() => { smartMiniMaxH3StatusTask = null; });
     }
-    return smartMiniMaxH3State;
+    return smartMiniMaxH3StatusTask;
+}
+function smartH3WorkflowLabel(providerId, model){
+    if(providerId !== 'minimax-h3') return model;
+    const workflow = smartMiniMaxH3State.workflows.find(item => item.id === model);
+    return workflow?.name || (model === 'MiniMax H3' && smartMiniMaxH3State.workflows.length ? '默认 · 按工作台设置' : model);
 }
 function smartMiniMaxH3ConnectionNote(source=settings){
     if(source?.videoProvider && source.videoProvider !== 'minimax-h3') return 'H3 算力使用当前平台的请求地址与 API Key';
-    if(smartMiniMaxH3State.loading) return '正在检查 MiniMax H3 服务…';
+    if(smartMiniMaxH3State.loading || !smartMiniMaxH3State.loaded) return '正在检查 MiniMax H3 服务…';
+    if(smartMiniMaxH3State.installed && !smartMiniMaxH3State.serviceRunning) return '已找到 MiniMax H3 工作台，生成时自动启动后台';
     if(smartMiniMaxH3State.generationEnabled) return 'MiniMax H3 本地服务已就绪';
     return smartMiniMaxH3State.error || 'MiniMax H3 本地服务未启动，请联系本机管理员。';
 }
@@ -4565,11 +4581,11 @@ function renderVideoProviderControl(providers){
 }
 function renderVideoModelControl(models){
     return `<div class="smart-control model-control">
-        <button class="smart-pill" type="button"><i data-lucide="film"></i><span class="sub">${escapeHtml(settings.videoModel || tr('smart.model'))}</span></button>
+        <button class="smart-pill" type="button"><i data-lucide="film"></i><span class="sub">${escapeHtml(smartH3WorkflowLabel(settings.videoProvider, settings.videoModel) || tr('smart.model'))}</span></button>
         <div class="smart-popover compact-popover">
             <div class="smart-popover-title">${escapeHtml(tr('smart.videoModel'))}</div>
             <div class="model-list">
-                ${models.map(m => `<button type="button" class="direct-option ${m === settings.videoModel ? 'active' : ''}" data-smart-param="videoModel" data-smart-value="${escapeHtml(m)}"><span>${escapeHtml(m)}</span></button>`).join('') || `<div class="muted-note">${escapeHtml(tr('smart.noVideoModel'))}</div>`}
+                ${models.map(m => `<button type="button" class="direct-option ${m === settings.videoModel ? 'active' : ''}" data-smart-param="videoModel" data-smart-value="${escapeHtml(m)}"><span>${escapeHtml(smartH3WorkflowLabel(settings.videoProvider, m))}</span></button>`).join('') || `<div class="muted-note">${escapeHtml(tr('smart.noVideoModel'))}</div>`}
             </div>
         </div>
     </div>`;
@@ -4869,7 +4885,7 @@ function renderApiVideoParams(){
     const providers = videoApiProviders();
     if(!settings.videoProvider || !providers.some(p => p.id === settings.videoProvider)) settings.videoProvider = providers[0]?.id || 'comfly';
     const models = filterJimengVideoModels(providerVideoModels(settings.videoProvider));
-    if(!settings.videoModel || !models.includes(settings.videoModel)) settings.videoModel = models[0] || 'veo3-fast';
+    if(!settings.videoModel || (settings.videoProvider !== 'minimax-h3' && !models.includes(settings.videoModel))) settings.videoModel = models[0] || 'veo3-fast';
     const isH3 = isMiniMaxH3SmartSettings(settings);
     if(isH3) syncH3SmartVideoDimensions(settings,'videoAspect');
     const isKling = isKlingSmartSettings(settings);
@@ -5963,6 +5979,13 @@ function setDynamicSetting(key, value){
         if(isYouyunH3SmartSettings(settings)) void loadSmartYouyunH3Status().then(() => {
             if(isYouyunH3SmartSettings(settings)) renderDynamicParams();
         });
+        if(settings.videoProvider === 'minimax-h3') void loadSmartMiniMaxH3Status().then(() => {
+            if(settings.videoProvider === 'minimax-h3') renderDynamicParams();
+        });
+    }
+    if(key === 'videoModel' && settings.videoProvider === 'minimax-h3'){
+        const workflow = smartMiniMaxH3State.workflows.find(item => item.id === value);
+        if(workflow?.steps) settings.videoSteps = workflow.steps;
     }
     if(isMiniMaxH3SmartSettings(settings) && ['videoAspect','videoResolution'].includes(key)) syncH3SmartVideoDimensions(settings,key);
     if(key === 'videoMultimodal') settings._videoMultimodalUserSet = true;
@@ -12626,7 +12649,13 @@ function bindSmartSpecialNode(el, node){
             })()),
             run:changed => runSmartFilmNode(changed),
             toast:message => toast(String(message || '').slice(0,180)),
-            onChange:(_changed,meta={}) => { scheduleSave(); if(meta.render) setTimeout(() => { if(nodes.some(item => item.id === node.id)) render(); },0); },
+            onChange:(_changed,meta={}) => {
+                if(node.apiProvider === 'minimax-h3' && meta.render && !smartMiniMaxH3State.loaded){
+                    void loadSmartMiniMaxH3Status().then(() => { if(nodes.includes(node)) render(); });
+                }
+                scheduleSave();
+                if(meta.render) setTimeout(() => { if(nodes.some(item => item.id === node.id)) render(); },0);
+            },
         });
         syncSmartStoryboardReferenceDepth(node);
         return;

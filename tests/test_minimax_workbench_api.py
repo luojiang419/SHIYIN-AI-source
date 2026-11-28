@@ -78,6 +78,61 @@ class MiniMaxWorkbenchApiTests(unittest.TestCase):
         with self.assertRaises(self.main.HTTPException):
             self.main.minimax_h3_service_base({"base_url": "http://node:8193/v1"})
 
+    def test_local_workflow_uses_discovered_port_and_reference_route(self):
+        provider = {"id": "minimax-h3", "base_url": "http://127.0.0.1:7860"}
+        local_url = "http://127.0.0.1:17460"
+        workflow = {"id": "preview", "name": "参考视频预览", "type": "视频",
+                    "supported": True, "ready": True, "route": "REF2VA", "steps": 4}
+        payload = self.main.CanvasVideoRequest(
+            provider_id="minimax-h3", model="preview", prompt="测试镜头",
+            images=[self.main.AIReference(url="data:image/png;base64,YQ==")],
+        )
+        workbench = self.main.minimax_workbench
+
+        def handler(request):
+            self.assertEqual(str(request.url), local_url + "/api/generate")
+            body = json.loads(request.content)
+            self.assertEqual((body["workflow_id"], body["mode"], body["steps"]), ("preview", "references", 4))
+            self.assertEqual(len(body["reference_images"]), 1)
+            return httpx.Response(200, json={"id": "shared-job", "status": "queued"})
+
+        async def run():
+            async with self.client_factory(handler)() as client:
+                return await self.main.submit_minimax_h3_video(client, payload, provider)
+
+        with (
+            patch.object(workbench, "installed_workbenches", return_value=[Path("workbench")]),
+            patch.object(workbench, "ensure_service", new=AsyncMock(return_value=local_url)),
+            patch.object(workbench, "live_catalog", new=AsyncMock(return_value={"workflows": [workflow]})),
+        ):
+            result = asyncio.run(run())
+        self.assertEqual((result["upstream_task_id"], result["base_url"]), ("shared-job", local_url))
+
+    def test_running_job_can_be_polled_after_workbench_port_changes(self):
+        local_url = "http://127.0.0.1:17460"
+        ports = []
+
+        def handler(request):
+            ports.append(request.url.port)
+            if request.url.port == 7860:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"status": "done"})
+
+        async def run():
+            async with self.client_factory(handler)() as client:
+                return await self.main.query_minimax_h3_video(client, "shared-job", {
+                    "id": "minimax-h3", "base_url": "http://127.0.0.1:7860",
+                })
+
+        workbench = self.main.minimax_workbench
+        with (
+            patch.object(workbench, "installed_workbenches", return_value=[Path("workbench")]),
+            patch.object(workbench, "running_service", new=AsyncMock(return_value=local_url)),
+        ):
+            result = asyncio.run(run())
+        self.assertEqual(ports, [7860, 17460])
+        self.assertEqual(result["url"], local_url + "/api/jobs/shared-job/download")
+
     def test_protected_video_download_cannot_fall_back_to_remote_url(self):
         def handler(request):
             self.assertEqual(request.headers["authorization"], "Bearer " + TOKEN)

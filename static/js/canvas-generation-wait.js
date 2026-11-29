@@ -4,12 +4,19 @@
     const RUNNING = new Set(['running', 'processing', 'generating', 'rendering', 'finalizing', 'saving', 'succeeded', 'success', 'done']);
     const normalized = value => String(value || '').trim().toLowerCase();
     const escape = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
+    function sourceFor(task){
+        const raw = task.raw || task.submission_response || task;
+        return raw.task || raw.body || raw.data || raw;
+    }
 
     function phase(task={}){
         if(typeof task === 'string') return QUEUED.has(normalized(task)) ? 'queued' : 'running';
         const status = normalized(task.canvasTaskStatus || task.status);
         if(['finalizing', 'saving', 'succeeded', 'success', 'done'].includes(status)) return 'running';
-        const upstream = normalized(task.upstream_status);
+        const source = sourceFor(task);
+        const upstream = normalized(task.upstream_status || source.taskStatus || source.task_status || source.status);
+        // LinkFox V3 任务状态 1=排队、2=生成；与 resultList 单条结果的数字状态不同。
+        if(task.provider_id === 'linkfox' && ['1', '2'].includes(upstream)) return upstream === '1' ? 'queued' : 'running';
         if(QUEUED.has(upstream)) return 'queued';
         if(RUNNING.has(upstream)) return 'running';
         if(QUEUED.has(status)) return 'queued';
@@ -33,8 +40,7 @@
     };
     function progress(task={}, startedAt=Date.now()){
         // 现有任务轮询透传上游原始响应；这里按返回字段识别能力，不按模型名称猜测进度。
-        const raw = task.raw || task.submission_response || task;
-        const source = raw.task || raw.data || raw;
+        const source = sourceFor(task);
         const timing = source.sampling_timing || task.sampling_timing || {};
         const detail = typeof source.progress === 'object' && source.progress ? source.progress : {};
         const finalizing = ['finalizing', 'saving'].includes(normalized(task.status));
@@ -47,8 +53,10 @@
         const deadline = timestamp(timing.estimated_completion_at || source.estimated_completion_at)
             || (remaining !== null && remaining >= 0 ? observedAt + remaining * 1000 : null);
         const percent = number(detail.percent ?? source.progress_percent ?? (typeof source.progress === 'object' ? null : source.progress));
+        const outputs = source.videoProgress || {};
         return {
             stage, total, completed,
+            completedOutputs:number(outputs.completedCount), totalOutputs:number(outputs.totalCount),
             percent:percent !== null && percent >= 0 && percent <= 100 ? percent : null,
             deadline:finalizing || state === 'queued' && timing.stage ? null : deadline,
             observedAt, relativeEstimate:remaining !== null, zeroEstimate:remaining === 0,
@@ -65,7 +73,8 @@
         const stageNames = {queued:'排队中', sample:'首步采样', decode:'解码音画', save:'合成保存', encode:'编码素材', preparing:'准备素材'};
         const steps = data.total > 0 && data.completed !== null && data.completed >= 0 && data.completed <= data.total;
         const sampling = !data.stage || data.stage === 'sample';
-        const stage = sampling && steps ? `当前阶段 ${data.completed}/${data.total}`
+        const batch = data.totalOutputs > 0 && data.completedOutputs !== null;
+        const stage = batch ? `视频进度 ${data.completedOutputs}/${data.totalOutputs}` : sampling && steps ? `当前阶段 ${data.completed}/${data.total}`
             : `当前阶段 · ${stageNames[data.stage] || (data.percent !== null ? `生成中 ${Math.round(data.percent)}%` : '生成中')}`;
         const stale = data.relativeEstimate && now - data.observedAt > 90000;
         const remaining = data.deadline ? (data.deadline - now) / 1000 : null;

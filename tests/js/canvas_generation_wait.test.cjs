@@ -242,3 +242,58 @@ test('智能视频轮询更新指定输出节点，成功或失败后清理临�
         assert.equal(source.generationProgress,undefined);
     }
 });
+
+test('LinkFox V3 数字状态识别排队，结果条目状态和扣点不被误用为阶段或 ETA', () => {
+    const wait=environment().window.CanvasGenerationWait;
+    const now=Date.now();
+    const task={provider_id:'linkfox',status:'running',upstream_status:'1',created_at:(now-16000)/1000,
+        raw:{code:200,data:{id:'2103060316882571264',status:1,count:35,resultList:[{status:0}]}}};
+    assert.equal(wait.phase(task),'queued');
+    let view=wait.presentation(wait.progress(task),now);
+    assert.equal(view.stage,'当前阶段 · 排队中');
+    assert.equal(view.elapsed,'已用 16秒');
+    assert.equal(view.estimate,'');
+    task.upstream_status='2';task.raw.data.status=2;task.raw.data.resultList[0].status=1;
+    assert.equal(wait.phase(task),'running');
+    assert.equal(wait.phase({...task,status:'queued'}),'running');
+    view=wait.presentation(wait.progress(task),now);
+    assert.equal(view.stage,'当前阶段 · 生成中');
+    assert.equal(view.estimate,'');
+    assert.equal(wait.phase({status:'running',raw:{data:{status:1}}}),'running');
+    assert.equal(wait.phase({provider_id:'linkfox',status:'finalizing',upstream_status:'1'}),'running');
+    assert.equal(wait.phase({provider_id:'linkfox',status:'running',raw:{status:'PROCESSING'}}),'running');
+});
+
+test('LinkFox 官方 videoProgress 展示多视频完成数，不伪装为采样步数', () => {
+    const wait=environment().window.CanvasGenerationWait;
+    const now=Date.now();
+    const task={provider_id:'linkfox',status:'running',raw:{data:{status:2,videoProgress:{
+        totalCount:3,queuedCount:1,makingCount:1,successCount:1,failCount:0,completedCount:1
+    }}}};
+    const data=wait.progress(task,now-8000),view=wait.presentation(data,now);
+    assert.equal(data.total,null);
+    assert.equal(view.stage,'视频进度 1/3');
+    assert.equal(view.elapsed,'已用 8秒');
+    assert.equal(view.estimate,'');
+    task.raw.data.videoProgress.completedCount=2;
+    assert.equal(wait.presentation(wait.progress(task),now).stage,'视频进度 2/3');
+});
+
+test('可灵 CLI 包装响应识别 QUEUING/RUNNING，起止时间不当作预计完成时间', () => {
+    const wait=environment().window.CanvasGenerationWait;
+    const now=Date.now();
+    const task={provider_id:'kling-cli',status:'running',created_at:(now-30000)/1000,
+        raw:{ok:true,status:200,body:{status:'QUEUING',createTime:now-30000,finishTime:0,works:[]}}};
+    assert.equal(wait.phase(task),'queued');
+    assert.equal(wait.presentation(wait.progress(task),now).stage,'当前阶段 · 排队中');
+    task.raw.body.status='RUNNING';
+    assert.equal(wait.phase(task),'running');
+    const data=wait.progress(task);
+    assert.equal(data.deadline,null);
+    assert.equal(wait.presentation(data,now).elapsed,'已用 30秒');
+    assert.equal(wait.presentation(data,now).estimate,'');
+    // 使用现有统一 ETA 字段时仍能透过 CLI body 读取，不增加独立或付费请求。
+    task.raw.body.estimated_remaining_seconds=120;
+    task.updated_at=now/1000;
+    assert.equal(wait.presentation(wait.progress(task),now).estimate,'预计还需 2分00秒');
+});

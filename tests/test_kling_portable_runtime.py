@@ -117,6 +117,7 @@ def test_selected_legacy_component_is_upgraded_to_current_package(isolated_paths
     assert legacy.is_file()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="legacy npm wrapper migration uses the Windows .cmd entry point")
 def test_global_legacy_cli_migrates_without_modifying_global_package(isolated_paths, tmp_path):
     wrapper = tmp_path / "kling.cmd"
     wrapper.write_text("", encoding="utf-8")

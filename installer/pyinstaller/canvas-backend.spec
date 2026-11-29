@@ -10,8 +10,13 @@ from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 project_root = Path(SPECPATH).resolve().parents[1]
 sys.path.insert(0, str(project_root))
 
-# 固定运行时保留原依赖；应用层 worker 必须随 backend 同步更新。
-runpy.run_path(str(project_root / 'tools/video-depth-lab/scripts/build-worker-overlays.py'), run_name='__main__')
+# Windows 固定运行时使用随 backend 更新的应用层 worker。
+worker_overlays = []
+if sys.platform == "win32":
+    runpy.run_path(str(project_root / 'tools/video-depth-lab/scripts/build-worker-overlays.py'), run_name='__main__')
+    worker_overlays = [
+        (str(project_root / "tools/video-depth-lab/worker-overlays/manifest.json"), "canvas_core/video_depth_workers")
+    ]
 
 # 点击抠图运行时和 SAM 权重作为按需组件分发，不再进入全量安装器。
 hiddenimports = collect_submodules("uvicorn") + collect_submodules("websockets") + collect_submodules("canvas_core.atlas") + [
@@ -36,8 +41,12 @@ hiddenimports = collect_submodules("uvicorn") + collect_submodules("websockets")
 
 # 旧迁移组件仅包含原生扩展，轻量包装层和动态子模块需在后端提供。
 # 保留源码供 Torch 的 inspect 使用；不包含 torch/transformers 和模型权重。
-compat_packages = ("huggingface_hub", "filelock", "fsspec", "jinja2", "sympy", "networkx", "torchgen",
+compat_packages = ("huggingface_hub", "filelock", "fsspec", "jinja2", "sympy", "networkx",
                    "regex", "safetensors", "tokenizers", "tqdm")
+torch_metadata = []
+if sys.platform == "win32":
+    compat_packages += ("torchgen",)
+    torch_metadata = copy_metadata("torch")
 compat_files = []
 for package in compat_packages:
     package_root = Path(importlib.util.find_spec(package).origin).parent
@@ -54,7 +63,7 @@ a = Analysis(
     datas=[
         *compat_files,
         (str(project_root / "canvas_core/tutorial_manifest.json"), "canvas_core"),
-        (str(project_root / "tools/video-depth-lab/worker-overlays/manifest.json"), "canvas_core/video_depth_workers"),
+        *worker_overlays,
         (str(project_root / "canvas_core/optional_workers_manifest.json"), "canvas_core"),
         (str(project_root / "canvas_core/distribution-public-key.hex"), "canvas_core"),
         (str(project_root / "canvas_core/person_depth_manifest.json"), "canvas_core"),
@@ -68,7 +77,8 @@ a = Analysis(
         *copy_metadata("jinja2"),
         *copy_metadata("sympy"),
         *copy_metadata("networkx"),
-        *[item for name in ("PyYAML", "tqdm", "regex", "requests", "packaging", "numpy", "Pillow", "safetensors", "tokenizers", "torch") for item in copy_metadata(name)],
+        *[item for name in ("PyYAML", "tqdm", "regex", "requests", "packaging", "numpy", "Pillow", "safetensors", "tokenizers") for item in copy_metadata(name)],
+        *torch_metadata,
         (str(project_root / "skills/fashion-editorial-sequence-director"), "skills/fashion-editorial-sequence-director"),
         (str(project_root / "skills/image-prompt-polish"), "skills/image-prompt-polish"),
         (str(project_root / "skills/linkfox-expert-aigc-videogen-image-to-video"), "skills/linkfox-expert-aigc-videogen-image-to-video"),

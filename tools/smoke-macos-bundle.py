@@ -5,12 +5,15 @@ import argparse
 import http.cookiejar
 import json
 import os
+import secrets
+import shlex
 import signal
 import socket
 import subprocess
 import tempfile
 import time
 import urllib.request
+from urllib.parse import urlencode
 from pathlib import Path
 
 
@@ -25,9 +28,13 @@ def request_json(
     token: str = "",
     method: str = "GET",
     opener: urllib.request.OpenerDirector | None = None,
+    payload: dict | None = None,
 ) -> dict:
     headers = {"X-Desktop-Token": token} if token else {}
     data = b"" if method == "POST" else None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, headers=headers, data=data, method=method)
     open_request = opener.open if opener else urllib.request.urlopen
     with open_request(request, timeout=2) as response:
@@ -49,14 +56,29 @@ def wait_for_health(process: subprocess.Popen, port: int, timeout: float = 60) -
     raise SystemExit("Backend did not become healthy")
 
 
-def authenticated_runtime_info(port: int) -> dict:
+def authenticated_runtime_info(port: int, desktop_token: str) -> dict:
+    base_url = f"http://127.0.0.1:{port}"
     cookie_jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
-    with opener.open(f"http://127.0.0.1:{port}/api/auth/bootstrap", timeout=3) as response:
+    query = urlencode({"token": desktop_token})
+    with opener.open(f"{base_url}/api/auth/bootstrap?{query}", timeout=3) as response:
         response.read()
-    if not any(cookie.name == "canvas_account_session" for cookie in cookie_jar):
-        raise SystemExit("Desktop bootstrap did not create an authenticated session cookie")
-    return request_json(f"http://127.0.0.1:{port}/api/runtime/info", opener=opener)
+    request_json(
+        f"{base_url}/api/account/register", method="POST", opener=opener,
+        payload={"account": "MacSmoke", "password": secrets.token_urlsafe(24)},
+    )
+    if not any(cookie.name == "canvas_desktop_account_session" for cookie in cookie_jar):
+        raise SystemExit("Desktop registration did not create a desktop account session")
+    with opener.open(f"{base_url}/", timeout=3) as response:
+        if response.geturl() != f"{base_url}/" or not response.read():
+            raise SystemExit("The desktop account could not open the workbench")
+    return request_json(f"{base_url}/api/runtime/info", opener=opener)
+
+
+def backend_desktop_token(pid: int) -> str:
+    command = subprocess.check_output(["ps", "-ww", "-o", "command=", "-p", str(pid)], text=True)
+    args = shlex.split(command)
+    return args[args.index("--desktop-token") + 1]
 
 
 def main() -> None:
@@ -86,7 +108,7 @@ def main() -> None:
         process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         try:
             wait_for_health(process, port, 45)
-            version = authenticated_runtime_info(port)
+            version = authenticated_runtime_info(port, token)
             expected = (app_root / "VERSION").read_text(encoding="utf-8").strip()
             actual = str(version.get("version") or version.get("current_version") or "").strip()
             if actual != expected:
@@ -112,8 +134,12 @@ def main() -> None:
     )
     if app_executable is None:
         raise SystemExit("Missing macOS desktop executable in app bundle")
+    with tempfile.TemporaryDirectory(prefix="shiyin-macos-desktop-smoke-") as temporary:
+        smoke_desktop(app, app_executable, app_root, Path(temporary) / "data")
+
+
+def smoke_desktop(app: Path, app_executable: Path, app_root: Path, data_root: Path) -> None:
     app_port = free_port()
-    data_root = Path.home() / "Library" / "Application Support" / "SHIYIN AI"
     config_dir = data_root / "config"
     config_dir.mkdir(parents=True, exist_ok=True)
     (config_dir / "app.json").write_text(json.dumps({
@@ -124,13 +150,14 @@ def main() -> None:
         "close_behavior": "exit",
     }), encoding="utf-8")
     desktop = subprocess.Popen(
-        ["open", "-n", "-W", str(app)],
+        ["open", "-n", "-W", "--env", f"CANVAS_DATA_DIR={data_root}", str(app)],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
     backend_pid = 0
     try:
-        wait_for_health(desktop, app_port)
-        info = authenticated_runtime_info(app_port)
+        health = wait_for_health(desktop, app_port)
+        backend_pid = int(health["pid"])
+        info = authenticated_runtime_info(app_port, backend_desktop_token(backend_pid))
         actual = str(info.get("version") or "").strip()
         expected = (app_root / "VERSION").read_text(encoding="utf-8").strip()
         if actual != expected:

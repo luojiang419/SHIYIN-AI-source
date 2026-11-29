@@ -26,9 +26,9 @@ def test_macos_build_packages_same_web_skills_and_backend():
     assert "/api/auth/bootstrap" in smoke
     assert "/api/runtime/info" in smoke
     assert "/api/version" not in smoke
-    assert 'cookie.name == "canvas_account_session"' in smoke
-    assert '["open", "-n", "-W", str(app)]' in smoke
-    assert '"Application Support" / "SHIYIN AI"' in smoke
+    assert 'cookie.name == "canvas_desktop_account_session"' in smoke
+    assert "/api/account/register" in smoke
+    assert '["open", "-n", "-W", "--env", f"CANVAS_DATA_DIR={data_root}", str(app)]' in smoke
     assert '"desktop": "ok"' in smoke
     assert "Desktop backend did not stop after its parent exited" in smoke
 
@@ -44,7 +44,8 @@ def test_macos_workflow_is_public_artifact_only_and_dual_architecture():
     assert "actions/cache@v6" in workflow
     assert "secrets." not in workflow
     assert "workflow_dispatch:" in workflow
-    assert "feat/fashion-director-full-integration" in workflow
+    assert "full_build:" in workflow
+    assert "inputs.full_build == true" in workflow
 
 
 def test_desktop_runtime_has_platform_specific_updater_and_bundle_paths():

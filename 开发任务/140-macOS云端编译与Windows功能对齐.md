@@ -1,5 +1,17 @@
 # macOS 云端编译与 Windows 功能对齐
 
+## 2026-11-29 Intel Mac 实机构建
+
+- 当前状态：通过 RustDesk TCP 转发建立 SSH，已在 Intel Mac mini 编译并通过 2.0.31 实机验证。
+- 下一步：本次构建交付完成，测试应用已在 Mac 上打开。
+- 验证：macOS 14.8.9、Xcode 16.2、Node.js 22、Python 3.12.16。冻结后端和 LaunchServices 启动、隔离数据目录、测试账号访问工作台、窗口显示、宿主退出后后端停止、临时签名校验以及 DMG 完整性均已通过。macOS 测试 42 项通过、5 项跳过，Windows 回归 47 项通过。
+- 构建基线：`feat/minimax-local-workflows` 的 `8693b1c0` 和当前应用源码改动。
+- 构建调整：Intel Mac 不安装缺少对应 wheel 的 PyTorch 和 torchvision，Windows 专用 worker 补丁留在 Windows 构建。启动测试适配当前桌面账号注册流程。
+- SSH 后台会话无法访问登录 Keychain。通过 `launchctl bootstrap gui/<uid>` 在图形会话执行启动验证及产物收尾，测试账号数据位于临时目录。
+- 产物：Mac 的 `~/SHIYIN-AI-macos-2.0.31-20261129/dist/macos`，Windows 回传目录为 `本地资料/构建产物/macOS-2.0.31-x64-20261129`。DMG SHA-256 为 `60fc0db5ce941728e5c4275b97b91855e0b1fd6ae4e054085bda8d28f917592b`，APP ZIP SHA-256 为 `31f79b515572fef4d49559b89f889f90dde7faa623fd83855b62bf516a099775`。
+
+---
+
 状态：已完成
 当前阶段：5/5，双架构云端产物已验收
 最后更新：2026-09-10 02:12

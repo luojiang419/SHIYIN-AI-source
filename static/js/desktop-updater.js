@@ -9,6 +9,7 @@
 
     let activeModal = null;
     let checking = false;
+    let deferredUpdateInfo = null;
 
     function closeModal() {
         activeModal?.remove();
@@ -78,6 +79,14 @@
             modal.querySelector('.studio-modal-close').hidden = true;
             setTimeout(applyUpdate, 0);
         }
+    }
+
+    function presentUpdate(info) {
+        if (document.hidden) {
+            deferredUpdateInfo = info;
+            return;
+        }
+        showModal(info);
     }
 
     function showStatusModal(title, message) {
@@ -297,7 +306,7 @@
                 return result;
             }
             if (options.continuationOnly && !result.continuation) return result;
-            showModal(result);
+            presentUpdate(result);
             return result;
         } catch (error) {
             if (options.manual) showStatusModal('检查更新失败', String(error?.message || error || '未知错误'));
@@ -365,7 +374,7 @@
             if (settings.updatePolicy === 'automatic') {
                 setTimeout(() => checkAndDownload().catch(() => {}), 1200);
                 setInterval(async () => {
-                    if (activeModal || document.hidden) return;
+                    if (activeModal) return;
                     try {
                         if ((await invoke('get_update_settings')).updatePolicy === 'automatic') await checkAndDownload();
                     } catch (_) {}
@@ -377,4 +386,11 @@
             // 浏览器模式不加载桌面更新器，不影响正常使用。
         }
     }, {once: true});
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && deferredUpdateInfo && !activeModal) {
+            const info = deferredUpdateInfo;
+            deferredUpdateInfo = null;
+            showModal(info);
+        }
+    });
 })();

@@ -621,6 +621,9 @@ let canvasNodeIndex = new Map();
 const canvasNodeDomIndex = new Map();
 const canvasPortDomIndex = new Map();
 const canvasNodeRectIndex = new Map();
+// 虚拟化会在节点离开视口时移除 DOM 索引；实际尺寸仍需保留，
+// 否则自动高度节点会退化为默认高度并在放大浏览时被提前裁剪。
+const classicEngineNodeSizeIndex = new Map();
 const canvasPortGeometryIndex = new Map();
 let canvasGeometryEpoch = 0;
 let videoClipEditor = null;
@@ -760,8 +763,13 @@ expandedPromptTextarea?.addEventListener('input', () => {
     expandedPromptSource.dispatchEvent(new Event('input', {bubbles:true}));
 });
 function activeCanvasTool(event=null){
-    const temporaryTool = Boolean(isControlKeyDown || isSpaceKeyDown);
-    return temporaryTool ? (canvasToolMode === 'select' ? 'pan' : 'select') : canvasToolMode;
+    const controlPressed = Boolean(event?.ctrlKey || event?.metaKey || isControlKeyDown);
+    if(isSpaceKeyDown) return 'pan';
+    if(canvasToolMode === 'pan') return controlPressed ? 'select' : 'pan';
+    // In select mode, the configured primary gesture determines which Ctrl reverses.
+    return canvasPanButton === 'primary'
+        ? (controlPressed ? 'select' : 'pan')
+        : (controlPressed ? 'pan' : 'select');
 }
 function syncCanvasToolUi(){
     const activeTool = activeCanvasTool();
@@ -1839,6 +1847,7 @@ async function fillKlingWebDraft(nodeId, autoSubmit=true){
     const node=nodes.find(item=>item.id===nodeId);
     if(!node || klingWebSendingNodes.has(nodeId)) return;
     klingWebSendingNodes.add(nodeId);
+    let setupDialog;
     try {
         if(node.model && !isKlingOmni30Model(node.model)) throw new Error('网页自动生成目前支持视频 3.0 Omni，请先切换模型');
         let prompt, refs;
@@ -1851,21 +1860,51 @@ async function fillKlingWebDraft(nodeId, autoSubmit=true){
         }
         if(!String(prompt || '').trim()) throw new Error('请先输入提示词，再发送到可灵');
         const references=(refs || []).map(ref=>({url:ref.url,kind:mediaKindForRef(ref),name:ref.name || ''}));
+        let draft;
+        if(node.klingWebDraftId){
+            const previous=await fetch(`/api/kling-web/drafts/${encodeURIComponent(node.klingWebDraftId)}/resume`);
+            if(!previous.ok && previous.status!==404) throw new Error('无法确认上次任务状态，请稍后重新连接，未创建新任务');
+            if(previous.ok){
+                const existing=await previous.json();
+                if(existing.status==='unknown') throw new Error('上次生成结果未确认，请先核对可灵历史记录，勿重复提交');
+                if(['queued','filling','submitting'].includes(existing.status)) draft=existing;
+            }
+        }
+        if(!draft){
         const response=await fetch('/api/kling-web/drafts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,references,node_id:node.id,auto_submit:autoSubmit,settings:{duration:Number(node.duration || 5),resolution:node.resolution || "1080p",aspect_ratio:node.aspectRatio || "16:9",generate_audio:Boolean(node.generateAudio)}})});
-        const draft=await response.json();
+        draft=await response.json();
         if(!response.ok) throw new Error(draft.detail || '发送草稿失败');
+        }
         node.klingWebDraftId=draft.id;
         scheduleSave();
-        const opened=await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}/open`,{method:'POST'});
+        const handoffUrl=`/api/kling-web/connect#${encodeURIComponent(draft.ticket)}`;
+        const opened=draft.status==='queued' ? await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}/open`,{method:'POST'}) : {ok:true};
         if(!opened.ok){
-            const handoff=window.open(`/api/kling-web/connect#${encodeURIComponent(draft.ticket)}`,'_blank');
-            if(!handoff) throw new Error('浏览器阻止了交接窗口，请允许本站弹窗后重新发送');
+            setStatus('请打开连接助手，在当前 Chrome 中接收任务');
         }
         setStatus('正在自动交给 Chrome：上传参考素材、同步参数并提交可灵');
-        const deadline=Date.now()+330000;
+        const started=Date.now(), deadline=started+1200000;
+        const showSetup=async()=>{
+            if(setupDialog) return;
+            setupDialog=document.createElement('dialog');
+            setupDialog.className='kling-account-dialog';
+            setupDialog.innerHTML='<div class="kling-account-content"><h3>连接可灵画布助手</h3><p role="status">正在等待扩展连接，不代表尚未安装。请使用登录可灵的 Chrome 配置。</p><p>原任务已保留，安装并连接后自动继续；15分钟未连接会取消。</p><a data-connect target="_blank" rel="noopener noreferrer">打开连接与安装助手</a><button data-cancel>取消本次任务</button><button data-close>收起</button></div>';
+            setupDialog.querySelector('[data-connect]').href=handoffUrl;
+            setupDialog.querySelector('[data-close]').onclick=()=>setupDialog.close();
+            setupDialog.querySelector('[data-cancel]').onclick=async()=>{
+                const response=await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}`,{method:'DELETE'});
+                if(response.ok) setupDialog.close();
+                else setupDialog.querySelector('[role=status]').textContent='任务已被接收，请等待结果，勿重复提交。';
+            };
+            document.body.appendChild(setupDialog);setupDialog.showModal();
+            try{const response=await fetch('/api/kling-web/connection');if(response.ok){const info=await response.json();if(info.state==='outdated')setupDialog.querySelector('[role=status]').textContent=`扩展版本过旧，请更新至 ${info.minimum_version}。`;}}catch{}
+        };
+        if(!opened.ok) await showSetup();
         while(Date.now()<deadline){
             await new Promise(resolve=>setTimeout(resolve,2000));
             const result=await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}`).then(async r=>{const data=await r.json();if(!r.ok) throw new Error(data.detail || '读取草稿状态失败');return data;});
+            if(result.status==='queued' && Date.now()-started>10000) await showSetup();
+            if(result.status!=='queued' && setupDialog?.open) setupDialog.close();
             if(['filled','submitted'].includes(result.status)){setStatus(result.message);node.klingWebStatus=result.status;scheduleSave();return;}
             if(result.status==='unknown') throw new Error(result.message);
             if(['failed','cancelled'].includes(result.status)) throw new Error(result.message || '填充失败');
@@ -1873,7 +1912,7 @@ async function fillKlingWebDraft(nodeId, autoSubmit=true){
         await fetch(`/api/kling-web/drafts/${encodeURIComponent(draft.id)}`,{method:'DELETE'});
         throw new Error('未收到插件填充结果，请检查 Chrome 插件连接和可灵页面');
     } catch(error){showErrorModal(error.message || String(error),'可灵网页填充');}
-    finally{klingWebSendingNodes.delete(nodeId);}
+    finally{setupDialog?.remove();klingWebSendingNodes.delete(nodeId);}
 }
 async function ensureKlingGenerationAvailable(opts={}){
     if(!klingCliState.loaded && !klingCliState.loading) await loadKlingCapabilities();
@@ -1904,7 +1943,7 @@ function h3VideoResolutionForAspect(aspectRatio='', resolution=''){
 function syncMiniMaxH3VideoDimensions(node, changedField='aspectRatio'){
     if(isYouyunH3VideoNode(node)){
         node.aspectRatio = ['21:9','16:9','4:3','1:1','3:4','9:16','adaptive'].includes(node.aspectRatio) ? node.aspectRatio : '16:9';
-        node.resolution = ['768P','1080P','2K','4K'].includes(node.resolution) ? node.resolution : '768P';
+        node.resolution = ['768P','1080P','2K'].includes(node.resolution) ? node.resolution : '768P';
         node.duration = Math.max(4, Math.min(30, Number(node.duration) || 5));
         return node;
     }
@@ -2459,7 +2498,11 @@ function scheduleClassicNodeRectMeasure(ids=[]){
             return !previous || previous.w !== item.rect.w || previous.h !== item.rect.h;
         }).map(item => item.id));
         invalidateCanvasGeometry(measured.map(item => item.id));
-        measured.forEach(item => canvasNodeRectIndex.set(item.id, item.rect));
+        measured.forEach(item => {
+            canvasNodeRectIndex.set(item.id, item.rect);
+            classicEngineNodeSizeIndex.set(item.id, {w:item.rect.w, h:item.rect.h});
+        });
+        if(resizedIds.size) window.CanvasEngine?.refreshVisibility?.();
         nodes.filter(node => node.type === 'group' && node.autoArrangeInputGroup
             && node.items?.some(id => resizedIds.has(id)))
             .forEach(group => scheduleCanvasGroupAutoFit(group.id));
@@ -4697,7 +4740,7 @@ function addPoseReplicateNode(point){
 }
 function addColorFidelityFitNode(point){
     const p = point || defaultPoint(120, 40);
-    return addNode({id:uid('color-fit'), type:'colorFidelityFit', x:p.x, y:p.y, w:520, h:420, colorFidelityReferenceRoi:'0,0,256,256', colorFidelityGeneratedRoi:'0,0,256,256', colorFidelityStrength:.82, colorFidelityStatus:'idle'});
+    return addNode({id:uid('color-fit'), type:'colorFidelityFit', x:p.x, y:p.y, w:520, h:420, colorFidelityReferenceRoi:'0,0,256,256', colorFidelityReferenceApplyRoi:'', colorFidelityGeneratedRoi:'0,0,256,256', colorFidelityApplyRoi:'', colorFidelityStrength:.82, colorFidelityStatus:'idle'});
 }
 function addAngleNode(point){
     const p = point || defaultPoint(140, 60);
@@ -9490,6 +9533,9 @@ function render(){
     }
     const perfEnd = window.CanvasPerformance?.start?.('classic.upstream-render', {nodes:nodes.length, connections:connections.length});
     canvasNodeIndex = new Map(nodes.map(node => [node.id, node]));
+    for(const id of classicEngineNodeSizeIndex.keys()){
+        if(!canvasNodeIndex.has(id)) classicEngineNodeSizeIndex.delete(id);
+    }
     board?.classList.toggle('selection-multiple', Boolean(canvas && selected.size > 1));
     updateCanvasStats();
     prepareEngineNodeRevisions();
@@ -9558,8 +9604,19 @@ window.CanvasEngineBridge = {
     },
     onNodeDispose(node, element){ window.CanvasSpecialNodes?.disposePanoramasIn?.(element); },
     nodeSize(node){
+        const measured = classicEngineNodeSizeIndex.get(node.id);
+        if(measured?.w > 0 && measured?.h > 0) return measured;
         const size = defaultNodeSize(node.type);
-        return {w:Number(node.w) || Number(size.w) || 260, h:Number(node.h) || Number(size.h) || 160};
+        const width = Number(node.w) || Number(size.w) || 260;
+        const storedHeight = Number(node.h) || Number(size.h);
+        if(storedHeight > 0) return {w:width, h:storedHeight};
+        // Auto-height nodes have no durable `h`. Estimate output grids from their
+        // persisted items; other dynamic forms get a conservative pre-measure bound.
+        if(node.type === 'output'){
+            const items = (node.images || []).length + (node._pending || []).length;
+            return {w:width, h:Math.max(240, 92 + Math.ceil(items / 2) * 190)};
+        }
+        return {w:width, h:960};
     },
     keepMounted(node){
         const el = canvasNodeDomIndex.get(node.id);
@@ -10851,7 +10908,9 @@ function bindClassicSpecialNode(el, node){
         getColorFidelityInputs:target => ({reference:classicSpecialInputImage(target, 'color-reference'), generated:classicSpecialInputImage(target, 'color-generated')}),
         runColorFidelityFit:async (target, inputs) => {
             const parseRoi = value => String(value || '').split(',').map(item => Number(item.trim()));
-            const response = await cascadeFetch('/api/canvas/color-fidelity-fit', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reference_url:inputs.reference.url, generated_url:inputs.generated.url, reference_roi:parseRoi(target.colorFidelityReferenceRoi), generated_roi:parseRoi(target.colorFidelityGeneratedRoi), strength:target.colorFidelityStrength})});
+            const applyRoi = String(target.colorFidelityApplyRoi || '').trim();
+            const referenceApplyRoi = String(target.colorFidelityReferenceApplyRoi || '').trim();
+            const response = await cascadeFetch('/api/canvas/color-fidelity-fit', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reference_url:inputs.reference.url, generated_url:inputs.generated.url, reference_roi:parseRoi(target.colorFidelityReferenceRoi), generated_roi:parseRoi(target.colorFidelityGeneratedRoi), ...(referenceApplyRoi ? {reference_apply_roi:parseRoi(referenceApplyRoi)} : {}), ...(applyRoi ? {generated_apply_roi:parseRoi(applyRoi)} : {}), strength:target.colorFidelityStrength, model:target.colorFidelityModel, lightness:target.colorFidelityLightness, contrast:target.colorFidelityContrast, chroma:target.colorFidelityChroma, a_shift:target.colorFidelityAShift, b_shift:target.colorFidelityBShift})});
             if(!response.ok) throw new Error(await responseErrorMessage(response, '智能追色失败'));
             return response.json();
         },
@@ -15178,7 +15237,7 @@ function youyunH3VideoSettingsHtml(node){
             <label class="field"><div class="setting-title">${tr('canvas.videoAspect')}</div><select class="select-lite video-aspect compact-select">
                 ${['21:9','16:9','4:3','1:1','3:4','9:16','adaptive'].map(value => `<option value="${value}" ${value === (node.aspectRatio || MINIMAX_H3_VIDEO_DEFAULTS.aspectRatio) ? 'selected' : ''}>${value}</option>`).join('')}
             </select></label>
-            <label class="field"><div class="setting-title">${tr('canvas.videoResolution')}</div><select class="select-lite video-resolution compact-select">${['768P','1080P','2K','4K'].map(value => `<option value="${value}" ${value === node.resolution ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
+            <label class="field"><div class="setting-title">${tr('canvas.videoResolution')}</div><select class="select-lite video-resolution compact-select">${['768P','1080P','2K'].map(value => `<option value="${value}" ${value === node.resolution ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
         </div>
         <div class="gen-settings-row">
             <div class="field"><div class="setting-title">参考能力</div><div class="text-[11px] text-gray-500">最多 9 图、3 视频、3 音频，素材合计不超过 12 个</div></div>
@@ -15264,6 +15323,9 @@ function klingCliVideoSettingsHtml(node){
 }
 function klingVideoSettingsHtml(node){
     if(node.model && !isKlingOmni30Model(node.model)) return klingCliVideoSettingsHtml(node);
+    if(!['720p','1080p','4K'].includes(node.resolution)) node.resolution='720p';
+    if(!['16:9','9:16','1:1','auto'].includes(node.aspectRatio)) node.aspectRatio='16:9';
+    node.duration=Math.max(3,Math.min(15,Number(node.duration) || 5));
     const fields=[
         ['duration','时长',Array.from({length:13},(_,i)=>String(i+3)),String(node.duration || 5)],
         ['resolution','分辨率',['720p','1080p','4K'],node.resolution || '1080p'],
@@ -17341,7 +17403,7 @@ async function runVideoNode(nodeId, opts={}){
             resolution:node.resolution || '',
             images:refs,
             videos:isH3
-                ? videoRefs.map(ref => ref.url).filter(Boolean).slice(0, 3)
+                ? (isYouyunH3VideoNode(node) ? videoRefs : videoRefs.slice(0, 3)).map(ref => ref.url).filter(Boolean)
                 : manualVideoUrlForNode(node)
                     ? [manualVideoUrlForNode(node)]
                     : videoRefs.map(ref => tempShUploadedUrlForNode(node, ref.url)),
@@ -17353,6 +17415,7 @@ async function runVideoNode(nodeId, opts={}){
             generate_audio:Boolean(node.generateAudio),
             mute_audio:isYouyunH3VideoNode(node) && Boolean(node.muteAudio),
             multimodal:Boolean(node.multimodal),
+            use_frame_roles:Boolean(node.useFrameRoles),
             steps:Number(node.steps || 12),
             model_parameters:isKling ? {...(node.modelParameters || {})} : {},
             canvas_id:canvas?.id || '',
@@ -20836,7 +20899,7 @@ async function copyCurrentOutputImage(){
 }
 function groupSelectedImages(){
     if(!ensureCanvas()) return;
-    // Ctrl/Cmd+G 应覆盖当前选中的整条节点流，而不只是图片和提示词。
+    // Ctrl/Cmd+G 仅创建视觉容器；节点流和端口连接保持原样。
     // 组节点本身不作为子项，避免产生循环嵌套；其余节点均参与边界计算和整体移动。
     const targets = [...selected]
         .map(id => nodes.find(n => n.id === id))
@@ -20851,7 +20914,6 @@ function groupSelectedImages(){
         group = {id:uid('grp'), type:'group', x:p.x, y:p.y, w:300, h:220, items:[]};
     }
     nodes.push(group);
-    if(targets.length) handoffExistingInputsToGroup(group, targets);
     selected.clear();
     selected.add(group.id);
     syncGeneratorInputs();
@@ -24032,25 +24094,6 @@ function arrangeSelectedCanvasNodes(){
     if(!arranged && batches.length < 2) return;
     render();
     scheduleSave();
-}
-function handoffExistingInputsToGroup(group, children){
-    if(!group || group.type !== 'group') return false;
-    const childIds = new Set((children || []).filter(n => ['image','prompt'].includes(n?.type)).map(n => n.id));
-    if(!childIds.size) return false;
-    const targetIds = new Set();
-    connections.forEach(c => {
-        if(!childIds.has(c.from)) return;
-        const target = nodes.find(n => n.id === c.to);
-        if(target && CANVAS_GENERATOR_TYPES.includes(target.type)) targetIds.add(target.id);
-    });
-    if(!targetIds.size) return false;
-    connections = connections.filter(c => !(childIds.has(c.from) && targetIds.has(c.to)));
-    targetIds.forEach(targetId => {
-        if(!connections.some(c => c.from === group.id && c.to === targetId) && canConnect(group.id, targetId)){
-            connections.push({id:uid('c'), from:group.id, to:targetId});
-        }
-    });
-    return true;
 }
 function updateGroupMembership(movedNodes){
     const pairs = [

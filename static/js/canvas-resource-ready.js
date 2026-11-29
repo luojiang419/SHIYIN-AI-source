@@ -65,6 +65,12 @@
         if(!host.MutationObserver) return {stop(){}};
         const notices=new Map();
         let timer=null,stopped=false;
+        function textEditorActiveIn(node){
+            const active=host.document?.activeElement;
+            if(!active || !node.contains(active)) return false;
+            if(host.StudioFocusGuard?.isTextEditable) return host.StudioFocusGuard.isTextEditable(active);
+            return active.matches?.('textarea, input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="tel"], input[type="email"], input[type="password"], input[type="number"], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]') || false;
+        }
         function status(el){
             if(el.classList.contains('missing-asset')) return 'missing';
             if(el.tagName==='IMG'){
@@ -107,6 +113,9 @@
                 const counts=groups.get(node) || {pending:0,failed:0,missing:0};
                 counts[state]++;groups.set(node,counts);
             }
+            // 加载提示固定在节点底部，视频节点正好是提示词编辑区。编辑时不
+            // 覆盖输入框；焦点离开后下一次扫描会恢复该节点的资源状态提示。
+            for(const node of groups.keys()) if(textEditorActiveIn(node)) groups.delete(node);
             for(const [node,notice] of notices){
                 if(!groups.has(node) || !root.contains(node)){notice.remove();notices.delete(node);}
             }
@@ -131,9 +140,13 @@
         observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['src','data-preview-state']});
         const events=['load','error','loadeddata','canplay'];
         for(const event of events) root.addEventListener(event,schedule,true);
+        root.addEventListener('focusin',schedule,true);
+        root.addEventListener('focusout',schedule,true);
         function stop(){
             stopped=true;observer.disconnect();host.clearTimeout(timer);timer=null;
             for(const event of events) root.removeEventListener(event,schedule,true);
+            root.removeEventListener('focusin',schedule,true);
+            root.removeEventListener('focusout',schedule,true);
             for(const notice of notices.values()) notice.remove();
             notices.clear();
         }

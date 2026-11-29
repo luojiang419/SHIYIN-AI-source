@@ -827,6 +827,38 @@
         });
     }
 
+    async function targetCompositionContract(group){
+        // 人物深度图的非黑区域与目标图逐像素配准，可作为最终景别的可审计主体框。
+        const depth = group?.baseControlMap || group?.controlMap;
+        if(!depth?.url) return {};
+        const image = await loadImage(depth.url);
+        const scale = Math.min(1, 640 / Math.max(image.naturalWidth || image.width, image.naturalHeight || image.height));
+        const width = Math.max(1, Math.round((image.naturalWidth || image.width) * scale));
+        const height = Math.max(1, Math.round((image.naturalHeight || image.height) * scale));
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+        const context = canvas.getContext('2d', {willReadFrequently:true}); context.drawImage(image, 0, 0, width, height);
+        const data = context.getImageData(0, 0, width, height).data;
+        let left = width, top = height, right = -1, bottom = -1, active = 0;
+        for(let y = 0; y < height; y++) for(let x = 0; x < width; x++) {
+            const offset = (y * width + x) * 4;
+            if(data[offset + 3] < 16 || Math.max(data[offset], data[offset + 1], data[offset + 2]) < 16) continue;
+            active++; left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y);
+        }
+        if(!active || right < left || bottom < top) return {};
+        const subjectWidth = (right - left + 1) / width;
+        const subjectHeight = (bottom - top + 1) / height;
+        // 专业全图深度没有独立人物蒙版，不能把整张图误报为人物框。
+        if(subjectWidth > .96 && subjectHeight > .96) return {};
+        return {
+            target_subject_box:{
+                left:Number((left / width).toFixed(4)),
+                top:Number((top / height).toFixed(4)),
+                width:Number(subjectWidth.toFixed(4)),
+                height:Number(subjectHeight.toFixed(4)),
+            },
+        };
+    }
+
     function renderAdjustedDepth(image, controls, canvas, maxSize=1200){
         const scale = Math.min(1,maxSize / Math.max(image.naturalWidth || image.width,image.naturalHeight || image.height));
         const width = Math.max(1,Math.round((image.naturalWidth || image.width) * scale));
@@ -1003,6 +1035,12 @@
         render();
         try {
             const controlMap = await ensureControlMap(group);
+            let compositionContract = {};
+            try {
+                compositionContract = await targetCompositionContract(group);
+            } catch(error) {
+                console.warn('无法从目标深度图读取构图主体框，将使用目标图的视觉构图约束。', error);
+            }
             const route = resolveGenerationRoute(group);
             const studioState = api().state;
             const ratio = ['source','1:1','16:9','9:16','4:3','3:4','4:5'].includes(studioState.aspectRatio) ? studioState.aspectRatio : 'source';
@@ -1030,6 +1068,7 @@
                     generation:{provider_id:route.provider_id, model:route.model, resolution, aspect_ratio:ratio, quality, count:1},
                     prompt_policy:global.PoseReplicateSettings.sharedPromptPolicy(policyInputs),
                     control_signature:`batch-outfit-depth|${group.controlSettingsSignature}|${group.inputs.pose_reference.url}`,
+                    composition_contract:compositionContract,
                     batch_outfit:{group_id:group.id, style_name:group.styleName},
                 };
                 try {

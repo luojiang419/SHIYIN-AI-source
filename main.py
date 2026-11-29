@@ -4392,6 +4392,7 @@ class PoseReplicateTaskRequest(BaseModel):
     generation: PoseReplicateGeneration = Field(default_factory=PoseReplicateGeneration)
     prompt_policy: PoseReplicatePromptPolicy = Field(default_factory=PoseReplicatePromptPolicy)
     control_signature: str = ""
+    composition_contract: Dict[str, Any] = Field(default_factory=dict)
     batch_outfit: Optional[BatchOutfitContext] = None
     batch_size: int = Field(default=1, ge=1, le=20)
 
@@ -21602,6 +21603,7 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
             has_fabric_detail=bool(input_items["fabric_detail"] and input_items["fabric_detail"].url),
             user_instruction=original_instruction,
             normalized_instruction=normalized_result.get("analysis"),
+            composition_contract=payload.composition_contract,
             custom_template=payload.prompt_policy.custom_template,
         )
         size = pose_replicate_image_size(
@@ -21634,6 +21636,7 @@ async def create_pose_replicate_task(payload: PoseReplicateTaskRequest):
         "assistant_calls": int(assistant_metadata.get("assistant_calls") or 0),
         "user_instruction_original": compiled.user_instruction_original,
         "normalized_instruction": compiled.normalized_instruction,
+        "composition_contract": dict(compiled.composition_contract),
         "reference_order": [dict(item) for item in compiled.reference_order],
     }
     prompt_context['fabric_enhancement'] = bool(input_items['fabric_detail'] and input_items['fabric_detail'].url)

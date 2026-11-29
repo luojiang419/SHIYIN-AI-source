@@ -3,7 +3,7 @@
     const quotaFields=[['image_daily','每日图片'],['video_daily','每日视频'],['assessment_daily','每日评估']];
 
     function quotaInputs(ui, quota) {
-        const box=ui.node('div',null,'platform-actions');
+        const box=ui.node('div',null,'console-quota-fields');
         const fields=new Map();
         for(const [key,label] of quotaFields){
             const input=ui.input('number',quota?.[key]??'',{min:'0',max:'1000000',placeholder:'跟随默认配额'});
@@ -91,7 +91,7 @@
                 }
                 controls.append(
                     ui.button('编辑',notify(async()=>{
-                        const form=ui.node('div',null,'console-form');
+                        const form=ui.node('div',null,'console-user-edit');
                         const name=ui.input('text',account.display_name,{maxLength:20});
                         const accountRole=ui.select([['user','普通用户'],['admin','管理员']],account.role);
                         const quota=quotaInputs(ui,account.quota);

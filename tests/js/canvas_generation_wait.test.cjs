@@ -17,7 +17,10 @@ function environment(values={}){
     return context;
 }
 function animation(kind='image', state='running'){
-    return {dataset:{generationKind:kind, generationPhase:state}, innerHTML:'original', setAttribute(name,value){this[name]=value;}};
+    const parts = new Map(['stage','elapsed','estimate'].map(name => [`[data-wait-${name}]`,{textContent:'',hidden:false}]));
+    return {dataset:{generationKind:kind, generationPhase:state}, innerHTML:'original',
+        setAttribute(name,value){this[name]=value;},
+        querySelector(selector){return selector === '.generation-wait__progress' ? {} : parts.get(selector);}};
 }
 
 test('真实排队、上游运行和保存状态可切换，陈旧队列信息不会盖过运行状态', () => {
@@ -71,10 +74,10 @@ test('经典画布在原始格子内从排队变为生成，取消按钮、耗�
     assert.equal(pending.generationPhase,'queued');
     assert.equal(element.dataset.generationPhase,'queued');
     context.syncPendingGenerationWait(pending,{status:'running',upstream_status:'queued'});
-    assert.equal(lookups,1);
+    assert.equal(lookups,2);
     context.syncPendingGenerationWait(pending,{status:'running',upstream_status:'processing'});
     assert.equal(element.dataset.generationPhase,'running');
-    assert.equal(lookups,2);
+    assert.equal(lookups,3);
     assert.match(context.renderPendingOutput({...pending,failed:true,recoverTaskId:'recover'}), /output-recover-query/);
     assert.doesNotMatch(context.renderPendingOutput({...pending,failed:true}), /generation-wait__/);
 });
@@ -138,4 +141,104 @@ test('输出等待数量决定网格宽度，不再将两个标准格子挤进�
     }
     const custom={w:900,items:[],_pending:[{}]};context.grid(custom);
     assert.equal(custom.w,900);
+});
+
+test('H3 真实采样快照展示步数、总耗时和动态剩余时间，解码保存不沿用采样步数', () => {
+    const wait=environment().window.CanvasGenerationWait;
+    const now=Date.now(), start=now-316000;
+    const task={status:'running',created_at:start/1000,raw:{status:'running',sampling_timing:{
+        stage:'sample',completed_steps:2,total_steps:35,estimated_completion_at:(now+185000)/1000
+    }}};
+    let data=wait.progress(task,now);
+    assert.deepEqual(JSON.parse(JSON.stringify(wait.presentation(data,now))),{
+        stage:'当前阶段 2/35',elapsed:'已用 5分16秒',estimate:'预计还需 3分05秒'
+    });
+    assert.equal(wait.presentation(data,now+1000).elapsed,'已用 5分17秒');
+    assert.equal(wait.presentation(data,now+1000).estimate,'预计还需 3分04秒');
+    task.raw.sampling_timing.stage='decode';
+    assert.equal(wait.presentation(wait.progress(task,start),now).stage,'当前阶段 · 解码音画');
+    task.status='finalizing';
+    data=wait.progress(task,start);
+    assert.equal(wait.presentation(data,now).stage,'当前阶段 · 合成保存');
+    assert.equal(data.deadline,null);
+    task.status='running';task.upstream_status='queued';task.raw.queue_position=3;
+    data=wait.progress(task,start);
+    assert.equal(data.deadline,null);
+    assert.equal(wait.presentation(data,now).stage,'当前阶段 · 排队中');
+});
+
+test('优云嵌套响应自动读取 ETA，0 秒、过期预估和超出预估分别展示', () => {
+    const wait=environment().window.CanvasGenerationWait;
+    const now=Date.now();
+    const task={status:'running',created_at:(now-10000)/1000,updated_at:now/1000,
+        raw:{task:{status:'running',estimated_remaining_seconds:120}}};
+    let data=wait.progress(task);
+    assert.equal(wait.presentation(data,now+30000).estimate,'预计还需 1分30秒');
+    assert.equal(wait.presentation(data,now+91000).estimate,'正在同步预计时间');
+    task.raw.task.estimated_remaining_seconds=0;
+    assert.equal(wait.presentation(wait.progress(task),now).estimate,'正在收尾，等待状态更新');
+    task.raw={sampling_timing:{stage:'sample',estimated_completion_at:(now-10000)/1000}};
+    data=wait.progress(task);
+    assert.equal(wait.presentation(data,now).estimate,'用时超过预估，仍在处理');
+});
+
+test('支持通用进度字段；缺少 ETA 时只展示真实状态和已用时间', () => {
+    const wait=environment().window.CanvasGenerationWait;
+    const now=Date.now();
+    const data=wait.progress({raw:{data:{progress:{current:4,total:20},estimated_remaining_seconds:45}},updated_at:now/1000},now-9000);
+    assert.equal(wait.presentation(data,now).stage,'当前阶段 4/20');
+    assert.equal(wait.presentation(data,now).estimate,'预计还需 45秒');
+    const unknown=wait.progress({status:'running'},now-9000);
+    assert.equal(wait.presentation(unknown,now).elapsed,'已用 9秒');
+    assert.equal(wait.presentation(unknown,now).estimate,'');
+    assert.equal(wait.presentation(unknown,now).stage,'当前阶段 · 生成中');
+    const percentage=wait.progress({raw:{progress:42}},now);
+    assert.equal(wait.presentation(percentage,now).stage,'当前阶段 · 生成中 42%');
+});
+
+test('同一阶段更新真实步数时保留 SVG，多个视频任务的计时互不覆盖', () => {
+    const wait=environment().window.CanvasGenerationWait;
+    const first=animation('video'),second=animation('video');
+    const now=Date.now();
+    const local=wait.progress({raw:{sampling_timing:{stage:'sample',completed_steps:2,total_steps:35}}},now-316000);
+    const cloud=wait.progress({raw:{task:{estimated_remaining_seconds:100}}},now-8000);
+    wait.update(first,'running',local);wait.update(second,'running',cloud);
+    assert.equal(first.innerHTML,'original');
+    assert.equal(second.innerHTML,'original');
+    assert.equal(first.querySelector('[data-wait-stage]').textContent,'当前阶段 2/35');
+    wait.update(first,'running',{...local,completed:3});
+    assert.equal(first.innerHTML,'original');
+    assert.equal(first.querySelector('[data-wait-stage]').textContent,'当前阶段 3/35');
+    wait.refresh(first,now+1000);wait.refresh(second,now+1000);
+    assert.equal(first.querySelector('[data-wait-elapsed]').textContent,'已用 5分17秒');
+    assert.equal(second.querySelector('[data-wait-elapsed]').textContent,'已用 9秒');
+});
+
+test('智能视频轮询更新指定输出节点，成功或失败后清理临时进度', async () => {
+    for(const terminal of ['succeeded','failed']){
+        const element=animation('video');
+        const output={id:'video-output',pending:1,runStartedAt:Date.now()-1000};
+        const source={id:'video-source'};
+        const replies=[{status:'running',raw:{sampling_timing:{stage:'sample',completed_steps:2,total_steps:35}}},
+            {status:terminal,result:{videos:['result.mp4']},error:'生成失败'}];
+        let checked=false;
+        const context=environment({nodes:[source,output],canvas:{id:'fixture'},
+            smartPendingTasks:()=>[],smartGenerationSlots:()=>[],
+            smartNodeDomIndex:new Map([[output.id,{querySelectorAll:()=>[element]}]]),
+            fetch:async()=>({ok:true,json:async()=>{
+                if(replies.length===1){
+                    assert.equal(element.querySelector('[data-wait-stage]').textContent,'当前阶段 2/35');
+                    checked=true;
+                }
+                return replies.shift();
+            }}),sleep:async()=>{},tr:key=>key,resultMediaUrls:result=>result.videos,
+        });
+        context.window.CanvasFilmNodes={setVideoPromptStatus:()=>{},videoGenerationOutputs:urls=>urls};
+        vm.runInContext(fn(smart,'syncSmartGenerationWait')+'\n'+fn(smart,'runPersistentSmartVideo'),context);
+        if(terminal==='succeeded') assert.equal((await context.runPersistentSmartVideo({},source,output))[0],'result.mp4');
+        else await assert.rejects(context.runPersistentSmartVideo({},source,output),/生成失败/);
+        assert.equal(checked,true);
+        assert.equal(output.generationProgress,undefined);
+        assert.equal(source.generationProgress,undefined);
+    }
 });

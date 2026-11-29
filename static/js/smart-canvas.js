@@ -2318,7 +2318,7 @@ async function runSmartFilmNode(node){
         {
             const videoSettings={...settingsForNodeRun,engine:'api',apiKind:'video',videoProvider:node.apiProvider || settingsForNodeRun.videoProvider || 'comfly',videoModel:node.model || settingsForNodeRun.videoModel || 'veo3-fast',videoDuration:node.duration || settingsForNodeRun.videoDuration || 5,videoAspect:node.aspectRatio || settingsForNodeRun.videoAspect || '16:9',videoResolution:node.resolution || settingsForNodeRun.videoResolution || '',videoSteps:node.steps || settingsForNodeRun.videoSteps || 12,videoWatermark:Boolean(node.watermark),videoMuteAudio:Boolean(node.muteAudio),videoMultimodal:node.multimodal !== undefined ? Boolean(node.multimodal) : Boolean(settingsForNodeRun.videoMultimodal),videoUseFrameRoles:node.useFrameRoles !== undefined ? Boolean(node.useFrameRoles) : Boolean(settingsForNodeRun.videoUseFrameRoles)};
             if(node.apiProvider==='linkfox') Object.assign(videoSettings,{videoGenerateAudio:node.generateAudio,videoAspect:node.aspectRatio || '',linkfoxMode:node.linkfoxMode,linkfoxCamera:node.linkfoxCamera});
-            const urls=await runApiVideoGeneration(built.prompt,built.refs,videoSettings,node);
+            const urls=await runApiVideoGeneration(built.prompt,built.refs,videoSettings,node,output);
             const images=(urls || []).map(item => typeof item==='object'?{...item,url:item.url || item.path || '',kind:'video'}:{url:item,kind:'video'}).filter(item=>item.url);
             if(!images.length) throw new Error('视频生成没有返回结果');
             node.images=images; finalizePendingNode(output,images,meta,'video');
@@ -10118,24 +10118,27 @@ function nodeBodyHtml(node, layout){
     </div>`;
 }
 function smartGenerationWaitHtml(node, task={}){
-    const kind = task.kind || node.jimengPending?.kind || node.runSettings?.apiKind || 'image';
-    const phase = task.generationPhase || (node.queued ? 'queued' : window.CanvasGenerationWait?.phase(task) || 'running');
-    return window.CanvasGenerationWait?.markup({kind, phase}) || '<i data-lucide="loader-2"></i>';
+    const kind = task.kind || (node.generationProgress ? 'video' : node.jimengPending?.kind || node.runSettings?.apiKind || 'image');
+    const phase = task.generationPhase || node.generationPhase || (node.queued ? 'queued' : window.CanvasGenerationWait?.phase(task) || 'running');
+    const progress = kind === 'video' ? task.generationProgress || node.generationProgress || window.CanvasGenerationWait?.progress({}, node.runStartedAt) : null;
+    return window.CanvasGenerationWait?.markup({kind, phase, progress}) || '<i data-lucide="loader-2"></i>';
 }
-function syncSmartGenerationWait(taskId, data){
+function syncSmartGenerationWait(taskId, data, outputNode=null){
     if(!window.CanvasGenerationWait) return;
-    const node = nodes.find(item => smartPendingTasks(item).some(task => task.taskId === taskId));
+    const node = outputNode || nodes.find(item => smartPendingTasks(item).some(task => task.taskId === taskId));
     if(!node) return;
-    const task = smartPendingTasks(node).find(item => item.taskId === taskId);
+    const task = smartPendingTasks(node).find(item => item.taskId === taskId) || node;
     const phase = window.CanvasGenerationWait.phase(data);
-    if(task.generationPhase === phase) return;
+    const video = Boolean(outputNode) || task.kind === 'video';
+    if(task.generationPhase === phase && !video) return;
     task.generationPhase = phase;
+    if(video) task.generationProgress = window.CanvasGenerationWait.progress(data, node.runStartedAt);
     const slot = smartGenerationSlots(node).find(item => item.id === task.slotId || item.taskId === taskId);
-    if(slot) slot.generationPhase = phase;
+    if(slot){ slot.generationPhase = phase; slot.generationProgress = task.generationProgress; }
     const nodeEl = smartNodeDomIndex.get(node.id);
     if(!nodeEl) return;
     const root = slot ? nodeEl.querySelector(`[data-generation-slot-id="${CSS.escape(slot.id)}"]`) : nodeEl;
-    root?.querySelectorAll('.generation-wait').forEach(element => window.CanvasGenerationWait.update(element, phase));
+    root?.querySelectorAll('.generation-wait').forEach(element => window.CanvasGenerationWait.update(element, phase, task.generationProgress));
 }
 function smartGenerationSlotsBodyHtml(node, layout){
     const slots = smartGenerationSlots(node);
@@ -10429,6 +10432,7 @@ function hideRunTimerForNode(node){
     return true;
 }
 function refreshRunTimerPills(){
+    window.CanvasGenerationWait?.refreshAll(world);
     const active = nodes.some(n => n.type !== 'smart-prompt' && !n.runTimerHidden && (n.pending || n.running || n.jimengPending || n.runFinishedAt));
     const nodeIndex = new Map(nodes.map(node => [node.id, node]));
     document.querySelectorAll('[data-run-timer]').forEach(el => {
@@ -19317,7 +19321,7 @@ async function runGeneration(){
     render();
     try {
         if(isApiLikeEngine(settings.engine) && settings.apiKind === 'video'){
-            const outVideos = await runApiVideoGeneration(prompt, refs,settings,node);
+            const outVideos = await runApiVideoGeneration(prompt, refs,settings,node,pendingNode);
             if(outVideos.klingWebSubmitted){
                 if(branchNode){
                     nodes=nodes.filter(item=>item.id!==branchNode.id);
@@ -19521,7 +19525,7 @@ async function runRunningHubGeneration(prompt, refs, runSettings=settings){
     }
     throw new Error(tr('smart.rhTimeout'));
 }
-async function runPersistentSmartVideo(payload,sourceNode){
+async function runPersistentSmartVideo(payload,sourceNode,outputNode=sourceNode){
     const taskId = `canvas_video_smart_${Date.now()}_${Math.random().toString(16).slice(2)}`;
     const submitted = await fetch('/api/canvas-video-tasks', {
         method:'POST',
@@ -19537,26 +19541,31 @@ async function runPersistentSmartVideo(payload,sourceNode){
         return response.json();
     });
     let task = submitted;
-    for(let attempt = 0; attempt < 720; attempt += 1){
-        const status = String(task?.status || '').toLowerCase();
-        window.CanvasFilmNodes.setVideoPromptStatus(sourceNode,task.message || '');
-        if(status === 'succeeded'){
-            const urls = resultMediaUrls(task.result || task);
-            if(!urls.length) throw new Error(tr('smart.errNoOutVideos'));
-            return window.CanvasFilmNodes.videoGenerationOutputs(urls,task.result?.request || task.request);
+    try {
+        for(let attempt = 0; attempt < 720; attempt += 1){
+            const status = String(task?.status || '').toLowerCase();
+            window.CanvasFilmNodes.setVideoPromptStatus(sourceNode,task.message || '');
+            if(status === 'succeeded'){
+                const urls = resultMediaUrls(task.result || task);
+                if(!urls.length) throw new Error(tr('smart.errNoOutVideos'));
+                return window.CanvasFilmNodes.videoGenerationOutputs(urls,task.result?.request || task.request);
+            }
+            if(['failed','interrupted','canceled','cancelled'].includes(status)){
+                throw new Error(String(task?.error || task?.message || tr('smart.errRunFailed')));
+            }
+            syncSmartGenerationWait(taskId, task, outputNode);
+            await sleep(2500);
+            task = await fetch(`/api/canvas-video-tasks/${encodeURIComponent(taskId)}`, {cache:'no-store'}).then(async response => {
+                if(!response.ok) throw new Error(await smartResponseErrorMessage(response, tr('smart.errRunFailed')));
+                return response.json();
+            });
         }
-        if(['failed','interrupted','canceled','cancelled'].includes(status)){
-            throw new Error(String(task?.error || task?.message || tr('smart.errRunFailed')));
-        }
-        await sleep(2500);
-        task = await fetch(`/api/canvas-video-tasks/${encodeURIComponent(taskId)}`, {cache:'no-store'}).then(async response => {
-            if(!response.ok) throw new Error(await smartResponseErrorMessage(response, tr('smart.errRunFailed')));
-            return response.json();
-        });
+        throw new Error(`等待视频结果超时，可凭任务编号 ${taskId} 查询。`);
+    } finally {
+        if(outputNode){ delete outputNode.generationProgress; delete outputNode.generationPhase; }
     }
-    throw new Error(`等待视频结果超时，可凭任务编号 ${taskId} 查询。`);
 }
-async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNode=null){
+async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNode=null,outputNode=sourceNode){
     if(!runSettings.videoModel) throw new Error(tr('smart.errNoVideoModel'));
     try {
         const isKling = isKlingSmartSettings(runSettings);
@@ -19648,7 +19657,7 @@ async function runApiVideoGeneration(prompt, refs, runSettings=settings,sourceNo
         payload.node_id=sourceNode?.id || '';
         window.CanvasFilmNodes.setVideoPromptStatus(sourceNode,'正在后台准备视频提示词…');
         if(isKling || isH3){
-            const items=await runPersistentSmartVideo(payload,sourceNode);
+            const items=await runPersistentSmartVideo(payload,sourceNode,outputNode);
             window.CanvasFilmNodes.rememberVideoPromptResult(sourceNode,items.find(item=>item?.generation_request)?.generation_request);
             return items;
         }

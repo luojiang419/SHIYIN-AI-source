@@ -26,6 +26,72 @@
         const translated = window.StudioI18n?.t?.(key);
         return translated && translated !== key ? translated : state === 'queued' ? '排队中' : kind === 'video' ? '正在生成视频' : '正在生成图片';
     }
+    const number = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
+    const timestamp = value => {
+        const numeric = number(value);
+        return numeric !== null ? (numeric < 1e12 ? numeric * 1000 : numeric) : (Date.parse(value) || null);
+    };
+    function progress(task={}, startedAt=Date.now()){
+        // 现有任务轮询透传上游原始响应；这里按返回字段识别能力，不按模型名称猜测进度。
+        const raw = task.raw || task.submission_response || task;
+        const source = raw.task || raw.data || raw;
+        const timing = source.sampling_timing || task.sampling_timing || {};
+        const detail = typeof source.progress === 'object' && source.progress ? source.progress : {};
+        const finalizing = ['finalizing', 'saving'].includes(normalized(task.status));
+        const state = phase({...task, upstream_status:task.upstream_status || source.status});
+        const stage = finalizing ? 'save' : state === 'queued' ? 'queued' : normalized(timing.stage || source.stage || source.phase);
+        const total = number(timing.total_steps ?? source.total_steps ?? source.total_stages ?? detail.total);
+        const completed = number(timing.completed_steps ?? source.current_step ?? source.current_stage ?? detail.current);
+        const remaining = number(source.estimated_remaining_seconds ?? source.remaining_seconds ?? detail.estimated_remaining_seconds);
+        const observedAt = timestamp(source.eta_updated_at) || timestamp(task.updated_at) || Date.now();
+        const deadline = timestamp(timing.estimated_completion_at || source.estimated_completion_at)
+            || (remaining !== null && remaining >= 0 ? observedAt + remaining * 1000 : null);
+        const percent = number(detail.percent ?? source.progress_percent ?? (typeof source.progress === 'object' ? null : source.progress));
+        return {
+            stage, total, completed,
+            percent:percent !== null && percent >= 0 && percent <= 100 ? percent : null,
+            deadline:finalizing || state === 'queued' && timing.stage ? null : deadline,
+            observedAt, relativeEstimate:remaining !== null, zeroEstimate:remaining === 0,
+            startedAt:timestamp(task.created_at) || startedAt,
+            queuePosition:number(source.queue_position ?? source.queue_info?.queue_idx)
+        };
+    }
+    function duration(seconds){
+        const value = Math.max(0, Math.floor(seconds));
+        return value >= 60 ? `${Math.floor(value / 60)}分${String(value % 60).padStart(2, '0')}秒` : `${value}秒`;
+    }
+    function presentation(data, now=Date.now()){
+        if(!data) return null;
+        const stageNames = {queued:'排队中', sample:'首步采样', decode:'解码音画', save:'合成保存', encode:'编码素材', preparing:'准备素材'};
+        const steps = data.total > 0 && data.completed !== null && data.completed >= 0 && data.completed <= data.total;
+        const sampling = !data.stage || data.stage === 'sample';
+        const stage = sampling && steps ? `当前阶段 ${data.completed}/${data.total}`
+            : `当前阶段 · ${stageNames[data.stage] || (data.percent !== null ? `生成中 ${Math.round(data.percent)}%` : '生成中')}`;
+        const stale = data.relativeEstimate && now - data.observedAt > 90000;
+        const remaining = data.deadline ? (data.deadline - now) / 1000 : null;
+        return {
+            stage,
+            elapsed:`已用 ${duration((now - data.startedAt) / 1000)}`,
+            estimate:stale ? '正在同步预计时间' : data.zeroEstimate ? '正在收尾，等待状态更新' : remaining !== null ? remaining > 0 ? `预计还需 ${duration(Math.ceil(remaining))}` : '用时超过预估，仍在处理'
+                : data.stage === 'sample' ? '正在估算完成时间' : ''
+        };
+    }
+    function progressMarkup(data){
+        const view = presentation(data);
+        return view ? `<div class="generation-wait__progress"><span data-wait-stage>${escape(view.stage)}</span><span data-wait-elapsed>${escape(view.elapsed)}</span><span data-wait-estimate${view.estimate ? '' : ' hidden'}>${escape(view.estimate)}</span></div>` : '';
+    }
+    function refresh(element, now=Date.now()){
+        if(!element?.dataset.generationProgress) return;
+        const view = presentation(JSON.parse(element.dataset.generationProgress), now);
+        for(const name of ['stage', 'elapsed', 'estimate']){
+            const target = element.querySelector(`[data-wait-${name}]`);
+            if(target.textContent !== view[name]) target.textContent = view[name];
+            target.hidden = !view[name];
+        }
+    }
+    function refreshAll(root=document){
+        root.querySelectorAll('.generation-wait[data-generation-progress]').forEach(element => refresh(element));
+    }
     function art(kind, state){
         // 无动态 ID，重复渲染保持相同标记，多个格子不会串用 SVG 资源。
         const scene = kind === 'video'
@@ -40,16 +106,27 @@
         const kind = options.kind === 'video' ? 'video' : 'image';
         const state = options.phase === 'queued' ? 'queued' : 'running';
         const label = escape(labelFor(kind, state));
-        return `<div class="generation-wait" data-generation-phase="${state}" data-generation-kind="${kind}" role="img" aria-label="${label}">${art(kind, state)}<span class="generation-wait__label">${label}</span></div>`;
+        const data = kind === 'video' ? options.progress : null;
+        const attributes = data ? ` data-generation-progress="${escape(JSON.stringify(data))}"` : '';
+        return `<div class="generation-wait" data-generation-phase="${state}" data-generation-kind="${kind}"${attributes} role="img" aria-label="${label}">${art(kind, state)}${progressMarkup(data)}<span class="generation-wait__label">${label}</span></div>`;
     }
-    function update(element, state){
-        if(!element || !['queued', 'running'].includes(state) || element.dataset.generationPhase === state) return false;
+    function update(element, state, data){
+        if(!element || !['queued', 'running'].includes(state)) return false;
         const kind = element.dataset.generationKind === 'video' ? 'video' : 'image';
+        const changed = element.dataset.generationPhase !== state;
         const label = labelFor(kind, state);
-        element.dataset.generationPhase = state;
-        element.setAttribute('aria-label', label);
-        element.innerHTML = `${art(kind, state)}<span class="generation-wait__label">${escape(label)}</span>`;
-        return true;
+        if(changed){
+            element.dataset.generationPhase = state;
+            element.innerHTML = `${art(kind, state)}${progressMarkup(data)}<span class="generation-wait__label">${escape(label)}</span>`;
+        }
+        if(kind === 'video' && data){
+            element.dataset.generationProgress = JSON.stringify(data);
+            if(!element.querySelector('.generation-wait__progress')) element.insertAdjacentHTML('beforeend', progressMarkup(data));
+            refresh(element);
+            const view = presentation(data);
+            element.setAttribute('aria-label', [label, view.stage, view.elapsed, view.estimate].filter(Boolean).join('，'));
+        } else if(changed) element.setAttribute('aria-label', label);
+        return changed;
     }
-    window.CanvasGenerationWait = Object.freeze({phase, markup, update});
+    window.CanvasGenerationWait = Object.freeze({phase, markup, update, progress, presentation, refresh, refreshAll});
 })();

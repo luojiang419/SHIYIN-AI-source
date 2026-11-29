@@ -3213,6 +3213,7 @@ function refreshOutputTimer(skipOrphanPrune=false){
                     const pending = pendingById.get(pendingId);
                     if(pending) pill.textContent = pendingOutputTimeLabel(pending);
                 });
+                window.CanvasGenerationWait?.refreshAll(nodesEl);
             } else {
                 clearInterval(outputTimer);
                 outputTimer = null;
@@ -10644,7 +10645,8 @@ function renderPendingOutput(pending, useGridLayout=false){
     const slot = `<span class="output-time-pill running" title="${escapeAttr(pending.poseReplicateTargetName || '')}">${escapeHtml(pendingOutputTimeLabel(pending))}</span>`;
     const kind = /video/i.test(pending.canvasTaskType || '') ? 'video' : 'image';
     const phase = pending.generationPhase || window.CanvasGenerationWait?.phase(pending) || 'running';
-    const animation = window.CanvasGenerationWait?.markup({kind, phase}) || '<div class="output-spinner"></div>';
+    const progress = kind === 'video' ? pending.generationProgress || window.CanvasGenerationWait?.progress(pending, pending.startedAt) : null;
+    const animation = window.CanvasGenerationWait?.markup({kind, phase, progress}) || '<div class="output-spinner"></div>';
     return `<div class="output-img-wrap loading-wrap generation-wait-host" data-pending-id="${escapeAttr(pending.id)}"${pendingOutputStyle(pending, useGridLayout)}>${slot}${animation}${canCancel ? `<button class="output-cancel-task" type="button" title="取消视频任务" aria-label="取消视频任务">×</button>` : `<button class="output-del" title="${tr('common.delete')}">×</button>`}</div>`;
 }
 function syncPendingGenerationWait(pending, task){
@@ -10653,9 +10655,11 @@ function syncPendingGenerationWait(pending, task){
     const changed = pending.generationPhase !== phase;
     pending.canvasTaskStatus = task.status || pending.canvasTaskStatus || 'running';
     pending.generationPhase = phase;
-    if(changed){
+    const video = /video/i.test(pending.canvasTaskType || '');
+    if(video) pending.generationProgress = window.CanvasGenerationWait.progress(task, pending.startedAt);
+    if(changed || video){
         const animation = nodesEl.querySelector(`[data-pending-id="${CSS.escape(pending.id)}"] .generation-wait`);
-        window.CanvasGenerationWait.update(animation, phase);
+        window.CanvasGenerationWait.update(animation, phase, pending.generationProgress);
     }
 }
 function selectedCanvasDownloadItems(){

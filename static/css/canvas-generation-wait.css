@@ -15,6 +15,11 @@
 .generation-wait__scene { fill:var(--generation-fill); }
 .generation-wait__point, .generation-wait__waiting-point, .generation-wait__dots { fill:currentColor; stroke:none; }
 .generation-wait__label { position:absolute; bottom:10px; left:6px; right:6px; color:var(--studio-muted, var(--muted)); text-align:center; font-size:11px; font-weight:400; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.generation-wait__progress { position:absolute; inset:50% 8px auto; display:flex; flex-wrap:wrap; justify-content:center; gap:3px 8px; padding:7px 4px; border-radius:10px; background:var(--studio-control, var(--soft)); color:var(--studio-text, var(--text)); text-align:center; font-size:clamp(10px, 4cqi, 12px); line-height:1.5; font-variant-numeric:tabular-nums; }
+.generation-wait__progress span { white-space:nowrap; }
+.generation-wait__progress [data-wait-estimate] { flex-basis:100%; color:var(--studio-muted, var(--muted)); font-size:.92em; }
+.generation-wait__progress [hidden] { display:none; }
+.generation-wait[data-generation-progress] .generation-wait__art { inset:0 2% 35%; height:65%; }
 .generation-wait__frame { stroke-dasharray:90 290; stroke-width:1.8; animation:generation-wait-draw 4.8s linear infinite; }
 .generation-wait__outer-frame { stroke-dasharray:60 320; opacity:.28; animation:generation-wait-draw 5.8s linear infinite reverse; }
 .generation-wait__orbit { transform-origin:160px 91px; animation:generation-wait-orbit 8s linear infinite; }
@@ -40,5 +45,9 @@
     .generation-wait__art { inset:6px 0 18px; width:100%; height:calc(100% - 24px); }
     .generation-wait__label { bottom:5px; font-size:10px; }
     .generation-wait__outer-frame { display:none; }
+}
+@container generation-wait-slot (max-width:160px) {
+    .generation-wait[data-generation-progress] .generation-wait__label { display:none; }
+    .generation-wait__progress { inset:38% 3px auto; gap:1px 4px; padding:4px 1px; font-size:10px; }
 }
 @media (prefers-reduced-motion:reduce) { .generation-wait *, .generation-wait::before { animation:none!important; } }

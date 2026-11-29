@@ -20,7 +20,10 @@ class CanvasSelectedDownloadTests(unittest.TestCase):
         self.assertIn("function downloadSelectedCanvasNodes()", self.classic_js)
         self.assertIn("function selectedSmartDownloadItems()", self.smart_js)
         self.assertIn("function downloadSelectedSmartNodes()", self.smart_js)
-        self.assertIn("saveCanvasItemsToDirectory(`${canvas?.title || 'canvas'}-selected`, items)", self.classic_js)
+        self.assertIn("saveCanvasItemsToDirectory(canvas?.title || '', items)", self.classic_js)
+        self.assertNotIn('-selected`', self.classic_js)
+        self.assertNotIn('canvas-log-${', self.classic_js)
+        self.assertNotIn('canvas-output-${Date.now()}', self.classic_js)
         self.assertIn("saveDownloadImageItems('selected', items)", self.smart_js)
 
     def test_grid_split_closes_editor_after_uploaded_outputs(self):

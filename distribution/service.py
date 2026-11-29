@@ -16,6 +16,7 @@ import threading
 import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 import urllib.error
 import urllib.request
 from urllib.parse import unquote, urlsplit
@@ -40,7 +41,10 @@ class ExclusiveHTTPServer(ThreadingHTTPServer):
     def server_bind(self):
         if os.name == 'nt':
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+        # HTTPServer.server_bind 会对 0.0.0.0 调用 getfqdn，在登录时
+        # 触发慢速反向 DNS；本服务仅使用数值监听地址，无需解析主机名。
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 @contextmanager
@@ -115,7 +119,9 @@ def local_ip():
             probe.connect(('192.168.0.1', 9))
             return probe.getsockname()[0]
         except OSError:
-            return socket.gethostbyname(socket.gethostname())
+            # 登录时网卡可能尚未就绪，主机名 DNS 解析会阻塞数十秒。
+            # 离线时先提供本机管理能力，不在启动路径等待网络。
+            return '127.0.0.1'
 
 
 def relative_path(value, hot=False, depth_batch=False):
@@ -137,10 +143,12 @@ class Center:
         self.data.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.config_path = self.data / 'settings.json'
-        self.config = {'port': port, 'auto_start': True, 'address': local_ip(), 'theme': 'system',
+        self.config = {'port': port, 'auto_start': True, 'theme': 'system',
                        'background_on_close': True, 'launch_at_login': startup_enabled(), 'start_hidden': True}
         if self.config_path.exists():
             self.config.update(json.loads(self.config_path.read_text('utf-8')))
+        if not self.config.get('address'):
+            self.config['address'] = local_ip()
         self.admin_port = admin_port
         self.server = None
         self.discovery = None
@@ -263,15 +271,27 @@ class Center:
             threading.Thread(target=respond, daemon=True).start()
         except OSError as exc:
             self.log('UDP 发现不可用：' + str(exc))
+        # mDNS 初始化和注册可能等待尚未就绪的网卡，不能阻塞管理接口。
+        # 用当前 server 标识本轮启动，停止/重启后迟到的注册必须自行回收。
+        threading.Thread(target=self.advertise_mdns, args=(self.server,), daemon=True).start()
+
+    def advertise_mdns(self, server):
+        zc = None
         try:
             from zeroconf import ServiceInfo, Zeroconf
             zc = Zeroconf()
             zc.register_service(ServiceInfo('_shiyin-update._tcp.local.',
                 'SHIYIN._shiyin-update._tcp.local.', addresses=[socket.inet_aton(self.config['address'])],
                 port=int(self.config['port']), properties={'public_key': self.public_key}))
-            self.zeroconf = zc
+            with self.lock:
+                if self.server is server and server is not None:
+                    self.zeroconf = zc
+                    zc = None
         except Exception as exc:
             self.log('mDNS 不可用，使用 UDP/IP：' + str(exc))
+        finally:
+            if zc is not None:
+                zc.close()
 
     def status(self):
         # 历史清单只在首次读取或内容变更时解析；外部管理脚本更新也由触发器失效。
@@ -801,7 +821,9 @@ def main():
     with service_instance_lock(args.data) as acquired:
         if not acquired:
             return
+        print('正在初始化分发数据', flush=True)
         center = Center(args.data, args.port, args.admin_port)
+        print('分发数据初始化完成，正在绑定管理端口', flush=True)
         try:
             admin = ExclusiveHTTPServer(('127.0.0.1', args.admin_port), center.handler(True))
         except OSError as exc:
@@ -813,6 +835,7 @@ def main():
         if center.config['auto_start']:
             try: center.start()
             except OSError as exc: center.log('启动失败，请检查端口占用：' + str(exc))
+        print('管理接口已就绪，网络广播在后台注册', flush=True)
         try:
             admin.serve_forever()
         except BaseException as exc:

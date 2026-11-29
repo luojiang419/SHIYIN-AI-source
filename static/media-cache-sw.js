@@ -64,7 +64,8 @@ function isCacheableRequest(request) {
     return request.method === 'GET' && url.origin === self.location.origin
         && (!request.destination || request.destination === 'image')
         && (['/api/media-preview', '/api/image-jpeg', '/api/download-output'].includes(url.pathname)
-            || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/output/'));
+            || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/output/')
+            || url.pathname.startsWith('/shared-media/'));
 }
 function hasContentRevision(url) {
     return ['rev', 'v', 'hash', 'version'].some(key => Boolean(url.searchParams.get(key)));

@@ -542,6 +542,9 @@ html[lang="en"] .node.canvas-upload-pending .image-preview-wrap::after { content
 .prompt-node .prompt-node-text { width:100%; height:auto; min-height:0; flex:1 1 auto; resize:none; overflow-y:auto; white-space:pre-wrap; overflow-wrap:anywhere; scrollbar-width:thin; border:0; border-radius:0; outline:none; padding:0 40px 30px 4px; background:transparent; color:var(--text); font-size:13px; line-height:1.6; box-sizing:border-box; }
 .prompt-node:not(.sized) .prompt-node-text { min-height:140px; flex:0 0 140px; }
 .prompt-node .prompt-node-text { cursor:text; user-select:text; }
+/* 拖拽调整节点大小后，文本区填满节点主体，底部的计数与“模板库”一行固定在节点底部。 */
+.prompt-node .prompt-node-text[data-text-focus-fill] { padding-bottom:6px; }
+.node.sized.prompt-node .prompt-node-text[data-text-focus-fill] { flex:1 1 0; height:auto; min-height:0; max-height:none; }
 .prompt-node .prompt-node-text:empty::before { content:attr(data-placeholder); color:var(--muted); pointer-events:none; }
 .prompt-node .prompt-node-text:focus { border-color:transparent; box-shadow:none; }
 .prompt-editor { min-height:0; height:auto; flex:1 1 auto; display:flex; flex-direction:column; gap:7px; position:relative; }

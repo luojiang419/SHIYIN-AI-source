@@ -6,7 +6,7 @@
 const status=document.getElementById('status'),retry=document.getElementById('retry');
 async function refresh(){
  try{const state=await window.__TAURI__.core.invoke('startup_status');
-  status.textContent=state.error || '正在启动服务…';retry.hidden=!state.error;retry.disabled=state.busy;
+  status.textContent=state.error || (state.maintenance ? '正在一次性整理数据库，请勿关闭软件…' : '正在启动服务…');retry.hidden=!state.error;retry.disabled=state.busy;
  }catch(error){status.textContent='无法读取启动状态，请重新打开软件。';}
 }
 retry.onclick=async()=>{retry.disabled=true;status.textContent='正在重新启动服务…';try{await window.__TAURI__.core.invoke('retry_backend');}catch(error){status.textContent=String(error);}await refresh();};

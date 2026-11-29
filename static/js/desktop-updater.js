@@ -59,6 +59,9 @@
                     info.downloaded = true;
                 }
                 clearInterval(activityTimer);
+                button.textContent = '正在保存画布…';
+                // 更新器会结束当前进程，先写入画布中尚未保存的修改。
+                await window.ShiyinFlushPendingSaves?.(5000);
                 button.textContent = '正在启动独立更新器…';
                 await invoke('apply_downloaded_update');
             } catch (error) {
@@ -298,6 +301,7 @@
             if (result.continuation) {
                 if (!result.available) return result;
                 if (!result.downloaded) await invoke('download_update');
+                await window.ShiyinFlushPendingSaves?.(5000);
                 await invoke('apply_downloaded_update');
                 return result;
             }

@@ -267,6 +267,7 @@ async function loadAll({preserveViewport = false} = {}){
     const timer=setTimeout(()=>request.abort(),15000);
     const isCurrent=()=>sequence===canvasListLoadSequence;
     const valid=listPageSession?.guard() || (()=>true);
+    void window.CanvasListSharing?.refreshMine();
     try {
         const [pData,cData]=await Promise.all([
             fetchCanvasListData('/api/projects',isCurrent,request.signal),
@@ -345,7 +346,7 @@ function renderProjects(){
             return;
         }
         const row = document.createElement('div');
-        row.className = 'ws-project-row' + (p.id === currentProjectId ? ' active' : '');
+        row.className = 'ws-project-row' + (p.id === currentProjectId && !window.CanvasListSharing?.active() ? ' active' : '');
         row.dataset.projectId = p.id;
         const count = projectCanvasCount(p.id);
         const isDefault = p.id === 'default';
@@ -371,7 +372,12 @@ function renderProjects(){
 }
 
 function selectProject(pid){
-    if(pid === currentProjectId && !trashPanel.classList.contains('active')) return;
+    // 从共享视图回到项目：恢复原看板视口，不重置。
+    const leftShared = !!window.CanvasListSharing?.leave();
+    if(pid === currentProjectId && !trashPanel.classList.contains('active')){
+        if(leftShared) renderProjects();
+        return;
+    }
     currentProjectId = pid;
     rememberProjectId(pid);
     closeTrashView();
@@ -469,6 +475,7 @@ async function deleteProject(pid){
 
 /* ===== Board rendering ===== */
 function updateBoardHeader(){
+    if(window.CanvasListSharing?.active()) return;
     const p = currentProject();
     boardProjectName.textContent = p ? p.name : L('默认项目','Default');
     boardCanvasCount.textContent = String(canvasesInProject(currentProjectId).length);
@@ -668,9 +675,11 @@ function buildCard(c){
     card.innerHTML = `
         <div class="ws-card-top">
             <span class="ws-card-kind">${compactLabel('画布','画布','Canvas')}</span>
+            <button class="ws-card-share" type="button" title="${L('共享','Share')}" aria-label="${L('共享','Share')}"><i data-lucide="share-2" class="w-4 h-4"></i></button>
             <button class="ws-card-menu" type="button" title="${L('更多','More')}" aria-label="${L('更多','More')}"><i data-lucide="more-horizontal" class="w-4 h-4"></i></button>
         </div>
         <div class="ws-card-title">${escapeHtml(c.title)}</div>
+        <div class="ws-card-sharing" hidden></div>
         <div class="ws-card-meta">
             <span class="ws-card-nodes">${(c.node_count != null ? c.node_count : 0)} ${L('节点','nodes')}</span>
             <span class="ws-card-meta-dot"></span>
@@ -688,6 +697,11 @@ function buildCard(c){
     const menuBtn = card.querySelector('.ws-card-menu');
     menuBtn.onmousedown = e => e.stopPropagation();
     menuBtn.onclick = e => { e.stopPropagation(); openCardMenu(c.id, menuBtn); };
+    const shareBtn = card.querySelector('.ws-card-share');
+    // 共享按钮不能触发卡片拖动、框选或打开画布。
+    shareBtn.onmousedown = e => e.stopPropagation();
+    shareBtn.onclick = e => { e.stopPropagation(); window.CanvasListSharing?.onShareClick(c.id, shareBtn); };
+    window.CanvasListSharing?.decorateCard(card, c);
     card.querySelector('.ws-card-delete-confirm').onmousedown = e => e.stopPropagation();
     card.querySelector('.ws-card-delete-yes').onclick = e => { e.stopPropagation(); deleteCanvas(c.id); };
     card.querySelector('.ws-card-delete-no').onclick = e => { e.stopPropagation(); card.classList.remove('confirming-delete'); };
@@ -1652,6 +1666,7 @@ window.addEventListener('message', event => {
             rememberProjectId(currentProjectId);
         }
         void loadAll({preserveViewport:true});
+        if(event.data.sharedAction) window.CanvasListSharing?.applyAction(event.data.sharedAction);
     }
     handleCanvasListSync(event.data);
     if(event.data?.type === 'studio-lang'){
@@ -1663,6 +1678,7 @@ window.addEventListener('message', event => {
         updateBoardGestureHint();
         renderProjects();
         renderBoard();
+        window.CanvasListSharing?.relocalize();
         if(trashPanel.classList.contains('active')) renderTrash();
         refreshIcons();
     }
@@ -1676,11 +1692,17 @@ function canvasListRouteHidden(){
 }
 window.addEventListener('message', event => {
     if(event.origin && event.origin !== location.origin) return;
+    if(event.data?.type === 'studio-route-active' && event.data.active) window.CanvasListSharing?.onRouteActive();
+    if(event.data?.type === 'canvas-quick-search'){ window.CanvasListSharing?.focusSearch(); return; }
     if(event.data?.type !== 'studio-route-active' || !event.data.active || !canvasListSyncDeferred) return;
     canvasListSyncDeferred = false;
     handleCanvasListSync({type:'sync.reconnected'});
 });
 function handleCanvasListSync(message){
+    if(message?.type === 'entity.changed' && ['shared-project','shared-work'].includes(message.topic)){
+        window.CanvasListSharing?.onRealtime(message);
+        return;
+    }
     if(message?.type !== 'sync.reconnected' && !(message?.type === 'entity.changed' && ['canvas','project'].includes(message.topic))) return;
     if(canvasListRouteHidden()){
         canvasListSyncDeferred = true;
@@ -1697,6 +1719,37 @@ document.addEventListener('visibilitychange', () => {
     if(!document.hidden) handleCanvasListSync({type:'sync.reconnected'});
 });
 
+/* ===== Locate a canvas (used by search) ===== */
+function locateCanvas(id, {open = false} = {}){
+    const canvas = canvases.find(c => c.id === id);
+    if(!canvas) return false;
+    closeTrashView();
+    const projectId = canvas.project || 'default';
+    if(projectId !== currentProjectId || renderedProjectId !== currentProjectId){
+        currentProjectId = projectId;
+        rememberProjectId(projectId);
+        renderProjects();
+        renderBoard();
+    } else {
+        renderProjects();
+    }
+    const card = boardCards.get(id);
+    if(card){
+        const centerX = (canvas.board_x ?? 0) + card.offsetWidth / 2;
+        const centerY = (canvas.board_y ?? 0) + card.offsetHeight / 2;
+        viewport.x = Math.round(board.clientWidth / 2 - centerX * viewport.scale);
+        viewport.y = Math.round(board.clientHeight / 2 - centerY * viewport.scale);
+        applyViewport();
+        setBoardSelection([id]);
+        card.classList.remove('flash');
+        void card.offsetWidth;
+        card.classList.add('flash');
+        setTimeout(() => card.classList.remove('flash'), 1800);
+    }
+    if(open) openCanvas(canvas);
+    return true;
+}
+
 /* ===== Boot ===== */
 window.StudioI18n?.apply?.();
 updateBoardGestureHint();
@@ -1707,6 +1760,14 @@ void window.StudioPageState?.ready().then(account => {
     renderBoardGroups(canvasesInProject(currentProjectId));
     setBoardSelection(selection);
     refreshIcons();
+});
+window.CanvasListSharing?.init({
+    L, escapeHtml, refreshIcons, setStatus, formatTime: formatCanvasTime,
+    getCards: () => boardCards, getCanvas: id => canvases.find(c => c.id === id),
+    getCurrentProjectId: () => currentProjectId, loadAll, openCanvas, locateCanvas,
+    getProjectName: id => (projects.find(p => p.id === id) || {}).name || '',
+    isHidden: canvasListRouteHidden,
+    onViewChanged: shared => { renderProjects(); if(!shared) updateBoardHeader(); },
 });
 listPageSession?.watch(()=>({projects,canvases,currentProjectId,viewport:{...viewport}}));
 void (async()=>{

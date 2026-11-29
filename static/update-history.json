@@ -1,6 +1,113 @@
 {
   "history": [
     {
+      "id": "baseline:2.0.31:20261124210130",
+      "version": "2.0.31",
+      "kind": "baseline",
+      "updated_at": "2026-11-24T21:01:30+08:00",
+      "record_status": "published",
+      "baseline": "20261124210130",
+      "min_desktop_version": "",
+      "items": [
+        {
+          "type": "baseline",
+          "text": "全量安装基线切换至 2.0.31，内置更新基线 20261124210130；历史更新日志持续保留。"
+        },
+        {
+          "type": "update",
+          "text": "Windows 客户端离开局域网后自动检查魔搭签名全量更新，继续支持魔搭和局域网热更新。"
+        },
+        {
+          "type": "update",
+          "text": "现有 2.0.x 客户端可使用完整兼容热更新升级桌面宿主与后端，保留 data、账号、工程和资源。"
+        }
+      ]
+    },
+    {
+      "id": "hot:20261124210130",
+      "version": "20261124210130",
+      "kind": "hot",
+      "updated_at": "2026-11-24T21:01:30+08:00",
+      "record_status": "published",
+      "baseline": "",
+      "min_desktop_version": "2.0.0",
+      "items": [
+        {
+          "type": "update",
+          "text": "公网兼容热更新：升级到 SHIYIN AI 2.0.31，新增魔搭全量自动检查并保留公网热更新。"
+        }
+      ]
+    },
+    {
+      "id": "baseline:2.0.30:20261124174446",
+      "version": "2.0.30",
+      "kind": "baseline",
+      "updated_at": "2026-11-24T17:44:46+08:00",
+      "record_status": "published",
+      "baseline": "20261124174446",
+      "min_desktop_version": "",
+      "items": [
+        {
+          "type": "baseline",
+          "text": "全量安装基线切换至 2.0.30，内置更新基线 20261124174446；历史更新日志持续保留。"
+        },
+        {
+          "type": "feature",
+          "text": "全能模式结果信息移至预览标题行，默认显示完整成图，可开启原图对比并选择位置保存原图。"
+        },
+        {
+          "type": "feature",
+          "text": "作品管理全屏支持左右键切换图片和视频；作品管理和全能模式的全屏图片支持滚轮缩放、左键或中键拖拽。"
+        },
+        {
+          "type": "fix",
+          "text": "作品管理优先展示已提交的索引结果，缩短首屏等待和批量索引事务。"
+        },
+        {
+          "type": "update",
+          "text": "移除素材库已停用的角色合成入口与相关实现。"
+        },
+        {
+          "type": "update",
+          "text": "支持旧版在原目录覆盖安装，保留 data、账号、工程、媒体和已下载资源。"
+        }
+      ]
+    },
+    {
+      "id": "baseline:2.0.29:20261122120120",
+      "version": "2.0.29",
+      "kind": "baseline",
+      "updated_at": "2026-11-22T12:01:20+08:00",
+      "record_status": "published",
+      "baseline": "20261122120120",
+      "min_desktop_version": "",
+      "items": [
+        {
+          "type": "baseline",
+          "text": "全量安装基线切换至 2.0.29，内置更新基线 20261122120120；历史更新日志持续保留。"
+        },
+        {
+          "type": "update",
+          "text": "2.0.29全量安装基准：优化启动时数据库锁等待与缓存清理调度，修复画布改名同步；包含2.0.28全部功能，原目录覆盖安装保留data。"
+        }
+      ]
+    },
+    {
+      "id": "hot:20261122111816",
+      "version": "20261122111816",
+      "kind": "hot",
+      "updated_at": "2026-11-22T11:18:16+08:00",
+      "record_status": "published",
+      "baseline": "",
+      "min_desktop_version": "2.0.0",
+      "items": [
+        {
+          "type": "update",
+          "text": "优化启动速度：缩短可选数据库检查的锁等待，缓存清理按周期复用并避开首屏加载；保留已部署的画布改名同步修复及2.0.28全部功能。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261119094533",
       "version": "20261119094533",
       "kind": "hot",
@@ -916,6 +1023,36 @@
         {
           "type": "update",
           "text": "2.0.22完整热更新：角色合成支持MiniMax具体工作流及参数选择，修复Krea2权重解析，保留任务、作品与已有资源；统一更新后的实际构建版本显示。"
+        }
+      ]
+    },
+    {
+      "id": "hot:20261112090121",
+      "version": "20261112090121",
+      "kind": "hot",
+      "updated_at": "2026-11-12T09:01:21+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "2.0.22完整热更新：角色合成支持MiniMax具体图片工作流与模型选择，按能力调整步数、种子、CFG、采样器和分阶段参数；修复Krea2找不到已配置权重，保留任务恢复、作品与用户资源。"
+        }
+      ]
+    },
+    {
+      "id": "hot:20261112084952",
+      "version": "20261112084952",
+      "kind": "hot",
+      "updated_at": "2026-11-12T08:49:52+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "2.0.22完整热更新：角色合成支持MiniMax具体图片工作流与模型选择，按能力调整步数、种子、CFG、采样器和分阶段参数；修复Krea2找不到已配置权重，保留任务恢复、作品与用户资源。"
         }
       ]
     },

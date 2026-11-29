@@ -2,6 +2,7 @@ from pathlib import Path
 
 from .data_layout import DataLayout
 from .database import CanvasDatabase
+from .storage_upgrade import compact_pending_databases
 from .accounts import AccountStore
 from .account_storage import AccountStorageRegistry, ScopedDataLayoutProxy, ScopedDatabaseProxy
 from .migration import LegacyMigrator
@@ -16,6 +17,12 @@ from .video_depth_runtime import probe_video_depth_capabilities
 
 ADMIN_DATA_LAYOUT = DataLayout.from_app_paths(APP_PATHS)
 ADMIN_DATA_LAYOUT.ensure()
+# 上次运行已完成迁移的库在开始服务前整理空闲页；旧宿主不等待心跳，函数自身会跳过。
+try:
+    STORAGE_COMPACTION_REPORT = compact_pending_databases(APP_PATHS.data_root)
+except Exception as _compaction_error:  # noqa: BLE001 - 整理失败不能阻止启动
+    STORAGE_COMPACTION_REPORT = [{"error": str(_compaction_error)[:300]}]
+    print(f"数据库空间整理失败，已跳过：{_compaction_error}", flush=True)
 
 MAINTENANCE = MaintenanceManager(ADMIN_DATA_LAYOUT)
 MAINTENANCE_REPORT = MAINTENANCE.latest_report()

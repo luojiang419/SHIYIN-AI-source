@@ -96,7 +96,11 @@ from canvas_core.accounts import (
     account_lookup_key,
     is_loopback_address,
 )
-from canvas_core.account_storage import ScopedPath, current_account_id, reset_current_account, set_current_account
+from canvas_core.account_storage import ScopedPath, account_scope, current_account_id, reset_current_account, set_current_account
+from canvas_core.sharing_service import SharingHost, SharingService
+from canvas_core.sharing_snapshot import SnapshotHost
+from canvas_core.sharing_store import normalize_text as normalize_share_text
+from canvas_core import resource_naming
 from canvas_core.media_integrity import atomic_write_bytes, canonical_media_extension, file_image_info, image_content_info
 from canvas_core.works_snapshot import WorksSnapshotCache, database_stamp, probe_media_file, revision_token
 from canvas_core.lookbook_styles import (
@@ -596,7 +600,7 @@ async def account_authentication_middleware(request: Request, call_next):
         response = await call_next(request)
         # 相对媒体 URL 在不同账号间相同。HTTP 缓存必须按 Cookie 隔离，
         # SW 用不可逆会话标识分区；SW 侧鉴权结果只短时缓存，账号变更时立即作废。
-        if path.startswith(("/api/", "/assets/", "/output/")):
+        if path.startswith(("/api/", "/assets/", "/output/", "/shared-media/")):
             response.headers["X-Media-Account"] = hashlib.sha256(account_token.encode()).hexdigest()[:24]
             response.headers["Vary"] = ", ".join(dict.fromkeys(
                 [part.strip() for part in response.headers.get("Vary", "").split(",") if part.strip()] + ["Cookie"]
@@ -607,7 +611,7 @@ async def account_authentication_middleware(request: Request, call_next):
                 and response.headers.get("Cache-Control") == MEDIA_PREVIEW_IMMUTABLE_CACHE_CONTROL
             )
             if not keep_immutable:
-                response.headers["Cache-Control"] = "private, no-cache" if path.startswith(("/assets/", "/output/", "/api/media-preview", "/api/image-jpeg")) else "no-store"
+                response.headers["Cache-Control"] = "private, no-cache" if path.startswith(("/assets/", "/output/", "/shared-media/", "/api/media-preview", "/api/image-jpeg")) else "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response
     finally:
@@ -715,8 +719,8 @@ manager = ConnectionManager()
 GLOBAL_LOOP = None
 STARTUP_MAINTENANCE_TASK = None
 STARTUP_RECOVERY_TASK = None
-# 首屏接口先完成一轮读请求，再开始可能触发大量磁盘/SQLite 操作的后台工作。
-STARTUP_MAINTENANCE_DELAY_SECONDS = 2.5
+# 首屏需要加载大量本地资源，机械盘上应先留出窗口；任务恢复仍按独立的短延迟执行。
+STARTUP_MAINTENANCE_DELAY_SECONDS = 30.0
 STARTUP_RECOVERY_DELAY_SECONDS = 4.0
 STARTUP_MAINTENANCE_STATE = {
     "status": "pending",
@@ -729,7 +733,7 @@ ACTIVE_CANVAS_BY_ACCOUNT: dict[str, str] = {}
 ACTIVE_CANVAS_ID = ""
 ACTIVE_CANVAS_LAST_SEEN = 0.0
 STARTUP_CANVAS_GRACE_SECONDS = 12.0
-APP_VERSION = "2.0.25"
+APP_VERSION = "2.0.31"
 GITHUB_REPO_URL = "https://github.com/luojiang419/SHIYIN-AI-source"
 GITHUB_VERSION_URL = "https://raw.githubusercontent.com/luojiang419/SHIYIN-AI-source/main/VERSION"
 GITHUB_TREE_URL = "https://api.github.com/repos/luojiang419/SHIYIN-AI-source/git/trees/main?recursive=1"
@@ -766,6 +770,30 @@ def run_deferred_local_vision_secret_seed():
     return seed_builtin_local_vision_secret_once()
 
 
+def run_deferred_storage_upgrade():
+    """旧版数据库自动升级到当前存储方案：先完整备份，再逐行核对后迁移；完成后不再执行。"""
+    from canvas_core.storage_upgrade import upgrade_database
+    data_root = Path(APP_PATHS.data_root)
+    targets = [("admin", ADMIN_DATABASE)]
+    for path in sorted(data_root.glob("accounts/*/database/canvas.db")):
+        if path.is_file() and not path.is_symlink():
+            targets.append((path.parent.parent.name, ACCOUNT_STORAGE.database_for(path.parent.parent.name)))
+    upgraded = 0
+    for label, database in targets:
+        try:
+            report = upgrade_database(database, data_root / "backups", label, APP_VERSION)
+        except Exception as exc:  # noqa: BLE001 - 单个账号库失败不影响其他库和服务
+            print(f"数据库升级失败 [{label}]，原数据未改动或已备份：{exc}", flush=True)
+            continue
+        if report.get("status") == "complete" and not report.get("skipped"):
+            upgraded += 1
+            print("数据库已升级到当前存储方案：" + json.dumps({"account": label, **{k: report.get(k) for k in (
+                "rows_changed", "canvases_split", "backup", "before_bytes", "after_bytes")}}, ensure_ascii=False), flush=True)
+        elif report.get("status") in {"verify_failed", "deferred_space"}:
+            print(f"数据库升级暂缓 [{label}]：{report.get('status')}", flush=True)
+    return upgraded
+
+
 def run_deferred_orphan_output_cleanup():
     report = migrate_orphan_output_pending_once(DATABASE, APP_VERSION)
     if report.get("removed"):
@@ -789,7 +817,7 @@ async def run_deferred_startup_maintenance():
         ("provider_preset_cleanup", run_deferred_provider_preset_cleanup),
         ("local_vision_secret_seed", run_deferred_local_vision_secret_seed),
         ("orphan_output_cleanup", run_deferred_orphan_output_cleanup),
-        ("disposable_storage", MAINTENANCE.run_once),
+        ("disposable_storage", MAINTENANCE.run_if_due),
         ("asset_library_migration", migrate_asset_library_into_dirs),
         ("double_extension_migration", migrate_double_extension_uploads),
         ("image_extension_migration", migrate_mislabeled_image_extensions),
@@ -801,6 +829,9 @@ async def run_deferred_startup_maintenance():
             os.fspath(OUTPUT_OUTPUT_DIR),
             DATABASE.list_canvases(include_deleted=None),
         )),
+        ("storage_upgrade", run_deferred_storage_upgrade),
+        ("sharing_reconcile", lambda: SHARING_SERVICE.reconcile() if SHARING_SERVICE is not None else 0),
+        ("sharing_media_sweep", lambda: SHARING_SERVICE.sweep() if SHARING_SERVICE is not None else 0),
     )
     failed = False
     try:
@@ -817,6 +848,7 @@ async def run_deferred_startup_maintenance():
                     "status": "ok",
                     "elapsed_ms": round((time.perf_counter() - started) * 1000),
                     "changed": int(result or 0) if isinstance(result, (int, bool)) else 0,
+                    "skipped": isinstance(result, dict) and bool(result.get("skipped")),
                 }
             except Exception as exc:
                 failed = True
@@ -882,6 +914,11 @@ async def startup_event():
     VIDEO_DEPTH_MODEL_MANAGER.set_lan_source(str(lan_config.get("person_depth_lan_source") or ""))
     VIDEO_DEPTH_RUNTIME_MANAGER.set_lan_source(str(lan_config.get("person_depth_lan_source") or ""))
     CUTOUT_RUNTIME_MANAGER.set_lan_source(str(lan_config.get("person_depth_lan_source") or ""))
+    register_sharing_routes()
+    try:
+        await asyncio.to_thread(create_sharing_service)
+    except Exception as exc:  # noqa: BLE001 - 共享库不可用时不阻止软件启动，共享接口返回 503
+        print(f"共享服务初始化失败: {exc}", flush=True)
     # 供应商清理、密钥初始化和遗留占位修复都不是服务就绪的必要条件，
     # 与文件扫描一起延后到健康检查之后，避免桌面宿主等待这些磁盘操作。
     # 历史任务恢复可能读取大量持久化记录，同样不阻塞 /api/health 和首屏窗口。
@@ -902,6 +939,8 @@ async def shutdown_startup_maintenance():
             pass
     await asyncio.to_thread(PERSON_DEPTH_WORKER.close)
     await asyncio.to_thread(VIDEO_DEPTH_TASKS.close)
+    if SHARING_SERVICE is not None:
+        await asyncio.to_thread(SHARING_SERVICE.stop)
     task = STARTUP_MAINTENANCE_TASK
     STARTUP_MAINTENANCE_TASK = None
     if task and not task.done():
@@ -2420,7 +2459,6 @@ def load_api_providers():
         print(f"加载 API 平台配置失败: {e}")
         return defaults
 
-
 def attach_minimax_workbench_providers(providers):
     managed_ids = {'minimax-workbench-image', 'minimax-h3-workbench'}
     managed_ids.update(p['id'] for p in providers if p['id'].startswith('minimax-assistant-'))
@@ -2472,8 +2510,6 @@ def attach_minimax_workbench_providers(providers):
         items.append(normalize_provider({'id': 'minimax-assistant-setup', 'name': 'MiniMax 工作台 AI 助手'})
                      | {'workbench_local': True, 'workbench_managed': True, 'workbench_category': 'chat'})
     return items
-
-
 
 def prune_removed_provider_presets_once() -> Dict[str, Any]:
     marker = ADMIN_DATABASE.get_setting(PROVIDER_PRESET_CLEANUP_SETTING, {})
@@ -3600,6 +3636,13 @@ def admin_update_account(account_id: str, payload: AdminAccountUpdateRequest, re
         raise HTTPException(status_code=404, detail=str(exc).strip("'")) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409 if "已存在" in str(exc) else 400, detail=str(exc)) from exc
+    if SHARING_SERVICE is not None:
+        record = ACCOUNT_STORE.account_by_id(account_id) or {}
+        SHARING_SERVICE.account_changed(
+            account_id,
+            name=str(record.get("account") or "") if payload.account is not None else None,
+            disabled=bool(record.get("disabled")) if payload.disabled is not None else None,
+        )
     return {"account": admin_account_payload(account_id)}
 
 
@@ -6042,11 +6085,155 @@ def canvas_path(canvas_id):
         raise HTTPException(status_code=400, detail="无效的画布 ID")
     return cleaned
 
+# ===== 共享项目与共享作品（任务336）=====
+# 共享库是实例级的（data/sharing），所有账号共用；保存路径只做内存判断与入队，不做任何 I/O。
+SHARING_SERVICE: Optional[SharingService] = None
+SHARING_INIT_LOCK = Lock()
+
+
+def sharing_allowed_roots():
+    return [os.path.realpath(os.fspath(root)) for root in (
+        OUTPUT_INPUT_DIR, OUTPUT_OUTPUT_DIR, ASSET_LIBRARY_DIR, LOCAL_UPLOAD_DIR, OUTPUT_DIR)]
+
+
+def sharing_snapshot_host() -> SnapshotHost:
+    """必须在作者的 account_scope 内调用：目录与 URL 解析都相对当前账号。"""
+    roots = sharing_allowed_roots()
+    return SnapshotHost(
+        collect_urls=_canvas_package_collect_urls,
+        resolve_path=output_file_from_url,
+        is_allowed=lambda path: any(_canvas_package_path_under(root, path) for root in roots),
+    )
+
+
+async def broadcast_shared_event(topic: str, entity_id: str, revision: int = 0):
+    """共享目录对所有已登录账号可见，不按账号过滤。"""
+    data = json.dumps(entity_changed(topic, entity_id, revision).public(), ensure_ascii=False)
+    for connection in manager.active_connections[:]:
+        try:
+            await connection.send_text(data)
+        except Exception as e:
+            print(f"Broadcast shared event error: {e}")
+            if connection in manager.active_connections:
+                manager.active_connections.remove(connection)
+
+
+def sharing_broadcast(topic: str, entity_id: str, revision: int = 0):
+    loop = GLOBAL_LOOP
+    if loop and not loop.is_closed():
+        asyncio.run_coroutine_threadsafe(broadcast_shared_event(topic, entity_id, int(revision or 0)), loop)
+
+
+def sharing_probe_video(path: str):
+    meta = probe_clip_video(path)
+    return int(meta.get("width") or 0), int(meta.get("height") or 0), float(meta.get("duration") or 0.0)
+
+
+def sharing_canvas_record(canvas_id: str):
+    return DATABASE.get_canvas_record(canvas_path(canvas_id))
+
+
+def sharing_save_forked_canvas(canvas: Dict[str, Any]) -> Dict[str, Any]:
+    with CANVAS_LOCK:
+        DATABASE.save_canvas(canvas)
+    publish_entity_changed("canvas", canvas["id"], int(canvas.get("revision") or 0), updated_at=int(canvas.get("updated_at") or 0))
+    return canvas
+
+
+def sharing_project_titles(project: str):
+    return {str(item.get("title") or "") for item in DATABASE.list_canvas_records(include_deleted=False)
+            if str(item.get("project") or DEFAULT_PROJECT_ID) == project}
+
+
+def create_sharing_service() -> SharingService:
+    global SHARING_SERVICE
+    register_sharing_routes()
+    with SHARING_INIT_LOCK:
+        if SHARING_SERVICE is not None:
+            return SHARING_SERVICE
+        root = Path(ACCOUNT_STORE.data_root) / "sharing"
+        host = SharingHost(
+            account_scope=account_scope,
+            canvas_record=sharing_canvas_record,
+            get_canvas=lambda canvas_id: DATABASE.get_canvas(canvas_path(canvas_id)),
+            snapshot_host=sharing_snapshot_host,
+            receive_dir=lambda: Path(os.fspath(OUTPUT_INPUT_DIR)) / "shared",
+            url_for_path=media_url_from_path,
+            save_canvas=sharing_save_forked_canvas,
+            resolve_project=_canvas_package_project_id,
+            canvas_titles=sharing_project_titles,
+            broadcast=sharing_broadcast,
+            allowed_roots=sharing_allowed_roots,
+            probe_video=sharing_probe_video,
+        )
+        service = SharingService(root, host)
+        readme = root / "README.txt"
+        if not readme.exists():
+            readme.write_text(
+                "此目录保存共享项目与共享作品的实例级数据（sharing.db 与 media/ 内容寻址文件）。\n"
+                "请勿手工修改；卸载或回退旧版本时可整体保留或忽略。\n", encoding="utf-8")
+        SHARING_SERVICE = service
+    service.start()
+    return service
+
+
+SHARING_ROUTES_REGISTERED = False
+
+
+def register_sharing_routes():
+    """启动时注册共享接口（幂等）。共享库初始化失败时接口返回 503，而不是 404。"""
+    global SHARING_ROUTES_REGISTERED
+    if SHARING_ROUTES_REGISTERED:
+        return
+    from canvas_core.sharing_api import create_router as create_sharing_router
+    app.include_router(create_sharing_router(
+        lambda: SHARING_SERVICE,
+        request_identity,
+        personal_search=sharing_personal_search,
+        canvas_title=sharing_canvas_title,
+        canvas_summary=sharing_canvas_summary,
+    ))
+    SHARING_ROUTES_REGISTERED = True
+
+
+def sharing_media_file(url: Any) -> Optional[str]:
+    """只读路径使用：把 /shared-media/<sha>.<ext> 解析为共享库文件，不进入 output_file_from_url。"""
+    service = SHARING_SERVICE
+    path = service.media.file_from_url(url) if service is not None else None
+    return os.fspath(path) if path else None
+
+
+def sharing_personal_search(text: str, limit: int):
+    projects = {str(item.get("id")): str(item.get("name") or "") for item in load_projects()}
+    key = normalize_share_text(text)
+    matched = [pid for pid, name in projects.items() if key and key in normalize_share_text(name)]
+    return [{**item, "project_name": projects.get(item["project"], "")}
+            for item in DATABASE.search_canvas_records(text, matched, limit)]
+
+
+def sharing_canvas_title(canvas_id: str) -> str:
+    record = DATABASE.get_canvas_record(canvas_path(canvas_id))
+    return str((record or {}).get("title") or "")
+
+
+def sharing_canvas_summary(canvas: Dict[str, Any]) -> Dict[str, Any]:
+    return {"id": canvas.get("id"), "title": canvas.get("title"), "project": canvas.get("project"),
+            "node_count": len(canvas.get("nodes") or []), "updated_at": canvas.get("updated_at"),
+            "forked_from": canvas.get("forked_from")}
+
+
+def sharing_notify_saved(canvas: Dict[str, Any]):
+    service = SHARING_SERVICE
+    if service is not None:
+        service.notify_canvas_saved(current_account_id(), str(canvas.get("id") or ""), bool(canvas.get("deleted_at")))
+
+
 def save_canvas(canvas, actor_id="", broadcast=True):
     canvas["updated_at"] = now_ms()
     with CANVAS_LOCK:
         canvas_path(canvas["id"])
         DATABASE.save_canvas(canvas, touch=False)
+    sharing_notify_saved(canvas)
     if broadcast:
         publish_entity_changed("canvas", canvas["id"], int(canvas.get("revision") or 0), actor_id, int(canvas.get("updated_at") or 0))
 
@@ -9753,7 +9940,7 @@ async def get_or_build_media_preview(path: str, width: int, webp_path: str, png_
     return await asyncio.shield(asyncio.wrap_future(future))
 
 def resolve_media_preview_request(url: str, width: int):
-    path = output_file_from_url(url)
+    path = output_file_from_url(url) or sharing_media_file(url)
     if not path or not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="媒体文件不存在")
     webp_path, png_path = media_preview_cache_paths(path, width)
@@ -9881,7 +10068,7 @@ async def media_preview(url: str, w: int = 512, request: Request = None):
 async def image_jpeg(url: str, w: int = 0):
     """把任意图片转成 JPEG 返回（带缓存）。给不支持 WebP 等格式显示的客户端（PS UXP）用。
     w>0 时同时缩放到该宽度（缩略图）；w=0 输出原尺寸。"""
-    path = output_file_from_url(url)
+    path = output_file_from_url(url) or sharing_media_file(url)
     if not path or not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="媒体文件不存在")
     width = max(0, min(4096, int(w or 0)))
@@ -15102,7 +15289,7 @@ def view_image(filename: str, type: str = "input", subfolder: str = ""):
 
 @app.get("/api/download-output")
 def download_output(request: Request, url: str, name: str = "", inline: bool = False):
-    path = output_file_from_url(url)
+    path = output_file_from_url(url) or sharing_media_file(url)
     atlas_match = re.fullmatch(r"/api/atlas/artifacts/jobs/([a-f0-9]{12})/final\.png", urllib.parse.urlparse(str(url or "")).path)
     if not path and atlas_match:
         path = work_local_file_path({"source": "atlas", "job_id": atlas_match.group(1)}) or None
@@ -29402,6 +29589,8 @@ async def get_canvas_meta(canvas_id: str):
     return {
         "id": canvas.get("id"),
         "updated_at": canvas.get("updated_at", 0),
+        # 元数据修改（如改名）不刷新 updated_at，常驻编辑器需凭 revision 发现变化。
+        "revision": int(canvas.get("revision") or 0),
         "title": canvas.get("title", "未命名画布"),
         "icon": canvas.get("icon", "layers"),
         "kind": normalize_canvas_kind(canvas.get("kind")),
@@ -29431,6 +29620,8 @@ def update_canvas_meta_sync(canvas_id: str, payload: CanvasMetaUpdate):
         with CANVAS_LOCK:
             DATABASE.save_canvas(canvas, touch=False)
         publish_entity_changed("canvas", canvas_id, int(canvas.get("revision") or 0), updated_at=int(canvas.get("updated_at") or 0))
+        if payload.title is not None and SHARING_SERVICE is not None:
+            SHARING_SERVICE.notify_title(current_account_id(), canvas_id, canvas.get("title") or "")
         return {"canvas": canvas_record(canvas)}
 
 @app.post("/api/canvases/{canvas_id}/meta")
@@ -30648,6 +30839,8 @@ async def purge_canvas(canvas_id: str):
     except VideoClipError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await asyncio.to_thread(DATABASE.purge_canvas, canvas_path(canvas_id))
+    if SHARING_SERVICE is not None:
+        await asyncio.to_thread(SHARING_SERVICE.notify_purged, current_account_id(), canvas_path(canvas_id))
     publish_entity_changed("canvas", canvas_id)
     return {"ok": True}
 
@@ -31234,6 +31427,13 @@ def work_download_name(work: Dict[str, Any], sequence: int = 1) -> str:
     safe_sequence = max(1, int(sequence or 1))
     filename = f"SHIYIN-{safe_sequence:06d}-{work_date_part(work)}{work_file_extension(work)}"
     return sanitize_export_filename(filename, f"SHIYIN-{safe_sequence:06d}-{work_date_part(work)}.png")
+
+
+def work_resource_name(work: Dict[str, Any], index: int = 1, total: int = 1, date=None, titles: Optional[Dict[str, str]] = None) -> str:
+    """下载名：画布工程名 + 时间 [+ 序号] + 后缀；没有画布来源的作品用 SHIYIN。卡片显示名不受影响。"""
+    url = str(work.get("url") or "").strip()
+    title = str(work.get("canvas_title") or "").strip() or str((titles or {}).get(url) or "").strip() or resource_naming.DEFAULT_WORK_PREFIX
+    return resource_naming.build(title, work_file_extension(work), date, index, total, fallback=resource_naming.DEFAULT_WORK_PREFIX)
 
 
 def work_display_name(work: Dict[str, Any], sequence: int = 1, used_names: Optional[set] = None) -> str:
@@ -32402,14 +32602,14 @@ async def reveal_canvas_asset(asset_id: str):
     return {"revealed": True, "path": path, "asset_id": target_id}
 
 
-def works_download_items(works: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+def works_download_items(works: List[Dict[str, Any]], titles: Optional[Dict[str, str]] = None) -> List[Dict[str, str]]:
     used_names = set()
     items = []
-    for sequence, work in enumerate(works[:1000], 1):
+    selected = [work for work in works[:1000] if str(work.get("url") or "").strip()]
+    stamp = datetime.datetime.now()
+    for sequence, work in enumerate(selected, 1):
         url = str(work.get("url") or "").strip()
-        if not url:
-            continue
-        base = sanitize_export_filename(work_download_name(work, sequence), f"SHIYIN-{sequence:06d}-{work_date_part(work)}.png")
+        base = sanitize_export_filename(work_resource_name(work, sequence, len(selected), stamp, titles), f"SHIYIN{resource_naming.timestamp(stamp)}.png")
         stem, extension = os.path.splitext(base)
         filename = base
         duplicate = 2
@@ -32426,7 +32626,15 @@ def works_download_items(works: List[Dict[str, Any]]) -> List[Dict[str, str]]:
 @app.get("/api/works/download-all")
 async def download_all_generated_works():
     works = [item for item in all_works_with_canvas() if not item.get("trashed") and str(item.get("url") or "").strip()]
-    items = works_download_items(works)
+    # 生成历史来源的作品不带画布来源：批量下载时按 URL 反查所在画布的当前标题。
+    titles = {}
+    if any(not str(item.get("canvas_title") or "").strip() for item in works):
+        try:
+            for entry in await asyncio.to_thread(canvas_generated_work_items, work_metadata(), exclude_urls=set()):
+                titles.setdefault(str(entry.get("url") or "").strip(), str(entry.get("canvas_title") or ""))
+        except Exception as exc:  # noqa: BLE001 - 反查失败只影响命名，不阻断下载
+            print(f"作品画布来源反查失败：{exc}", flush=True)
+    items = works_download_items(works, titles)
     return {"items": items, "count": len(items)}
 
 

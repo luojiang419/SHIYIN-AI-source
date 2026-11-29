@@ -141,7 +141,7 @@ class DeferredBackendMaintenanceTests(unittest.TestCase):
     def test_disposable_storage_scan_is_not_run_during_module_import(self):
         bootstrap = STORAGE_BOOTSTRAP_PY.read_text(encoding="utf-8")
         self.assertNotIn("MAINTENANCE.run_once()", bootstrap)
-        self.assertIn('(\"disposable_storage\", MAINTENANCE.run_once)', self.source)
+        self.assertIn('(\"disposable_storage\", MAINTENANCE.run_if_due)', self.source)
 
     def test_runtime_info_returns_latest_maintenance_report(self):
         self.assertIn('"maintenance": MAINTENANCE.latest_report()', self.source)

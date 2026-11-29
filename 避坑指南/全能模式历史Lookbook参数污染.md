@@ -1,0 +1,9 @@
+# 全能模式历史Lookbook参数污染
+
+表现：界面显示标准产品图，实际输出Lookbook九宫格。
+
+根因：历史任务恢复把画布Lookbook内部options整体复制到电商工作区；只修改generation_style不能清除prompt_policy=lookbook，后端优先按prompt_policy启动导演链路。真实异常任务同时存在standard_product和lookbook策略。
+
+解决：在设置恢复、历史加载、选择风格和构造请求时统一过滤跨工作区协议；后端生成及分析入口同样规范化，显式页面风格优先于残留Lookbook参数。没有generation_style的原生画布协议保持兼容；干净任务的服务端reference_analysis需保留，不能在提示词构造中误删。
+
+验证：2026-10-21，21次正式页面提交、112项专项、2轮截图原始素材真实生成通过；两轮均动作深度→动作底图→商品局部编辑，1792×2400单幅。证据及命令见开发任务/273-全能模式生成链路隔离修复.md。

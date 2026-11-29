@@ -191,6 +191,7 @@ def main():
     parser.add_argument('--backend-dir', type=Path, help='使用已验证的后端目录打包，不重新构建后端')
     parser.add_argument('--desktop-exe', type=Path, help='使用已发布的桌面宿主，不重新编译')
     parser.add_argument('--web-dir', type=Path, help='使用已发布的完整前端目录作为底稿')
+    parser.add_argument('--skills-dir', type=Path, help='兼容检查点使用全量安装暂存目录中的完整内置规则')
     parser.add_argument('--allow-web-source-drift', metavar='REASON', help='定向发布时明确说明保留前端源码差异的原因；默认拒绝漏发')
     parser.add_argument('--web-base-version', help='使用已构建版本作为静态文件底包')
     parser.add_argument('--web-overlay', action='append', default=[], help='从 static/ 覆盖到底包的相对路径，可重复')
@@ -215,6 +216,8 @@ def main():
     version_tuple(args.min_desktop_version)
     if args.skill_overlay and (args.web_only or args.bootstrap or args.updater_only):
         raise ValueError('内置规则更新需随含后端的正常热更新发布')
+    if args.skills_dir and (not args.legacy_bridge or args.skill_overlay or not args.skills_dir.is_dir()):
+        raise ValueError('--skills-dir 仅用于完整兼容检查点，且不能与 --skill-overlay 混用')
     for value in args.skill_overlay:
         relative = Path(value)
         if relative.is_absolute() or '..' in relative.parts or not (ROOT/'skills'/relative).is_file():
@@ -336,6 +339,8 @@ def main():
                              + str(snapshot/'web-source-audit.json')
                              + '。定向发布须用 --allow-web-source-drift 说明保留差异的原因。')
     history_kind = 'hot-bootstrap' if args.bootstrap else 'hot-updater' if args.updater_only else 'web' if args.web_only else 'hot'
+    if args.skills_dir:
+        shutil.copytree(args.skills_dir, files/'app/skills')
     for value in args.skill_overlay:
         relative = Path(value)
         target = files/'app/skills'/relative
@@ -373,7 +378,10 @@ def main():
         body=json.dumps({'source':str(snapshot),'kind':kind,'notes':args.notes}).encode()
         request=urllib.request.Request(f'http://127.0.0.1:{args.admin_port}/api/import',data=body,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request,timeout=15) as response: response.read()
-    run(['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File','tools/clean-development-cache.ps1'])
+    cleanup = ['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File','tools/clean-development-cache.ps1']
+    if args.legacy_bridge and args.web_dir and args.web_dir.resolve() == ROOT/'dist/installer-stage/app/web':
+        cleanup.append('-KeepInstallerStage')
+    run(cleanup)
     print(json.dumps({'snapshot':str(snapshot),'files':len(manifest['files']),'version':args.version,'publish_requested':args.publish},ensure_ascii=False))
 
 

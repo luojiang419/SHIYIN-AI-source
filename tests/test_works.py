@@ -622,10 +622,21 @@ class WorksBackendTests(unittest.TestCase):
             with patch.object(self.main, "all_works_with_canvas", return_value=works):
                 response = asyncio.run(self.main.download_all_generated_works())
             self.assertEqual(response["count"], 2)
-            self.assertEqual(response["items"], [
-                {"url": "/output/first.png", "name": "SHIYIN-000001-19700101.png"},
-                {"url": "/output/second.jpg", "name": "SHIYIN-000002-19700101.jpg"},
-            ])
+            # 没有画布来源的作品：SHIYIN + 时间；同一次批量共用时间戳，第 2 个起追加 _02。
+            self.assertEqual([item["url"] for item in response["items"]], ["/output/first.png", "/output/second.jpg"])
+            self.assertRegex(response["items"][0]["name"], r"^SHIYIN\d{14}\.png$")
+            self.assertRegex(response["items"][1]["name"], r"^SHIYIN\d{14}_02\.jpg$")
+            self.assertEqual(response["items"][0]["name"][6:20], response["items"][1]["name"][6:20])
+
+    def test_download_all_names_use_canvas_title_when_work_has_canvas_source(self):
+        works = [
+            {"id": "w1", "url": "/output/a.png", "canvas_title": "夏季新品", "created_at": 1, "trashed": False},
+            {"id": "w2", "url": "/output/b.mp4", "canvas_title": "夏季新品", "created_at": 1, "trashed": False},
+        ]
+        with patch.object(self.main, "all_works_with_canvas", return_value=works):
+            response = asyncio.run(self.main.download_all_generated_works())
+        self.assertRegex(response["items"][0]["name"], r"^夏季新品\d{14}\.png$")
+        self.assertRegex(response["items"][1]["name"], r"^夏季新品\d{14}_02\.mp4$")
 
     def test_clear_all_works_deletes_history_metadata_and_local_output_files(self):
         with tempfile.TemporaryDirectory() as root:

@@ -3597,8 +3597,34 @@
             logoutText.parentElement.title = logoutText.textContent;
         }
 
+        // 退出软件、注销和安装更新前写入所有常驻画布编辑器的未保存内容；超时后返回 false，不阻止退出。
+        window.ShiyinFlushPendingSaves = async function(timeoutMs = 5000) {
+            const limit = Math.max(0, Number(timeoutMs) || 0);
+            const editors = new Set();
+            if(window.CanvasSessionLifecycle) editors.add(window.CanvasSessionLifecycle);
+            document.querySelectorAll('iframe').forEach(frame => {
+                try {
+                    const lifecycle = frame.contentWindow?.CanvasSessionLifecycle;
+                    if(lifecycle) editors.add(lifecycle);
+                } catch(error) {}
+            });
+            const saves = [...editors].map(lifecycle => {
+                try { return Promise.resolve(lifecycle.flush?.(limit) ?? true).catch(() => false); }
+                catch(error) { return Promise.resolve(false); }
+            });
+            saves.push(Promise.resolve(window.StudioPageState?.flushAll?.()).then(() => true, () => false));
+            let timer;
+            const timeout = new Promise(resolve => { timer = setTimeout(() => resolve([false]), limit + 200); });
+            try {
+                const results = await Promise.race([Promise.all(saves), timeout]);
+                return results.every(Boolean);
+            } finally {
+                clearTimeout(timer);
+            }
+        };
+
         async function logoutStudioAccount() {
-            await window.StudioPageState?.flushAll();
+            await window.ShiyinFlushPendingSaves(5000);
             window.CanvasSessionHost?.clear();
             window.StudioPageState?.close();
             try { await fetch('/api/account/logout', {method:'POST'}); }
@@ -3807,6 +3833,14 @@
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape') closeThemePicker();
         });
+        // 焦点在壳层且当前是画布相关页面时，Ctrl+F 转发给该页面的快捷搜索，并阻止 WebView 默认查找栏。
+        document.addEventListener('keydown', event => {
+            if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || String(event.key || '').toLowerCase() !== 'f') return;
+            const frame = [...document.querySelectorAll('iframe.active')].find(item => /\/static\/canvas(?:-list)?\.html/.test(item.src || ''));
+            if (!frame) return;
+            event.preventDefault();
+            try { frame.contentWindow.postMessage({type:'canvas-quick-search'}, location.origin); } catch(e) {}
+        }, true);
 
         // init icon state on load
         window.addEventListener('DOMContentLoaded', () => {

@@ -225,7 +225,7 @@
         prune();
         return true;
     }
-    function back(source, project){
+    function back(source, project, extra){
         if(!current || current.frame.contentWindow !== source) return false;
         waitForEntry(null);
         current.used = ++sequence;
@@ -234,7 +234,7 @@
         current = null;
         window.StudioPageState?.session('shell').checkpoint();
         const target = manager?.contentWindow || window;
-        target.postMessage({type:'canvas-session-manager', project}, location.origin);
+        target.postMessage({type:'canvas-session-manager', project, ...(extra || {})}, location.origin);
         prune();
         if(manager || !studio()) schedulePrewarm();
         return true;

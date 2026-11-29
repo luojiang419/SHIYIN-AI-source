@@ -939,9 +939,16 @@
     function workDownloadName(work){
         return work?.download_name || `SHIYIN-${padSequence(work?.download_sequence || 1)}-${workDatePart(work)}${extensionFromWork(work)}`;
     }
+    function resourceDownloadName(work){
+        // 统一命名：画布工程名 + 时间（无连字符）+ 后缀；没有画布来源的作品用 SHIYIN。
+        const naming=window.ShiyinResourceNaming;
+        if(!naming) return workDownloadName(work);
+        const ext=(workDownloadName(work).match(/\.([0-9a-z]{1,8})$/i)||[])[1]||'';
+        return naming.build({title:work?.canvas_title||'SHIYIN',ext,date:new Date(),fallback:'SHIYIN'});
+    }
     function downloadWork(work){
         if(!work?.url)return;
-        const name=workDownloadName(work);
+        const name=resourceDownloadName(work);
         const link=document.createElement('a');
         link.href=`/api/download-output?url=${encodeURIComponent(work.url)}&name=${encodeURIComponent(name)}`;
         link.download=name;

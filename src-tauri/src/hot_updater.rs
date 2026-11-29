@@ -9,7 +9,7 @@ const DOWNLOAD_ATTEMPTS: usize = 6;
 const MODELSCOPE_REPOSITORY: &str = "jiangjiang419/shiyingai-updates";
 const MODELSCOPE_SOURCE: &str = "modelscope";
 
-fn modelscope_file(path: &str) -> String {
+pub(super) fn modelscope_file(path: &str) -> String {
     format!("https://modelscope.cn/api/v1/models/{MODELSCOPE_REPOSITORY}/repo?Revision=master&FilePath={path}")
 }
 
@@ -86,12 +86,23 @@ fn relative(s: &str) -> Result<PathBuf, String> {
     Ok(s.split('/').collect())
 }
 
-fn verify(raw: &str) -> Result<Manifest, String> {
-    let env: Envelope = serde_json::from_str(raw).map_err(|_| "更新签名清单无效")?;
+fn verify_envelope(env: &Envelope) -> Result<VerifyingKey, String> {
     if env.public_key != PUBLIC_KEY.trim() { return Err("更新源公钥不受信任".into()); }
     let key = VerifyingKey::from_bytes(&unhex::<32>(&env.public_key)?).map_err(|_| "公钥无效")?;
     let signature = Signature::from_bytes(&unhex::<64>(&env.signature)?);
     key.verify(env.payload.as_bytes(), &signature).map_err(|_| "更新清单签名校验失败")?;
+    Ok(key)
+}
+
+pub(super) fn verify_signed_payload(raw: &str) -> Result<String, String> {
+    let env: Envelope = serde_json::from_str(raw).map_err(|_| "更新签名清单无效")?;
+    verify_envelope(&env)?;
+    Ok(env.payload)
+}
+
+fn verify(raw: &str) -> Result<Manifest, String> {
+    let env: Envelope = serde_json::from_str(raw).map_err(|_| "更新签名清单无效")?;
+    let key = verify_envelope(&env)?;
     let mut m: Manifest = serde_json::from_str(&env.payload).map_err(|_| "更新清单格式错误")?;
     if !matches!(m.protocol_version, 2 | 3) || m.version.len() != 14 || !m.version.bytes().all(|b| b.is_ascii_digit())
         || normalize_version(&m.min_desktop_version).is_none() || m.files.is_empty() || m.files.len() > 20000 {
@@ -123,11 +134,6 @@ fn verify(raw: &str) -> Result<Manifest, String> {
         plan.target_version
     };
     Ok(m)
-}
-
-fn agent() -> ureq::Agent {
-    ureq::Agent::new_with_config(ureq::Agent::config_builder().https_only(false)
-        .timeout_global(Some(Duration::from_secs(600))).build())
 }
 
 fn read_small(agent: &ureq::Agent, url: &str, current: &str) -> Result<String, String> {
@@ -177,17 +183,17 @@ pub(super) fn check(data: &Path, settings: &UpdateSettings) -> Result<Option<(Ma
         }
     }
     // 新更新器读取最新目录；旧客户端固定读取 catalog，保留完整兼容检查点。
-    let public_agent = agent();
-    let raw = match read_small(&public_agent, &modelscope_file("public/latest.json"), &current)
-        .or_else(|_| read_small(&public_agent, &modelscope_file("public/catalog.json"), &current)) {
-        Ok(raw) => raw,
-        Err(_) => return Ok(None),
-    };
-    let m = verify(&raw)?;
-    // 不兼容的热更新应让全量更新继续检查，不能阻断旧客户端升级。
-    if version_is_newer(&m.min_desktop_version, env!("CARGO_PKG_VERSION")) { return Ok(None); }
-    if m.version <= applied { return Ok(None); }
-    Ok(Some((m, raw, MODELSCOPE_SOURCE.into())))
+    for public_agent in update_agents(settings)? {
+        let Ok(raw) = read_small(&public_agent, &modelscope_file("public/latest.json"), &current)
+            .or_else(|_| read_small(&public_agent, &modelscope_file("public/catalog.json"), &current)) else { continue; };
+        let m = verify(&raw)?;
+        // 不兼容的热更新应让全量更新继续检查，不能阻断旧客户端升级。
+        if version_is_newer(&m.min_desktop_version, env!("CARGO_PKG_VERSION")) || m.version <= applied {
+            return Ok(None);
+        }
+        return Ok(Some((m, raw, MODELSCOPE_SOURCE.into())));
+    }
+    Ok(None)
 }
 
 pub(super) fn information(m: &Manifest, downloaded: bool, continuation: bool) -> UpdateInfo {
@@ -207,14 +213,17 @@ fn file_matches(path: &Path, size: u64, expected_sha256: &str) -> bool {
         && sha256(path).is_ok_and(|value| value.eq_ignore_ascii_case(expected_sha256))
 }
 
-fn download_blob(agent: &ureq::Agent, url: &str, part: &Path, size: u64, expected_sha256: &str, label: &str) -> Result<(), String> {
+pub(super) fn download_blob(agent: &ureq::Agent, url: &str, part: &Path, size: u64, expected_sha256: &str, label: &str) -> Result<(), String> {
     if file_matches(part, size, expected_sha256) { return Ok(()); }
     let mut last_error = String::new();
     for attempt in 0..DOWNLOAD_ATTEMPTS {
         let stored = part.metadata().map(|value| value.len()).unwrap_or(0);
         let offset = if stored < size { stored } else { 0 };
         let result = (|| {
-            let mut request = agent.get(url);
+            let mut request = agent.get(url).config()
+                .timeout_global(Some(Duration::from_secs(600)))
+                .timeout_connect(Some(Duration::from_secs(10)))
+                .build();
             let range = format!("bytes={offset}-");
             if offset > 0 { request = request.header("Range", &range); }
             let mut response = request.call().map_err(|e| e.to_string())?;
@@ -272,7 +281,7 @@ fn extract_package(package_path: &Path, dir: &Path, root: &Path, m: &Manifest) -
 pub(super) fn download(root: &Path, data: &Path, m: &Manifest, raw: &str, base: &str) -> Result<(), String> {
     let dir = update_dir(data).join("hot").join(&m.version);
     fs::create_dir_all(dir.join("files")).map_err(|e| e.to_string())?;
-    let agent = agent();
+    let lan_agent = build_lan_update_agent();
     if let Some(package) = &m.package {
         let target = dir.join(&package.name);
         if !file_matches(&target, package.size, &package.sha256) {
@@ -280,8 +289,16 @@ pub(super) fn download(root: &Path, data: &Path, m: &Manifest, raw: &str, base: 
             let url = if base == MODELSCOPE_SOURCE {
                 modelscope_file(&format!("releases/{}/{}", m.version, package.name))
             } else { format!("{base}/v1/blobs/{}", package.sha256) };
-            download_blob(&agent, &url, &part,
-                package.size, &package.sha256, &package.name)?;
+            if base == MODELSCOPE_SOURCE {
+                let mut result = Err("魔搭下载源不可用".to_string());
+                for agent in update_agents(&load_settings(data))? {
+                    result = download_blob(&agent, &url, &part, package.size, &package.sha256, &package.name);
+                    if result.is_ok() { break; }
+                }
+                result?;
+            } else {
+                download_blob(&lan_agent, &url, &part, package.size, &package.sha256, &package.name)?;
+            }
             if target.exists() { fs::remove_file(&target).map_err(|e| e.to_string())?; }
             fs::rename(&part, &target).map_err(|e| e.to_string())?;
         }
@@ -295,7 +312,7 @@ pub(super) fn download(root: &Path, data: &Path, m: &Manifest, raw: &str, base: 
             if matches(&target, f) { continue; }
             fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
             let part = target.with_extension("download-part");
-            download_blob(&agent, &format!("{base}/v1/blobs/{}", f.sha256), &part,
+            download_blob(&lan_agent, &format!("{base}/v1/blobs/{}", f.sha256), &part,
                 f.size, &f.sha256, &f.path)?;
             fs::rename(&part, &target).map_err(|e| e.to_string())?;
         }

@@ -118,7 +118,9 @@
         image.hidden=!selected;if(selected)image.src=state.context.resolveUrl?.(selected)||selected;
         dialog.querySelector('[data-cs-result-empty]').hidden=Boolean(latest);
         const download=dialog.querySelector('[data-cs-download]');download.hidden=!selected;if(selected)download.href=selected;
-        download.download='角色设定表'+(selected.split(/[?#]/)[0].match(/\.(png|jpe?g|webp|gif)$/i)?.[0]||'.png');
+        const sheetExt=selected.split(/[?#]/)[0].match(/\.(png|jpe?g|webp|gif)$/i)?.[0]||'.png';
+        const sheetName=()=>window.ShiyinResourceNaming?window.ShiyinResourceNaming.build({title:window.canvasResourceTitle?.(),ext:sheetExt}):'角色设定表'+sheetExt;
+        download.download=sheetName();download.onclick=()=>{download.download=sheetName();};
         dialog.querySelector('[data-cs-result-info]').textContent=latest?'最近生成结果 · 已同步到画布输出组':'生成后自动进入画布输出组';
         dialog.querySelector('[data-cs-add-reference]').disabled=state.pendingUploads>0;
         if(node.running)setStatus(state,'正在生成，返回画布不会中断任务');

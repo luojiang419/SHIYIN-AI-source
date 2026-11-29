@@ -2,6 +2,10 @@
 
 工具按用途查找；发布和组件脚本保持现有命令入口。
 
+Windows 公网更新由魔搭提供签名索引。全量包先用 `verify-installer-artifact.ps1` 校验，再运行 `python tools/publish-modelscope-hot-update.py --full-installer <安装器>`，由工具完整回读后激活 `public/full.json`。热更新使用 `python tools/publish-modelscope-hot-update.py <快照目录>` 更新 `public/latest.json`，并保留旧宿主读取的 `public/catalog.json`。
+
+同时发布全量与旧版兼容热更新时，从同一安装暂存目录给 `build-hot-update.py --legacy-bridge` 指定宿主、后端、前端及 `--skills-dir`。热更新序号使用该全量宿主的 `distribution-baseline.txt`，已安装本版的客户端不会重复应用该检查点。
+
 | 类别 | 位置 |
 | --- | --- |
 | 功能插件 | [plugins](plugins/README.md) |
@@ -17,10 +21,10 @@
 | Atlas 编辑增量 | `patch-atlas-union-backend.py`：核对旧源码基线后定向更新 Atlas 冻结模块，可用 `--modules` 限定替换模块、`--add-modules` 增补新模块，保留其他安装模块和运行归档前缀；见[任务 303](../开发任务/303-重构视界多区域连贯重构与真实验证.md)、[任务 319](../开发任务/319-重构视界项目版本与历史缓存管理.md) |
 | 教程下载增量 | `patch-tutorial-assets-backend.py`：保留原冻结模块，添加教程下载路由及静态媒体响应；见任务317 |
 | 本机前端同步 | `sync-installed-web.py`：核对安装版前端与基线提交只差版本串后，把指定文件同步到 `app/web` 并备份原件；见[任务332](../开发任务/332-性能修复第三批与遗留问题.md) |
-| 通用冻结后端增量 | `patch-frozen-overlay-backend.py`：按基线提交核对后整模块替换 canvas_core 模块，并自动对比 main.py 生成覆盖层（改动函数替换 `__code__`、新增路由正常注册）；见[任务331](../开发任务/331-全局性能瓶颈分析报告.md) |
+| 通用冻结后端增量 | `patch-frozen-overlay-backend.py`：按基线提交核对后整模块替换 canvas_core 模块，并自动对比 main.py 生成覆盖层（改动函数替换 `__code__`、新增路由正常注册）；`--add-module` 可加入冻结包中尚不存在的模块；见[任务331](../开发任务/331-全局性能瓶颈分析报告.md)、[任务335](../开发任务/335-画布退出丢失修改修复.md) |
 | 上传等待增量 | `patch-upload-latency-backend.py`：核对基线后替换图片方向检查模块，并以覆盖层更新上传接口、缩略图预生成与电商任务列表，已改函数替换 `__code__` 保留原路由；见[任务331](../开发任务/331-全局性能瓶颈分析报告.md) |
 | async路由I/O审计 | `audit-async-route-io.py --access-log <日志>`：列出直接同步I/O并按请求频率排序；不展开线程池闭包，见[任务333](../开发任务/333-性能修复后续执行计划.md) |
-| 历史内联图片迁移 | `migrate-inline-media.py --data-root <离线数据根目录> --report <报告.json> --vacuum`：先备份与独立副本演练，再分批迁移、核对行数/媒体摘要并压缩；见[任务333](../开发任务/333-性能修复后续执行计划.md) |
+| 历史内联图片迁移 | `migrate-inline-media.py --data-root <离线数据根目录> --report <报告.json> --vacuum`：先备份与独立副本演练，再分批迁移、核对行数/媒体摘要并压缩；见[任务333](../开发任务/333-性能修复后续执行计划.md)。用户升级后由后端启动维护自动执行同类迁移，见[任务335](../开发任务/335-画布退出丢失修改修复.md) |
 | 完整字形WOFF2 | `convert-web-fonts.py`：无损转换全部TTF字形，核对轮廓/hint/字符映射/排版表，更新字体CSS的内容版本键；保留原TTF用于回退 |
 | 性能热路径增量 | `patch-perf-hotpath-backend.py`：核对基线后整模块替换AI片场服务与缓存维护，并以覆盖层更新作品列表快照，保留其他冻结模块；见[任务331](../开发任务/331-全局性能瓶颈分析报告.md) |
 | API连接方式增量 | `patch-api-network-backend.py`：核对平台配置符号后增补自动/直连/代理路由，保留运行归档前缀；见[任务312](../开发任务/312-API代理直连与自动检测.md) |

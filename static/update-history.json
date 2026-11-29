@@ -1,6 +1,21 @@
 {
   "history": [
     {
+      "id": "hot:20261118112426",
+      "version": "20261118112426",
+      "kind": "hot",
+      "updated_at": "2026-11-18T11:24:26+08:00",
+      "record_status": "built",
+      "baseline": "",
+      "min_desktop_version": "2.0.7",
+      "items": [
+        {
+          "type": "update",
+          "text": "修复 Lookbook 成品数量被 AI 镜头建议或参考图数量改写，以及自动九宫格影响后续生成的问题。"
+        }
+      ]
+    },
+    {
       "id": "hot:20261112111529",
       "version": "20261112111529",
       "kind": "hot",

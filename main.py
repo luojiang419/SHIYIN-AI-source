@@ -53,6 +53,7 @@ if PROJECT_MODULE_DIR not in sys.path:
     sys.path.insert(0, PROJECT_MODULE_DIR)
 
 from canvas_core.paths import APP_PATHS
+from canvas_core import minimax_workbench
 from canvas_core.api_config_backup import (
     MAX_FILE_BYTES as API_BACKUP_MAX_BYTES,
     merge_api_import,
@@ -7820,7 +7821,7 @@ def is_minimax_h3_provider(provider, model=""):
 
 def minimax_h3_service_base(provider):
     base = normalize_minimax_h3_base_url((provider or {}).get("base_url"))
-    if urllib.parse.urlsplit(base).port == 8193:
+    if urllib.parse.urlsplit(base).port == 8193 and not minimax_workbench.local_provider(provider or {}, base):
         raise HTTPException(status_code=400, detail="8193 是 Qwen 图片兼容端口，H3 视频请使用工作台主服务地址（通常为 7860）")
     for suffix in ("/qwen/v1", "/qwen", "/v1"):
         if base.endswith(suffix):
@@ -25158,6 +25159,10 @@ async def minimax_h3_reference_value(client, url: str, kind: str) -> str:
     return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
 async def minimax_h3_video_request(client, payload: CanvasVideoRequest) -> Dict[str, Any]:
+    return await build_minimax_h3_video_request(client, payload, None)
+
+
+async def build_minimax_h3_video_request(client, payload: CanvasVideoRequest, workflow) -> Dict[str, Any]:
     image_refs = [ref for ref in (payload.images or []) if str(ref.url or "").strip()]
     video_refs = [str(url or "").strip() for url in (payload.videos or []) if str(url or "").strip()]
     audio_refs = [str(url or "").strip() for url in (payload.audios or []) if str(url or "").strip()]
@@ -25165,7 +25170,10 @@ async def minimax_h3_video_request(client, payload: CanvasVideoRequest) -> Dict[
         raise HTTPException(status_code=400, detail="MiniMax H3 最多 9 张参考图片、3 个参考视频、3 个参考音频，合计最多 12 个；请移除超限素材后重试。")
     if audio_refs and not (image_refs or video_refs):
         raise HTTPException(status_code=400, detail="MiniMax H3 的参考音频需要同时提供至少一张参考图片或一个参考视频")
-    use_references = bool((image_refs or video_refs or audio_refs) and (payload.multimodal or video_refs or audio_refs or len(image_refs) > 2))
+    requires_references = (workflow or {}).get("route") == "REF2VA"
+    if requires_references and not (image_refs or video_refs):
+        raise HTTPException(status_code=400, detail="当前 MiniMax H3 工作流至少需要 1 张参考图片或 1 个参考视频。")
+    use_references = requires_references or bool((image_refs or video_refs or audio_refs) and (payload.multimodal or video_refs or audio_refs or len(image_refs) > 2))
     body = {
         "mode": "references" if use_references else "keyframes",
         "prompt": normalize_video_prompt_references(
@@ -25180,6 +25188,10 @@ async def minimax_h3_video_request(client, payload: CanvasVideoRequest) -> Dict[
         "steps": int(payload.steps or 12),
         "seed": payload.seed if payload.seed is not None else "random",
     }
+    if workflow:
+        body["workflow_id"] = workflow["id"]
+        if "steps" not in payload.model_fields_set and workflow.get("steps"):
+            body["steps"] = workflow["steps"]
     if use_references:
         body["reference_images"] = [
             await minimax_h3_reference_value(client, ref.url, "image") for ref in image_refs[:9]
@@ -25204,7 +25216,19 @@ async def minimax_h3_video_request(client, payload: CanvasVideoRequest) -> Dict[
 
 async def submit_minimax_h3_video(client, payload: CanvasVideoRequest, provider):
     base_url = minimax_h3_service_base(provider)
-    body = await minimax_h3_video_request(client, payload)
+    workflow = None
+    if minimax_workbench.local_provider(provider, base_url):
+        roots = await asyncio.to_thread(minimax_workbench.installed_workbenches)
+        try:
+            base_url = await minimax_workbench.ensure_service(roots, base_url) if roots else base_url
+        except (OSError, RuntimeError) as exc:
+            raise HTTPException(status_code=503, detail=f"无法启动 MiniMax H3 后台：{exc}") from exc
+        if payload.model.strip().lower() not in {"", "minimax h3", "minimax-h3"}:
+            catalog = minimax_workbench.video_catalog(await minimax_workbench.live_catalog(base_url))
+            workflow = next((row for row in catalog["workflows"] if row["id"] == payload.model), None)
+            if workflow is None:
+                raise HTTPException(status_code=400, detail="工作台未提供所选 MiniMax H3 工作流，请刷新工作流列表后重试。")
+    body = await build_minimax_h3_video_request(client, payload, workflow) if workflow else await minimax_h3_video_request(client, payload)
     headers = minimax_h3_auth_headers(provider)
     response = await client.post(f"{base_url}/api/generate", json=body, **({"headers": headers} if headers else {}))
     response.raise_for_status()
@@ -25225,8 +25249,22 @@ async def query_minimax_h3_video(client, job_id: str, provider):
     base_url = minimax_h3_service_base(provider)
     headers = minimax_h3_auth_headers(provider)
     job_path = f"/api/jobs/{urllib.parse.quote(str(job_id), safe='')}"
-    response = await client.get(f"{base_url}{job_path}", **({"headers": headers} if headers else {}))
-    response.raise_for_status()
+    options = {"headers": headers} if headers else {}
+    try:
+        response = await client.get(f"{base_url}{job_path}", **options)
+        response.raise_for_status()
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.HTTPStatusError) as exc:
+        if not minimax_workbench.local_provider(provider, base_url):
+            raise
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code != 404:
+            raise
+        roots = await asyncio.to_thread(minimax_workbench.installed_workbenches)
+        current_url = await minimax_workbench.running_service(roots) if roots else ""
+        if not current_url or current_url == base_url:
+            raise
+        base_url = current_url
+        response = await client.get(f"{base_url}{job_path}", **options)
+        response.raise_for_status()
     result = response.json()
     status = str(result.get("status") or "").lower()
     output = str(result.get("output") or "").strip()
@@ -25251,6 +25289,7 @@ async def query_minimax_h3_video(client, job_id: str, provider):
 
 async def generate_minimax_h3_video(client, payload: CanvasVideoRequest, provider):
     submitted = await submit_minimax_h3_video(client, payload, provider)
+    provider = {**provider, "base_url": submitted["base_url"]}
     job_id = submitted["upstream_task_id"]
     deadline = time.monotonic() + VIDEO_POLL_TIMEOUT
     delay = max(2.0, IMAGE_POLL_INTERVAL)
@@ -26609,6 +26648,8 @@ async def minimax_h3_status(provider_id: str = "minimax-h3"):
     provider = get_api_provider_exact(provider_id)
     base_url = minimax_h3_service_base(provider)
     headers = minimax_h3_auth_headers(provider)
+    if minimax_workbench.local_provider(provider, base_url):
+        return await local_minimax_h3_status(base_url, headers)
     async def load():
         try:
             async with httpx.AsyncClient(
@@ -26637,6 +26678,47 @@ async def minimax_h3_status(provider_id: str = "minimax-h3"):
             "error": "",
         }
     return await cached_provider_status(("minimax", provider_id, base_url, status_credentials_digest(headers)), load)
+
+
+async def local_minimax_h3_status(base_url, headers):
+    roots = await asyncio.to_thread(minimax_workbench.installed_workbenches)
+    active_url = await minimax_workbench.running_service(roots, fallback=base_url)
+
+    async def load():
+        config = {}
+        catalog = {}
+        error = ""
+        if active_url:
+            try:
+                async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+                    if headers:
+                        (await client.get(f"{active_url}/v1/models", headers=headers)).raise_for_status()
+                    response = await client.get(f"{active_url}/api/config")
+                    response.raise_for_status()
+                    config = response.json()
+                catalog = await minimax_workbench.live_catalog(active_url)
+            except (httpx.HTTPError, ValueError):
+                error = "MiniMax H3 本地服务暂不可用，请检查工作台服务状态与 API Key。"
+        if not active_url and roots:
+            catalog = await asyncio.to_thread(minimax_workbench.offline_catalog, roots[0])
+        if not active_url and not roots:
+            error = "未找到可用的 MiniMax H3 工作台，请检查本机安装或服务地址。"
+        return {
+            "installed": bool(roots),
+            "service_running": bool(active_url),
+            "available": bool(active_url or roots),
+            "generation_enabled": not error,
+            "resolutions": config.get("resolutions", []),
+            "defaults": config.get("defaults", {}),
+            "error": error,
+            **minimax_workbench.video_catalog(catalog),
+        }
+
+    return await cached_provider_status(
+        ("minimax-local", active_url, tuple(roots), status_credentials_digest(headers)), load,
+    )
+
+
 @app.get("/api/youyun-h3/status")
 async def youyun_h3_status():
     """Check the CompShare H3 point balance without leaking credentials."""

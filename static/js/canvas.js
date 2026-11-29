@@ -960,6 +960,7 @@ let minimaxH3State = {
     loaded:false,
     loading:false,
     generationEnabled:true,
+    workflows:[],
     resolutions:[],
     defaults:{},
     error:''
@@ -1589,6 +1590,7 @@ function videoProviderOptions(selectedId){
     return videoApiProviders().map(provider => `<option value="${escapeHtml(provider.id)}" ${provider.id === selected ? 'selected' : ''}>${escapeHtml(provider.name || provider.id)}</option>`).join('');
 }
 function providerVideoModels(providerId){
+    if(providerId === 'minimax-h3') return ['MiniMax H3', ...minimaxH3State.workflows.map(workflow => workflow.id)];
     // 不走 providerById（会 fallback 到第一个 provider，造成串台），直接查精确匹配
     const provider = apiProviders.find(p => p.id === providerId);
     return uniqueModels(provider?.video_models || []);
@@ -1616,7 +1618,7 @@ function sanitizeVideoNodeProviderModel(node){
     }
     const models = providerVideoModels(node.apiProvider);
     if(!models.length) node.model = '';
-    else if(!models.includes(node.model)) node.model = models[0] || '';
+    else if(!node.model || (node.apiProvider !== 'minimax-h3' && !models.includes(node.model))) node.model = models[0] || '';
     if(isMiniMaxH3VideoNode(node)) applyMiniMaxH3VideoDefaults(node);
 }
 function isYouyunH3VideoNode(node){ return node?.apiProvider === 'youyun-h3'; }
@@ -1751,6 +1753,9 @@ async function loadMiniMaxH3Status({renderAfter=false,providerId='minimax-h3'}={
                     loaded:true,
                     loading:false,
                     generationEnabled:Boolean(data.generation_enabled),
+                    installed:Boolean(data.installed),
+                    serviceRunning:Boolean(data.service_running),
+                    workflows:Array.isArray(data.workflows) ? data.workflows : [],
                     resolutions:Array.isArray(data.resolutions) ? data.resolutions : [],
                     defaults:data.defaults && typeof data.defaults === 'object' ? data.defaults : {},
                     error:String(data.error || '')
@@ -1767,7 +1772,8 @@ async function loadMiniMaxH3Status({renderAfter=false,providerId='minimax-h3'}={
 }
 function minimaxH3ConnectionNote(node){
     if(node?.apiProvider && node.apiProvider !== 'minimax-h3') return 'H3 算力使用当前平台的请求地址与 API Key';
-    if(minimaxH3State.loading) return '正在检查 MiniMax H3 服务…';
+    if(minimaxH3State.loading || !minimaxH3State.loaded) return '正在检查 MiniMax H3 服务…';
+    if(minimaxH3State.installed && !minimaxH3State.serviceRunning) return '已找到 MiniMax H3 工作台，生成时自动启动后台';
     if(minimaxH3State.generationEnabled) return 'MiniMax H3 本地服务已就绪';
     return minimaxH3State.error || 'MiniMax H3 本地服务未启动，请联系本机管理员。';
 }
@@ -2109,7 +2115,11 @@ function videoModelOptions(selectedModel, providerId){
         return `<option value="" disabled selected>${tr('canvas.noModelsHint') || '暂无模型，请到 API 设置添加'}</option>`;
     }
     const selected = selectedModel || models[0];
-    return uniqueModels([selected, ...models]).filter(Boolean).map(model => `<option value="${escapeHtml(model)}" ${model === selected ? 'selected' : ''}>${escapeHtml(model)}</option>`).join('');
+    return uniqueModels([...models, selected]).filter(Boolean).map(model => {
+        const workflow = providerId === 'minimax-h3' ? minimaxH3State.workflows.find(item => item.id === model) : null;
+        const label = workflow?.name || (model === 'MiniMax H3' && minimaxH3State.workflows.length ? '默认 · 按工作台设置' : model);
+        return `<option value="${escapeHtml(model)}" ${model === selected ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    }).join('');
 }
 function allImageModels(providerId){
     const providerModels = providerImageModels(providerId || managedProviderId);
@@ -4906,6 +4916,7 @@ function addH3VideoNode(point){
     node.useFrameRoles = false;
     render();
     scheduleSave();
+    void loadMiniMaxH3Status({renderAfter:true});
     return node;
 }
 function addPanoramaNode(point){
@@ -12546,6 +12557,7 @@ function bindClassicFilmNode(el,node){
     const api=window.CanvasFilmNodes;
     if(!api) return;
     let preferenceProvider=node.apiProvider;
+    let selectedModel=node.model;
     if(isKlingVideoNode(node)){
         bindKlingConnectionControls(el);
         bindKlingParameterFields(el,node);
@@ -12583,7 +12595,13 @@ function bindClassicFilmNode(el,node){
                 preferenceProvider=node.apiProvider;
                 applyPersonalGenerationDefaults(node,node.type === 'film-video' ? 'video' : 'image');
                 if(isYouyunH3VideoNode(node)) void loadYouyunH3Status({renderAfter:true});
+                if(node.apiProvider === 'minimax-h3') void loadMiniMaxH3Status({renderAfter:true});
             }
+            if(node.apiProvider === 'minimax-h3' && selectedModel !== node.model){
+                const workflow = minimaxH3State.workflows.find(item => item.id === node.model);
+                if(workflow?.steps) node.steps = workflow.steps;
+            }
+            selectedModel = node.model;
             scheduleSave(); if(meta.render) setTimeout(() => { if(nodes.some(item => item.id === node.id)) render(); },0);
         },
     });
@@ -13320,6 +13338,8 @@ function renderNode(node){
     });
     if(node.type === 'film-video' && isYouyunH3VideoNode(node))
         body.querySelector('.film-video-h3-note')?.insertAdjacentHTML('afterend', `<div class="muted-note film-video-balance-note" role="status">${escapeHtml(youyunH3ConnectionNote())}</div>`);
+    if(node.type === 'film-video' && node.apiProvider === 'minimax-h3')
+        body.querySelector('.film-video-h3-note')?.insertAdjacentHTML('afterend', `<div class="muted-note" role="status">${escapeHtml(minimaxH3ConnectionNote(node))}</div>`);
     if(node.type === 'film-video' && isKlingVideoNode(node) && node.model !== 'kling-video-v4_0_flash'){
         ensureKlingCapabilities();
         body.querySelector('.film-video-settings')?.insertAdjacentHTML('beforeend', shouldUseKlingWebBridge(node)
@@ -16610,11 +16630,16 @@ function renderVideoBody(node){
         scheduleSave();
         if(node.apiProvider === 'linkfox') void window.CanvasLinkfoxVideo?.ensureKeySetup?.();
         if(isYouyunH3VideoNode(node)) void loadYouyunH3Status({renderAfter:true});
+        if(node.apiProvider === 'minimax-h3') void loadMiniMaxH3Status({renderAfter:true});
     };
     modelSelect.onchange = e => {
         e.stopPropagation();
         node.model = e.target.value;
         node.modelParameters = {};
+        if(node.apiProvider === 'minimax-h3'){
+            const workflow = minimaxH3State.workflows.find(item => item.id === node.model);
+            if(workflow?.steps) node.steps = workflow.steps;
+        }
         render();
         scheduleSave();
     };

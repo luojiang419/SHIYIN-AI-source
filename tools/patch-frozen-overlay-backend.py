@@ -4,6 +4,8 @@
 
 - 整模块替换：--module canvas_core.accounts=canvas_core/accounts.py，可重复；替换前核对冻结模块与 --base-rev
   源码结构一致，不一致则拒绝，避免把其他任务的改动带入安装版。
+- 新增模块：--add-module canvas_core.storage_upgrade=canvas_core/storage_upgrade.py，可重复；冻结包里必须
+  还没有该模块，所在包必须已存在，编译路径沿用同包已有模块的目录。
 - main 覆盖层：对比 --base-rev 与工作树 main.py 的顶层节点，自动得到新增导入、新增符号、修改符号。
   先原样执行已部署 main，再执行新增导入与符号定义；修改过的函数通过替换 __code__ 保留原函数对象，
   已注册的路由/中间件与其他模块持有的引用同时生效；新增的路由函数保留装饰器以完成注册。
@@ -163,7 +165,7 @@ def main_overlay_plan(base_source, current_source):
     return ast.Module(body=body, type_ignores=[]), changed_functions, added, changed_values
 
 
-def patch_pyz(data, base_rev, modules, marker):
+def patch_pyz(data, base_rev, modules, marker, added_modules=None):
     if data[:4] != b"PYZ\0" or data[4:8] != importlib.util.MAGIC_NUMBER:
         raise ValueError("当前 Python 与冻结字节码不兼容")
     entries = dict(marshal.loads(data[struct.unpack("!i", data[8:12])[0]:]))
@@ -174,6 +176,14 @@ def patch_pyz(data, base_rev, modules, marker):
         if shape(compile_source(git_source(base_rev, path), frozen.co_filename)) != shape(frozen):
             raise ValueError(f"安装版 {name} 与基线 {base_rev} 不一致，拒绝整模块替换")
         replacements[name] = zlib.compress(marshal.dumps(compile_source((ROOT / path).read_text(encoding="utf-8"), frozen.co_filename)), 6)
+    additions = {}
+    for name, path in (added_modules or {}).items():
+        package, _, leaf = name.rpartition(".")
+        if name in entries or not package or package not in entries:
+            raise ValueError(f"新增模块 {name} 已存在或所在包不存在")
+        sibling = next(item for item in entries if item.startswith(package + ".") and entries[item][0] == 0)
+        filename = str(Path(load(sibling).co_filename).with_name(leaf + ".py"))
+        additions[name] = zlib.compress(marshal.dumps(compile_source((ROOT / path).read_text(encoding="utf-8"), filename)), 6)
     old_main = load("main")
     if any(marker in item.co_names for item in nested_codes(old_main)):
         raise ValueError(f"安装版 main 已包含 {marker}")
@@ -221,6 +231,8 @@ def patch_pyz(data, base_rev, modules, marker):
     for name, (kind, position, size) in entries.items():
         chunk = replacements.get(name, data[position:position + size])
         toc.append((name, (kind, output.tell(), len(chunk)))); output.write(chunk)
+    for name, chunk in additions.items():
+        toc.append((name, (0, output.tell(), len(chunk)))); output.write(chunk)
     offset = output.tell(); output.write(marshal.dumps(toc)); output.seek(8); output.write(struct.pack("!i", offset))
     return output.getvalue(), {"changed_functions": changed_functions, "added": added, "changed_values": changed_values,
                                "equivalent_module_calls": equivalent_calls, "future_annotation_baselines": future_baselines}
@@ -231,10 +243,12 @@ def main():
     parser.add_argument("original", type=Path); parser.add_argument("output", type=Path)
     parser.add_argument("--base-rev", required=True); parser.add_argument("--marker", required=True)
     parser.add_argument("--module", action="append", default=[])
+    parser.add_argument("--add-module", action="append", default=[])
     args = parser.parse_args()
     if not args.marker.isidentifier():
         raise ValueError("--marker 必须是合法标识符")
     modules = dict(item.split("=", 1) for item in args.module)
+    added_modules = dict(item.split("=", 1) for item in args.add_module)
     if args.output.exists():
         raise FileExistsError(args.output)
     archive = CArchiveReader(str(args.original)); original = args.original.read_bytes()
@@ -242,7 +256,7 @@ def main():
     for name, (_, _, _, compressed, kind) in archive.toc.items():
         body = archive.extract(name)
         if name == "PYZ.pyz":
-            body, plan = patch_pyz(body, args.base_rev, modules, args.marker)
+            body, plan = patch_pyz(body, args.base_rev, modules, args.marker, added_modules)
         size = len(body)
         if compressed:
             body = zlib.compress(body, 9)
@@ -258,9 +272,9 @@ def main():
     before_pyz, after_pyz = archive.open_embedded_archive("PYZ.pyz"), after.open_embedded_archive("PYZ.pyz")
     changed = {name for name in before_pyz.toc if before_pyz.extract(name, raw=True) != after_pyz.extract(name, raw=True)}
     assert changed == set(modules) | {"main"}, changed
-    assert set(before_pyz.toc) == set(after_pyz.toc)
+    assert set(after_pyz.toc) == set(before_pyz.toc) | set(added_modules)
     assert all(archive.extract(name) == after.extract(name) for name in archive.toc if name != "PYZ.pyz")
-    print(json.dumps({"changed_members": sorted(changed), "main": plan, "other_members_unchanged": True,
+    print(json.dumps({"changed_members": sorted(changed), "added_members": sorted(added_modules), "main": plan, "other_members_unchanged": True,
                       "sha256": hashlib.sha256(args.output.read_bytes()).hexdigest()}, ensure_ascii=False))
 
 

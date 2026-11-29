@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sys
 import urllib.request
+import re
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -30,13 +31,29 @@ def file_url(path: str, repo: str = REPOSITORY) -> str:
 
 
 def read_public(path: str, expected: Path, repo: str = REPOSITORY) -> None:
-    request = urllib.request.Request(file_url(path, repo), headers={'Range': 'bytes=0-'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=120) as response:
-        target = expected.with_suffix(expected.suffix + '.remote-check')
-        with target.open('wb') as handle:
-            while chunk := response.read(1024 * 1024):
-                handle.write(chunk)
+    # 大对象连接可能在Content-Length尚未读满时提前EOF；分段回读可恢复已验证的前缀，
+    # 不能把截断误判为对象内容不同，更不能跳过最终整包摘要。
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    target = expected.with_suffix(expected.suffix + '.remote-check')
+    size, position, stalled = expected.stat().st_size, 0, 0
     try:
+        with target.open('wb') as handle:
+            while position < size:
+                end = min(size - 1, position + 8 * 1024 * 1024 - 1)
+                request = urllib.request.Request(file_url(path, repo), headers={'Range': f'bytes={position}-{end}'})
+                before = position
+                with opener.open(request, timeout=120) as response:
+                    match = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)', response.headers.get('Content-Range', ''))
+                    if response.status != 206 or not match or tuple(map(int, match.groups())) != (position, end, size):
+                        raise ValueError(f'ModelScope Range 回读响应不符：{path}')
+                    while chunk := response.read(min(1024 * 1024, end - position + 1)):
+                        handle.write(chunk)
+                        position += len(chunk)
+                        if position > end:
+                            break
+                stalled = stalled + 1 if position == before else 0
+                if stalled >= 3:
+                    raise ValueError(f'ModelScope 回读连续截断且无进展：{path}')
         if target.stat().st_size != expected.stat().st_size or sha256(target) != sha256(expected):
             raise ValueError(f'ModelScope 匿名回读校验失败：{path}')
     finally:

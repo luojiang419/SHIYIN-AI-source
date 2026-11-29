@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $Stage) { $Stage = Join-Path $projectRoot 'dist\installer-stage' }
 $stageRoot = (Resolve-Path -LiteralPath $Stage).Path
-$backendExe = Join-Path $stageRoot 'app\backend\canvas-backend\canvas-backend.exe'
+$backendExe = Join-Path $stageRoot 'app\backend\lw-canvas-backend\lw-canvas-backend.exe'
 if (-not (Test-Path -LiteralPath $backendExe -PathType Leaf)) {
     throw "Packaged backend not found: $backendExe"
 }

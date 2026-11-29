@@ -46,7 +46,7 @@ def main():
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     base=f'http://127.0.0.1:{port}'
     app_root=args.stage.resolve()/'app' if args.stage else root
-    executable=app_root/'backend/canvas-backend/canvas-backend.exe' if args.stage else None
+    executable=app_root/'backend/lw-canvas-backend/lw-canvas-backend.exe' if args.stage else None
     command=([str(executable)] if executable else [sys.executable,str(root/'main.py')])+[
              '--host','127.0.0.1','--port',str(port),'--data-dir',str(data),'--app-root',str(app_root),'--portable-root',str(output)]
     session=requests.Session()

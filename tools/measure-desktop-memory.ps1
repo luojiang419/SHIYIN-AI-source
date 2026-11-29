@@ -13,12 +13,12 @@ if ($IntervalSeconds -lt 1) { throw "IntervalSeconds must be at least 1" }
 if ($SampleCount -lt 2) { throw "SampleCount must be at least 2" }
 
 $stageRoot = (Resolve-Path -LiteralPath $Stage).Path
-$desktopExe = Join-Path $stageRoot "SHIYIN AI.exe"
+$desktopExe = Join-Path $stageRoot "LW无限画布.exe"
 if (-not (Test-Path -LiteralPath $desktopExe -PathType Leaf)) {
     throw "Desktop executable not found: $desktopExe"
 }
-if (@(Get-Process -Name "SHIYIN AI" -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw "Memory sampling requires all existing SHIYIN AI instances to be closed"
+if (@(Get-Process -Name "LW无限画布" -ErrorAction SilentlyContinue).Count -gt 0) {
+    throw "Memory sampling requires all existing LW无限画布 instances to be closed"
 }
 
 $configRoot = Join-Path $stageRoot "data\config"
@@ -55,7 +55,7 @@ try {
     $health = $null
     for ($attempt = 0; $attempt -lt 120; $attempt++) {
         if ($desktop.HasExited) {
-            throw "SHIYIN AI.exe exited before the backend became healthy (code $($desktop.ExitCode))"
+            throw "LW无限画布.exe exited before the backend became healthy (code $($desktop.ExitCode))"
         }
         try {
             $health = Invoke-RestMethod "http://127.0.0.1:$Port/api/health" -TimeoutSec 1

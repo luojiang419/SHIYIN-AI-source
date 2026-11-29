@@ -34,7 +34,7 @@
       "items": [
         {
           "type": "update",
-          "text": "公网兼容热更新：升级到 SHIYIN AI 2.0.31，新增魔搭全量自动检查并保留公网热更新。"
+          "text": "公网兼容热更新：升级到 LW无限画布 2.0.31，新增魔搭全量自动检查并保留公网热更新。"
         }
       ]
     },
@@ -5320,7 +5320,7 @@
       "items": [
         {
           "type": "update",
-          "text": "SHIYIN AI 2.0.7 新全量基准：包含截至2026-09-29的完整功能；1.0.x与旧2.0.x可覆盖升级并保留data；不内置可选AI运行时和模型权重"
+          "text": "LW无限画布 2.0.7 新全量基准：包含截至2026-09-29的完整功能；1.0.x与旧2.0.x可覆盖升级并保留data；不内置可选AI运行时和模型权重"
         }
       ],
       "source": "分发数据库发布记录"
@@ -6407,7 +6407,7 @@
       "items": [
         {
           "type": "update",
-          "text": "SHIYIN AI 2.0.6 新全量基准：完整功能，排除可选 AI 运行时与模型；旧版覆盖升级保留 data"
+          "text": "LW无限画布 2.0.6 新全量基准：完整功能，排除可选 AI 运行时与模型；旧版覆盖升级保留 data"
         }
       ],
       "source": "分发数据库发布记录"
@@ -9904,7 +9904,7 @@
         },
         {
           "type": "safe",
-          "text": "安装器默认使用 D:\\Program Files\\SHIYIN AI，仅在历史目录存在主程序或用户数据库且不是测试缓存时复用真实自定义目录；升级继续保留 data 用户数据"
+          "text": "安装器默认使用 D:\\Program Files\\LW无限画布，仅在历史目录存在主程序或用户数据库且不是测试缓存时复用真实自定义目录；升级继续保留 data 用户数据"
         },
         {
           "type": "test",
@@ -10140,7 +10140,7 @@
       "items": [
         {
           "type": "fix",
-          "text": "安装前自动清理指定安装目录下残留的 SHIYIN AI 与 canvas-backend 孤儿进程，避免旧进程锁定文件导致无法覆盖安装"
+          "text": "安装前自动清理指定安装目录下残留的 LW无限画布 与 lw-canvas-backend 孤儿进程，避免旧进程锁定文件导致无法覆盖安装"
         }
       ]
     },
@@ -10629,7 +10629,7 @@
         },
         {
           "type": "test",
-          "text": "新增反向桥接自动发送契约；filmstoryboard 全量 797 项测试、SHIYIN-AI 全量 515 项测试通过"
+          "text": "新增反向桥接自动发送契约；filmstoryboard 全量 797 项测试、LW-Infinite-Canvas 全量 515 项测试通过"
         },
         {
           "type": "test",
@@ -10665,7 +10665,7 @@
         },
         {
           "type": "feature",
-          "text": "filmstoryboard 现在可通过本机 Loopback 一键发送到无限画布；SHIYIN-AI 自动创建画布、网格图片 GROUP 与 Prompt，连接失败自动回退桥接包文件"
+          "text": "filmstoryboard 现在可通过本机 Loopback 一键发送到无限画布；LW-Infinite-Canvas 自动创建画布、网格图片 GROUP 与 Prompt，连接失败自动回退桥接包文件"
         },
         {
           "type": "safe",

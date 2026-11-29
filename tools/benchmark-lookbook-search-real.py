@@ -227,7 +227,7 @@ async def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--installed-data", default=r"D:\Program Files\SHIYIN AI\data")
+    parser.add_argument("--installed-data", default=r"D:\Program Files\LW无限画布\data")
     parser.add_argument("--provider", default="ecommerce-vision")
     parser.add_argument("--task", required=True)
     parser.add_argument("--output", required=True)

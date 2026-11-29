@@ -316,7 +316,7 @@ def install_ai_set(app, namespace):
             last_search_at = time.monotonic()
             try:
                 async with httpx.AsyncClient(timeout=18) as client:
-                    result = await client.get(os.environ.get("AI_SET_GEOCODER_URL", "https://photon.komoot.io/api/"), params={"q": query, "limit": "5"}, headers={"User-Agent": "SHIYIN-AI-SceneEditor/1.0 (https://github.com/luojiang419/SHIYIN-AI-source)"})
+                    result = await client.get(os.environ.get("AI_SET_GEOCODER_URL", "https://photon.komoot.io/api/"), params={"q": query, "limit": "5"}, headers={"User-Agent": "LW-Infinite-Canvas-SceneEditor/1.0 (https://github.com/luojiang419/SHIYIN-AI-source)"})
                     result.raise_for_status()
                     data = result.json()
                 places = [{"name": " · ".join(str(v["properties"].get(k, "")) for k in ("name", "city", "state", "country") if v["properties"].get(k))[:300], "lat": float(v["geometry"]["coordinates"][1]), "lon": float(v["geometry"]["coordinates"][0])} for v in data.get("features", [])[:5]]
@@ -344,7 +344,7 @@ def install_ai_set(app, namespace):
         arguments = {"data": {"data": query}} if endpoint else {"params": {"bbox": f"{lon-dx},{lat-delta},{lon+dx},{lat+delta}"}}
         try:
             async with httpx.AsyncClient(timeout=25) as client:
-                async with client.stream(method, url, **arguments, headers={"User-Agent": "SHIYIN-AI-SceneEditor/1.0", "Accept": "application/json"}) as r:
+                async with client.stream(method, url, **arguments, headers={"User-Agent": "LW-Infinite-Canvas-SceneEditor/1.0", "Accept": "application/json"}) as r:
                     r.raise_for_status()
                     raw = bytearray()
                     async for chunk in r.aiter_bytes():

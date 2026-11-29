@@ -5,7 +5,7 @@
 写入前把安装版原件备份到 --backup；未加 --apply 时只输出计划。
 
 用法：
-python tools/sync-installed-web.py --files js/canvas.js,css/canvas.css --backup "D:/Program Files/SHIYIN AI/data/hotfix-backups/<任务>/web" [--base-rev HEAD] [--web <安装版web目录>] [--apply]
+python tools/sync-installed-web.py --files js/canvas.js,css/canvas.css --backup "D:/Program Files/LW无限画布/data/hotfix-backups/<任务>/web" [--base-rev HEAD] [--web <安装版web目录>] [--apply]
 
 基线提交必须是安装版前端当前对应的提交（通常是上次同步后提交的 HEAD）。HTML 直接引用的脚本由后端按文件 mtime
 自动换缓存键；动态加载且写死版本串的资源（如 i18n.js、theme.js 里的地址）需要在源码中同步改版本标识。
@@ -20,7 +20,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_WEB = Path(r"D:\Program Files\SHIYIN AI\app\web")
+DEFAULT_WEB = Path(r"D:\Program Files\LW无限画布\app\web")
 
 
 def version_value(line: str) -> str | None:

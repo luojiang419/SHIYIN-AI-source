@@ -38,12 +38,12 @@ Replace-Required (Join-Path $projectRoot "src-tauri\tauri.conf.json") '(?m)(^\s*
 Replace-Required (Join-Path $projectRoot "src-tauri\Cargo.toml") '(?ms)(^\[package\].*?^version\s*=\s*")[^"]+("\s*$)' "`${1}$next`${2}"
 $cargoLock = Join-Path $projectRoot "src-tauri\Cargo.lock"
 if (Test-Path -LiteralPath $cargoLock) {
-    Replace-Required $cargoLock '(?ms)(\[\[package\]\]\s+name\s*=\s*"canvas-desktop"\s+version\s*=\s*")[^"]+' "`${1}$next"
+    Replace-Required $cargoLock '(?ms)(\[\[package\]\]\s+name\s*=\s*"lw-infinite-canvas-desktop"\s+version\s*=\s*")[^"]+' "`${1}$next"
 }
 Replace-Required (Join-Path $projectRoot "main.py") '(?m)(^APP_VERSION\s*=\s*")[^"]+("\s*$)' "`${1}$next`${2}"
 $releaseNotes = Join-Path $projectRoot "release-notes\current.md"
 if (Test-Path -LiteralPath $releaseNotes) {
-    Replace-Required $releaseNotes '(?m)(^# SHIYIN AI v)\d+\.\d+\.\d+(\s*$)' "`${1}$next`${2}"
+    Replace-Required $releaseNotes '(?m)(^# [^\r\n]+ v)\d+\.\d+\.\d+(\s*$)' "`${1}$next`${2}"
 }
 $updateNotes = Join-Path $projectRoot "static\update-notes.json"
 if (Test-Path -LiteralPath $updateNotes) {

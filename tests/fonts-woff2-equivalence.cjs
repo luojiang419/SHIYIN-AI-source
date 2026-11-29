@@ -20,7 +20,7 @@ const base=process.env.CANVAS_FONT_TEST_URL||'http://127.0.0.1:8997';
      const canvas=document.createElement('canvas');canvas.width=1100;canvas.height=110;
      const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,1100,110);
      ctx.fillStyle='#222';ctx.font=`22px "${alias}"`;
-     const text='SHIYIN AI 2026 — ÁéæßΩЖ 画布作品 图像生成';
+     const text='LW无限画布 2026 — ÁéæßΩЖ 画布作品 图像生成';
      ctx.fillText(text,10,40);ctx.font=`bold 18px "${alias}"`;ctx.fillText(text,10,80);
      return {pixels:ctx.getImageData(0,0,1100,110).data,width:ctx.measureText(text).width};
     };

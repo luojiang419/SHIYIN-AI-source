@@ -21,7 +21,7 @@ def main():
         probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
     log=(out/'backend.log').open('wb')
     data=out/('data-'+secrets.token_hex(4))
-    process=subprocess.Popen([str(args.backend.resolve()),'--app-root','D:/Program Files/SHIYIN AI/app',
+    process=subprocess.Popen([str(args.backend.resolve()),'--app-root','D:/Program Files/LW无限画布/app',
         '--data-dir',str(data),'--host','127.0.0.1','--port',str(port),'--runtime-mode','desktop'],
         stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
     try:

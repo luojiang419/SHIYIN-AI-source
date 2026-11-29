@@ -5,7 +5,7 @@
 - canvas_core.maintenance：缓存裁剪跳过宿主管理的 WebView2 配置目录；
 - main：作品列表快照去掉内联 base64 参考图（追加覆盖层，保留已部署 main 原样执行）。
 
-用法：python tools/patch-perf-hotpath-backend.py <当前 canvas-backend.exe> <新输出 exe>
+用法：python tools/patch-perf-hotpath-backend.py <当前 lw-canvas-backend.exe> <新输出 exe>
 替换前会核对冻结模块与当前分支修改前的源码结构一致，避免把其他任务的改动带入安装版。
 """
 from __future__ import annotations

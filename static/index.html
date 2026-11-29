@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 
 <head>
@@ -8,7 +8,7 @@
     <script src="/static/js/studio-page-state.js?v=2026.09.10.1&cold-dispatch=20260913.1&recovery-hotfix=20260913.1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/images/logo.png" type="image/png">
-    <title>SHIYIN AI</title>
+    <title>LW无限画布</title>
     <script defer src="/static/js/quick-save.js?v=2026.09.13.browser-download.1"></script>
     <style>
         html.studio-route-booting .app-shell {
@@ -1713,7 +1713,7 @@
             letter-spacing: .01em;
         }
         .product-identity::before {
-            content: "SHIYIN AI";
+            content: "LW无限画布";
             color: var(--text);
             font-size: 12px;
         }
@@ -2303,6 +2303,7 @@
         .startup-save-explanation strong { display:block; margin-bottom:4px; color:var(--text); font-size:13px; }
         .startup-save-settings-note { display:block; margin-top:6px; color:#4e9a7f; font-size:12px; }
         .startup-onboarding-actions { margin-top:auto; padding-top:24px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+        .startup-onboarding-actions.startup-save-actions { justify-content:flex-end; }
         #shiying-api-key-modal .studio-modal-btn {
             min-height:40px;
             background:color-mix(in srgb,var(--sidebar-bg) 40%,transparent) !important;
@@ -2346,7 +2347,7 @@
     <div id="studio-boot-screen" role="status" aria-live="polite" aria-atomic="true">
         <div class="studio-boot-card">
             <div class="studio-boot-mark" aria-hidden="true"><span class="studio-boot-dot"></span></div>
-            <div class="studio-boot-title">SHIYIN AI</div>
+            <div class="studio-boot-title">LW无限画布</div>
             <div id="studio-boot-message" class="studio-boot-message">正在准备创作空间…</div>
             <button id="studio-boot-retry" class="studio-boot-retry" type="button" onclick="retryStudioBoot()" hidden><span>重试</span></button>
         </div>
@@ -2358,7 +2359,7 @@
                 <button class="logo-ring" id="sidebarLogoToggle" type="button" onclick="toggleSidebarPinned(event)" aria-pressed="true" title="收起导航栏">
                     <div class="w-1.5 h-1.5 rounded-full transition-colors" id="logo-dot" style="background:var(--text)"></div>
                 </button>
-                <span id="product-identity" class="product-identity">SHIYIN AI V-</span>
+                <span id="product-identity" class="product-identity">LW无限画布 V-</span>
             </div>
 
             <nav>
@@ -2643,16 +2644,16 @@
         <div class="studio-modal-panel startup-onboarding-panel" role="dialog" aria-modal="true" aria-labelledby="startup-onboarding-title">
             <div id="startupOnboardingProgress" class="startup-onboarding-progress" aria-label="首次启动配置进度">
                 <div id="startupAccountStep" class="startup-onboarding-step complete"><span class="startup-onboarding-index">1</span><span class="startup-onboarding-step-copy"><strong>账号设置</strong><small>已登录</small></span></div>
-                <button id="startupImageStep" class="startup-onboarding-step" type="button" onclick="goToStartupOnboardingStep('image')">
+                <button id="startupImageStep" class="startup-onboarding-step" type="button" onclick="goToStartupOnboardingStep('image')" hidden>
                     <span class="startup-onboarding-index">2</span>
                     <span class="startup-onboarding-step-copy"><strong>图片生成</strong><small>填写生成平台 API Key</small></span>
                 </button>
-                <button id="startupAssistantStep" class="startup-onboarding-step" type="button" onclick="goToStartupOnboardingStep('assistant')">
+                <button id="startupAssistantStep" class="startup-onboarding-step" type="button" onclick="goToStartupOnboardingStep('assistant')" hidden>
                     <span class="startup-onboarding-index">3</span>
                     <span class="startup-onboarding-step-copy"><strong>AI助手</strong><small>确认自动读取结果</small></span>
                 </button>
                 <button id="startupSaveStep" class="startup-onboarding-step" type="button" onclick="goToStartupOnboardingStep('save')">
-                    <span class="startup-onboarding-index">4</span>
+                    <span class="startup-onboarding-index">2</span>
                     <span class="startup-onboarding-step-copy"><strong>保存方式</strong><small>选择下载文件的保存流程</small></span>
                 </button>
             </div>
@@ -2700,7 +2701,7 @@
                     </div>
                 </section>
                 <section id="startupSavePage" class="startup-onboarding-page" aria-labelledby="startup-save-title">
-                    <div class="startup-onboarding-kicker">第 4 步，共 4 步</div>
+                    <div class="startup-onboarding-kicker">第 2 步，共 2 步</div>
                     <h2 id="startup-save-title" class="startup-onboarding-title">选择文件保存方式</h2>
                     <p class="startup-onboarding-copy">设置图片、视频和工程文件的默认下载方式。</p>
                     <div class="startup-save-options" role="radiogroup" aria-label="文件保存方式">
@@ -2719,7 +2720,7 @@
                         <span class="startup-save-settings-note">后续可在“软件设置 → 快捷保存”中随时切换。</span>
                     </div>
                     <p id="startupSaveStatus" class="shiying-key-status" role="status"></p>
-                    <div class="startup-onboarding-actions">
+                    <div class="startup-onboarding-actions startup-save-actions">
                         <button id="startupSaveBackBtn" class="studio-modal-btn" type="button" onclick="goBackFromStartupSave()">←　返回</button>
                         <button id="startupSaveConfirmBtn" class="studio-modal-btn primary" type="button" onclick="confirmStartupSaveMode()" disabled>请选择保存方式</button>
                     </div>
@@ -2738,12 +2739,12 @@
         const DEFAULT_PAGE_ID = 'ecommerce';
         const SETTINGS_PAGE_IDS = new Set(['accounts', 'api-settings', 'app-settings', 'language-settings', 'personal-preferences']);
         const PAGE_IDS = ['ecommerce','atlas','canvas','asset-manager','works',...SETTINGS_PAGE_IDS,'depth-map-tuner','tutorial'];
-        const PROJECT_URL = 'https://github.com/luojiang419/SHIYIN-AI-source';
+        const PROJECT_URL = 'https://modelscope.cn/models/jiangjiang419/lw-infinite-canvas-updates';
         const ADMIN_PAGE_IDS = new Set(['accounts', 'api-settings', 'app-settings', 'depth-map-tuner']);
         const STUDIO_BOOT_TIMEOUT_MS = 6000;
         let currentStudioAccount = null;
         let studioBootInFlight = false;
-        let appInfo = { version:'', repo_url:PROJECT_URL, version_url:'https://raw.githubusercontent.com/luojiang419/SHIYIN-AI-source/main/VERSION' };
+        let appInfo = { version:'', repo_url:PROJECT_URL, version_url:'' };
         let updateConnectivityResult = null;
         let projectUpdateRunning = false;
         let projectUpdateAbort = null;  // 当前更新请求的 AbortController，便于用户中途取消
@@ -2754,11 +2755,11 @@
             imageStepVisible:false,
             imageRequired:false,
             assistantStatus:'configured',
-            assistantCompleted:false,
+            assistantCompleted:true,
             candidate:null,
             saveStatus:'configured',
             saveChoice:'',
-            step:'image',
+            step:'save',
         };
 
         function shiyingProviderFallback() {
@@ -2841,24 +2842,18 @@
             const assistantRequired = state.assistantStatus !== 'configured';
             const saveRequired = state.saveStatus !== 'configured';
             if(!progress || !imageStep || !assistantStep || !saveStep || !imagePage || !assistantPage || !savePage) return;
-            imageStep.hidden = false;
-            imageStep.disabled = !state.imageStepVisible;
-            assistantStep.hidden = false;
+            imageStep.hidden = true;
+            imageStep.disabled = true;
+            assistantStep.hidden = true;
             saveStep.hidden = false;
-            assistantStep.disabled = state.imageRequired;
-            saveStep.disabled = state.imageRequired || (assistantRequired && !state.assistantCompleted);
-            const visibleCount = [state.imageStepVisible, assistantRequired, saveRequired].filter(Boolean).length;
-            progress.style.gridTemplateColumns = `repeat(${Math.max(visibleCount, 1)}, minmax(0, 1fr))`;
-            imageStep.classList.toggle('active', state.step === 'image');
-            imageStep.classList.toggle('complete', state.imageStepVisible && !state.imageRequired && state.step !== 'image');
-            assistantStep.classList.toggle('active', state.step === 'assistant');
-            assistantStep.classList.toggle('complete', assistantRequired && state.assistantCompleted && state.step !== 'assistant');
-            saveStep.classList.toggle('active', state.step === 'save');
-            imagePage.classList.toggle('active', state.step === 'image');
-            imagePage.classList.toggle('before', state.step !== 'image');
-            assistantPage.classList.toggle('active', state.step === 'assistant');
-            assistantPage.classList.toggle('before', state.step === 'save');
-            savePage.classList.toggle('active', state.step === 'save');
+            saveStep.disabled = false;
+            progress.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+            imageStep.classList.remove('active', 'complete');
+            assistantStep.classList.remove('active', 'complete');
+            saveStep.classList.add('active');
+            imagePage.classList.remove('active', 'before');
+            assistantPage.classList.remove('active', 'before');
+            savePage.classList.add('active');
             const candidate = state.candidate;
             const detected = state.assistantStatus === 'detected' && candidate;
             const verified = detected && state.validation?.ok === true;
@@ -2896,7 +2891,7 @@
             silentOption.setAttribute('aria-checked', state.saveChoice === 'silent' ? 'true' : 'false');
             manualOption.setAttribute('aria-checked', state.saveChoice === 'manual' ? 'true' : 'false');
             saveConfirm.disabled = !state.saveChoice;
-            saveBack.hidden = !state.imageStepVisible && !assistantRequired;
+            saveBack.hidden = true;
             saveConfirm.textContent = state.saveChoice === 'silent'
                 ? '选择目录并启用　→'
                 : state.saveChoice === 'manual'
@@ -2905,13 +2900,9 @@
         }
 
         function goToStartupOnboardingStep(step) {
-            const assistantRequired = startupOnboardingState.assistantStatus !== 'configured';
             const saveRequired = startupOnboardingState.saveStatus !== 'configured';
-            if(step === 'image' && !startupOnboardingState.imageStepVisible) return;
-            if(step === 'assistant' && (!assistantRequired || startupOnboardingState.imageRequired)) return;
-            if(step === 'save' && (!saveRequired || startupOnboardingState.imageRequired || (assistantRequired && !startupOnboardingState.assistantCompleted))) return;
+            if(step !== 'save' || !saveRequired) return;
             startupOnboardingState.step = step;
-            setStartupAssistantImportStatus('');
             renderStartupOnboarding();
         }
 
@@ -2920,39 +2911,27 @@
         }
 
         function shouldShowStartupImageStep(providers, saveState) {
-            const shiying = providers.find(item => item.id === 'shiying');
-            // 已完成旧版引导的用户也不再重复提醒；记录只表示已展示，不修改平台配置。
-            return !shiying?.has_key && saveState?.status !== 'configured'
-                && localStorage.getItem(startupImageKeyReminderStorageKey()) !== '1';
+            return false;
         }
 
         function showShiyingApiKeyModal(providers, assistantState, saveState) {
-            shiyingApiKeyProviders = Array.isArray(providers) ? providers : [];
             const modal = document.getElementById('shiying-api-key-modal');
-            const input = document.getElementById('shiyingApiKeyInput');
-            if(!modal || !input) return;
-            const imageRequired = shouldShowStartupImageStep(shiyingApiKeyProviders, saveState);
-            const assistantStatus = assistantState?.status || 'not_found';
+            if(!modal) return;
             const saveStatus = saveState?.status || 'pending';
             startupOnboardingState = {
-                imageStepVisible:imageRequired,
-                imageRequired,
-                assistantStatus,
-                assistantCompleted:false,
-                candidate:assistantState?.candidate || null,
+                imageStepVisible:false,
+                imageRequired:false,
+                assistantStatus:'configured',
+                assistantCompleted:true,
+                candidate:null,
                 validation:null,
                 saveStatus,
                 saveChoice:'',
-                step:imageRequired ? 'image' : assistantStatus !== 'configured' ? 'assistant' : 'save',
+                step:'save',
             };
-            setShiyingApiKeyStatus('保存后立即生效，无需重启软件。');
-            setStartupAssistantImportStatus('');
             modal.classList.remove('is-closing');
             modal.hidden = false;
             renderStartupOnboarding();
-            if(assistantStatus === 'detected' && startupOnboardingState.candidate) validateStartupAssistantConfig();
-            if(imageRequired) localStorage.setItem(startupImageKeyReminderStorageKey(), '1');
-            if(startupOnboardingState.step === 'image') setTimeout(() => input.focus(), 80);
         }
 
         function dismissShiyingApiKeyModal() {
@@ -2967,23 +2946,14 @@
 
         async function ensureShiyingApiKeyOnboarding() {
             try {
-                const [providerResponse, assistantResponse, saveResponse] = await Promise.all([
-                    fetch('/api/providers', {cache:'no-store'}),
-                    fetch('/api/onboarding/ai-assistant', {cache:'no-store'}),
-                    fetch('/api/onboarding/save-mode', {cache:'no-store'}),
-                ]);
-                const data = await providerResponse.json();
-                if(!providerResponse.ok) throw new Error(data.detail || `HTTP ${providerResponse.status}`);
-                const assistant = await assistantResponse.json().catch(() => ({status:'not_found', candidate:null}));
-                if(!assistantResponse.ok) throw new Error(assistant.detail || `HTTP ${assistantResponse.status}`);
+                const saveResponse = await fetch('/api/onboarding/save-mode', {cache:'no-store'});
                 const saveState = await saveResponse.json().catch(() => ({status:'configured'}));
                 if(!saveResponse.ok) throw new Error(saveState.detail || `HTTP ${saveResponse.status}`);
-                const providers = Array.isArray(data.providers) ? data.providers : [];
-                if(!shouldShowStartupImageStep(providers, saveState) && assistant.status === 'configured' && saveState.status === 'configured') return false;
-                showShiyingApiKeyModal(providers, assistant, saveState);
+                if(saveState.status === 'configured') return false;
+                showShiyingApiKeyModal([], {status:'configured'}, saveState);
                 return true;
             } catch(error) {
-                console.warn('检查首次启动 API 配置失败', error);
+                console.warn('检查首次启动保存方式失败', error);
                 return false;
             }
         }
@@ -3116,8 +3086,7 @@
         }
 
         function goBackFromStartupSave() {
-            if(startupOnboardingState.assistantStatus !== 'configured') goToStartupOnboardingStep('assistant');
-            else if(startupOnboardingState.imageStepVisible) goToStartupOnboardingStep('image');
+            return;
         }
 
         function broadcastStartupQuickSaveSettings(mode, directory) {
@@ -3899,7 +3868,7 @@
 
         function setProductIdentity(version) {
             const clean = String(version || '').trim();
-            const label = clean ? `SHIYIN AI V${clean}` : 'SHIYIN AI';
+            const label = clean ? `LW无限画布 V${clean}` : 'LW无限画布';
             const identity = document.getElementById('product-identity');
             if(identity) identity.textContent = label;
             document.title = label;

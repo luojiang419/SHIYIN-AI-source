@@ -927,7 +927,7 @@ async def run(args) -> dict:
                 raise AssertionError(f"Continuous text input lost focus or state: {continuous_input_step1} / {continuous_input_step2}")
             if not main_upload["operationRestored"] or not main_preference or not main_upload["worksBelowAssets"]:
                 raise AssertionError(f"Main-shell upload/persistence/navigation failed: {main_upload}")
-            if not re.fullmatch(r"SHIYIN AI V\d+\.\d+\.\d+", main_upload["productIdentity"]) or main_upload["documentTitle"] != main_upload["productIdentity"]:
+            if not re.fullmatch(r"LW无限画布 V\d+\.\d+\.\d+", main_upload["productIdentity"]) or main_upload["documentTitle"] != main_upload["productIdentity"]:
                 raise AssertionError(f"SHIYIN product identity/title failed: {main_upload}")
             if not main_persistence["sourceUrl"] or not main_return["sourceStillPresent"] or main_persistence["generationParameters"] != {"aspectRatio": "4:5", "resolution": "2k", "quality": "high", "count": 3}:
                 raise AssertionError(f"Database-backed reload persistence failed: {main_persistence} / {main_return}")

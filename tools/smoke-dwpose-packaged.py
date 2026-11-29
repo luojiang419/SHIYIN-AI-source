@@ -75,7 +75,7 @@ def run_smoke(
     download_models: bool,
 ) -> dict:
     stage = stage.resolve()
-    backend = stage / "app" / "backend" / "canvas-backend" / "canvas-backend.exe"
+    backend = stage / "app" / "backend" / "lw-canvas-backend" / "lw-canvas-backend.exe"
     if not backend.is_file():
         raise FileNotFoundError(f"打包后端不存在：{backend}")
     if not input_image.is_file():

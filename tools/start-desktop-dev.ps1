@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$DataDir = '',
     [int]$Port = 0,
     [switch]$PrepareOnly
@@ -30,7 +30,7 @@ if ($LASTEXITCODE -ne 0) {
 
 if (-not $DataDir) {
     $baseDir = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [IO.Path]::GetTempPath() }
-    $DataDir = Join-Path $baseDir 'SHIYIN-AI\source-dev'
+    $DataDir = Join-Path $baseDir 'LW-Infinite-Canvas\source-dev'
 }
 $dataRoot = [IO.Path]::GetFullPath($DataDir)
 $configDir = Join-Path $dataRoot 'config'
@@ -65,15 +65,15 @@ if ($Port) {
     }
     $chosenPort = $Port
 } else {
-    $preferredPort = if ($existingPort -and ($config.port -ne 3000 -or $config.port_defaults_revision)) {
+    $preferredPort = if ($existingPort -and ($config.port -notin @(3000, 7777) -or $config.port_defaults_revision)) {
         [int]$config.port
     } else {
-        7777
+        7788
     }
-    $chosenPort = @($preferredPort) + @(13170..13220) |
+    $chosenPort = @($preferredPort) + @(13230..13280) |
         Where-Object { $_ -ge 1 -and $_ -le 65535 -and (Test-DevPortAvailable $_) } |
         Select-Object -First 1
-    if (-not $chosenPort) { throw '没有可用的源码开发端口（7777、13170-13220）' }
+    if (-not $chosenPort) { throw '没有可用的源码开发端口（7788、13230-13280）' }
 }
 
 if (-not $existingPort -or [int]$config.port -ne $chosenPort -or -not $config.port_defaults_revision) {

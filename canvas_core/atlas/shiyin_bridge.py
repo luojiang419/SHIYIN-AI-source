@@ -1,4 +1,4 @@
-"""SHIYIN AI 宿主适配层。
+"""LW无限画布 宿主适配层。
 
 本模块随 Atlas 同步到 ``canvas_core/atlas``。主项目只负责传入现有的
 provider 与账户存储能力，Atlas 不读取、复制或持久化 API Key。
@@ -35,7 +35,7 @@ def create_router(
     analyze_image: Callable | None = None,
     analysis_route: Callable | None = None,
 ) -> APIRouter:
-    """创建挂载到 SHIYIN AI 的 Atlas 路由。"""
+    """创建挂载到 LW无限画布 的 Atlas 路由。"""
 
     root = Path(__file__).resolve().parent
 

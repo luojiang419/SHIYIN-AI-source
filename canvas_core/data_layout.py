@@ -119,7 +119,7 @@ class DataLayout:
                 self.app_config,
                 {
                     "host": "0.0.0.0",
-                    "port": 7777,
+                    "port": 7788,
                     "port_defaults_revision": 1,
                     "lan_enabled": True,
                     "cache_max_bytes": 10 * 1024 * 1024 * 1024,

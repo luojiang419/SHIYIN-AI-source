@@ -47,7 +47,7 @@ def main():
     upstream=ThreadingHTTPServer(('127.0.0.1',0),Upstream)
     threading.Thread(target=upstream.serve_forever,daemon=True).start()
     session=requests.Session()
-    executable=Path(args.stage).resolve()/'app/backend/canvas-backend/canvas-backend.exe' if args.stage else None
+    executable=Path(args.stage).resolve()/'app/backend/lw-canvas-backend/lw-canvas-backend.exe' if args.stage else None
     command=[str(executable)] if executable else [sys.executable,str(root/'main.py')]
     app_root=str(Path(args.stage).resolve()/'app') if args.stage else str(root)
     command+=['--host','127.0.0.1','--port',str(port),'--data-dir',str(data),'--app-root',app_root,'--portable-root',str(output)]

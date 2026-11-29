@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
   const port = 39763;
   const origin = `http://127.0.0.1:${port}`;
   const stage = process.env.SHIYIN_UI_STAGE && path.resolve(process.env.SHIYIN_UI_STAGE);
-  const executable = stage ? path.join(stage, 'app/backend/canvas-backend/canvas-backend.exe') : 'python';
+  const executable = stage ? path.join(stage, 'app/backend/lw-canvas-backend/lw-canvas-backend.exe') : 'python';
   const args = stage ? ['--data-dir', data, '--app-root', path.join(stage, 'app'), '--portable-root', stage, '--host', '127.0.0.1', '--port', String(port), '--runtime-mode', 'desktop', '--parent-pid', String(process.pid)] : ['-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', String(port)];
   const backend = spawn(executable, args, {
     cwd: process.cwd(), windowsHide: true,

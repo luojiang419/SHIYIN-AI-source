@@ -9,18 +9,18 @@ $ErrorActionPreference = "Stop"
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (-not $Stage) {
     $version = (Get-Content -LiteralPath (Join-Path $projectRoot "VERSION") -Raw).Trim()
-    $Stage = Join-Path $projectRoot "dist\SHIYIN-AI-$version-windows-x64"
+    $Stage = Join-Path $projectRoot "dist\LW-Infinite-Canvas-$version-windows-x64"
 }
 $stageRoot = (Resolve-Path $Stage).Path
 $expectedVersion = (Get-Content -LiteralPath (Join-Path $stageRoot 'app\VERSION') -Raw).Trim()
 if ($expectedVersion -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid staged version: $expectedVersion" }
-$runningDesktop = @(Get-Process -Name "SHIYIN AI" -ErrorAction SilentlyContinue)
+$runningDesktop = @(Get-Process -Name "LW无限画布" -ErrorAction SilentlyContinue)
 if ($runningDesktop.Count -gt 0) {
     $runningPids = ($runningDesktop | ForEach-Object { $_.Id }) -join ", "
-    throw "Desktop smoke test requires all existing SHIYIN AI instances to be closed first (PID: $runningPids)"
+    throw "Desktop smoke test requires all existing LW无限画布 instances to be closed first (PID: $runningPids)"
 }
 $buildRoot = (Resolve-Path (Join-Path $projectRoot ".build")).Path
-$smokeRoot = Join-Path $buildRoot "desktop-smoke\SHIYIN-AI"
+$smokeRoot = Join-Path $buildRoot "desktop-smoke\LW-Infinite-Canvas"
 if (Test-Path -LiteralPath $smokeRoot) {
     if (-not $smokeRoot.StartsWith(($buildRoot.TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase)) {
         throw "Refusing to clean path outside build root: $smokeRoot"
@@ -45,9 +45,9 @@ $process = $null
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $health = $null
 try {
-    $process = Start-Process -FilePath (Join-Path $smokeRoot "SHIYIN AI.exe") -WorkingDirectory $smokeRoot -WindowStyle Hidden -PassThru
+    $process = Start-Process -FilePath (Join-Path $smokeRoot "LW无限画布.exe") -WorkingDirectory $smokeRoot -WindowStyle Hidden -PassThru
     for ($attempt = 0; $attempt -lt 100; $attempt++) {
-        if ($process.HasExited) { throw "SHIYIN AI.exe exited before the backend became healthy (code $($process.ExitCode))" }
+        if ($process.HasExited) { throw "LW无限画布.exe exited before the backend became healthy (code $($process.ExitCode))" }
         try {
             $health = Invoke-RestMethod "http://127.0.0.1:$Port/api/health" -TimeoutSec 1
             break
@@ -79,10 +79,10 @@ try {
         [ordered]@{ name = $_.ProcessName; pid = $_.Id; private_mb = [math]::Round($_.PrivateMemorySize64 / 1MB, 2) }
     })
 
-    $second = Start-Process -FilePath (Join-Path $smokeRoot "SHIYIN AI.exe") -WorkingDirectory $smokeRoot -WindowStyle Hidden -PassThru
+    $second = Start-Process -FilePath (Join-Path $smokeRoot "LW无限画布.exe") -WorkingDirectory $smokeRoot -WindowStyle Hidden -PassThru
     if (-not $second.WaitForExit(5000)) {
         $second.Kill()
-        throw "Second SHIYIN AI instance did not exit"
+        throw "Second LW无限画布 instance did not exit"
     }
     if ($process.HasExited) { throw "Second launch terminated the primary instance" }
     $primarySurvivedSecondLaunch = $true

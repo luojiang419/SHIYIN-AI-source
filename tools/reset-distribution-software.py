@@ -49,7 +49,7 @@ def reset(data, backup, apply=False):
                 if path.is_symlink() or path.resolve().parent != blob_root or not path.is_file():
                     raise ValueError('拒绝删除异常blob路径')
                 paths.append(path)
-        bootstrap = data / 'bootstrap/SHIYIN-Hot-Update.exe'
+        bootstrap = data / 'bootstrap/LW-Infinite-Canvas-Hot-Update.exe'
         if bootstrap.exists():
             if bootstrap.is_symlink() or not bootstrap.resolve().is_relative_to(data):
                 raise ValueError('旧迁移工具路径超出数据目录')
@@ -80,7 +80,7 @@ def reset(data, backup, apply=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--data', default='D:/SHIYIN-Distribution')
+    parser.add_argument('--data', default='D:/LW-Infinite-Canvas-Distribution')
     parser.add_argument('--backup', required=True)
     parser.add_argument('--admin-port', type=int, default=3013)
     parser.add_argument('--apply', action='store_true')

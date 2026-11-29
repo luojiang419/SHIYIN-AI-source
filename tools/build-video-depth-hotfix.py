@@ -56,7 +56,7 @@ def main():
     if sys.version_info[:2] != (3, 12):
         raise ValueError('需要 Python 3.12')
     manifest = json.loads((args.base_snapshot / 'manifest.json').read_text(encoding='utf-8'))
-    prefix = 'app/backend/canvas-backend/'
+    prefix = 'app/backend/lw-canvas-backend/'
     files = [item for item in manifest['files'] if item['path'].startswith(prefix)]
     if not files:
         raise ValueError('底包不含后端')
@@ -64,8 +64,8 @@ def main():
         path = args.base_snapshot / 'files' / item['path']
         if path.stat().st_size != item['size'] or digest(path) != item['sha256']:
             raise ValueError(f'底包校验失败：{item["path"]}')
-    shutil.copytree(args.base_snapshot / 'files/app/backend/canvas-backend', args.output)
-    target = args.output / 'canvas-backend.exe'
+    shutil.copytree(args.base_snapshot / 'files/app/backend/lw-canvas-backend', args.output)
+    target = args.output / 'lw-canvas-backend.exe'
     archive = CArchiveReader(str(target))
     original = target.read_bytes()
     payload = io.BytesIO()
@@ -90,7 +90,7 @@ def main():
     payload.write(struct.pack(CArchiveWriter._COOKIE_FORMAT, magic, payload.tell()+CArchiveWriter._COOKIE_LENGTH,
                               offset, len(serialized), version, library))
     target.write_bytes(original[:archive._start_offset] + payload.getvalue())
-    before = CArchiveReader(str(args.base_snapshot / 'files/app/backend/canvas-backend/canvas-backend.exe')).open_embedded_archive('PYZ.pyz')
+    before = CArchiveReader(str(args.base_snapshot / 'files/app/backend/lw-canvas-backend/lw-canvas-backend.exe')).open_embedded_archive('PYZ.pyz')
     after = CArchiveReader(str(target)).open_embedded_archive('PYZ.pyz')
     changed = {name for name in before.toc if before.extract(name, raw=True) != after.extract(name, raw=True)}
     added = set(after.toc) - set(before.toc)

@@ -119,7 +119,7 @@ def test_quick_save_frontend_is_loaded_on_download_surfaces_and_keeps_manual_fal
 
 def test_native_directory_pickers_guard_empty_initial_path():
     source = (ROOT / "main.py").read_text(encoding="utf-8")
-    assert source.count("$initialPath=[string]$env:SHIYIN_FOLDER_INITIAL_PATH;") == 4
+    assert source.count("$initialPath=[string]$env:LW_CANVAS_FOLDER_INITIAL_PATH;") == 4
     assert source.count("if($initialPath -and (Test-Path -LiteralPath $initialPath))") == 4
     assert "Test-Path -LiteralPath $args[0]" not in source
     assert source.count('"-Command", script],') == 4

@@ -29,10 +29,10 @@ esac
 mkdir -p "$stage_root/app/backend" "$stage_root/app/runtime" "$output_root"
 
 python3 -m PyInstaller --noconfirm --clean \
-  --distpath "$backend_dist" --workpath "$backend_work" installer/pyinstaller/canvas-backend.spec
+  --distpath "$backend_dist" --workpath "$backend_work" installer/pyinstaller/lw-canvas-backend.spec
 npm run css:build
 
-cp -R "$backend_dist/canvas-backend" "$stage_root/app/backend/canvas-backend"
+cp -R "$backend_dist/lw-canvas-backend" "$stage_root/app/backend/lw-canvas-backend"
 cp -R static "$stage_root/app/web"
 python3 tools/prepare-kling-runtime.py --output "$build_root/kling-runtime"
 cp -R "$build_root/kling-runtime" "$stage_root/app/runtime/kling"
@@ -46,7 +46,7 @@ cp -R third_party/dwpose "$stage_root/app/licenses/dwpose"
 cp VERSION "$stage_root/app/VERSION"
 
 node tools/stamp-web-cache-version.mjs --root "$stage_root/app/web" --version "$version"
-chmod +x "$stage_root/app/backend/canvas-backend/canvas-backend"
+chmod +x "$stage_root/app/backend/lw-canvas-backend/lw-canvas-backend"
 chmod +x "$stage_root/app/runtime/kling"/node-*/bin/node
 
 ./node_modules/.bin/tauri build --bundles app --config src-tauri/tauri.macos.conf.json
@@ -66,16 +66,16 @@ codesign --force --deep --sign - "$app_bundle"
 codesign --verify --deep --strict "$app_bundle"
 python3 tools/smoke-macos-bundle.py --app "$app_bundle"
 
-base="SHIYIN-AI-${version}-macos-${artifact_arch}"
+base="LW-Infinite-Canvas-${version}-macos-${artifact_arch}"
 zip_path="$output_root/$base.app.zip"
 dmg_path="$output_root/$base.dmg"
 rm -f "$zip_path" "$dmg_path" "$zip_path.sha256" "$dmg_path.sha256"
 ditto -c -k --sequesterRsrc --keepParent "$app_bundle" "$zip_path"
 dmg_stage="$build_root/dmg-stage"
 mkdir -p "$dmg_stage"
-cp -R "$app_bundle" "$dmg_stage/SHIYIN AI.app"
+cp -R "$app_bundle" "$dmg_stage/LW无限画布.app"
 ln -s /Applications "$dmg_stage/Applications"
-hdiutil create -volname "SHIYIN AI" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg_path"
+hdiutil create -volname "LW无限画布" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg_path"
 for artifact in "$zip_path" "$dmg_path"; do
   hash="$(shasum -a 256 "$artifact" | awk '{print $1}')"
   printf '%s  %s\n' "$hash" "$(basename "$artifact")" > "$artifact.sha256"

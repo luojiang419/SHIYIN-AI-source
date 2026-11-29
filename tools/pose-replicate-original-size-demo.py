@@ -18,7 +18,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / '本地资料/产出/分析报告/一键复刻服装保真-20260911/fabric-tests/attempt-e-original-size'
-INSTALLED = Path('D:/Program Files/SHIYIN AI/data')
+INSTALLED = Path('D:/Program Files/LW无限画布/data')
 sys.path.insert(0, str(ROOT))
 
 

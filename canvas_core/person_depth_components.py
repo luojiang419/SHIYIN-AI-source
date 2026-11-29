@@ -896,7 +896,7 @@ class PersonDepthComponentManager:
         if existing > spec.size:
             partial.unlink(missing_ok=True)
             existing = 0
-        headers = {"User-Agent": f"SHIYIN-AI-{self.component_name}/1.0"}
+        headers = {"User-Agent": f"LW-Infinite-Canvas-{self.component_name}/1.0"}
         if existing:
             headers["Range"] = f"bytes={existing}-"
         session = self._new_session(proxies)

@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: shiyin-ai-macos-${{ github.ref }}
+  group: lw-infinite-canvas-macos-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -87,12 +87,12 @@ jobs:
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: SHIYIN-AI-${{ matrix.label }}-${{ github.sha }}
+          name: LW-Infinite-Canvas-${{ matrix.label }}-${{ github.sha }}
           path: |
-            dist/macos/SHIYIN-AI-*-macos-${{ matrix.artifact_arch }}.app.zip
-            dist/macos/SHIYIN-AI-*-macos-${{ matrix.artifact_arch }}.app.zip.sha256
-            dist/macos/SHIYIN-AI-*-macos-${{ matrix.artifact_arch }}.dmg
-            dist/macos/SHIYIN-AI-*-macos-${{ matrix.artifact_arch }}.dmg.sha256
-            dist/macos/SHIYIN-AI-*-macos-${{ matrix.artifact_arch }}.manifest.json
+            dist/macos/LW-Infinite-Canvas-*-macos-${{ matrix.artifact_arch }}.app.zip
+            dist/macos/LW-Infinite-Canvas-*-macos-${{ matrix.artifact_arch }}.app.zip.sha256
+            dist/macos/LW-Infinite-Canvas-*-macos-${{ matrix.artifact_arch }}.dmg
+            dist/macos/LW-Infinite-Canvas-*-macos-${{ matrix.artifact_arch }}.dmg.sha256
+            dist/macos/LW-Infinite-Canvas-*-macos-${{ matrix.artifact_arch }}.manifest.json
           if-no-files-found: error
           retention-days: 14

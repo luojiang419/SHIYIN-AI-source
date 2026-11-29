@@ -1227,7 +1227,7 @@ const CLASSIC_MEDIA_TOOLBAR_DEFS = [
     {id:'connect', label:'连接', icon:'workflow'}
 ];
 const CLASSIC_MEDIA_TOOLBAR_DEFAULT = ['preview','edit','grid','replace','generator','autoCutout','relight','depthMap','addAsset','download'];
-const CANVAS_SESSION_VIEWPORTS_KEY = 'canvas_session_viewports_v1';
+const CANVAS_SESSION_VIEWPORTS_KEY = 'lw_canvas_session_viewports_v1';
 let canvasSessionViewportFallback = {};
 const DEFAULT_VIDEO_MODELS = [
     // Veo

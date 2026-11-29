@@ -1,4 +1,4 @@
-"""从 SHIYIN-AI 画布 GROUP 构建回传 filmstoryboard 的桥接包数据。"""
+"""从 LW-Infinite-Canvas 画布 GROUP 构建回传 filmstoryboard 的桥接包数据。"""
 from __future__ import annotations
 
 import os

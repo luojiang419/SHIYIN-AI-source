@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--data', default='D:/Program Files/SHIYIN AI/data')
+    parser.add_argument('--data', default='D:/Program Files/LW无限画布/data')
     parser.add_argument('--task', default='ecommerce_725ec3d21e5a4157b3bb7785309bbcfa')
     parser.add_argument('--output', required=True)
     parser.add_argument('--port', type=int, default=8913)

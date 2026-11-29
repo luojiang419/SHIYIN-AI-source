@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""计算 SHIYIN AI 的下一个三段式正式版本。"""
+"""计算 LW无限画布 的下一个三段式正式版本。"""
 
 from __future__ import annotations
 

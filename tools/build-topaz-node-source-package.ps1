@@ -29,7 +29,7 @@ if (-not $SkipPatch) {
     }
 }
 
-$packageName = "SHIYIN-AI-Topaz-Node-v$Version"
+$packageName = "LW-Infinite-Canvas-Topaz-Node-v$Version"
 $stageRoot = [IO.Path]::GetFullPath((Join-Path $outputRoot $packageName))
 $zipPath = [IO.Path]::GetFullPath((Join-Path $outputRoot "$packageName.zip"))
 $zipHashPath = [IO.Path]::GetFullPath((Join-Path $outputRoot "$packageName.zip.sha256"))
@@ -101,7 +101,7 @@ $manualPath = $documentCandidates |
     Where-Object { ([IO.File]::ReadLines($_.FullName) | Select-Object -First 1) -match '^# Topaz ' } |
     Select-Object -First 1 -ExpandProperty FullName
 $readmePath = $documentCandidates |
-    Where-Object { ([IO.File]::ReadLines($_.FullName) | Select-Object -First 1) -match '^# SHIYIN AI Topaz ' } |
+    Where-Object { ([IO.File]::ReadLines($_.FullName) | Select-Object -First 1) -match '^# LW无限画布 Topaz ' } |
     Select-Object -First 1 -ExpandProperty FullName
 foreach ($requiredDocument in @($manualPath, $readmePath)) {
     if (-not $requiredDocument -or -not (Test-Path -LiteralPath $requiredDocument -PathType Leaf)) {

@@ -81,12 +81,12 @@ def xmp_packet(compressed, previous=b""):
         root = ET.fromstring('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/></x:xmpmeta>')
     for parent in list(root.iter()):
         for item in list(parent):
-            if item.attrib.get("{"+NAMESPACE+"}owner") == 'SHIYIN AI':parent.remove(item)
+            if item.attrib.get("{"+NAMESPACE+"}owner") == 'LW无限画布':parent.remove(item)
             else:item.attrib.pop("{"+NAMESPACE+"}data", None)
     rdf = next((item for item in root.iter() if item.tag.endswith("}RDF")), root)
     node = ET.SubElement(rdf, "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}Description")
     node.set("{"+NAMESPACE+"}data", base64.b64encode(compressed).decode())
-    node.set("{"+NAMESPACE+"}owner",'SHIYIN AI')
+    node.set("{"+NAMESPACE+"}owner",'LW无限画布')
     value=unpack(compressed);run=value.get('run',{});request=run.get('image_request',{})
     ET.SubElement(node,'{http://purl.org/dc/elements/1.1/}description').text=str(run.get('prompt',''))[:16000]
     for key in ('model','provider_id','size','quality'):

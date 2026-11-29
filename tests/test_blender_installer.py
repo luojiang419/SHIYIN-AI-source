@@ -6,7 +6,7 @@ class BlenderInstallerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         root = Path(__file__).resolve().parent.parent
-        cls.iss = (root / "installer" / "shiyin_ai.iss").read_text(encoding="utf-8")
+        cls.iss = (root / "installer" / "lw_infinite_canvas.iss").read_text(encoding="utf-8")
         cls.install_script_path = (
             root / "tools" / "plugins" / "blender-addon" / "windows" / "Install-SHIYINBlenderAddon.ps1"
         )
@@ -16,13 +16,13 @@ class BlenderInstallerTests(unittest.TestCase):
         ).read_text(encoding="utf-8-sig")
         cls.build_script = (root / "tools" / "build-installer.ps1").read_text(encoding="utf-8")
         cls.smoke = (root / "tools" / "smoke-installer-progress.ps1").read_text(encoding="utf-8")
-        cls.process_cleanup = (root / "tools" / "stop-shiyin-processes.ps1").read_text(encoding="utf-8")
+        cls.process_cleanup = (root / "tools" / "stop-lw-infinite-canvas-processes.ps1").read_text(encoding="utf-8")
 
     def test_installer_cleans_orphaned_processes_from_selected_install_root(self):
         self.assertIn("PrepareToInstall(var NeedsRestart: Boolean)", self.iss)
-        self.assertIn("stop-shiyin-processes.ps1", self.iss)
+        self.assertIn("stop-lw-infinite-canvas-processes.ps1", self.iss)
         self.assertIn("-PortableRoot", self.iss)
-        self.assertIn("canvas-backend\\canvas-backend.exe", self.process_cleanup)
+        self.assertIn("lw-canvas-backend\\lw-canvas-backend.exe", self.process_cleanup)
         self.assertIn("Get-CimInstance Win32_Process", self.process_cleanup)
         self.assertIn("StringComparison]::OrdinalIgnoreCase", self.process_cleanup)
 

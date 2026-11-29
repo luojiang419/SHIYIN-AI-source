@@ -40,7 +40,7 @@ pub fn run_update_session_window_from_args() -> bool {
     updater::run_update_session_window_from_args()
 }
 
-const APP_DISPLAY_NAME: &str = concat!("SHIYIN AI V", env!("CARGO_PKG_VERSION"));
+const APP_DISPLAY_NAME: &str = concat!("LW无限画布 V", env!("CARGO_PKG_VERSION"));
 const CLOSE_BEHAVIOR_ASK: &str = "ask_on_close";
 const CLOSE_BEHAVIOR_TRAY: &str = "minimize_to_tray";
 const CLOSE_BEHAVIOR_EXIT: &str = "exit";
@@ -130,7 +130,12 @@ fn prune_legacy_webview_profiles(webview_root: &Path, active_profile: &Path) {
             continue;
         }
         // IndexedDB 包含未同步编辑及归档恢复记录，不能按普通浏览器缓存随升级删除。
-        if path.join("EBWebView").join("Default").join("IndexedDB").is_dir() {
+        if path
+            .join("EBWebView")
+            .join("Default")
+            .join("IndexedDB")
+            .is_dir()
+        {
             continue;
         }
         if path.parent() == Some(webview_root) {
@@ -148,37 +153,56 @@ fn prepare_webview_profile(webview_root: &Path, version: &str) -> Result<PathBuf
             current
         } else {
             // 第一次从旧版本升级时沿用最新旧profile，不能按新版本号建空目录丢掉缓存和离线编辑。
-            let mut profiles = fs::read_dir(webview_root).map_err(|e| e.to_string())?
+            let mut profiles = fs::read_dir(webview_root)
+                .map_err(|e| e.to_string())?
                 .filter_map(Result::ok)
-                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir() && !kind.is_symlink()))
+                .filter(|entry| {
+                    entry
+                        .file_type()
+                        .is_ok_and(|kind| kind.is_dir() && !kind.is_symlink())
+                })
                 .filter_map(|entry| {
                     let name = entry.file_name().to_string_lossy().into_owned();
-                    if !is_legacy_webview_version_dir(&name) { return None; }
-                    let parts: Option<Vec<u32>> = name.split('.').map(|part| part.parse().ok()).collect();
+                    if !is_legacy_webview_version_dir(&name) {
+                        return None;
+                    }
+                    let parts: Option<Vec<u32>> =
+                        name.split('.').map(|part| part.parse().ok()).collect();
                     parts.map(|parts| (parts, entry.path()))
-                }).collect::<Vec<_>>();
-            profiles.sort_by(|a,b| a.0.cmp(&b.0));
+                })
+                .collect::<Vec<_>>();
+            profiles.sort_by(|a, b| a.0.cmp(&b.0));
             profiles.pop().map(|entry| entry.1).unwrap_or(current)
         };
         if preferred.is_dir() && !preferred.is_symlink() {
             // 原子更名完整保留IndexedDB、缓存及未同步编辑；失败时不另建空配置覆盖旧数据。
             fs::rename(&preferred, &fixed).map_err(|e| format!("无法迁移浏览器配置：{e}"))?;
             let record = serde_json::json!({"source":preferred,"target":fixed,"method":"rename","version":version});
-            let _ = fs::write(webview_root.join("profile-migration.json"), record.to_string());
+            let _ = fs::write(
+                webview_root.join("profile-migration.json"),
+                record.to_string(),
+            );
         } else {
             fs::create_dir_all(&fixed).map_err(|e| e.to_string())?;
         }
     }
     // 只隔离浏览器会话恢复文件。IndexedDB、Local/Session Storage及HTTP缓存全部保留。
     let default = fixed.join("EBWebView").join("Default");
-    for name in ["Sessions", "Current Session", "Current Tabs", "Last Session", "Last Tabs"] {
+    for name in [
+        "Sessions",
+        "Current Session",
+        "Current Tabs",
+        "Last Session",
+        "Last Tabs",
+    ] {
         let path = default.join(name);
         if path.exists() && !path.is_symlink() {
             let archive = fixed.join("session-restore-backups");
             fs::create_dir_all(&archive).map_err(|e| e.to_string())?;
             let target = archive.join(name);
             if !target.exists() {
-                fs::rename(&path, target).map_err(|e| format!("无法隔离浏览器会话恢复文件：{e}"))?;
+                fs::rename(&path, target)
+                    .map_err(|e| format!("无法隔离浏览器会话恢复文件：{e}"))?;
             } else if path.is_dir() {
                 fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
             } else {
@@ -209,7 +233,7 @@ fn default_host() -> String {
     "0.0.0.0".to_string()
 }
 fn default_port() -> u16 {
-    7777
+    7788
 }
 fn default_true() -> bool {
     true
@@ -462,7 +486,7 @@ fn discover_portable_root() -> Result<PathBuf, String> {
     let executable_dir = exe
         .parent()
         .map(Path::to_path_buf)
-        .ok_or_else(|| "无法定位 SHIYIN AI.exe 所在目录".to_string())?;
+        .ok_or_else(|| "无法定位 LW无限画布.exe 所在目录".to_string())?;
     #[cfg(target_os = "macos")]
     if executable_dir.file_name().and_then(|name| name.to_str()) == Some("MacOS") {
         if let Some(resources) = executable_dir
@@ -472,7 +496,10 @@ fn discover_portable_root() -> Result<PathBuf, String> {
             return Ok(resources);
         }
     }
-    Ok(select_portable_root(&executable_dir, std::env::current_dir().ok().as_deref()))
+    Ok(select_portable_root(
+        &executable_dir,
+        std::env::current_dir().ok().as_deref(),
+    ))
 }
 
 fn select_portable_root(executable_dir: &Path, current_dir: Option<&Path>) -> PathBuf {
@@ -498,7 +525,7 @@ fn discover_data_root(portable_root: &Path) -> PathBuf {
         return PathBuf::from(home)
             .join("Library")
             .join("Application Support")
-            .join("SHIYIN AI");
+            .join("LW无限画布");
     }
     portable_root.join("data")
 }
@@ -516,7 +543,7 @@ fn read_config(data_root: &Path) -> Result<AppConfig, String> {
     let mut config: AppConfig =
         serde_json::from_str(&raw).map_err(|e| format!("app.json 格式错误：{e}"))?;
     // 旧版 app.json 始终写入当时的默认值。新版已标记的显式端口照常使用。
-    if config.port == 3000 && config.port_defaults_revision == 0 {
+    if matches!(config.port, 3000 | 7777) && config.port_defaults_revision == 0 {
         config.port = default_port();
     }
     config.close_behavior = normalize_close_behavior(&config.close_behavior);
@@ -683,7 +710,10 @@ fn source_python_executable(
             }
         }
     }
-    Err("源码运行缺少 Python；请安装 Python 并加入 PATH，或设置 CANVAS_PYTHON_EXECUTABLE".to_string())
+    Err(
+        "源码运行缺少 Python；请安装 Python 并加入 PATH，或设置 CANVAS_PYTHON_EXECUTABLE"
+            .to_string(),
+    )
 }
 
 fn spawn_backend(
@@ -694,13 +724,13 @@ fn spawn_backend(
 ) -> Result<Child, String> {
     let packaged_app_root = root.join("app");
     let packaged_name = if cfg!(target_os = "windows") {
-        "canvas-backend.exe"
+        "lw-canvas-backend.exe"
     } else {
-        "canvas-backend"
+        "lw-canvas-backend"
     };
     let packaged = packaged_app_root
         .join("backend")
-        .join("canvas-backend")
+        .join("lw-canvas-backend")
         .join(packaged_name);
     let app_root = if packaged.is_file() {
         packaged_app_root
@@ -788,7 +818,7 @@ fn published_backend_port(data_root: &Path, child: &Child) -> Option<u16> {
     (state.pid == child.id() && state.status == "running" && state.port > 0).then_some(state.port)
 }
 
-const STARTUP_MAINTENANCE_ENV: &str = "SHIYIN_HOST_STARTUP_MAINTENANCE";
+const STARTUP_MAINTENANCE_ENV: &str = "LW_CANVAS_HOST_STARTUP_MAINTENANCE";
 const STARTUP_MAINTENANCE_HEARTBEAT: Duration = Duration::from_secs(10);
 const STARTUP_MAINTENANCE_MAX_WAIT: Duration = Duration::from_secs(30 * 60);
 
@@ -848,8 +878,18 @@ fn wait_for_health(
 fn log_desktop_startup(data_root: &Path, event: &str, elapsed: Duration) {
     let logs = data_root.join("logs");
     let _ = fs::create_dir_all(&logs);
-    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(logs.join("desktop-startup.log")) {
-        let _ = writeln!(file, "pid={} event={} elapsed_ms={}", std::process::id(), event, elapsed.as_millis());
+    if let Ok(mut file) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(logs.join("desktop-startup.log"))
+    {
+        let _ = writeln!(
+            file,
+            "pid={} event={} elapsed_ms={}",
+            std::process::id(),
+            event,
+            elapsed.as_millis()
+        );
     }
 }
 
@@ -867,39 +907,63 @@ fn start_backend_async(app: &AppHandle) {
             let mut config = read_config(&state.data_root)?;
             // 不复用旧进程的鉴权凭据；同一安装目录快速重启时先等旧后端释放固定端口。
             if !port_available(config.port) {
-                let previous = fs::read_to_string(state.data_root.join("run/backend.json")).ok()
+                let previous = fs::read_to_string(state.data_root.join("run/backend.json"))
+                    .ok()
                     .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
                 let own_previous = previous.as_ref().is_some_and(|value| {
-                    value["mode"] == "desktop" && value["port"].as_u64() == Some(config.port as u64)
+                    value["mode"] == "desktop"
+                        && value["port"].as_u64() == Some(config.port as u64)
                         && value["parent_pid"].as_u64().unwrap_or(0) > 0
                 });
                 if own_previous {
                     let deadline = Instant::now() + Duration::from_secs(9);
-                    while !port_available(config.port) && Instant::now() < deadline && !state.quitting.load(Ordering::SeqCst) {
+                    while !port_available(config.port)
+                        && Instant::now() < deadline
+                        && !state.quitting.load(Ordering::SeqCst)
+                    {
                         thread::sleep(Duration::from_millis(100));
                     }
                 }
             }
-            if state.quitting.load(Ordering::SeqCst) { return Ok(()); }
-            config.port = launch_port(config.port);
-            let mut child = spawn_backend(&state.portable_root, &state.data_root, &config, &state.desktop_token)?;
-            let active_port = match wait_for_health(&state.data_root, config.port, &mut child, &state.quitting) {
-                Ok(port) => port,
-                Err(error) => { let _ = child.kill(); let _ = child.wait(); return Err(error); }
-            };
             if state.quitting.load(Ordering::SeqCst) {
-                let _ = child.kill(); let _ = child.wait(); return Ok(());
+                return Ok(());
+            }
+            config.port = launch_port(config.port);
+            let mut child = spawn_backend(
+                &state.portable_root,
+                &state.data_root,
+                &config,
+                &state.desktop_token,
+            )?;
+            let active_port =
+                match wait_for_health(&state.data_root, config.port, &mut child, &state.quitting) {
+                    Ok(port) => port,
+                    Err(error) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(error);
+                    }
+                };
+            if state.quitting.load(Ordering::SeqCst) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(());
             }
             state.port.store(active_port, Ordering::SeqCst);
             *state.backend.lock().unwrap() = Some(child);
-            let url: tauri::Url = format!("http://127.0.0.1:{active_port}/api/auth/bootstrap?token={}", state.desktop_token)
-                .parse().map_err(|e| format!("URL错误：{e}"))?;
+            let url: tauri::Url = format!(
+                "http://127.0.0.1:{active_port}/api/auth/bootstrap?token={}",
+                state.desktop_token
+            )
+            .parse()
+            .map_err(|e| format!("URL错误：{e}"))?;
             let navigate_app = app.clone();
             app.run_on_main_thread(move || {
                 if let Some(window) = navigate_app.get_webview_window("main") {
                     let _ = window.navigate(url);
                 }
-            }).map_err(|e| e.to_string())?;
+            })
+            .map_err(|e| e.to_string())?;
             log_desktop_startup(&state.data_root, "backend_ready", started.elapsed());
             #[cfg(target_os = "windows")]
             updater::mark_hot_ready(&state.data_root);
@@ -1032,7 +1096,11 @@ fn flush_pending_web_saves(app: &AppHandle) {
         .url()
         .map(|url| url.host_str() == Some("127.0.0.1") && url.port() == Some(port))
         .unwrap_or(false);
-    if !on_backend || window.eval(exit_flush_script(EXIT_SAVE_FLUSH_MS, &state.desktop_token)).is_err() {
+    if !on_backend
+        || window
+            .eval(exit_flush_script(EXIT_SAVE_FLUSH_MS, &state.desktop_token))
+            .is_err()
+    {
         return;
     }
     // 保存脚本已在页面内运行；先隐藏窗口，用户无需等待保存完成。
@@ -1069,7 +1137,10 @@ fn stop_backend(app: &AppHandle) {
     save_window_placement(app);
     // 当前最新版后端支持 runtime/shutdown，原始版后端没有该接口。
     // 只做一次很短的尝试，避免在窗口关闭事件线程中等待网络超时。
-    let url = format!("http://127.0.0.1:{}/api/runtime/shutdown", state.port.load(Ordering::SeqCst));
+    let url = format!(
+        "http://127.0.0.1:{}/api/runtime/shutdown",
+        state.port.load(Ordering::SeqCst)
+    );
     let _ = ureq::post(&url)
         .header("X-Desktop-Token", &state.desktop_token)
         .config()
@@ -1132,8 +1203,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         "browser" => {
             let state = app.state::<DesktopState>();
             let port = state.port.load(Ordering::SeqCst);
-            if port > 0 { let _ = open::that(format!("http://127.0.0.1:{port}")); }
-            else { show_main(app); }
+            if port > 0 {
+                let _ = open::that(format!("http://127.0.0.1:{port}"));
+            } else {
+                show_main(app);
+            }
         }
         "copy" => {
             let state = app.state::<DesktopState>();
@@ -1213,8 +1287,8 @@ pub fn run() {
                 let profile = prepare_webview_profile(&root, env!("CARGO_PKG_VERSION")).map_err(boxed_error)?;
                 window = window.data_directory(profile.clone());
                 // 仅隔离验收实例可显式启用本机CDP，正式启动不开放调试端口。
-                if std::env::var("SHIYIN_UPDATE_TEST_INSTANCE").as_deref() == Ok("175") {
-                    if let Some(port) = std::env::var("SHIYIN_WEBVIEW_DEBUG_PORT").ok().and_then(|value| value.parse::<u16>().ok()).filter(|port| *port >= 1024) {
+                if std::env::var("LW_CANVAS_UPDATE_TEST_INSTANCE").as_deref() == Ok("175") {
+                    if let Some(port) = std::env::var("LW_CANVAS_WEBVIEW_DEBUG_PORT").ok().and_then(|value| value.parse::<u16>().ok()).filter(|port| *port >= 1024) {
                         window = window.additional_browser_args(format!("--remote-debugging-port={port}").as_str());
                     }
                 }
@@ -1239,11 +1313,11 @@ pub fn run() {
                 Err(error) => {
                     stop_backend(app.handle());
                     let description = if cfg!(target_os = "windows") {
-                        format!("SHIYIN AI 无法创建窗口：{error}\n\n请安装 Microsoft Edge WebView2 Evergreen Runtime 后重试。\nhttps://developer.microsoft.com/microsoft-edge/webview2/")
+                        format!("LW无限画布 无法创建窗口：{error}\n\n请安装 Microsoft Edge WebView2 Evergreen Runtime 后重试。\nhttps://developer.microsoft.com/microsoft-edge/webview2/")
                     } else {
-                        format!("SHIYIN AI 无法创建窗口：{error}\n\n请更新 macOS 后重试。")
+                        format!("LW无限画布 无法创建窗口：{error}\n\n请更新 macOS 后重试。")
                     };
-                    MessageDialog::new().set_level(MessageLevel::Error).set_title("无法创建 SHIYIN AI 窗口").set_description(description).show();
+                    MessageDialog::new().set_level(MessageLevel::Error).set_title("无法创建 LW无限画布 窗口").set_description(description).show();
                     return Err(boxed_error(error.to_string()));
                 }
             }
@@ -1287,7 +1361,7 @@ pub fn run() {
                 if close_behavior == CLOSE_BEHAVIOR_ASK {
                     let choice = MessageDialog::new()
                         .set_level(MessageLevel::Info)
-                        .set_title("关闭 SHIYIN AI")
+                        .set_title("关闭 LW无限画布")
                         .set_description("首次点击窗口关闭按钮时，请选择关闭行为。\n\n最小化到托盘：后台继续运行，可从托盘恢复。\n退出软件：关闭窗口并停止后台服务。\n\n本次选择会被记住，后续不再提示。")
                         .set_buttons(MessageButtons::OkCancelCustom(
                             CLOSE_ACTION_MINIMIZE_LABEL.to_string(),
@@ -1337,20 +1411,22 @@ pub fn run() {
         ]);
     let mut context = tauri::generate_context!();
     // 隔离副本验收使用独立单实例标识，避免唤起用户正在使用的正式安装版。
-    if std::env::var("SHIYIN_UPDATE_TEST_INSTANCE").as_deref() == Ok("175") {
+    if std::env::var("LW_CANVAS_UPDATE_TEST_INSTANCE").as_deref() == Ok("175") {
         context.config_mut().identifier.push_str(".update-test-175");
     }
     builder
         .run(context)
-        .expect("SHIYIN AI desktop runtime failed");
+        .expect("LW无限画布 desktop runtime failed");
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        download_destination, download_format, download_save_dialog, exit_flush_script, fullscreen_shortcut, startup_maintenance_active,
-        is_legacy_webview_version_dir, launch_port, port_available, prune_legacy_webview_profiles,
-        prepare_webview_profile, select_portable_root, should_toggle_fullscreen, suggested_download_name, write_download_file,
+        download_destination, download_format, download_save_dialog, exit_flush_script,
+        fullscreen_shortcut, is_legacy_webview_version_dir, launch_port, port_available,
+        prepare_webview_profile, prune_legacy_webview_profiles, select_portable_root,
+        should_toggle_fullscreen, startup_maintenance_active, suggested_download_name,
+        write_download_file,
     };
     use std::fs;
     use std::net::TcpListener;
@@ -1359,7 +1435,8 @@ mod tests {
 
     #[test]
     fn startup_maintenance_heartbeat_extends_only_while_fresh() {
-        let root = std::env::temp_dir().join(format!("shiyin-maintenance-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("shiyin-maintenance-{}", uuid::Uuid::new_v4()));
         assert!(!startup_maintenance_active(&root));
         fs::create_dir_all(root.join("run")).unwrap();
         fs::write(root.join("run/startup-maintenance.json"), "{}").unwrap();
@@ -1505,7 +1582,7 @@ mod tests {
     #[test]
     #[ignore = "人工检查原生保存窗口，取消对话框结束；不写入文件"]
     fn download_dialog_preview() {
-        let filename = std::env::var("SHIYIN_DOWNLOAD_PREVIEW_NAME")
+        let filename = std::env::var("LW_CANVAS_DOWNLOAD_PREVIEW_NAME")
             .unwrap_or_else(|_| "SHIYIN-000001-20261023.png".to_string());
         let _ = download_save_dialog(&filename).save_file();
     }
@@ -1527,7 +1604,11 @@ mod tests {
         ));
         let active = root.join("1.0.400");
         let legacy = root.join("1.0.399");
-        let recovery = root.join("1.0.398").join("EBWebView").join("Default").join("IndexedDB");
+        let recovery = root
+            .join("1.0.398")
+            .join("EBWebView")
+            .join("Default")
+            .join("IndexedDB");
         let shared = root.join("shared");
         for directory in [&active, &legacy, &shared, &recovery] {
             fs::create_dir_all(directory).expect("create webview test profile");
@@ -1554,10 +1635,15 @@ mod tests {
         let profile = prepare_webview_profile(&root, "2.0.24").unwrap();
         assert!(!old.exists());
         for name in ["IndexedDB", "Cache", "Session Storage"] {
-            assert_eq!(fs::read(profile.join("EBWebView/Default").join(name).join("data")).unwrap(), name.as_bytes());
+            assert_eq!(
+                fs::read(profile.join("EBWebView/Default").join(name).join("data")).unwrap(),
+                name.as_bytes()
+            );
         }
         assert!(!profile.join("EBWebView/Default/Sessions").exists());
-        assert!(profile.join("session-restore-backups/Sessions/data").exists());
+        assert!(profile
+            .join("session-restore-backups/Sessions/data")
+            .exists());
         assert_eq!(prepare_webview_profile(&root, "2.0.25").unwrap(), profile);
         assert!(!root.join("2.0.25").exists());
         fs::remove_dir_all(root).unwrap();
@@ -1565,28 +1651,40 @@ mod tests {
 
     #[test]
     fn first_fixed_profile_upgrade_uses_latest_legacy_version() {
-        let root = std::env::temp_dir().join(format!("shiyin-profile-upgrade-{}",uuid::Uuid::new_v4()));
-        for version in ["2.0.9","2.0.23","2.0.24"] {
+        let root =
+            std::env::temp_dir().join(format!("shiyin-profile-upgrade-{}", uuid::Uuid::new_v4()));
+        for version in ["2.0.9", "2.0.23", "2.0.24"] {
             fs::create_dir_all(root.join(version).join("EBWebView/Default/IndexedDB")).unwrap();
-            fs::write(root.join(version).join("EBWebView/Default/IndexedDB/offline"),version).unwrap();
+            fs::write(
+                root.join(version)
+                    .join("EBWebView/Default/IndexedDB/offline"),
+                version,
+            )
+            .unwrap();
         }
-        let profile=prepare_webview_profile(&root,"2.0.25").unwrap();
-        assert_eq!(fs::read_to_string(profile.join("EBWebView/Default/IndexedDB/offline")).unwrap(),"2.0.24");
+        let profile = prepare_webview_profile(&root, "2.0.25").unwrap();
+        assert_eq!(
+            fs::read_to_string(profile.join("EBWebView/Default/IndexedDB/offline")).unwrap(),
+            "2.0.24"
+        );
         assert!(!root.join("2.0.24").exists());
         assert!(root.join("2.0.23").exists());
-        assert_eq!(prepare_webview_profile(&root,"2.0.26").unwrap(),profile);
+        assert_eq!(prepare_webview_profile(&root, "2.0.26").unwrap(), profile);
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn packaged_host_prefers_own_root_when_launched_from_source_directory() {
-        let root=std::env::temp_dir().join(format!("shiyin-root-{}",uuid::Uuid::new_v4()));
-        let installed=root.join("installed");let source=root.join("source");let development=root.join("target/release");
+        let root = std::env::temp_dir().join(format!("shiyin-root-{}", uuid::Uuid::new_v4()));
+        let installed = root.join("installed");
+        let source = root.join("source");
+        let development = root.join("target/release");
         fs::create_dir_all(installed.join("app/backend")).unwrap();
-        fs::create_dir_all(&source).unwrap();fs::write(source.join("backend_entry.py"),b"fixture").unwrap();
-        assert_eq!(select_portable_root(&installed,Some(&source)),installed);
-        assert_eq!(select_portable_root(&development,Some(&source)),source);
-        assert_eq!(select_portable_root(&development,None),development);
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("backend_entry.py"), b"fixture").unwrap();
+        assert_eq!(select_portable_root(&installed, Some(&source)), installed);
+        assert_eq!(select_portable_root(&development, Some(&source)), source);
+        assert_eq!(select_portable_root(&development, None), development);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1640,10 +1738,11 @@ mod tests {
     #[test]
     fn reads_new_default_and_migrates_legacy_port() {
         let root = std::env::temp_dir().join(format!("shiyin-port-test-{}", uuid::Uuid::new_v4()));
-        assert_eq!(super::read_config(&root).unwrap().port, 7777);
+        assert_eq!(super::read_config(&root).unwrap().port, 7788);
         let path = root.join("config/app.json");
         for (config, expected) in [
-            (r#"{"port":3000}"#, 7777),
+            (r#"{"port":3000}"#, 7788),
+            (r#"{"port":7777}"#, 7788),
             (r#"{"port":3000,"port_defaults_revision":1}"#, 3000),
             (r#"{"port":8088}"#, 8088),
         ] {

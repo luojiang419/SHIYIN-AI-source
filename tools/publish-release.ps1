@@ -5,7 +5,7 @@ param(
     [string]$SourceRepo,
     [Parameter(Mandatory = $true)]
     [string]$SourceSha,
-    [string]$ReleaseRepo = 'luojiang419/SHIYIN-AI',
+    [string]$ReleaseRepo = 'luojiang419/LW-Infinite-Canvas',
     [string]$AssetPath,
     [string]$ChecksumPath,
     [string]$ReleaseNotesPath = 'release-notes\current.md',
@@ -18,7 +18,7 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version: $Version" }
 if ($SourceSha -notmatch '^[0-9a-fA-F]{40}$') { throw "Invalid source commit SHA: $SourceSha" }
 
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$assetName = "SHIYIN-AI-Setup-$Version.exe"
+$assetName = "LW-Infinite-Canvas-Setup-$Version.exe"
 if (-not $AssetPath) {
     $AssetPath = Join-Path $projectRoot "dist\installer\$assetName"
 }
@@ -44,7 +44,7 @@ $headers = @{
     Accept = 'application/vnd.github+json'
     Authorization = "Bearer $env:GH_TOKEN"
     'X-GitHub-Api-Version' = '2022-11-28'
-    'User-Agent' = 'SHIYIN-AI-Release-Workflow'
+    'User-Agent' = 'LW-Infinite-Canvas-Release-Workflow'
 }
 $apiBase = "https://api.github.com/repos/$ReleaseRepo"
 $tag = "v$Version"
@@ -123,7 +123,7 @@ $buildReference
 <!-- source-sha:$SourceSha -->
 "@
     $draft = Invoke-GitHubApi -Method Post -Uri "$apiBase/releases" -Body @{
-        tag_name = $tag; target_commitish = $targetSha; name = "SHIYIN AI $tag"; body = $body; draft = $true; prerelease = $false
+        tag_name = $tag; target_commitish = $targetSha; name = "LW无限画布 $tag"; body = $body; draft = $true; prerelease = $false
     }
     $releaseId = $draft.id
     $uploadBase = $draft.upload_url -replace '\{\?name,label\}$', ''

@@ -26,7 +26,7 @@ class AppPathsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             portable = Path(tmp)
             app_root = portable / "app"
-            backend_exe = app_root / "backend" / "canvas-backend.exe"
+            backend_exe = app_root / "backend" / "lw-canvas-backend.exe"
             (app_root / "web").mkdir(parents=True)
             paths = AppPaths.discover(
                 environ={"CANVAS_APP_ROOT": str(app_root), "CANVAS_PORTABLE_ROOT": str(portable)},
@@ -42,7 +42,7 @@ class AppPathsTests(unittest.TestCase):
 class RuntimeOptionsTests(unittest.TestCase):
     def test_default_backend_port(self):
         with patch.dict("os.environ", clear=True):
-            self.assertEqual(bootstrap_runtime([]).port, 7777)
+            self.assertEqual(bootstrap_runtime([]).port, 7788)
 
     def test_cli_flags_are_parsed(self):
         options = bootstrap_runtime([

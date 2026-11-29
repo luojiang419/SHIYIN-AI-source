@@ -24,7 +24,7 @@ def test_concurrent_ranges_count_only_response_bytes_and_preserve_version(server
     center, url = server
     content = b'x' * 8192
     center.import_release(snapshot(tmp_path/'release', content), 'hot')
-    with get(url+'/v1/catalog', {'X-Shiyin-Version': '1.0.446'}) as response:
+    with get(url+'/v1/catalog', {'X-LW-Canvas-Version': '1.0.446'}) as response:
         response.read()
     import hashlib
     sha = hashlib.sha256(content).hexdigest()

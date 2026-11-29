@@ -1,6 +1,6 @@
 # Python 打包配置
 
-- [canvas-backend.spec](canvas-backend.spec)：桌面后端 sidecar。
+- [lw-canvas-backend.spec](lw-canvas-backend.spec)：桌面后端 sidecar。
 - [person-depth-worker.spec](person-depth-worker.spec)：人物深度独立运行组件。
 - [video-depth-worker.spec](video-depth-worker.spec)：视频深度独立运行组件。
 

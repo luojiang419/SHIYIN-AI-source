@@ -16,7 +16,7 @@ from PyInstaller.archive.readers import CArchiveReader
 
 def run(stage, port, output):
     stage = Path(stage).resolve()
-    backend = stage/'app/backend/canvas-backend/canvas-backend.exe'
+    backend = stage/'app/backend/lw-canvas-backend/lw-canvas-backend.exe'
     archive = CArchiveReader(str(backend)).open_embedded_archive('PYZ.pyz')
     required = ['canvas_core.media_integrity','canvas_core.works_snapshot','canvas_core.database']
     assert all(module in archive.toc for module in required), '冻结媒体模块缺失'

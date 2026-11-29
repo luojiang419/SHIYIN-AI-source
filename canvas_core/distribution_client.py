@@ -14,7 +14,7 @@ def discover_source(fallback='http://192.168.0.24:3011'):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             sock.settimeout(.7)
-            sock.sendto(b'SHIYIN-DISCOVER-2', ('255.255.255.255', 3012))
+            sock.sendto(b'LW-INFINITE-CANVAS-DISCOVER-1', ('255.255.255.255', 3012))
             raw, _ = sock.recvfrom(2048)
             value = json.loads(raw)
             if value.get('public_key') == trusted_key() and str(value.get('url', '')).startswith('http://'):

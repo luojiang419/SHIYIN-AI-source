@@ -21,7 +21,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-INSTALLED = Path("D:/Program Files/SHIYIN AI/data")
+INSTALLED = Path("D:/Program Files/LW无限画布/data")
 CASES = {
     "studio": "ecommerce_c3e2838f8ce74c39872a25ceb144bcb9",
     "outdoor": "ecommerce_776f753421d946588c7ec34fcf9c0ae7",

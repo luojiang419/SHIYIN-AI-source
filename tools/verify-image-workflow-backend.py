@@ -18,14 +18,14 @@ args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 stage = root/'.codex-tmp/image-workflow-smoke'
 stage.mkdir(parents=True, exist_ok=True)
-exe = stage/'canvas-backend.exe'
+exe = stage/'lw-canvas-backend.exe'
 shutil.copy2(args.candidate, exe)
 if not (stage/'_internal').exists():
-    os.symlink('D:/Program Files/SHIYIN AI/app/backend/canvas-backend/_internal', stage/'_internal', target_is_directory=True)
+    os.symlink('D:/Program Files/LW无限画布/app/backend/lw-canvas-backend/_internal', stage/'_internal', target_is_directory=True)
 token = secrets.token_hex(32)
 port = 8978
 command = [str(exe), '--host', '127.0.0.1', '--port', str(port), '--data-dir', str(stage/'data'),
-           '--app-root', 'D:/Program Files/SHIYIN AI/app', '--portable-root', str(stage),
+           '--app-root', 'D:/Program Files/LW无限画布/app', '--portable-root', str(stage),
            '--runtime-mode', 'server', '--desktop-token', token, '--parent-pid', str(os.getpid())]
 session = requests.Session(); base = f'http://127.0.0.1:{port}'
 with (stage/'stdout.log').open('wb') as stdout, (stage/'stderr.log').open('wb') as stderr:

@@ -163,7 +163,7 @@ def measure(path: Path, repeats: int) -> dict[str, float]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Seed and measure SHIYIN AI million-scale performance data.")
+    parser = argparse.ArgumentParser(description="Seed and measure LW无限画布 million-scale performance data.")
     parser.add_argument("--db", required=True, type=Path, help="Target SQLite database path. Use a throwaway path for tests.")
     parser.add_argument("--histories", type=int, default=10000)
     parser.add_argument("--canvases", type=int, default=1000)

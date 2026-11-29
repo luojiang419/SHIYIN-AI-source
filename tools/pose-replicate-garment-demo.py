@@ -56,7 +56,7 @@ def main():
             boxes = [(0, 0, 1530, 2048), (1562, 0, 2928, 2048), (2960, 0, 4488, 2048)]
             for name, box in zip(['target.png', 'garment.png', 'previous-result.png'], boxes):
                 im.crop(box).save(OUT / name)
-        dbpath = Path('D:/Program Files/SHIYIN AI/data/database/canvas.db')
+        dbpath = Path('D:/Program Files/LW无限画布/data/database/canvas.db')
         with sqlite3.connect(dbpath.as_uri() + '?mode=ro', uri=True) as db:
             rows = db.execute("SELECT payload_json FROM tasks WHERE payload_json LIKE '%pose_replicate%' ORDER BY updated_at DESC LIMIT 8").fetchall()
         audit = []

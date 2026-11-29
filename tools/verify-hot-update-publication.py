@@ -12,7 +12,7 @@ def verify(snapshot: Path, url: str, client_version: str = "2.0.5/20260922173125
     expected = json.loads((snapshot / "manifest.json").read_text(encoding="utf-8"))
     client = requests.Session()
     client.trust_env = False
-    client.headers.update({"X-Shiyin-Version": client_version, "X-Shiyin-Capabilities": "package-v3,fast-extract-v1"})
+    client.headers.update({"X-LW-Canvas-Version": client_version, "X-LW-Canvas-Capabilities": "package-v3,fast-extract-v1"})
     response = client.get(url.rstrip("/") + "/v1/catalog", timeout=15)
     response.raise_for_status()
     envelope = response.json()

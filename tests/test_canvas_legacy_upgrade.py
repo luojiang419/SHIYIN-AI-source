@@ -165,7 +165,7 @@ def test_compaction_runs_only_for_hosts_that_wait(tmp_path):
 def test_real_old_backup_upgrades_without_loss(tmp_path):
     source = tmp_path / "missing"
     candidates = [
-        r"D:\Program Files\SHIYIN AI\data\backups\kling-recovery-20260819-124313\canvas.db",
+        r"D:\Program Files\LW无限画布\data\backups\kling-recovery-20260819-124313\canvas.db",
     ]
     for candidate in candidates:
         try:

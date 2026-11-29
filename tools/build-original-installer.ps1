@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$SkipBackend,
     [switch]$SkipDesktop,
     [switch]$SkipInstaller
@@ -75,7 +75,7 @@ if (-not $SkipDesktop) {
     [IO.File]::WriteAllText($cargoPath, $cargoText, [Text.UTF8Encoding]::new($false))
     $libPath = Join-Path $tauriRoot 'src\lib.rs'
     $lib = [IO.File]::ReadAllText($libPath)
-    $lib = $lib -replace 'SHIYIN AI', 'ShiYingAI-原版画布'
+    $lib = $lib -replace 'LW无限画布', 'ShiYingAI-原版画布'
     $lib = $lib -replace '3000', '3001'
     $lib = $lib -replace '/api/health', '/api/app-info'
     $lib = $lib -replace 'const APP_DISPLAY_NAME: &str = concat!\("ShiYingAI-原版画布 V", env!\("CARGO_PKG_VERSION"\)\);', 'const APP_DISPLAY_NAME: &str = "ShiYingAI-原版画布";'
@@ -83,7 +83,7 @@ if (-not $SkipDesktop) {
     [IO.File]::WriteAllText($libPath, $lib, [Text.UTF8Encoding]::new($false))
     $updaterPath = Join-Path $tauriRoot 'src\updater.rs'
     $updater = [IO.File]::ReadAllText($updaterPath)
-    $updater = $updater -replace 'SHIYIN AI', 'ShiYingAI-原版画布'
+    $updater = $updater -replace 'LW无限画布', 'ShiYingAI-原版画布'
     [IO.File]::WriteAllText($updaterPath, $updater, [Text.UTF8Encoding]::new($false))
     Push-Location $buildRoot
     try {
@@ -92,14 +92,14 @@ if (-not $SkipDesktop) {
     } finally { Pop-Location }
 }
 
-$desktopExe = Join-Path $tauriRoot 'target\release\SHIYIN-AI.exe'
-$backendSource = Join-Path $backendDist 'canvas-backend'
-if (-not (Test-Path (Join-Path $backendSource 'canvas-backend.exe'))) { throw "后端 sidecar 不存在：$backendSource" }
+$desktopExe = Join-Path $tauriRoot 'target\release\LW-Infinite-Canvas.exe'
+$backendSource = Join-Path $backendDist 'lw-canvas-backend'
+if (-not (Test-Path (Join-Path $backendSource 'lw-canvas-backend.exe'))) { throw "后端 sidecar 不存在：$backendSource" }
 if (-not (Test-Path $desktopExe)) { throw "桌面壳不存在：$desktopExe" }
 
 Copy-Item $desktopExe (Join-Path $stageRoot 'ShiYingAI-原版画布.exe')
 New-Item -ItemType Directory -Force (Join-Path $stageRoot 'app\backend'), (Join-Path $stageRoot 'app\assets'), (Join-Path $stageRoot 'app\output'), (Join-Path $stageRoot 'app\data'), (Join-Path $stageRoot 'app\API') | Out-Null
-Copy-Item $backendSource (Join-Path $stageRoot 'app\backend\canvas-backend') -Recurse
+Copy-Item $backendSource (Join-Path $stageRoot 'app\backend\lw-canvas-backend') -Recurse
 Copy-Item (Join-Path $sourceRoot 'main.py') (Join-Path $stageRoot 'app\main.py')
 Copy-Item (Join-Path $originalRoot 'static') (Join-Path $stageRoot 'app\static') -Recurse
 $indexPath = Join-Path $stageRoot 'app\static\index.html'

@@ -46,7 +46,7 @@ if ($LASTEXITCODE -ne 0 -or $target -notmatch '^[0-9a-f]{40}$') { throw "Cannot 
 
 $created = $false
 try {
-    gh release create $tag --repo $ReleaseRepo --target $target --title "SHIYIN AI person-depth $($candidate.version)" --notes-file $notes --draft
+    gh release create $tag --repo $ReleaseRepo --target $target --title "LW无限画布 person-depth $($candidate.version)" --notes-file $notes --draft
     if ($LASTEXITCODE -ne 0) { throw "Failed to create component release draft." }
     $created = $true
     foreach ($package in $packages) {

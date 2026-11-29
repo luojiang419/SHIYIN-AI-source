@@ -25,16 +25,16 @@ $progressPath = Join-Path $stage 'installer-progress.txt'
 $success = $false
 $uninstallKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{5D7C3DA8-5D77-4C9A-BF1E-0F1A22D6A4A5}_is1'
 $smokeShortcutPaths = @(
-    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)) 'SHIYIN AI.lnk'),
-    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)) 'SHIYIN AI.lnk'),
-    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) 'SHIYIN AI.lnk'),
-    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)) 'SHIYIN AI.lnk')
+    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)) 'LW无限画布.lnk'),
+    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)) 'LW无限画布.lnk'),
+    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) 'LW无限画布.lnk'),
+    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)) 'LW无限画布.lnk')
 ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
 
 try {
     if (Test-Path -LiteralPath $uninstallKey) {
         $existingInstall = [string](Get-ItemPropertyValue -LiteralPath $uninstallKey -Name InstallLocation -ErrorAction SilentlyContinue)
-        throw "Installer progress smoke test requires a clean machine and refuses to overwrite an existing SHIYIN AI registration: $existingInstall"
+        throw "Installer progress smoke test requires a clean machine and refuses to overwrite an existing LW无限画布 registration: $existingInstall"
     }
     $arguments = @(
         '/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOCANCEL',
@@ -88,9 +88,9 @@ try {
     if ((Get-Content -Raw -LiteralPath $installedVersionPath).Trim() -ne $Version) {
         throw 'Installed VERSION does not match the requested version.'
     }
-    $installedExe = Join-Path $installRoot 'SHIYIN AI.exe'
+    $installedExe = Join-Path $installRoot 'LW无限画布.exe'
     $commonPrograms = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)
-    $commonShortcutPath = Join-Path $commonPrograms 'SHIYIN AI.lnk'
+    $commonShortcutPath = Join-Path $commonPrograms 'LW无限画布.lnk'
     if (-not (Test-Path -LiteralPath $commonShortcutPath -PathType Leaf)) {
         throw 'Common Start Menu shortcut was not created.'
     }
@@ -121,7 +121,7 @@ try {
     } | ConvertTo-Json -Compress
 }
 finally {
-    $installedExe = Join-Path $installRoot 'SHIYIN AI.exe'
+    $installedExe = Join-Path $installRoot 'LW无限画布.exe'
     foreach ($shortcutPath in $smokeShortcutPaths) {
         if (-not (Test-Path -LiteralPath $shortcutPath -PathType Leaf)) { continue }
         try {

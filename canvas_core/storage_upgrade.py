@@ -28,7 +28,7 @@ COMPACTION_PROBE_TIMEOUT_SECONDS = 0.1
 COMPACTION_MIN_FREE_BYTES = 32 * 1024 * 1024
 COMPACTION_MIN_FREE_RATIO = 0.15
 DISK_RESERVE_BYTES = 256 * 1024 * 1024
-STARTUP_MAINTENANCE_ENV = "SHIYIN_HOST_STARTUP_MAINTENANCE"
+STARTUP_MAINTENANCE_ENV = "LW_CANVAS_HOST_STARTUP_MAINTENANCE"
 BUSINESS_TABLES = ("canvases", "canvas_logs", "tasks", "generation_history", "work_items",
                    "local_asset_items", "conversations")
 INLINE_COLUMNS = (("tasks", "payload_json"), ("generation_history", "payload_json"),

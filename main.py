@@ -733,20 +733,19 @@ ACTIVE_CANVAS_BY_ACCOUNT: dict[str, str] = {}
 ACTIVE_CANVAS_ID = ""
 ACTIVE_CANVAS_LAST_SEEN = 0.0
 STARTUP_CANVAS_GRACE_SECONDS = 12.0
-APP_VERSION = "2.0.31"
+APP_VERSION = "1.0.0"
 GITHUB_REPO_URL = "https://github.com/luojiang419/SHIYIN-AI-source"
 GITHUB_VERSION_URL = "https://raw.githubusercontent.com/luojiang419/SHIYIN-AI-source/main/VERSION"
 GITHUB_TREE_URL = "https://api.github.com/repos/luojiang419/SHIYIN-AI-source/git/trees/main?recursive=1"
 GITHUB_RAW_ROOT = "https://raw.githubusercontent.com/luojiang419/SHIYIN-AI-source/main"
 GITHUB_UPDATE_NOTES_URL = GITHUB_RAW_ROOT + "/static/update-notes.json"
-MODELSCOPE_REPO_URL = "https://modelscope.ai/studios/daniel8152/Infinite-Canvas"
-MODELSCOPE_RAW_ROOT = "https://www.modelscope.ai/studios/daniel8152/Infinite-Canvas/raw/main"
-# ModelScope 仓库默认分支为 master；raw 网页路径会返回 HTML，必须用仓库文件 API 才能拿到纯文本
-# 注意：.ai 站命名空间为小写 daniel8152，API 路径大小写敏感（推送/文件 API 用大写会 404/拒绝）
-MODELSCOPE_FILE_API_ROOT = "https://www.modelscope.ai/api/v1/studio/daniel8152/Infinite-Canvas/repo?Revision=master&FilePath="
-MODELSCOPE_VERSION_URL = MODELSCOPE_FILE_API_ROOT + "VERSION"
-MODELSCOPE_UPDATE_NOTES_URL = MODELSCOPE_FILE_API_ROOT + "static/update-notes.json"
-MODELSCOPE_TREE_URL = "https://www.modelscope.ai/api/v1/studio/daniel8152/Infinite-Canvas/repo/files?Revision=master&Recursive=true"
+MODELSCOPE_REPO_URL = "https://modelscope.cn/models/jiangjiang419/lw-infinite-canvas-updates"
+MODELSCOPE_RAW_ROOT = MODELSCOPE_REPO_URL
+# LW无限画布只使用独立模型仓库中的签名更新索引；源码 VERSION 更新链路已停用。
+MODELSCOPE_FILE_API_ROOT = "https://modelscope.cn/api/v1/models/jiangjiang419/lw-infinite-canvas-updates/repo?Revision=master&FilePath="
+MODELSCOPE_VERSION_URL = MODELSCOPE_FILE_API_ROOT + "public/latest.json"
+MODELSCOPE_UPDATE_NOTES_URL = MODELSCOPE_VERSION_URL
+MODELSCOPE_TREE_URL = "https://modelscope.cn/api/v1/models/jiangjiang419/lw-infinite-canvas-updates/repo/files?Revision=master&Recursive=true"
 
 
 def startup_maintenance_public_state():
@@ -2704,16 +2703,13 @@ def effective_api_default_provider_ids(providers=None):
     workbench = [p for p in items if p.get('workbench_local') and p.get('enabled', True)]
     if not workbench:
         return defaults
-    templates = {p['id']: p for p in [*api_provider_templates(), *default_api_providers()]}
+    # LW无限画布与本机 MiniMax 工作台共享同一套功能配置。只要工作台已安装且
+    # 对应分类可用，图片、视频和 AI 助手都以工作台配置为准，不读取本软件内
+    # 历史 API 默认值或密钥来覆盖这条共享链路。
     for kind in ('image', 'video', 'chat'):
-        if kind in defaults:
-            continue
         field = f'{kind}_models'
         candidates = [p for p in workbench if p.get(field)]
         if not candidates:
-            continue
-        if any(has_configured_api_connection(p, templates.get(p['id']))
-               for p in items if p.get(field) and p.get('enabled', True) and not p.get('workbench_local')):
             continue
         selected = next((p for p in candidates if p.get('workbench_chat_local')), candidates[0])
         defaults[kind] = selected['id']
@@ -2748,9 +2744,13 @@ def default_api_provider_id(kind, providers=None):
 
 
 def preferred_api_provider_id(kind, providers=None):
+    items = providers if providers is not None else load_api_providers()
+    workbench_default = effective_api_default_provider_ids(items).get(kind)
+    if workbench_default and any(p.get('id') == workbench_default and p.get('workbench_local') for p in items):
+        return workbench_default
     key = {"image": "defaultImageProvider", "video": "defaultVideoProvider"}.get(kind)
     preferred = get_personal_preferences().get(key) if key else ""
-    return str(preferred or default_api_provider_id(kind, providers))
+    return str(preferred or default_api_provider_id(kind, items))
 
 
 def resolve_image_generation_selection(
@@ -2758,13 +2758,22 @@ def resolve_image_generation_selection(
     model: str = "",
     providers: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """明确指定、个人偏好、分类默认依次选择；旧配置继续兼容顺延。"""
+    """明确指定或使用 MiniMax 工作台共享图片链路。"""
     from canvas_core.image_workflow_provider import enriched
     ordered = [enriched(p, provider_env_key_value(p['id'])) for p in (providers if providers is not None else load_api_providers())]
     requested_id = str(provider_id or "").strip().lower()
     defaults = effective_api_default_provider_ids(ordered)
     preferences = get_personal_preferences()
-    default_id = str(preferences.get("defaultImageProvider") or defaults.get("image") or "")
+    workbench_default = str(defaults.get("image") or "")
+    workbench_selected = any(
+        p.get("id") == workbench_default and p.get("workbench_local")
+        for p in ordered
+    )
+    default_id = str(
+        workbench_default
+        if workbench_selected
+        else preferences.get("defaultImageProvider") or workbench_default
+    )
     implicit = not requested_id or not any(p["id"] == requested_id for p in ordered)
     if default_id and (implicit or requested_id == default_id or requested_id == defaults.get("image")):
         default_id = requested_id if not implicit else default_id
@@ -3378,11 +3387,11 @@ def app_info():
     version = current_app_version()
     return {
         "version": version,
-        "update_enabled": RUNTIME_OPTIONS.mode != "desktop",
-        "update_strategy": "replace-portable-package" if RUNTIME_OPTIONS.mode == "desktop" else "source-files",
-        "repo_url": GITHUB_REPO_URL,
-        "version_url": GITHUB_VERSION_URL,
-        "tree_url": GITHUB_TREE_URL,
+        "update_enabled": False,
+        "update_strategy": "native-signed-package",
+        "repo_url": MODELSCOPE_REPO_URL,
+        "version_url": "",
+        "tree_url": MODELSCOPE_TREE_URL,
         "sources": {
             "github": {
                 "label": "GitHub",
@@ -4102,7 +4111,7 @@ async def quick_save_download(
 
                 def write_remote(target):
                     nonlocal filename
-                    headers = {"User-Agent": "SHIYIN-AI/1.0"}
+                    headers = {"User-Agent": "LW-Infinite-Canvas/1.0"}
                     if urllib.parse.urlsplit(remote_url).netloc == request.url.netloc:
                         cookie = request.headers.get("cookie")
                         if cookie:
@@ -4138,9 +4147,9 @@ async def select_quick_save_directory():
         "Add-Type -AssemblyName System.Windows.Forms;"
         "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
         "$dialog=New-Object System.Windows.Forms.FolderBrowserDialog;"
-        "$dialog.Description='选择 SHIYIN AI 快捷保存目录';"
+        "$dialog.Description='选择 LW无限画布 快捷保存目录';"
         "$dialog.ShowNewFolderButton=$true;"
-        "$initialPath=[string]$env:SHIYIN_FOLDER_INITIAL_PATH;"
+        "$initialPath=[string]$env:LW_CANVAS_FOLDER_INITIAL_PATH;"
         "if($initialPath -and (Test-Path -LiteralPath $initialPath)){$dialog.SelectedPath=$initialPath};"
         "if($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){Write-Output $dialog.SelectedPath}"
     )
@@ -4148,7 +4157,7 @@ async def select_quick_save_directory():
     if not powershell:
         raise HTTPException(status_code=501, detail="未找到 Windows PowerShell，无法打开目录选择器")
     powershell_env = os.environ.copy()
-    powershell_env["SHIYIN_FOLDER_INITIAL_PATH"] = initial
+    powershell_env["LW_CANVAS_FOLDER_INITIAL_PATH"] = initial
     try:
         process = await asyncio.to_thread(
             subprocess.run,
@@ -4179,9 +4188,9 @@ async def select_generated_output_directory():
         "Add-Type -AssemblyName System.Windows.Forms;"
         "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
         "$dialog=New-Object System.Windows.Forms.FolderBrowserDialog;"
-        "$dialog.Description='选择 SHIYIN AI 生成图片保存目录';"
+        "$dialog.Description='选择 LW无限画布 生成图片保存目录';"
         "$dialog.ShowNewFolderButton=$true;"
-        "$initialPath=[string]$env:SHIYIN_FOLDER_INITIAL_PATH;"
+        "$initialPath=[string]$env:LW_CANVAS_FOLDER_INITIAL_PATH;"
         "if($initialPath -and (Test-Path -LiteralPath $initialPath)){$dialog.SelectedPath=$initialPath};"
         "if($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){Write-Output $dialog.SelectedPath}"
     )
@@ -4189,7 +4198,7 @@ async def select_generated_output_directory():
     if not powershell:
         raise HTTPException(status_code=501, detail="未找到 Windows PowerShell，无法打开目录选择器")
     powershell_env = os.environ.copy()
-    powershell_env["SHIYIN_FOLDER_INITIAL_PATH"] = initial
+    powershell_env["LW_CANVAS_FOLDER_INITIAL_PATH"] = initial
     try:
         process = await asyncio.to_thread(
             subprocess.run,
@@ -4220,9 +4229,9 @@ async def select_batch_outfit_output_directory():
         "Add-Type -AssemblyName System.Windows.Forms;"
         "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
         "$dialog=New-Object System.Windows.Forms.FolderBrowserDialog;"
-        "$dialog.Description='选择 SHIYIN AI 批量换款保存目录';"
+        "$dialog.Description='选择 LW无限画布 批量换款保存目录';"
         "$dialog.ShowNewFolderButton=$true;"
-        "$initialPath=[string]$env:SHIYIN_FOLDER_INITIAL_PATH;"
+        "$initialPath=[string]$env:LW_CANVAS_FOLDER_INITIAL_PATH;"
         "if($initialPath -and (Test-Path -LiteralPath $initialPath)){$dialog.SelectedPath=$initialPath};"
         "if($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){Write-Output $dialog.SelectedPath}"
     )
@@ -4230,7 +4239,7 @@ async def select_batch_outfit_output_directory():
     if not powershell:
         raise HTTPException(status_code=501, detail="未找到 Windows PowerShell，无法打开目录选择器")
     powershell_env = os.environ.copy()
-    powershell_env["SHIYIN_FOLDER_INITIAL_PATH"] = initial
+    powershell_env["LW_CANVAS_FOLDER_INITIAL_PATH"] = initial
     try:
         process = await asyncio.to_thread(
             subprocess.run,
@@ -4263,7 +4272,7 @@ async def select_topaz_video_directory():
         "$dialog=New-Object System.Windows.Forms.FolderBrowserDialog;"
         "$dialog.Description='选择 Topaz Video AI 安装目录';"
         "$dialog.ShowNewFolderButton=$false;"
-        "$initialPath=[string]$env:SHIYIN_FOLDER_INITIAL_PATH;"
+        "$initialPath=[string]$env:LW_CANVAS_FOLDER_INITIAL_PATH;"
         "if($initialPath -and (Test-Path -LiteralPath $initialPath)){$dialog.SelectedPath=$initialPath};"
         "if($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){Write-Output $dialog.SelectedPath}"
     )
@@ -4271,7 +4280,7 @@ async def select_topaz_video_directory():
     if not powershell:
         raise HTTPException(status_code=501, detail="未找到 Windows PowerShell，无法打开目录选择器")
     powershell_env = os.environ.copy()
-    powershell_env["SHIYIN_FOLDER_INITIAL_PATH"] = initial
+    powershell_env["LW_CANVAS_FOLDER_INITIAL_PATH"] = initial
     try:
         process = await asyncio.to_thread(
             subprocess.run,
@@ -4476,52 +4485,15 @@ def version_gt(a: str, b: str) -> bool:
 
 @app.get("/api/check-update")
 def check_update():
-    """服务端检测 GitHub 与 ModelScope 两个源的远端版本（走系统代理，避免浏览器跨域/被墙）。"""
+    """旧源码覆盖更新入口已停用；桌面宿主仅使用独立签名包更新器。"""
     current = current_app_version()
-    if RUNTIME_OPTIONS.mode == "desktop":
-        return {
-            "current": current,
-            "latest": {},
-            "update_available": False,
-            "reachable": False,
-            "disabled": True,
-            "message": "便携版首版不提供自动更新；请退出软件后替换 Canvas.exe 与 app 目录。",
-        }
-    # 并发检测两个源，避免串行 8s+8s 拖慢首屏更新提示
-    holder: Dict[str, Dict[str, Any]] = {}
-    def _probe(key: str, url: str):
-        item = fetch_remote_version(url, timeout=5.0)
-        item["source"] = key
-        holder[key] = item
-    threads = [
-        Thread(target=_probe, args=("github", GITHUB_VERSION_URL), daemon=True),
-        Thread(target=_probe, args=("modelscope", MODELSCOPE_VERSION_URL), daemon=True),
-    ]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(timeout=5.5)
-    github = holder.get("github") or {"version": "", "ok": False, "error": "检测超时（超过 5s）", "url": GITHUB_VERSION_URL, "source": "github"}
-    modelscope = holder.get("modelscope") or {"version": "", "ok": False, "error": "检测超时（超过 5s）", "url": MODELSCOPE_VERSION_URL, "source": "modelscope"}
-    best: Dict[str, Any] = {}
-    for item in (github, modelscope):
-        if item["ok"] and item["version"]:
-            if not best or version_gt(item["version"], best["version"]):
-                best = {"source": item["source"], "version": item["version"]}
-    update_available = bool(best and version_gt(best["version"], current))
-    notes_by_source: Dict[str, Any] = {}
-    if best and best.get("version"):
-        best_notes, notes_by_source = fetch_update_notes_with_fallback(str(best.get("source") or "github"), best["version"], timeout=3.0)
-        best["update_notes"] = best_notes if best_notes.get("ok") else {"version": best["version"], "items": []}
     return {
         "current": current,
-        "github": github,
-        "modelscope": modelscope,
-        "latest": best,
-        "update_notes": best.get("update_notes") if best else {},
-        "update_notes_sources": notes_by_source,
-        "update_available": update_available,
-        "reachable": bool(github["ok"] or modelscope["ok"]),
+        "latest": {},
+        "update_available": False,
+        "reachable": False,
+        "disabled": True,
+        "message": "源码覆盖更新已停用，请使用 LW无限画布桌面签名更新器。",
     }
 
 def update_allowed_file(path: str) -> bool:
@@ -20112,7 +20084,7 @@ def image_prompt_profile(provider_id: str = "", model: str = "") -> Dict[str, An
         "negative_support": False,
         "max_chars": 24000,
         "source_status": "compatibility_profile",
-        "source_note": "All SHIYIN-AI image nodes use the Nano Banana Pro natural-language compatibility profile.",
+        "source_note": "All LW-Infinite-Canvas image nodes use the Nano Banana Pro natural-language compatibility profile.",
     }
     if is_qwen21(model):
         fallback.update({"id": profile_id, "label": "Qwen Image 2.1 官方重写规范适配", "max_chars": 11500,
@@ -20375,7 +20347,7 @@ async def optimize_image_prompt(
     })
     skill = image_prompt_skill_text(profile)
     system = (
-        "你是 SHIYIN-AI 的图片提示词优化器。只返回 JSON，不要 Markdown、解释或思考过程。"
+        "你是 LW-Infinite-Canvas 的图片提示词优化器。只返回 JSON，不要 Markdown、解释或思考过程。"
         "理解用户原始需求后，在不改变硬约束的基础上做有依据的视觉维度扩展。"
         "参考图是本次请求中的视觉证据，必须逐张分析，不得只看第一张。"
         "未知信息必须放入 uncertainties，不能猜测不可读文字、品牌、身份或产品细节。"

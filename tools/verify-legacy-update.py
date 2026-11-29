@@ -39,7 +39,7 @@ def main():
         for index, executable in enumerate(args.desktop_exe):
             install = scratch/str(index)
             install.mkdir()
-            desktop = install/'SHIYIN AI.exe'
+            desktop = install/'LW无限画布.exe'
             shutil.copy2(executable.resolve(strict=True), desktop)
             data = install/'data'
             preserved = {'database/project-sentinel.bin': b'project-must-remain',

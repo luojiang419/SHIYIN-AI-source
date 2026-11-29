@@ -8,11 +8,11 @@ const root=path.resolve(__dirname,'../..'),output=path.join(root,'.codex-tmp/ful
 (async()=>{
  fs.mkdirSync(output,{recursive:true});
  const installed=process.argv.includes('--installed'),port=3072,base='http://127.0.0.1:'+port;
- const web=installed?'D:/Program Files/SHIYIN AI/app/web':path.join(root,'static');
- const exe=process.env.FULLSCREEN_BACKEND_PATH || (installed?'D:/Program Files/SHIYIN AI/app/backend/canvas-backend/canvas-backend.exe':path.join(output,'canvas-backend-v2.exe'));
+ const web=installed?'D:/Program Files/LW无限画布/app/web':path.join(root,'static');
+ const exe=process.env.FULLSCREEN_BACKEND_PATH || (installed?'D:/Program Files/LW无限画布/app/backend/lw-canvas-backend/lw-canvas-backend.exe':path.join(output,'lw-canvas-backend-v2.exe'));
  const data=path.join(output,(installed?'installed-':'source-')+Date.now());
  const stdout=fs.openSync(path.join(output,'backend.stdout.log'),'a'),stderr=fs.openSync(path.join(output,'backend.stderr.log'),'a');
- const backend=spawn(exe,['--host','127.0.0.1','--port',String(port),'--data-dir',data,'--app-root','D:/Program Files/SHIYIN AI/app','--portable-root','D:/Program Files/SHIYIN AI','--runtime-mode','smoke'],{cwd:'D:/Program Files/SHIYIN AI',windowsHide:true,stdio:['ignore',stdout,stderr]});
+ const backend=spawn(exe,['--host','127.0.0.1','--port',String(port),'--data-dir',data,'--app-root','D:/Program Files/LW无限画布/app','--portable-root','D:/Program Files/LW无限画布','--runtime-mode','smoke'],{cwd:'D:/Program Files/LW无限画布',windowsHide:true,stdio:['ignore',stdout,stderr]});
  let browser;
  try{
   let ready=false;

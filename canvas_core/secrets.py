@@ -102,7 +102,7 @@ class MacOSKeychainProtector:
     def __init__(self, runner: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> None:
         if sys.platform != "darwin":
             raise SecretProtectionError("macOS Keychain 仅能在 macOS 上使用")
-        self.account = getpass.getuser() or "SHIYIN-AI"
+        self.account = getpass.getuser() or "LW-Infinite-Canvas"
         self._runner = runner
         key = self._read_key()
         if not key:
@@ -112,11 +112,11 @@ class MacOSKeychainProtector:
                 "-a", self.account, "-w", key,
             )
             if result.returncode != 0:
-                raise SecretProtectionError("无法在 macOS Keychain 中创建 SHIYIN AI 密钥")
+                raise SecretProtectionError("无法在 macOS Keychain 中创建 LW无限画布 密钥")
         try:
             self._fernet = Fernet(key.encode("ascii"))
         except (ValueError, UnicodeError) as exc:
-            raise SecretProtectionError("macOS Keychain 中的 SHIYIN AI 密钥无效") from exc
+            raise SecretProtectionError("macOS Keychain 中的 LW无限画布 密钥无效") from exc
 
     def _run(self, *arguments: str) -> subprocess.CompletedProcess:
         return self._runner(

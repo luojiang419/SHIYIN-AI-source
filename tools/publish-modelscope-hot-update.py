@@ -18,8 +18,8 @@ from modelscope.hub.api import HubApi
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from distribution.update_compatibility import assert_legacy_bridge
-DATA = Path('D:/SHIYIN-Distribution')
-REPOSITORY = 'jiangjiang419/shiyingai-updates'
+DATA = Path('D:/LW-Infinite-Canvas-Distribution')
+REPOSITORY = 'jiangjiang419/lw-infinite-canvas-updates'
 
 
 def sha256(path: Path) -> str:
@@ -102,7 +102,7 @@ def public_bytes(path, repo):
 
 def publish_full(installer, notes_file, repo, key, api):
     installer = installer.resolve(strict=True)
-    match = re.fullmatch(r'SHIYIN-AI-Setup-(\d+\.\d+\.\d+)\.exe', installer.name)
+    match = re.fullmatch(r'LW-Infinite-Canvas-Setup-(\d+\.\d+\.\d+)\.exe', installer.name)
     if not match:
         raise ValueError('全量安装器文件名不符合发布约定')
     version = match[1]
@@ -164,7 +164,7 @@ def publish_full(installer, notes_file, repo, key, api):
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument('snapshot', nargs='?', type=Path, help='包含 manifest.json 和 .shiyin-update 的构建目录')
+    parser.add_argument('snapshot', nargs='?', type=Path, help='包含 manifest.json 和 .lwcanvas-update 的构建目录')
     parser.add_argument('--full-installer', type=Path, help='包含相邻 .sha256 文件的正式安装器')
     parser.add_argument('--notes-file', type=Path, default=ROOT / 'release-notes/current.md')
     parser.add_argument('--repo', default=REPOSITORY)

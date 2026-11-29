@@ -21,29 +21,29 @@ def snapshot(root, content=b'new', version='20260914180000'):
     return root
 
 
-def package_snapshot(root, content=b'packaged-update', version='20260915130001', full=False, min_desktop_version='2.0.0'):
+def package_snapshot(root, content=b'packaged-update', version='20260915130001', full=False, min_desktop_version='1.0.0'):
     root.mkdir(parents=True)
-    name=f'SHIYIN-Hot-Update-{version}.shiyin-update'
+    name=f'LW-Infinite-Canvas-Hot-Update-{version}.lwcanvas-update'
     package=root/name
     contents={'app/web/index.html':content}
     if full:
-        contents.update({'SHIYIN AI.exe':b'desktop-'+content,
-                         'app/backend/canvas-backend/canvas-backend.exe':b'backend-'+content})
+        contents.update({'LW无限画布.exe':b'desktop-'+content,
+                         'app/backend/lw-canvas-backend/lw-canvas-backend.exe':b'backend-'+content})
     with zipfile.ZipFile(package,'w',compression=zipfile.ZIP_DEFLATED) as archive:
         for path, value in contents.items(): archive.writestr(path,value)
     atomic_json(root/'manifest.json', {'protocol_version':3,'version':version,'min_desktop_version':min_desktop_version,
-        'prune_roots':['app/web'] + (['app/backend/canvas-backend'] if full else []),
+        'prune_roots':['app/web'] + (['app/backend/lw-canvas-backend'] if full else []),
         'files':[{'path':path,'size':len(value),'sha256':hashlib.sha256(value).hexdigest()} for path,value in contents.items()],
         'package':{'name':name,'size':package.stat().st_size,'sha256':hashlib.sha256(package.read_bytes()).hexdigest()}})
     return root
 
 
 def bootstrap_snapshot(root, content=b'new-updater', version='20260915130000'):
-    path=root/'files/SHIYIN AI.exe'
+    path=root/'files/LW无限画布.exe'
     path.parent.mkdir(parents=True)
     path.write_bytes(content)
     atomic_json(root/'manifest.json', {'protocol_version':2,'version':version,'min_desktop_version':'1.0.447',
-        'prune_roots':[],'files':[{'path':'SHIYIN AI.exe','size':len(content),'sha256':hashlib.sha256(content).hexdigest()}]})
+        'prune_roots':[],'files':[{'path':'LW无限画布.exe','size':len(content),'sha256':hashlib.sha256(content).hexdigest()}]})
     return root
 
 
@@ -81,7 +81,7 @@ def test_signed_catalog_range_and_legacy_guard(server,tmp_path):
     c,url=server;c.import_release(package_snapshot(tmp_path/'snapshot',b'new'),'hot','说明')
     assert c.status()['releases'][0]['notes'] == '说明'
     assert 'manifest' not in c.status()['releases'][0]
-    with get(url+'/v1/catalog',{'X-Shiyin-Version':'2.0.0 / 20260914170000','X-Shiyin-Capabilities':'package-v3,fast-extract-v1'}) as r: env=json.load(r)
+    with get(url+'/v1/catalog',{'X-LW-Canvas-Version':'2.0.0 / 20260914170000','X-LW-Canvas-Capabilities':'package-v3,fast-extract-v1'}) as r: env=json.load(r)
     Ed25519PublicKey.from_public_bytes(bytes.fromhex(env['public_key'])).verify(bytes.fromhex(env['signature']),env['payload'].encode())
     manifest=json.loads(env['payload']);assert manifest['notes']=='说明'
     sha=manifest['package']['sha256']
@@ -178,22 +178,22 @@ def test_new_install_does_not_create_telemetry_tables(tmp_path):
 def test_v2_baseline_replaces_legacy_upgrade_chain(server,tmp_path):
     c,url=server
     c.import_release(package_snapshot(tmp_path/'package'),'hot','2.0完整更新')
-    exe=tmp_path/'SHIYIN-AI-Setup-2.0.0.exe';exe.write_bytes(b'installer-fixture');c.import_release(exe,'full')
-    for desktop,capability in [('', ''),('1.0.447','package-v3,fast-extract-v1'),('2.0.0','package-v3'),('bad','package-v3,fast-extract-v1')]:
-        with get(url+'/v1/catalog',{'X-Shiyin-Version':desktop,'X-Shiyin-Capabilities':capability}) as r:
+    exe=tmp_path/'LW-Infinite-Canvas-Setup-2.0.0.exe';exe.write_bytes(b'installer-fixture');c.import_release(exe,'full')
+    for desktop,capability in [('', ''),('0.9.9','package-v3,fast-extract-v1'),('2.0.0','package-v3'),('bad','package-v3,fast-extract-v1')]:
+        with get(url+'/v1/catalog',{'X-LW-Canvas-Version':desktop,'X-LW-Canvas-Capabilities':capability}) as r:
             assert json.load(r)=={'release':None}
     with get(url+'/update/manifest.json') as r:
         assert json.load(r)['tag_name']=='v2.0.0'
     with get(url+'/') as r:
-        html=r.read().decode();assert exe.name in html and '/SHIYIN-Hot-Update.exe' not in html
-    with pytest.raises(urllib.error.HTTPError) as error:get(url+'/SHIYIN-Hot-Update.exe')
+        html=r.read().decode();assert exe.name in html and '/LW-Infinite-Canvas-Hot-Update.exe' not in html
+    with pytest.raises(urllib.error.HTTPError) as error:get(url+'/LW-Infinite-Canvas-Hot-Update.exe')
     assert error.value.code==410
-    with get(url+'/v1/catalog',{'X-Shiyin-Version':'2.0.0 / 20260914170000','X-Shiyin-Capabilities':'package-v3,fast-extract-v1'}) as r:
+    with get(url+'/v1/catalog',{'X-LW-Canvas-Version':'2.0.0 / 20260914170000','X-LW-Canvas-Capabilities':'package-v3,fast-extract-v1'}) as r:
         env=json.load(r)
     key=Ed25519PublicKey.from_public_bytes(bytes.fromhex(env['public_key']))
     key.verify(bytes.fromhex(env['signature']),env['payload'].encode())
     key.verify(bytes.fromhex(env['plan_signature']),env['plan_payload'].encode())
-    manifest=json.loads(env['payload']);assert manifest['min_desktop_version']=='2.0.0'
+    manifest=json.loads(env['payload']);assert manifest['min_desktop_version']=='1.0.0'
     assert json.loads(env['plan_payload'])['target_version']==manifest['version']
     with get(url+'/v1/blobs/'+manifest['package']['sha256'],{'Range':'bytes=1-'}) as r:
         assert r.status==206 and len(r.read())==manifest['package']['size']-1
@@ -206,15 +206,15 @@ def test_catalog_uses_latest_full_checkpoint_before_current_web_release(server,t
     checkpoint='20260915130001';target='20260915140000'
     center.import_release(package_snapshot(tmp_path/'checkpoint',b'checkpoint',checkpoint,full=True),'hot')
     center.import_release(package_snapshot(tmp_path/'target',b'latest-web',target),'hot')
-    headers={'X-Shiyin-Version':'2.0.1 / 20260915120000','X-Shiyin-Capabilities':'package-v3,fast-extract-v1'}
+    headers={'X-LW-Canvas-Version':'2.0.1 / 20260915120000','X-LW-Canvas-Capabilities':'package-v3,fast-extract-v1'}
     with get(url+'/v1/catalog',headers) as response: first=json.load(response)
     assert json.loads(first['payload'])['version']==checkpoint
     assert json.loads(first['plan_payload'])['target_version']==target
-    headers['X-Shiyin-Version']='2.0.1 / '+checkpoint
+    headers['X-LW-Canvas-Version']='2.0.1 / '+checkpoint
     with get(url+'/v1/catalog',headers) as response: second=json.load(response)
     assert json.loads(second['payload'])['version']==target
     assert json.loads(second['plan_payload'])['target_version']==target
-    headers['X-Shiyin-Version']='2.0.1 / '+target
+    headers['X-LW-Canvas-Version']='2.0.1 / '+target
     with get(url+'/v1/catalog',headers) as response: assert json.load(response)=={'release':None}
 
 
@@ -226,7 +226,7 @@ def test_catalog_skips_a_checkpoint_that_requires_a_newer_desktop_host(server, t
         min_desktop_version='2.0.2'), 'hot')
     center.import_release(package_snapshot(tmp_path/'target', b'latest-web', target,
         min_desktop_version='2.0.1'), 'hot')
-    headers = {'X-Shiyin-Version':'2.0.1 / 20260915120000', 'X-Shiyin-Capabilities':'package-v3,fast-extract-v1'}
+    headers = {'X-LW-Canvas-Version':'2.0.1 / 20260915120000', 'X-LW-Canvas-Capabilities':'package-v3,fast-extract-v1'}
     with get(url+'/v1/catalog', headers) as response:
         catalog = json.load(response)
     assert json.loads(catalog['payload'])['version'] == target
@@ -236,7 +236,7 @@ def test_catalog_skips_a_checkpoint_that_requires_a_newer_desktop_host(server, t
 def test_package_import_rejects_corruption(server,tmp_path):
     c,_=server
     source=package_snapshot(tmp_path/'corrupt')
-    package=next(source.glob('*.shiyin-update'))
+    package=next(source.glob('*.lwcanvas-update'))
     package.write_bytes(package.read_bytes()+b'corrupt')
     with pytest.raises(ValueError,match='增量包'):
         c.import_release(source,'hot')
@@ -251,16 +251,16 @@ def test_legacy_clients_receive_complete_bridge_before_new_baseline_web_update(s
     center.import_release(package_snapshot(tmp_path/'latest', version=target,
         min_desktop_version='2.0.7'), 'hot')
     for version in ('2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4', '2.0.5', '2.0.6', '2.0.7'):
-        headers = {'X-Shiyin-Version': version + ' / 20260929171601',
-                   'X-Shiyin-Capabilities': 'package-v3,fast-extract-v1'}
+        headers = {'X-LW-Canvas-Version': version + ' / 20260929171601',
+                   'X-LW-Canvas-Capabilities': 'package-v3,fast-extract-v1'}
         with get(url+'/v1/catalog', headers) as response:
             catalog = json.load(response)
         assert json.loads(catalog['payload'])['version'] == checkpoint
         assert json.loads(catalog['plan_payload'])['target_version'] == target
-    headers['X-Shiyin-Version'] = '2.0.7 / ' + checkpoint
+    headers['X-LW-Canvas-Version'] = '2.0.7 / ' + checkpoint
     with get(url+'/v1/catalog', headers) as response:
         assert json.loads(json.load(response)['payload'])['version'] == target
-    headers['X-Shiyin-Version'] = '1.0.447'
+    headers['X-LW-Canvas-Version'] = '1.0.447'
     with get(url+'/v1/catalog', headers) as response:
         assert json.load(response) == {'release': None}
 
@@ -293,7 +293,7 @@ def test_component_and_full_download(server,tmp_path):
     c.import_release(folder,'video-depth')
     with get(url+'/video-depth/manifest.json') as r: assert json.load(r)['component']=='video-depth'
     with get(url+'/video-depth/files/model.bin') as r: assert r.read()==b'model'
-    exe=tmp_path/'SHIYIN-AI-Setup-1.0.447.exe';exe.write_bytes(b'installer-fixture');c.import_release(exe,'full')
+    exe=tmp_path/'LW-Infinite-Canvas-Setup-1.0.447.exe';exe.write_bytes(b'installer-fixture');c.import_release(exe,'full')
     with get(url+'/update/manifest.json') as r: release=json.load(r)
     assert release['tag_name']=='v1.0.447'
     with get(url+'/update/files/'+exe.name+'.sha256') as r: assert hashlib.sha256(exe.read_bytes()).hexdigest().encode() in r.read()

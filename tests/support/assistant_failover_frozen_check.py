@@ -61,7 +61,7 @@ def main():
             assert response.json()["detail"]["code"] == "assistant_unavailable"
             assert "smoke-fake-key" not in response.text
             error_status=response.status_code
-            install=Path(r'D:\Program Files\SHIYIN AI\app\web')
+            install=Path(r'D:\Program Files\LW无限画布\app\web')
             served=[]
             for name in ['js/assistant-recovery.js','js/canvas.js','js/smart-canvas.js','js/api-settings.js','js/api-settings-cards.js']:
                 response=client.get('/static/'+name);response.raise_for_status()

@@ -41,7 +41,7 @@ class ShellDefaultsTests(unittest.TestCase):
         self.assertIn("width: 174px;", self.source)
         self.assertIn("margin: 16px 42px 26px 16px;", self.source)
         self.assertIn("border-radius: 30px;", self.source)
-        self.assertIn("content: \"SHIYIN AI\";", self.source)
+        self.assertIn("content: \"LW无限画布\";", self.source)
         self.assertIn("--accent: #3a3a39;", self.source)
 
     def test_collapsed_sidebar_controls_fit_and_dark_hover_is_item_scoped(self):
@@ -102,10 +102,10 @@ class ShellDefaultsTests(unittest.TestCase):
     def test_formal_product_name_contains_runtime_version(self):
         tauri_config = TAURI_CONFIG.read_text(encoding="utf-8")
         tauri_host = TAURI_HOST.read_text(encoding="utf-8")
-        self.assertIn('"productName": "SHIYIN AI"', tauri_config)
-        self.assertIn('SHIYIN AI V', self.source)
+        self.assertIn('"productName": "LW无限画布"', tauri_config)
+        self.assertIn('LW无限画布 V', self.source)
         self.assertIn('id="product-identity"', self.source)
-        self.assertIn('concat!("SHIYIN AI V", env!("CARGO_PKG_VERSION"))', tauri_host)
+        self.assertIn('concat!("LW无限画布 V", env!("CARGO_PKG_VERSION"))', tauri_host)
 
     def test_windows_shell_preserves_the_active_versioned_webview_profile(self):
         tauri_host = TAURI_HOST.read_text(encoding="utf-8")

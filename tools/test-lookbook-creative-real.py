@@ -23,7 +23,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--data", default="D:/Program Files/SHIYIN AI/data")
+    parser.add_argument("--data", default="D:/Program Files/LW无限画布/data")
     parser.add_argument("--plan-only", action="store_true")
     parser.add_argument("--task-entry", action="store_true", help="从正式任务入口完整测量故事、分镜、生图、质检与收尾，不复用已生成故事")
     parser.add_argument("--prepared", help="复用本脚本保存且经正式版本签名校验的真实方案")

@@ -63,7 +63,7 @@ def run(stage: Path, data_root: Path, port: int, version: str) -> dict:
     stdout_log = (log_root / "backend.stdout.log").open("ab")
     stderr_log = (log_root / "backend.stderr.log").open("ab")
     try:
-        process = subprocess.Popen([str(stage / "app/backend/canvas-backend/canvas-backend.exe"),
+        process = subprocess.Popen([str(stage / "app/backend/lw-canvas-backend/lw-canvas-backend.exe"),
             "--host", "127.0.0.1", "--port", str(port), "--app-root", str(stage / "app"),
             "--data-dir", str(data_root), "--parent-pid", str(os.getpid()),
             "--runtime-mode", "desktop", "--portable-root", str(stage)],

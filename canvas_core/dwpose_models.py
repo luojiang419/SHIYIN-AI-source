@@ -369,7 +369,7 @@ class DWPoseModelManager:
         if existing > expected_size:
             partial.unlink(missing_ok=True)
             existing = 0
-        headers = {"User-Agent": "SHIYIN-AI-DWPose/1.0"}
+        headers = {"User-Agent": "LW-Infinite-Canvas-DWPose/1.0"}
         if existing:
             headers["Range"] = f"bytes={existing}-"
         total = int(progress_total or expected_size)

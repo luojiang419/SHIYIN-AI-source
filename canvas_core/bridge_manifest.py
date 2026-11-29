@@ -1,4 +1,4 @@
-"""SHIYIN-AI ↔ filmstoryboard 桥接 manifest 契约与安全校验。"""
+"""LW-Infinite-Canvas ↔ filmstoryboard 桥接 manifest 契约与安全校验。"""
 from __future__ import annotations
 
 import copy

@@ -9,8 +9,8 @@ const root=path.resolve(__dirname,'../..'),output=path.join(root,'.codex-tmp/pro
 (async()=>{
  fs.mkdirSync(output,{recursive:true});
  const installed=process.argv.includes('--installed'),port=3074,base='http://127.0.0.1:'+port;
- const web=installed?'D:/Program Files/SHIYIN AI/app/web':path.join(root,'static');
- const exe=installed?'D:/Program Files/SHIYIN AI/app/backend/canvas-backend/canvas-backend.exe':path.join(output,'canvas-backend-v8.exe');
+ const web=installed?'D:/Program Files/LW无限画布/app/web':path.join(root,'static');
+ const exe=installed?'D:/Program Files/LW无限画布/app/backend/lw-canvas-backend/lw-canvas-backend.exe':path.join(output,'lw-canvas-backend-v8.exe');
  const data=path.join(output,(installed?'installed-':'source-')+Date.now());fs.mkdirSync(data,{recursive:true});
  let fail=false,upstreamCalls=0;
  const image=fs.readFileSync(path.join(root,'static/images/logo.png'));
@@ -25,7 +25,7 @@ const root=path.resolve(__dirname,'../..'),output=path.join(root,'.codex-tmp/pro
  const stdout=fs.openSync(path.join(output,'backend.stdout.log'),'a'),stderr=fs.openSync(path.join(output,'backend.stderr.log'),'a');
  let backend,browser;
  async function start(){
-  backend=spawn(exe,['--host','127.0.0.1','--port',String(port),'--data-dir',data,'--app-root','D:/Program Files/SHIYIN AI/app','--portable-root','D:/Program Files/SHIYIN AI','--runtime-mode','smoke'],{cwd:'D:/Program Files/SHIYIN AI',windowsHide:true,stdio:['ignore',stdout,stderr]});
+  backend=spawn(exe,['--host','127.0.0.1','--port',String(port),'--data-dir',data,'--app-root','D:/Program Files/LW无限画布/app','--portable-root','D:/Program Files/LW无限画布','--runtime-mode','smoke'],{cwd:'D:/Program Files/LW无限画布',windowsHide:true,stdio:['ignore',stdout,stderr]});
   for(let i=0;i<200;i++){if(backend.exitCode!==null)throw new Error('backend exited '+backend.exitCode);try{if((await fetch(base+'/api/health')).ok)return;}catch{}await new Promise(r=>setTimeout(r,100));}
   throw new Error('backend health timeout');
  }

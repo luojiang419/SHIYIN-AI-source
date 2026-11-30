@@ -13,6 +13,7 @@ Windows 公网更新由魔搭提供签名索引。全量包先用 `verify-instal
 | Python 环境引导 | [bootstrap](bootstrap/README.md) |
 | 安装与热更新 | `build-installer.ps1`、`build-hot-update.py`、`publish-lan-hot-update.ps1`；遵循根目录 AGENTS.md |
 | 模型与组件 | `build/prepare/publish/sync-*-depth-*`、`build-cutout-runtime-package.py` |
+| 安装器按需资源门禁 | `prepare-published-optional-assets.py`：从清单指定的现有魔搭仓库匿名回读、校验并准备本地 worker 构建缓存，不改变组件更新源 |
 | AI片场 | `build-ai-set.mjs`：独立程序化片场构建；`patch-ai-set-backend.py`：保留安装版既有模块的后端增量构建；`npm run ai-set:test` 运行数据与真实WebGL验证，见[源码说明](../src/ai-set/README.md) |
 | 回归检查 | `smoke-*`、`verify-*`、项目 `tests/` |
 | 图片节点真实耗时 | `benchmark-image-node-real.cjs --execute --plan <本机计划.json>`：安装版独立画布、真实按钮、多参考付费生成及逐阶段计时；计划、图片和记录放忽略的本地资料，见[任务325](../开发任务/325-图片生成节点多参考时装耗时验证.md) |

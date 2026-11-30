@@ -1,6 +1,33 @@
 {
   "history": [
     {
+      "id": "baseline:1.0.0:20261130093332",
+      "version": "1.0.0",
+      "kind": "baseline",
+      "updated_at": "2026-11-30T09:33:32+08:00",
+      "record_status": "built",
+      "baseline": "20261130093332",
+      "min_desktop_version": "",
+      "items": [
+        {
+          "type": "baseline",
+          "text": "全量安装基线切换至 1.0.0，内置更新基线 20261130093332；历史更新日志持续保留。"
+        },
+        {
+          "type": "update",
+          "text": "从现有无限画布能力建立独立产品身份：软件标题、主进程、后台进程、安装目录、数据目录、默认端口和单实例标识均与 SHIYIN AI 隔离。"
+        },
+        {
+          "type": "update",
+          "text": "使用独立 Ed25519 签名根和魔搭仓库 `jiangjiang419/lw-infinite-canvas-updates`；不会读取 SHIYIN AI 或 MiniMax H3 的活动更新索引。"
+        },
+        {
+          "type": "update",
+          "text": "新产品从 `1.0.0` 开始，默认安装目录为 `D:\\Program Files\\LW无限画布`，源码开发默认监听 `7788`。"
+        }
+      ]
+    },
+    {
       "id": "baseline:2.0.31:20261124210130",
       "version": "2.0.31",
       "kind": "baseline",

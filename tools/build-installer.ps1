@@ -40,6 +40,10 @@ $officialSeedance25Skill = Join-Path $projectRoot '.agents\skills\sd25-pe\SKILL.
 if (-not (Test-Path -LiteralPath $officialSeedance25Skill -PathType Leaf)) {
     throw "Official sd25-pe skill is missing: $officialSeedance25Skill"
 }
+$workerPython = Join-Path $projectRoot 'python\python.exe'
+if (-not (Test-Path -LiteralPath $workerPython -PathType Leaf)) { $workerPython = 'python' }
+& $workerPython (Join-Path $PSScriptRoot 'prepare-published-optional-assets.py')
+if ($LASTEXITCODE -ne 0) { throw 'Published optional assets are unavailable or invalid.' }
 
 function Remove-BuildPath([string]$Path, [string]$AllowedRoot) {
     $fullPath = [IO.Path]::GetFullPath($Path)
@@ -160,8 +164,6 @@ Remove-BuildPath $stageRoot (Join-Path $projectRoot 'dist')
 New-Item -ItemType Directory -Force (Join-Path $stageRoot 'app\backend') | Out-Null
 Copy-Item -LiteralPath $desktopExe -Destination (Join-Path $stageRoot 'LW无限画布.exe')
 Copy-Item -LiteralPath $backendSource -Destination (Join-Path $stageRoot 'app\backend\lw-canvas-backend') -Recurse
-$workerPython = Join-Path $projectRoot 'python\python.exe'
-if (-not (Test-Path -LiteralPath $workerPython -PathType Leaf)) { $workerPython = 'python' }
 & $workerPython (Join-Path $PSScriptRoot 'stage-optional-assets.py') --backend (Join-Path $stageRoot 'app\backend\lw-canvas-backend') --require-published
 if ($LASTEXITCODE -ne 0) { throw 'Staged optional asset manifests are missing, stale or unpublished.' }
 & $workerPython (Join-Path $PSScriptRoot 'stage-optional-assets.py') --web-source (Join-Path $projectRoot 'static') --web-target (Join-Path $stageRoot 'app\web')

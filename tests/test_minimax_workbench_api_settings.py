@@ -9,6 +9,31 @@ import pytest
 import main
 
 
+def test_api_list_only_seeds_workbench_and_keeps_manual_cards(monkeypatch, tmp_path):
+    app = tmp_path / 'app'
+    app.mkdir()
+    (app / 'image_studio.py').touch()
+    (app / 'image_model_api.py').touch()
+    raw = [
+        *main.default_api_providers(),
+        {'id': 'grsai', 'name': '用户手动添加的 Grsai', 'user_added': True, 'image_models': ['manual-image']},
+        {'id': 'custom-api', 'name': '用户自定义', 'image_models': ['custom-image']},
+    ]
+    monkeypatch.setattr(main.ADMIN_DATABASE, 'load_providers', lambda: raw)
+    monkeypatch.setattr(main.minimax_workbench, 'installed_workbenches', lambda: [tmp_path])
+    monkeypatch.setattr(main.minimax_workbench, 'assistant_profiles', lambda _: [])
+
+    providers = main.load_api_providers()
+    ids = [item['id'] for item in providers]
+
+    assert ids == [
+        'minimax-h3', 'grsai', 'custom-api',
+        'minimax-workbench-image', 'minimax-assistant-setup',
+    ]
+    assert next(item for item in providers if item['id'] == 'grsai')['user_added'] is True
+    assert all(item.get('workbench_local') for item in providers if item['id'].startswith('minimax-'))
+
+
 @pytest.mark.parametrize('installed,remote', [(False, False), (False, True), (True, False), (True, True)])
 def test_workbench_cards_match_installation_and_keep_remote_config(monkeypatch, tmp_path, installed, remote):
     app = tmp_path / 'app'

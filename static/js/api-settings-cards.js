@@ -246,7 +246,7 @@ selectProvider = function(id){
 addProvider = function(){
     let id='custom-api', index=2;
     while(providers.some(item=>item.id===id)) id=`custom-api-${index++}`;
-    providers.push({id,name:'新配置',base_url:'',protocol:'openai',enabled:true,image_models:[],video_models:[],chat_models:[],has_key:false});
+    providers.push({id,name:'新配置',base_url:'',protocol:'openai',enabled:true,user_added:true,image_models:[],video_models:[],chat_models:[],has_key:false});
     apiNewProviderId=id;selectProvider(id);
 };
 async function closeProviderEditor(){

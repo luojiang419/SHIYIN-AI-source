@@ -1537,8 +1537,12 @@ def bearer_auth_value(value):
     token = strip_auth_scheme(value, "Bearer")
     return f"Bearer {token}" if token else ""
 
-REMOVED_PROVIDER_PRESET_IDS = {"modelscope", "runninghub", "volcengine", "lingjing", "codex"}
-PROVIDER_PRESET_CLEANUP_SETTING = "provider_preset_cleanup_grsai_v2"
+REMOVED_PROVIDER_PRESET_IDS = {
+    "modelscope", "runninghub", "volcengine", "lingjing", "codex", "grsai",
+    "shiying", "local-qwen-image", "local-vision", "ecommerce-vision",
+    "youyun-h3", "kling-cli", "linkfox",
+}
+PROVIDER_PRESET_CLEANUP_SETTING = "provider_preset_cleanup_minimax_only_v1"
 
 
 def api_provider_templates():
@@ -2439,24 +2443,29 @@ def normalize_provider(item):
         "rh_workflows": normalize_runninghub_entries(item.get("rh_workflows") or [], "workflow"),
         "volcengine_project_name": volc_project,
         "volcengine_region": volc_region,
+        "user_added": bool(item.get("user_added", False)),
     }
 
+def provider_was_manually_added(provider: Dict[str, Any]) -> bool:
+    """非预置 ID 天然属于用户配置；旧预置 ID 只认显式手动添加标记。"""
+    provider_id = str(provider.get("id") or "").strip().lower()
+    return bool(provider.get("user_added") or provider_id not in REMOVED_PROVIDER_PRESET_IDS)
+
 def load_api_providers():
-    # 新安装也使用完整默认字段，避免缺少协议字段被首次引导误判为手工配置。
-    defaults = [normalize_provider(item) for item in default_api_providers()]
     raw = ADMIN_DATABASE.load_providers()
-    if not raw:
-        return attach_minimax_workbench_providers(merge_default_api_providers(defaults))
     try:
         providers = [
             normalize_provider(item)
             for item in raw
             if isinstance(item, dict)
         ]
-        return attach_minimax_workbench_providers(merge_default_api_providers(providers or defaults))
+        # 非 MiniMax 平台不再自动预置。旧版预置记录立即从运行目录隐藏；
+        # 只有新版“添加配置”流程明确写入 user_added 的平台继续保留。
+        providers = [item for item in providers if provider_was_manually_added(item)]
+        return attach_minimax_workbench_providers(providers)
     except Exception as e:
         print(f"加载 API 平台配置失败: {e}")
-        return defaults
+        return attach_minimax_workbench_providers([])
 
 def attach_minimax_workbench_providers(providers):
     managed_ids = {'minimax-workbench-image', 'minimax-h3-workbench'}
@@ -2521,10 +2530,11 @@ def prune_removed_provider_presets_once() -> Dict[str, Any]:
         str(item.get("id") or "").strip().lower()
         for item in rows
         if str(item.get("id") or "").strip().lower() in REMOVED_PROVIDER_PRESET_IDS
+        and not provider_was_manually_added(normalize_provider(item))
     ]
     kept = [
         item for item in rows
-        if str(item.get("id") or "").strip().lower() not in REMOVED_PROVIDER_PRESET_IDS
+        if str(item.get("id") or "").strip().lower() not in removed
     ]
     if removed:
         ADMIN_DATABASE.save_providers(kept)
@@ -2737,7 +2747,7 @@ def has_configured_api_connection(provider, template):
 def default_api_provider_id(kind, providers=None):
     items = providers if providers is not None else load_api_providers()
     selected = effective_api_default_provider_ids(items).get(kind)
-    if selected:
+    if selected and any(p.get("id") == selected for p in items):
         return selected
     return next((p["id"] for p in items if p.get("enabled", True) and not p.get("workbench_unavailable")
                  and not p.get('workbench_assistant') and p.get(f"{kind}_models")), "")
@@ -2915,8 +2925,6 @@ def runtime_api_providers() -> List[Dict[str, Any]]:
         for provider in load_api_providers()
         if not provider.get('workbench_unavailable') and (provider.get("enabled", True) or provider["id"] in selected_ids)
     ]
-    if defaults.get("video") == "linkfox" and "linkfox" not in api_card_removal_ids() and not any(p["id"] == "linkfox" for p in items):
-        items.append(linkfox_default_api_provider())
     return items
 
 
@@ -2938,15 +2946,9 @@ def get_primary_provider_id(providers=None):
 def get_api_provider(provider_id="comfly", kind=""):
     providers = load_api_providers()
     target = (provider_id or "").strip().lower()
-    if target == "linkfox" and target in api_card_removal_ids():
-        raise HTTPException(status_code=400, detail="LinkFox 配置已删除，请先重新添加")
-    if target == "linkfox" and kind == "video" and not any(p["id"] == target for p in providers):
-        return linkfox_default_api_provider()
     # 兼容旧的 "comfly" 硬编码：若 comfly 不存在或未指定，回退到首选 provider
     if not target or not any(p["id"] == target for p in providers):
         target = preferred_api_provider_id(kind, providers) if kind else get_primary_provider_id(providers)
-    if target == "linkfox" and kind == "video" and not any(p["id"] == target for p in providers):
-        return linkfox_default_api_provider()
     provider = next((p for p in providers if p["id"] == target), None)
     if not provider:
         raise HTTPException(status_code=400, detail=f"未找到 API 平台：{target}")
@@ -5532,6 +5534,7 @@ class ApiProviderPayload(BaseModel):
     image_edit_endpoint: str = ""
     enabled: bool = True
     primary: bool = False
+    user_added: bool = False
     image_models: List[str] = []
     chat_models: List[str] = []
     video_models: List[str] = []
@@ -17957,6 +17960,8 @@ def save_api_card(provider_id: str, payload: ApiProviderPayload, request: Reques
         items = api_backup_providers()
         old = next((item for item in items if item.get("id") == provider_id), None)
         candidate = {**(old or {}), **{k: v for k, v in values.items() if k not in controls}}
+        if old is None and not provider_id.startswith("minimax-"):
+            candidate["user_added"] = True
         checked = normalize_provider(candidate)
         if checked["id"] != provider_id:
             raise HTTPException(status_code=400, detail="平台 ID 无效")
@@ -18028,8 +18033,6 @@ def set_api_default_provider(payload: ApiDefaultProviderRequest, request: Reques
         raise HTTPException(status_code=400, detail="请选择图片、视频或 AI 助手分类")
     with GLOBAL_CONFIG_LOCK:
         item = next((p for p in load_api_providers() if p["id"] == payload.provider_id), None)
-        if payload.provider_id == "linkfox" and "linkfox" not in api_card_removal_ids():
-            item = linkfox_default_api_provider()
         if not item or not item.get("enabled", True) or item.get('workbench_unavailable'):
             raise HTTPException(status_code=400, detail="配置不存在或已停用，请先编辑配置")
         if any(not item.get(f"{kind}_models") for kind in categories):
@@ -18118,6 +18121,8 @@ async def save_providers(payload: List[ApiProviderPayload]):
     env_updates = {}
     for item in payload:
         provider = normalize_provider(item.dict(exclude={"api_key"}))
+        if not provider["id"].startswith("minimax-"):
+            provider["user_added"] = True
         if provider["id"] == "runninghub":
             provider = preserve_runninghub_hidden_overrides(provider)
         if any(existing["id"] == provider["id"] for existing in providers):

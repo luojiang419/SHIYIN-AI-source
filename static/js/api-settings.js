@@ -3472,7 +3472,7 @@ function addProvider(){
     let id = 'custom-api';
     let index = 2;
     while(providers.some(item => item.id === id)) id = `custom-api-${index++}`;
-    providers.push({id, name:'API', base_url:'', protocol:'openai', request_protocol:'chat_completions', responses_endpoint:'/v1/responses', image_request_mode:'openai', image_edit_route:'general', image_generation_endpoint:'', image_edit_endpoint:'', enabled:true, primary:false, image_models:[], chat_models:[], video_models:[], has_key:false, key_preview:''});
+    providers.push({id, name:'API', base_url:'', protocol:'openai', request_protocol:'chat_completions', responses_endpoint:'/v1/responses', image_request_mode:'openai', image_edit_route:'general', image_generation_endpoint:'', image_edit_endpoint:'', enabled:true, primary:false, user_added:true, image_models:[], chat_models:[], video_models:[], has_key:false, key_preview:''});
     selectedId = id;
     renderEditor();
     scheduleProviderAutoSave(0);
@@ -3688,9 +3688,8 @@ async function loadProviders(){
     try {
         const data = await fetch('/api/providers').then(r => r.json());
         if(!valid() || apiPageDirty) return;
-        providers = (data.providers || []).filter(item => item.id !== LINKFOX_PROVIDER_ID);
+        providers = data.providers || [];
         apiDefaultProviderIds = data.default_provider_ids || {};
-        if(!(data.removed_provider_ids || []).includes(LINKFOX_PROVIDER_ID)) providers.push(LINKFOX_PROVIDER);
         restoreProviderOrder();
         if(!providers.some(item=>item.id===selectedId)) selectedId = sortedProviders()[0]?.id || '';
         renderEditor();
@@ -3818,6 +3817,7 @@ async function persistProviders(options={}){
                 image_edit_endpoint:item.image_edit_endpoint || '',
                 enabled:item.enabled !== false,
                 primary:item.primary === true,
+                user_added:item.user_added === true,
                 image_models:item.image_models || [],
                 chat_models:item.chat_models || [],
                 video_models:item.video_models || [],

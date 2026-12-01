@@ -68,6 +68,19 @@ def runtime_python(root):
     return bundled if bundled.is_file() else root / ".venv/Scripts/python.exe"
 
 
+def cluster_only(root):
+    try:
+        settings = json.loads((root / "config/lan-collaboration.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(settings, dict) and settings.get("server_enabled") is True and settings.get("cluster_only") is True
+
+
+def video_workbenches():
+    roots = installed_workbenches()
+    return roots[:1] if roots and cluster_only(roots[0]) else roots
+
+
 def assistant_profiles(root):
     try:
         settings = root / 'config/assistant-settings.json'

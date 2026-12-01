@@ -8130,6 +8130,8 @@ def minimax_h3_service_base(provider):
 
 
 def minimax_h3_auth_headers(provider):
+    if (provider or {}).get("workbench_lan"):
+        return {}
     token = provider_env_key_value(str((provider or {}).get("id") or "minimax-h3"))
     authorization = bearer_auth_value(token)
     return {"Authorization": authorization} if authorization else {}
@@ -25563,11 +25565,19 @@ async def submit_minimax_h3_video(client, payload: CanvasVideoRequest, provider)
     workflow = None
     local = minimax_workbench.local_provider(provider, base_url)
     if local:
-        roots = await asyncio.to_thread(minimax_workbench.installed_workbenches)
+        roots = await asyncio.to_thread(minimax_workbench.video_workbenches)
+        cluster_only = bool(roots and minimax_workbench.cluster_only(roots[0]))
         try:
             base_url = await minimax_workbench.ensure_service(roots, base_url) if roots else base_url
         except (OSError, RuntimeError) as exc:
             raise HTTPException(status_code=503, detail=f"无法启动 MiniMax H3 后台：{exc}") from exc
+        if cluster_only:
+            response = await client.get(f"{base_url}/api/lan/info")
+            response.raise_for_status()
+            if response.json().get("cluster_only") is not True:
+                raise HTTPException(status_code=503, detail="MiniMax 工作台的集群调度服务尚未就绪。")
+            # 局域网队列使用当前设备身份，Bearer 请求走独立的共享 Key API。
+            provider = {**provider, "workbench_lan": True}
         if payload.model.strip().lower() not in {"", "minimax h3", "minimax-h3"}:
             catalog = minimax_workbench.video_catalog(await minimax_workbench.live_catalog(base_url))
             workflow = next((row for row in catalog["workflows"] if row["id"] == payload.model), None)
@@ -25608,7 +25618,7 @@ async def query_minimax_h3_video(client, job_id: str, provider):
             raise
         if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code != 404:
             raise
-        roots = await asyncio.to_thread(minimax_workbench.installed_workbenches)
+        roots = await asyncio.to_thread(minimax_workbench.video_workbenches)
         current_url = await minimax_workbench.running_service(roots) if roots else ""
         if not current_url or current_url == base_url:
             raise
@@ -25640,6 +25650,8 @@ async def query_minimax_h3_video(client, job_id: str, provider):
 async def generate_minimax_h3_video(client, payload: CanvasVideoRequest, provider):
     submitted = await submit_minimax_h3_video(client, payload, provider)
     provider = {**provider, "base_url": submitted["base_url"]}
+    if minimax_workbench.local_provider(provider, submitted["base_url"]) and submitted["raw"].get("lan"):
+        provider["workbench_lan"] = True
     job_id = submitted["upstream_task_id"]
     deadline = time.monotonic() + VIDEO_POLL_TIMEOUT
     delay = max(2.0, IMAGE_POLL_INTERVAL)
@@ -26702,6 +26714,8 @@ async def query_canvas_video_upstream(task: Dict[str, Any], *, kling_service: Op
     saved_base_url = str(task.get("upstream_base_url") or "").strip()
     if saved_base_url:
         provider = {**provider, "base_url": saved_base_url}
+        if minimax_workbench.local_provider(provider, saved_base_url) and (task.get("submission_response") or {}).get("lan"):
+            provider["workbench_lan"] = True
     timeout = httpx.Timeout(connect=20.0, read=120.0, write=60.0, pool=20.0)
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
         # 已发布的错误版本将云端任务记在本地 ID 下；按持久化上游地址续查历史任务。
@@ -27033,7 +27047,7 @@ async def minimax_h3_status(provider_id: str = "minimax-h3"):
 
 
 async def local_minimax_h3_status(base_url, headers):
-    roots = await asyncio.to_thread(minimax_workbench.installed_workbenches)
+    roots = await asyncio.to_thread(minimax_workbench.video_workbenches)
     active_url = await minimax_workbench.running_service(roots, fallback=base_url)
 
     async def load():

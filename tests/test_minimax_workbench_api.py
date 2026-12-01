@@ -133,6 +133,45 @@ class MiniMaxWorkbenchApiTests(unittest.TestCase):
         self.assertEqual(ports, [7860, 17460])
         self.assertEqual(result["url"], local_url + "/api/jobs/shared-job/download")
 
+    def test_cluster_only_submits_and_polls_through_the_primary_workbench_queue(self):
+        provider = {"id": "minimax-h3", "base_url": "http://127.0.0.1:7860"}
+        coordinator = "http://127.0.0.1:17460"
+        payload = self.main.CanvasVideoRequest(provider_id=provider["id"], model="MiniMax H3", prompt="集群路由")
+        paths = []
+        workbench = self.main.minimax_workbench
+
+        def handle(request):
+            self.assertEqual(request.url.port, 17460)
+            self.assertNotIn("authorization", request.headers)
+            paths.append(request.url.path)
+            if request.url.path == "/api/lan/info":
+                return httpx.Response(200, json={"cluster_only": True})
+            if request.url.path == "/api/generate":
+                return httpx.Response(200, json={"id": "cluster-job", "status": "queued", "lan": True})
+            return httpx.Response(200, json={"status": "done", "lan": True})
+
+        with tempfile.TemporaryDirectory() as folder:
+            primary, legacy = Path(folder) / "primary", Path(folder) / "legacy"
+            (primary / "config").mkdir(parents=True)
+            (primary / "config/lan-collaboration.json").write_text(
+                json.dumps({"server_enabled": True, "cluster_only": True}), encoding="utf-8"
+            )
+            with (
+                patch.object(workbench, "installed_workbenches", return_value=[primary, legacy]),
+                patch.object(workbench, "ensure_service", new=AsyncMock(return_value=coordinator)) as ensure,
+                patch.object(self.main, "get_api_provider", return_value=provider),
+                patch.object(self.main.httpx, "AsyncClient", self.client_factory(handle)),
+            ):
+                submitted = asyncio.run(self.main.submit_canvas_video_upstream(payload, provider))
+                queried = asyncio.run(self.main.query_canvas_video_upstream({
+                    "provider_id": provider["id"], "upstream_task_id": submitted["upstream_task_id"],
+                    "upstream_base_url": coordinator, "submission_response": submitted["raw"],
+                }))
+                ensure.assert_awaited_once_with([primary], provider["base_url"])
+        self.assertEqual(paths, ["/api/lan/info", "/api/generate", "/api/jobs/cluster-job"])
+        self.assertEqual(queried["url"], coordinator + "/api/jobs/cluster-job/download")
+        self.assertEqual(queried["_download_headers"], {})
+
     def test_local_resolution_catalog_controls_high_resolution_submission(self):
         native = [
             "1.38MP 21:9 - 1792x768 (768P)",

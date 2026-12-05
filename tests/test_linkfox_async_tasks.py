@@ -19,6 +19,7 @@ def test_native_submit_query_uses_verified_protocol(mode, path):
         body = json.loads(request.content)
         calls.append(request.url.path)
         assert request.headers['Authorization'] == 'test-only'
+        assert request.headers['Accept'] == 'application/json'
         if request.url.path == path:
             assert body['videoType'] == 'SEED' and body['videoTime'] == 5
             assert 'entry' not in body and 'mode' not in body

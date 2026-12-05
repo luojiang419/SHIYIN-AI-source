@@ -289,7 +289,7 @@ async def prepare_image_inputs(raw: Mapping[str, Any], *, client, api_key: str,
         try:
             response = await client.post(
                 f"{gateway.rstrip('/')}/oss/file/presignedPut",
-                headers={"Authorization": api_key},
+                headers={"Authorization": api_key, "Accept": "application/json"},
                 json={"contentType": content_type, "fileExtension": extension}, timeout=150,
             )
             if response.status_code != 200:
@@ -331,11 +331,15 @@ async def _gateway_post(client, gateway: str, api_key: str, path: str, payload: 
     if not api_key:
         raise LinkFoxVideoError('请先在 API 设置中配置 LinkFox API Key')
     response = await client.post(gateway.rstrip('/') + path,
-        headers={'Authorization': api_key, 'User-Agent': 'LinkFox-Skill/2.0'}, json=payload, timeout=150)
+        headers={'Authorization': api_key, 'Accept': 'application/json', 'User-Agent': 'LinkFox-Skill/2.0'},
+        json=payload, timeout=150)
     try:
         body = response.json()
     except ValueError as exc:
-        raise LinkFoxVideoError(f'LinkFox 返回无效 JSON（HTTP {response.status_code}）') from exc
+        content_type = response.headers.get('content-type', '').partition(';')[0] or '未知类型'
+        raise LinkFoxVideoError(
+            f'LinkFox 网关响应无法解析（HTTP {response.status_code}，{content_type}）'
+        ) from exc
     if not isinstance(body, dict):
         raise LinkFoxVideoError('LinkFox 返回数据格式错误')
     code = body.get('errcode', body.get('errorCode', body.get('code', 200)))

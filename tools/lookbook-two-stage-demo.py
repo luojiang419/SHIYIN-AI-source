@@ -17,7 +17,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / '本地资料/产出/分析报告' / 'Lookbook两阶段方案-20260910'
-INSTALLED = Path('D:/Program Files/SHIYIN AI/data')
+INSTALLED = Path('D:/Program Files/LW无限画布/data')
 sys.path.insert(0, str(ROOT))
 CASE_CONFIG = {'panels': 4, 'layout': '2x2', 'panel_ratio': '3:4', 'image_size': '3:4',
                'message': '广告需求：（空）。综合唯一输入图中的全部人物、服装、相机与环境线索，策划连续4张时尚故事。保持源图衣着，采用真实环境光，四格预览，每格3:4。'}

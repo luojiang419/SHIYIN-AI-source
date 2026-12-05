@@ -55,7 +55,7 @@ def test_lan_server_serves_manifest_and_byte_ranges():
 
             update_root = service._update_roots()[1]
             update_root.mkdir(parents=True, exist_ok=True)
-            installer = update_root / "SHIYIN-AI-Setup-1.2.3.exe"
+            installer = update_root / "LW-Infinite-Canvas-Setup-1.2.3.exe"
             installer.write_bytes(b"installer-content")
             digest = hashlib.sha256(installer.read_bytes()).hexdigest()
             checksum = installer.with_name(f"{installer.name}.sha256")

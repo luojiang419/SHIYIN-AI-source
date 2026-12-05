@@ -1313,7 +1313,7 @@ class EcommerceBackendTests(unittest.TestCase):
         with Image.open(BytesIO(result)) as image:
             self.assertEqual(image.getpixel((0, 0)), 179)
 
-    def test_provider_list_keeps_user_added_platform_ids_and_default_presets(self):
+    def test_provider_list_hides_presets_until_user_adds_them(self):
         class FakeDatabase:
             def get_setting(self, key, default=None):
                 return default
@@ -1321,24 +1321,16 @@ class EcommerceBackendTests(unittest.TestCase):
             def load_providers(self):
                 return [
                     {"id": "modelscope", "name": "ModelScope", "enabled": True, "image_models": ["Qwen-Image-Edit-2511"]},
-                    {"id": "grsai", "name": "Grsai", "base_url": "https://grsaiapi.com", "enabled": True, "image_models": ["gpt-image-2-vip"]},
+                    {"id": "grsai", "name": "Grsai", "base_url": "https://grsaiapi.com", "enabled": True, "user_added": True, "image_models": ["gpt-image-2-vip"]},
                     {"id": "lingjing", "name": "灵境", "enabled": True, "image_models": ["gpt-image-2"]},
+                    {"id": "custom-provider", "name": "用户平台", "enabled": True, "image_models": ["custom-image"]},
                 ]
 
-        with patch.object(self.main, "ADMIN_DATABASE", FakeDatabase()):
+        with patch.object(self.main, "ADMIN_DATABASE", FakeDatabase()), \
+             patch.object(self.main.minimax_workbench, "installed_workbenches", return_value=[]):
             providers = self.main.load_api_providers()
-        self.assertEqual(
-            [item["id"] for item in providers],
-            ["modelscope", "grsai", "lingjing", "linkfox", "shiying", "local-qwen-image", "local-vision", "ecommerce-vision", "minimax-h3", "youyun-h3", "kling-cli"],
-        )
-        by_id = {item["id"]: item for item in providers}
-        self.assertEqual(by_id["shiying"]["base_url"], "https://api.tiantoken.com")
-        self.assertEqual(by_id["shiying"]["model_protocols"]["gemini-3-pro-image-preview"], "gemini")
-        self.assertEqual(by_id["local-vision"]["chat_models"], ["qwen3.5-9b-vlm"])
-        self.assertEqual(by_id["local-vision"]["image_models"], [])
-        self.assertEqual(by_id["ecommerce-vision"]["name"], "AI助手")
-        self.assertEqual(by_id["ecommerce-vision"]["chat_models"], ["qwen3.5-9b-vlm"])
-        self.assertEqual(by_id["minimax-h3"]["video_models"], ["MiniMax H3"])
+        self.assertEqual([item["id"] for item in providers], ["grsai", "custom-provider"])
+        self.assertTrue(providers[0]["user_added"])
 
     def test_grsai_builtin_provider_uses_documented_root_and_models(self):
         provider = self.main.normalize_provider({
@@ -1890,8 +1882,8 @@ class EcommerceBackendTests(unittest.TestCase):
         fake = FakeDatabase()
         with patch.object(self.main, "ADMIN_DATABASE", fake):
             report = self.main.prune_removed_provider_presets_once()
-        self.assertEqual(report["removed"], ["modelscope", "lingjing"])
-        self.assertEqual([item["id"] for item in fake.saved], ["grsai", "custom-provider"])
+        self.assertEqual(report["removed"], ["modelscope", "grsai", "lingjing"])
+        self.assertEqual([item["id"] for item in fake.saved], ["custom-provider"])
         self.assertTrue(fake.marker[1]["done"])
 
     def test_prompt_only_background_replacement_rejects_mask_input(self):

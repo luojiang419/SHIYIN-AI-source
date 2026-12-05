@@ -14,7 +14,7 @@ def test_reset_preserves_models_shared_blobs_and_client_records(tmp_path):
     data = tmp_path/'data';data.mkdir();(data/'blobs').mkdir();(data/'bootstrap').mkdir()
     old, shared, model = 'a'*64, 'b'*64, 'c'*64
     for name in (old, shared, model): (data/'blobs'/name).write_bytes(name.encode())
-    (data/'bootstrap/SHIYIN-Hot-Update.exe').write_bytes(b'legacy')
+    (data/'bootstrap/LW-Infinite-Canvas-Hot-Update.exe').write_bytes(b'legacy')
     (data/'fixed-models.json').write_bytes(b'{"fixed":true}')
     with sqlite3.connect(data/'index.db') as db:
         db.execute('CREATE TABLE releases(id TEXT,kind TEXT,manifest TEXT)')
@@ -28,7 +28,7 @@ def test_reset_preserves_models_shared_blobs_and_client_records(tmp_path):
     assert (data/'blobs'/old).exists()
     report=module.reset(data,backup,True)
     assert report['shared_blobs_preserved']==1
-    assert not (data/'blobs'/old).exists() and not (data/'bootstrap/SHIYIN-Hot-Update.exe').exists()
+    assert not (data/'blobs'/old).exists() and not (data/'bootstrap/LW-Infinite-Canvas-Hot-Update.exe').exists()
     assert (data/'blobs'/shared).exists() and (data/'blobs'/model).exists()
     assert (data/'fixed-models.json').read_bytes()==b'{"fixed":true}'
     with sqlite3.connect(data/'index.db') as db:

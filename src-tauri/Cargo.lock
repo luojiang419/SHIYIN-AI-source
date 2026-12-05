@@ -463,26 +463,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "canvas-desktop"
-version = "2.0.31"
-dependencies = [
- "arboard",
- "ed25519-dalek",
- "open",
- "rfd",
- "serde",
- "serde_json",
- "sha2",
- "tauri",
- "tauri-build",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-single-instance",
- "ureq",
- "uuid",
- "zip",
-]
-
-[[package]]
 name = "cargo-platform"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2250,6 +2230,26 @@ name = "log"
 version = "0.4.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad"
+
+[[package]]
+name = "lw-infinite-canvas-desktop"
+version = "1.0.0"
+dependencies = [
+ "arboard",
+ "ed25519-dalek",
+ "open",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-single-instance",
+ "ureq",
+ "uuid",
+ "zip",
+]
 
 [[package]]
 name = "markup5ever"

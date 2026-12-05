@@ -27,8 +27,8 @@ from distribution.desktop_settings import startup_enabled, set_startup
 from distribution.traffic import Traffic
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DATA = Path(os.environ.get('SHIYIN_DISTRIBUTION_DATA', 'D:/SHIYIN-Distribution'))
-ALLOWED_ROOTS = ('app/web', 'app/backend/canvas-backend', 'app/skills')
+DEFAULT_DATA = Path(os.environ.get('LW_CANVAS_DISTRIBUTION_DATA', 'D:/LW-Infinite-Canvas-Distribution'))
+ALLOWED_ROOTS = ('app/web', 'app/backend/lw-canvas-backend', 'app/skills')
 DEPTH_BATCH_KIND = 'hot-depth-batch'
 DEPTH_BATCH_ROOTS = ('SHIYIN-Depth-Batch.exe', 'worker', 'worker-overlays', 'scripts', 'runtime-manifest.json', 'model-download-manifest.json', 'PORTABLE.md')
 MAX_SERVICE_LOGS = 1000
@@ -130,7 +130,7 @@ def relative_path(value, hot=False, depth_batch=False):
     parts = value.split('/')
     if any(p in ('', '.', '..') or p.endswith(('.', ' ')) for p in parts):
         raise ValueError('文件路径越界')
-    if hot and value != 'SHIYIN AI.exe' and not any(value.startswith(p + '/') for p in ALLOWED_ROOTS):
+    if hot and value != 'LW无限画布.exe' and not any(value.startswith(p + '/') for p in ALLOWED_ROOTS):
         raise ValueError('热更新只能包含应用文件')
     if depth_batch and value not in DEPTH_BATCH_ROOTS and not any(value.startswith(p + '/') for p in DEPTH_BATCH_ROOTS if '.' not in p):
         raise ValueError('批量深度更新只能包含应用文件')
@@ -280,8 +280,8 @@ class Center:
         try:
             from zeroconf import ServiceInfo, Zeroconf
             zc = Zeroconf()
-            zc.register_service(ServiceInfo('_shiyin-update._tcp.local.',
-                'SHIYIN._shiyin-update._tcp.local.', addresses=[socket.inet_aton(self.config['address'])],
+            zc.register_service(ServiceInfo('_lw-canvas-update._tcp.local.',
+                'LW-Infinite-Canvas._lw-canvas-update._tcp.local.', addresses=[socket.inet_aton(self.config['address'])],
                 port=int(self.config['port']), properties={'public_key': self.public_key}))
             with self.lock:
                 if self.server is server and server is not None:
@@ -386,11 +386,11 @@ class Center:
             if any(r not in allowed_roots for r in roots):
                 raise ValueError('清理目录超出应用白名单')
             if kind == 'hot-bootstrap':
-                if roots or len(files) != 1 or files[0]['path'] != 'SHIYIN AI.exe':
+                if roots or len(files) != 1 or files[0]['path'] != 'LW无限画布.exe':
                     raise ValueError('更新器引导包只能包含桌面主程序')
             if protocol == 3:
                 package = manifest.get('package')
-                package_pattern = r'SHIYIN-Depth-Batch-Update-\d{14}\.shiyin-update' if kind == DEPTH_BATCH_KIND else r'SHIYIN-Hot-Update-\d{14}\.shiyin-update'
+                package_pattern = r'SHIYIN-Depth-Batch-Update-\d{14}\.shiyin-update' if kind == DEPTH_BATCH_KIND else r'LW-Infinite-Canvas-Hot-Update-\d{14}\.lwcanvas-update'
                 if not isinstance(package, dict) or not re.fullmatch(package_pattern, str(package.get('name', ''))):
                     raise ValueError('缺少有效的单包信息')
                 if not isinstance(package.get('size'), int) or package['size'] <= 0 or not re.fullmatch(r'[0-9a-f]{64}', str(package.get('sha256', ''))):
@@ -503,7 +503,7 @@ class Center:
                     files.append({'path': rel, 'size': path.stat().st_size, 'sha256': self.blob(path)})
             manifest = {'protocol_version': 1, 'component': kind, 'version': version, 'installation': version}
         elif kind == 'full':
-            match = re.fullmatch(r'SHIYIN-AI-Setup-(\d+\.\d+\.\d+)\.exe', source.name)
+            match = re.fullmatch(r'LW-Infinite-Canvas-Setup-(\d+\.\d+\.\d+)\.exe', source.name)
             if not match:
                 raise ValueError('请选择正式全量安装包')
             version = match[1]
@@ -547,7 +547,7 @@ class Center:
             release = dict(row)
             manifest = json.loads(json.loads(release['manifest'])['payload'])
             paths = {str(item.get('path') or '') for item in manifest.get('files', [])}
-            if 'SHIYIN AI.exe' in paths and any(path.startswith('app/backend/canvas-backend/') for path in paths):
+            if 'LW无限画布.exe' in paths and any(path.startswith('app/backend/lw-canvas-backend/') for path in paths):
                 minimum = tuple(map(int, manifest['min_desktop_version'].split('.')))
                 if desktop and desktop < minimum:
                     continue
@@ -662,32 +662,32 @@ class Center:
                         return self.json({'ok': True, 'url': owner.url, 'public_key': owner.public_key, 'protocol': 3})
                     if path == '/':
                         full = owner.active('full')
-                        download = ('<p><a style="color:#8fe0b4" href="/update/files/SHIYIN-AI-Setup-'
-                                    + full['version'] + '.exe">下载 SHIYIN AI ' + full['version'] + ' 基准安装包</a></p>') if full else '<p>基准安装包正在准备，请稍后再试。</p>'
-                        raw = ('<!doctype html><meta charset="utf-8"><title>SHIYIN 局域网下载</title>'
+                        download = ('<p><a style="color:#8fe0b4" href="/update/files/LW-Infinite-Canvas-Setup-'
+                                    + full['version'] + '.exe">下载 LW无限画布 ' + full['version'] + ' 基准安装包</a></p>') if full else '<p>基准安装包正在准备，请稍后再试。</p>'
+                        raw = ('<!doctype html><meta charset="utf-8"><title>LW无限画布局域网下载</title>'
                                '<body style="background:#12191f;color:#e5eef5;font:16px sans-serif;padding:60px">'
-                               '<h1>SHIYIN 局域网下载</h1><p>所有旧版本均可升级：保存并退出软件，下载基准安装包，选择原安装目录覆盖安装，保留 data 中的工程、媒体和配置。</p>'
-                               + download + '<p>安装后检查更新即可补齐最新版。具备单包热更新能力的2.0.x可直接在软件内更新；更早版本或检查更新失败时使用上述覆盖安装路径。</p>').encode('utf-8')
+                               '<h1>LW无限画布局域网下载</h1><p>保存并退出软件后，可下载基准安装包并覆盖原安装目录；data 中的工程、媒体和配置保持不变。</p>'
+                               + download + '<p>安装后检查更新即可补齐最新版。</p>').encode('utf-8')
                         self.send_response(200)
                         self.send_header('Content-Type','text/html; charset=utf-8')
                         self.send_header('Content-Length',str(len(raw)))
                         self.end_headers()
                         return self.wfile.write(raw)
-                    if path == '/SHIYIN-Hot-Update.exe':
+                    if path == '/LW-Infinite-Canvas-Hot-Update.exe':
                         return self.json({'error': '旧迁移工具已停用，请从首页下载当前基准安装包覆盖升级'}, 410)
                     if path == '/hot-update/manifest.json':
                         return self.json({'error': '请从首页下载当前基准安装包，在原安装目录覆盖升级并保留data'}, 409)
                     if path == '/v1/catalog' and 'product=depth-batch' in urlsplit(self.path).query:
-                        owner.touch_client(self.client_address[0], self.headers.get('X-Shiyin-Version', ''))
+                        owner.touch_client(self.client_address[0], self.headers.get('X-LW-Canvas-Version', ''))
                         release = owner.active(DEPTH_BATCH_KIND)
                         if not release:
                             return self.json({'release': None})
                         return self.json(json.loads(release['manifest']))
                     if path == '/v1/catalog':
-                        owner.touch_client(self.client_address[0], self.headers.get('X-Shiyin-Version', ''))
-                        capabilities = {value.strip() for value in self.headers.get('X-Shiyin-Capabilities', '').split(',')}
+                        owner.touch_client(self.client_address[0], self.headers.get('X-LW-Canvas-Version', ''))
+                        capabilities = {value.strip() for value in self.headers.get('X-LW-Canvas-Capabilities', '').split(',')}
                         release = None
-                        reported = self.headers.get('X-Shiyin-Version', '')
+                        reported = self.headers.get('X-LW-Canvas-Version', '')
                         parts = reported.split('/', 1)
                         desktop = parts[0].strip()
                         installed = parts[1].strip() if len(parts) > 1 and re.fullmatch(r'\d{14}', parts[1].strip()) else ''
@@ -695,7 +695,7 @@ class Center:
                             candidate = owner.hot_release_for(installed, desktop)
                             if candidate:
                                 manifest = json.loads(json.loads(candidate['manifest'])['payload'])
-                                minimum = max((2, 0, 0), tuple(map(int, manifest['min_desktop_version'].split('.'))))
+                                minimum = max((1, 0, 0), tuple(map(int, manifest['min_desktop_version'].split('.'))))
                                 if manifest.get('protocol_version') == 3 and tuple(map(int, desktop.split('.'))) >= minimum:
                                     release = candidate
                         target = owner.active('hot')

@@ -1,17 +1,17 @@
 [package]
-name = "canvas-desktop"
-version = "2.0.31"
-description = "SHIYIN AI Windows portable desktop host"
-authors = ["SHIYIN AI contributors"]
+name = "lw-infinite-canvas-desktop"
+version = "1.0.0"
+description = "LW无限画布 Windows portable desktop host"
+authors = ["LW无限画布 contributors"]
 edition = "2021"
 license-file = "../LICENSE"
 
 [lib]
-name = "canvas_desktop_lib"
+name = "lw_infinite_canvas_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
-name = "SHIYIN-AI"
+name = "LW-Infinite-Canvas"
 path = "src/main.rs"
 
 [build-dependencies]

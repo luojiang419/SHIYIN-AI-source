@@ -19,12 +19,7 @@ def test_saved_local_provider_keeps_address_name_and_parameters():
     local = by_id(loaded, 'minimax-h3')
     for field, value in saved.items():
         assert local[field] == value
-    cloud = by_id(loaded, 'youyun-h3')
-    assert cloud['name'] == '优云智算H3'
-    assert cloud['protocol'] == 'youyun-h3'
-    assert cloud['base_url'] == 'https://cp.compshare.cn'
-    assert cloud['video_models'] == ['MiniMax-H3']
-    assert main.merge_default_api_providers(loaded) == loaded
+    assert not any(item['id'] == 'youyun-h3' for item in loaded)
 
 
 def test_misconfigured_cloud_record_is_split_without_mutating_input():

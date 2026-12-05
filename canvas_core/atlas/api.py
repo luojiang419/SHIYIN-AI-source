@@ -27,7 +27,7 @@ OUTPUTS = ROOT / "outputs"
 PERSON_MODEL = Path(
     os.environ.get(
         "ATLAS_PERSON_MASK_MODEL",
-        r"D:\Program Files\SHIYIN AI\data\system\models\depth\person-mask\human_segmentation_pphumanseg_2023mar.onnx",
+        r"D:\Program Files\LW无限画布\data\system\models\depth\person-mask\human_segmentation_pphumanseg_2023mar.onnx",
     )
 )
 UPLOADS.mkdir(parents=True, exist_ok=True)

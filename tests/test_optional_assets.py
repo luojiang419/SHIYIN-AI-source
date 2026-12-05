@@ -1,11 +1,17 @@
 import hashlib
 import json
 from pathlib import Path
+import runpy
 
 import httpx
 import pytest
 
 from canvas_core.optional_assets import download_asset
+
+
+PREPARE_PUBLISHED = runpy.run_path(
+    str(Path(__file__).resolve().parents[1] / 'tools/prepare-published-optional-assets.py')
+)
 
 
 def entry(raw):
@@ -46,7 +52,6 @@ def test_hash_failure_does_not_replace_preexisting_file_and_retry_repairs(tmp_pa
 
 
 def test_minimal_web_copy_excludes_gallery_and_leaves_source_untouched(tmp_path):
-    import runpy
     script = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tools/stage-optional-assets.py'))
     source, target = tmp_path / 'source', tmp_path / 'target'
     (source / 'assets/pose-gallery/library').mkdir(parents=True)
@@ -57,3 +62,44 @@ def test_minimal_web_copy_excludes_gallery_and_leaves_source_untouched(tmp_path)
     assert not (target / 'assets/pose-gallery/library').exists()
     assert (source / 'assets/pose-gallery/library/a.webp').read_bytes() == b'large'
     assert not (target / 'assets/pose-gallery').exists()
+
+
+def test_published_resource_manifest_keeps_existing_repository_and_exact_path():
+    manifest = {
+        'version': 'release-v1',
+        'workers': {
+            'video-cpu': {
+                'url': 'https://modelscope.cn/api/v1/models/owner/existing-components/repo?Revision=master&FilePath=old.bin',
+                'size': 1,
+                'sha256': 'a' * 64,
+            },
+        },
+    }
+    url = PREPARE_PUBLISHED['manifest_url'](manifest, 'optional-assets', 'optional_workers_manifest.json')
+    assert url.startswith('https://modelscope.cn/api/v1/models/owner/existing-components/repo?')
+    assert 'FilePath=optional-assets%2Frelease-v1%2Foptional_workers_manifest.json' in url
+
+
+def test_cached_publication_requires_manifest_and_every_asset_digest(tmp_path):
+    manifest = {
+        'version': 'release-v1',
+        'files': {
+            'one': {'sha256': '1' * 64},
+            'two': {'sha256': '2' * 64},
+        },
+    }
+    publication = tmp_path / 'publication.json'
+    publication.write_text(json.dumps({
+        'version': 'release-v1',
+        'verified': True,
+        'files': [
+            {'sha256': 'm' * 64, 'anonymous_verified': True},
+            {'sha256': '1' * 64, 'anonymous_verified': True},
+            {'sha256': '2' * 64, 'anonymous_verified': True},
+        ],
+    }))
+    assert PREPARE_PUBLISHED['verified_publication'](publication, manifest, 'm' * 64)
+    report = json.loads(publication.read_text())
+    report['files'].pop()
+    publication.write_text(json.dumps(report))
+    assert not PREPARE_PUBLISHED['verified_publication'](publication, manifest, 'm' * 64)

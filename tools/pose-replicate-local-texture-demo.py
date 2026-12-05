@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / '本地资料/产出/分析报告/一键复刻裤装面料-20260917'
 MODE = os.environ.get('POSE_TEXTURE_TEST_MODE', 'crop')
 OUT = Path(os.environ.get('POSE_TEXTURE_TEST_OUT') or BASE / ('local-full-4k' if MODE == 'full' else 'local-texture-2k'))
-INSTALLED = Path('D:/Program Files/SHIYIN AI/data')
+INSTALLED = Path('D:/Program Files/LW无限画布/data')
 sys.path.insert(0, str(ROOT))
 
 

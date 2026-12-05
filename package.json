@@ -1,7 +1,7 @@
 {
-  "name": "shiyin-ai-windows-desktop",
+  "name": "lw-infinite-canvas-windows-desktop",
   "private": true,
-  "version": "2.0.31",
+  "version": "1.0.0",
   "scripts": {
     "ai-set:build": "node tools/build-ai-set.mjs",
     "ai-set:test": "node --test --test-concurrency=1 tests/ai-set-core.test.mjs tests/ai-set-agent-recovery.test.mjs tests/ai-set-assistant.test.mjs tests/ai-set-continuation.test.mjs tests/ai-set-program.test.mjs tests/ai-set-world.test.mjs tests/ai-set-motion.test.mjs tests/ai-set-motion-curves.test.mjs tests/ai-set-motion-insert.test.mjs tests/ai-set-camera.test.mjs tests/ai-set-multicam.test.mjs tests/ai-set-camera-preview.test.mjs tests/ai-set-optics.test.mjs tests/ai-set-navigation.test.mjs tests/ai-set-reference-view.test.mjs tests/ai-set-camera-editor.test.mjs tests/ai-set-appearance.test.mjs tests/ai-set-construction.test.mjs tests/ai-set-browser.test.mjs",
@@ -10,16 +10,16 @@
     "relight:build": "npm run build --prefix tools/relight-lab/frontend",
     "canvas:engine-build": "esbuild src/canvas-engine-upstream/bridge.tsx --bundle --minify --format=iife --target=chrome110 --outfile=static/vendor/js/infinite-canvas-engine.js",
     "css:build": "node ./node_modules/tailwindcss/lib/cli.js -c config/tailwind.config.cjs -i ./static/css/tailwind-input.css -o ./static/vendor/css/tailwind.generated.css --minify",
-    "desktop:dev": "powershell -ExecutionPolicy Bypass -File tools/start-desktop-dev.ps1",
-    "desktop:host-build": "npm run css:build && tauri build --no-bundle && powershell -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
+    "desktop:dev": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/start-desktop-dev.ps1",
+    "desktop:host-build": "npm run css:build && tauri build --no-bundle && pwsh -NoProfile -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
     "desktop:build": "npm run update:publish",
-    "original:installer": "powershell -ExecutionPolicy Bypass -File tools/build-original-installer.ps1 && powershell -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
-    "installer:build": "powershell -ExecutionPolicy Bypass -File tools/build-installer.ps1 -ExcludeOptionalRuntime && powershell -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
-    "installer:release": "powershell -ExecutionPolicy Bypass -File tools/release-installer.ps1 && powershell -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
-    "release:publish": "powershell -ExecutionPolicy Bypass -File tools/release-installer.ps1 && powershell -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
-    "version:patch": "powershell -ExecutionPolicy Bypass -File tools/increment-version.ps1",
-    "update:publish": "npm run canvas:engine-build && powershell -ExecutionPolicy Bypass -File tools/publish-lan-hot-update.ps1 && powershell -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
-    "distribution:build": "powershell -ExecutionPolicy Bypass -File tools/build-distribution-center.ps1 && powershell -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1"
+    "original:installer": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/build-original-installer.ps1 && pwsh -NoProfile -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
+    "installer:build": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/build-installer.ps1 -ExcludeOptionalRuntime && pwsh -NoProfile -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
+    "installer:release": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/release-installer.ps1 && pwsh -NoProfile -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
+    "release:publish": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/release-installer.ps1 && pwsh -NoProfile -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
+    "version:patch": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/increment-version.ps1",
+    "update:publish": "npm run canvas:engine-build && pwsh -NoProfile -ExecutionPolicy Bypass -File tools/publish-lan-hot-update.ps1 && pwsh -NoProfile -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1",
+    "distribution:build": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/build-distribution-center.ps1 && pwsh -NoProfile -ExecutionPolicy Bypass -File tools/clean-development-cache.ps1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.11.4",

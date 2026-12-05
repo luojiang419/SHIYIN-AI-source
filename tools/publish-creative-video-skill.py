@@ -101,7 +101,7 @@ license: mit
 
 # 创意视频 Codex 技能
 
-将文本、SRT 和参考图片制作成白板手绘或数字沙画视频。语言模型只需负责文案与分镜，图片工具优先复用本机 SHIYIN AI 的模型和 Key，配音使用 Microsoft Edge 在线朗读。
+将文本、SRT 和参考图片制作成白板手绘或数字沙画视频。语言模型只需负责文案与分镜，图片工具优先复用本机 LW无限画布 的模型和 Key，配音使用 Microsoft Edge 在线朗读。
 
 当前版本：{args.version}。本仓库分发技能代码和必要手势图片，不含模型权重、VoxCPM2、用户账号、图片 API Key 或用户作品。
 
@@ -110,7 +110,7 @@ license: mit
 1. 在文件列表下载 `releases/{args.version}/{archive.name}` 并解压。
 2. 使用 Python 3.10+ 在解压的 `creative-video` 目录运行 `python install.py`。
 3. 新建 Codex 聊天，输入 `$creative-video`。首次运行会在用户目录准备依赖；请确保 FFmpeg 和 FFprobe 已加入 PATH。
-4. 安装并登录本机 SHIYIN AI，配置可用图片模型；未安装时也支持用户显式配置的兼容文生图接口。
+4. 安装并登录本机 LW无限画布，配置可用图片模型；未安装时也支持用户显式配置的兼容文生图接口。
 
 示例：使用 $creative-video，把我的文本和参考图片做成 30 秒数字沙画，使用中文微软女声，先展示素材与动作试片。
 

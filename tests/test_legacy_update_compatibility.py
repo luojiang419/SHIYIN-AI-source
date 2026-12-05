@@ -16,14 +16,14 @@ SPEC.loader.exec_module(PUBLISH)
 
 
 def bridge():
-    return {'protocol_version': 3, 'version': '20261013230000', 'min_desktop_version': '2.0.0',
-            'prune_roots': ['app/web', 'app/backend/canvas-backend'],
-            'files': [{'path': path} for path in ('SHIYIN AI.exe', 'app/web/index.html',
-                       'app/backend/canvas-backend/canvas-backend.exe')]}
+    return {'protocol_version': 3, 'version': '20261013230000', 'min_desktop_version': '1.0.0',
+            'prune_roots': ['app/web', 'app/backend/lw-canvas-backend'],
+            'files': [{'path': path} for path in ('LW无限画布.exe', 'app/web/index.html',
+                       'app/backend/lw-canvas-backend/lw-canvas-backend.exe')]}
 
 
-@pytest.mark.parametrize('missing', ['SHIYIN AI.exe', 'app/web/index.html',
-                                   'app/backend/canvas-backend/canvas-backend.exe'])
+@pytest.mark.parametrize('missing', ['LW无限画布.exe', 'app/web/index.html',
+                                   'app/backend/lw-canvas-backend/lw-canvas-backend.exe'])
 def test_bridge_rejects_incomplete_application(missing):
     manifest = bridge()
     manifest['files'] = [item for item in manifest['files'] if item['path'] != missing]
@@ -41,7 +41,7 @@ def test_bridge_rejects_user_data():
 def test_future_frontend_release_preserves_signed_legacy_bridge_and_latest_target():
     key = Ed25519PrivateKey.generate()
     legacy = PUBLISH.public_catalog(bridge(), key)
-    latest = {'protocol_version': 3, 'version': '20261014090000', 'min_desktop_version': '2.0.7',
+    latest = {'protocol_version': 3, 'version': '20261014090000', 'min_desktop_version': '1.0.0',
               'files': [{'path': 'app/web/index.html'}]}
     catalog = PUBLISH.public_catalog(latest, key, legacy)
     key.public_key().verify(bytes.fromhex(catalog['signature']), catalog['payload'].encode())
@@ -50,14 +50,14 @@ def test_future_frontend_release_preserves_signed_legacy_bridge_and_latest_targe
     assert json.loads(catalog['plan_payload'])['target_version'] == latest['version']
     assert json.loads(PUBLISH.signed_envelope(latest, key, latest['version'])['payload']) == latest
     tampered = copy.deepcopy(legacy)
-    tampered['payload'] = tampered['payload'].replace('2.0.0', '1.0.0')
+    tampered['payload'] = tampered['payload'].replace('1.0.0', '1.0.1')
     with pytest.raises(InvalidSignature):
         PUBLISH.public_catalog(latest, key, tampered)
 
 
 def test_publication_cannot_remove_legacy_route_or_roll_back():
     key = Ed25519PrivateKey.generate()
-    latest = {'version': '20261014090000', 'min_desktop_version': '2.0.7', 'files': []}
+    latest = {'version': '20261014090000', 'min_desktop_version': '1.0.0', 'files': []}
     with pytest.raises(ValueError, match='缺少'):
         PUBLISH.public_catalog(latest, key)
     legacy = PUBLISH.public_catalog(bridge(), key)

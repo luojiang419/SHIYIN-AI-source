@@ -18,7 +18,7 @@ def run(stage: Path):
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
-    backend = stage / "app/backend/canvas-backend/canvas-backend.exe"
+    backend = stage / "app/backend/lw-canvas-backend/lw-canvas-backend.exe"
     env = {**os.environ, "CANVAS_DWPOSE_AUTO_DOWNLOAD": "0"}
     with (root / "stdout.log").open("wb") as stdout, (root / "stderr.log").open("wb") as stderr:
         process = subprocess.Popen([str(backend), "--host", "127.0.0.1", "--port", str(port), "--data-dir", str(root / "data"), "--app-root", str(stage / "app"), "--portable-root", str(stage), "--runtime-mode", "desktop"], cwd=stage, env=env, stdout=stdout, stderr=stderr, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)

@@ -88,7 +88,7 @@ def main() -> None:
     app = args.app.resolve()
     resources = app / "Contents" / "Resources"
     app_root = resources / "app"
-    backend = app_root / "backend" / "canvas-backend" / "canvas-backend"
+    backend = app_root / "backend" / "lw-canvas-backend" / "lw-canvas-backend"
     web_root = app_root / "web"
     if not backend.is_file() or not os.access(backend, os.X_OK):
         raise SystemExit(f"Missing executable backend: {backend}")
@@ -127,8 +127,8 @@ def main() -> None:
 
     app_executable = next(
         (candidate for candidate in (
-            app / "Contents" / "MacOS" / "SHIYIN-AI",
-            app / "Contents" / "MacOS" / "SHIYIN AI",
+            app / "Contents" / "MacOS" / "LW-Infinite-Canvas",
+            app / "Contents" / "MacOS" / "LW无限画布",
         ) if candidate.is_file()),
         None,
     )

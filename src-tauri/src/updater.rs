@@ -18,53 +18,76 @@ use std::{
 use tauri::{AppHandle, Emitter, State, WebviewUrl, WebviewWindowBuilder};
 use uuid::Uuid;
 
-#[path = "hot_updater.rs"]
-mod hot;
 #[path = "update_cleanup.rs"]
 mod cleanup;
+#[path = "hot_updater.rs"]
+mod hot;
 
-fn full_kind() -> String { "full".into() }
+fn full_kind() -> String {
+    "full".into()
+}
 pub fn mark_hot_ready(data: &Path) {
     hot::mark_ready(data);
     let data = data.to_path_buf();
-    let active_hot = std::env::var("SHIYIN_HOT_READY_VERSION").ok();
-    thread::spawn(move || cleanup_update_cache(&data, env!("CARGO_PKG_VERSION"), active_hot.as_deref()));
+    let active_hot = std::env::var("LW_CANVAS_HOT_READY_VERSION").ok();
+    thread::spawn(move || {
+        cleanup_update_cache(&data, env!("CARGO_PKG_VERSION"), active_hot.as_deref())
+    });
 }
 
 fn cleanup_update_cache(data: &Path, desktop_version: &str, active_hot: Option<&str>) {
     let pending = load_pending(data);
     if pending.is_none() && pending_path(data).exists() {
-        log(data, "跳过更新缓存清理：待安装记录无法读取，保留缓存以供恢复");
+        log(
+            data,
+            "跳过更新缓存清理：待安装记录无法读取，保留缓存以供恢复",
+        );
         return;
     }
     let installed_hot = hot::installed_release(data);
     // 成功状态已落盘但 pending 尚未删除时，不让旧标记永久阻止缓存回收。
     let pending = pending.filter(|p| {
         if p.kind == "hot" {
-            !valid_release_id(&p.version) || p.version > installed_hot || active_hot == Some(p.version.as_str())
+            !valid_release_id(&p.version)
+                || p.version > installed_hot
+                || active_hot == Some(p.version.as_str())
         } else {
             normalize_version(&p.version).is_none() || version_is_newer(&p.version, desktop_version)
         }
     });
-    let report = cleanup::clean(data, &installed_hot, desktop_version, active_hot, pending.as_ref());
+    let report = cleanup::clean(
+        data,
+        &installed_hot,
+        desktop_version,
+        active_hot,
+        pending.as_ref(),
+    );
     if report.files > 0 {
-        log(data, &format!("更新缓存自动清理：删除 {} 个文件，释放 {} 字节", report.files, report.bytes));
+        log(
+            data,
+            &format!(
+                "更新缓存自动清理：删除 {} 个文件，释放 {} 字节",
+                report.files, report.bytes
+            ),
+        );
     }
     for error in report.errors {
         log(data, &format!("更新缓存清理未完成，下次启动重试：{error}"));
     }
 }
 pub fn recover_hot_update() {
-    if let Ok(root)=discover_portable_root() {
-        if let Err(e)=hot::recover(&root,&root.join("data")) {
-            MessageDialog::new().set_title("热更新恢复失败").set_description(&e).show();
+    if let Ok(root) = discover_portable_root() {
+        if let Err(e) = hot::recover(&root, &root.join("data")) {
+            MessageDialog::new()
+                .set_title("热更新恢复失败")
+                .set_description(&e)
+                .show();
             std::process::exit(1);
         }
     }
 }
 
-const RELEASE_API_URL: &str = "https://api.github.com/repos/luojiang419/SHIYIN-AI/releases/latest";
-const INSTALLER_PREFIX: &str = "SHIYIN-AI-Setup-";
+const INSTALLER_PREFIX: &str = "LW-Infinite-Canvas-Setup-";
 const AUTOMATIC: &str = "automatic";
 const MANUAL: &str = "manual";
 const DISABLED: &str = "disabled";
@@ -100,8 +123,8 @@ impl Default for UpdateSettings {
             update_policy: AUTOMATIC.into(),
             network_mode: AUTOMATIC_PROXY.into(),
             manual_proxy_url: "http://127.0.0.1:7890".into(),
-            lan_update_enabled: true,
-            lan_update_url: "http://192.168.0.24:3011".into(),
+            lan_update_enabled: false,
+            lan_update_url: String::new(),
         }
     }
 }
@@ -199,7 +222,8 @@ fn valid_release_id(value: &str) -> bool {
 }
 
 fn load_catchup(data: &Path) -> Option<CatchupPlan> {
-    fs::read_to_string(catchup_path(data)).ok()
+    fs::read_to_string(catchup_path(data))
+        .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
 }
 
@@ -207,9 +231,14 @@ fn save_catchup(data: &Path, plan: &CatchupPlan) -> Result<(), String> {
     fs::create_dir_all(update_dir(data)).map_err(|e| e.to_string())?;
     let target = catchup_path(data);
     let part = target.with_extension("json.part");
-    fs::write(&part, serde_json::to_string_pretty(plan).map_err(|e| e.to_string())? + "\n")
-        .map_err(|e| e.to_string())?;
-    if target.exists() { fs::remove_file(&target).map_err(|e| e.to_string())?; }
+    fs::write(
+        &part,
+        serde_json::to_string_pretty(plan).map_err(|e| e.to_string())? + "\n",
+    )
+    .map_err(|e| e.to_string())?;
+    if target.exists() {
+        fs::remove_file(&target).map_err(|e| e.to_string())?;
+    }
     fs::rename(part, target).map_err(|e| e.to_string())
 }
 
@@ -218,14 +247,34 @@ fn activate_catchup(data: &Path, target: &str, step: &str) -> Result<(), String>
         return Err("更新补齐计划版本无效".into());
     }
     let previous = load_catchup(data).filter(|plan| valid_release_id(&plan.target_version));
-    if previous.as_ref().is_some_and(|plan| plan.target_version.as_str() >= target) { return Ok(()); }
-    let target_version = previous.as_ref().map(|plan| plan.target_version.as_str()).unwrap_or("").max(target).to_string();
-    save_catchup(data, &CatchupPlan { target_version, last_step: step.into() })
+    if previous
+        .as_ref()
+        .is_some_and(|plan| plan.target_version.as_str() >= target)
+    {
+        return Ok(());
+    }
+    let target_version = previous
+        .as_ref()
+        .map(|plan| plan.target_version.as_str())
+        .unwrap_or("")
+        .max(target)
+        .to_string();
+    save_catchup(
+        data,
+        &CatchupPlan {
+            target_version,
+            last_step: step.into(),
+        },
+    )
 }
 
 fn active_catchup_target(data: &Path) -> Option<String> {
-    let Some(plan) = load_catchup(data) else { return None; };
-    if !valid_release_id(&plan.target_version) || plan.target_version <= hot::installed_release(data) {
+    let Some(plan) = load_catchup(data) else {
+        return None;
+    };
+    if !valid_release_id(&plan.target_version)
+        || plan.target_version <= hot::installed_release(data)
+    {
         let _ = fs::remove_file(catchup_path(data));
         return None;
     }
@@ -358,7 +407,7 @@ fn hot_relative_path(value: &str) -> Result<PathBuf, String> {
         return Err("热更新文件路径包含非法目录。".into());
     }
     let allowed = value.starts_with("app/web/")
-        || value.starts_with("app/backend/canvas-backend/")
+        || value.starts_with("app/backend/lw-canvas-backend/")
         || value.starts_with("app/skills/");
     if !allowed {
         return Err(format!("热更新文件不在允许目录：{value}"));
@@ -489,7 +538,7 @@ fn fetch_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
     let response = agent
         .get(url)
         .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "SHIYIN-AI-Updater")
+        .header("User-Agent", "LW-Infinite-Canvas-Updater")
         .call()
         .map_err(|e| format!("请求更新服务器失败：{e}"))?;
     let mut text = String::new();
@@ -581,7 +630,11 @@ fn published_modelscope_full(settings: &UpdateSettings) -> Result<Option<Resolve
     let url = hot::modelscope_file("public/full.json");
     let mut last_error = None;
     for agent in update_agents(settings)? {
-        let mut response = match agent.get(&url).header("User-Agent", "SHIYIN-AI-Updater").call() {
+        let mut response = match agent
+            .get(&url)
+            .header("User-Agent", "LW-Infinite-Canvas-Updater")
+            .call()
+        {
             Ok(response) => response,
             Err(ureq::Error::StatusCode(404)) => return Ok(None),
             Err(error) => {
@@ -591,49 +644,61 @@ fn published_modelscope_full(settings: &UpdateSettings) -> Result<Option<Resolve
         };
         const MAX_BYTES: u64 = 64 * 1024;
         let mut raw = String::new();
-        response.body_mut().as_reader().take(MAX_BYTES + 1).read_to_string(&mut raw)
+        response
+            .body_mut()
+            .as_reader()
+            .take(MAX_BYTES + 1)
+            .read_to_string(&mut raw)
             .map_err(|_| "读取魔搭全量更新清单失败")?;
         if raw.len() as u64 > MAX_BYTES {
             return Err("魔搭全量更新清单过大。".into());
         }
         return parse_modelscope_full(&raw, agent).map(Some);
     }
-    Err(format!("魔搭全量更新源不可用：{}", last_error.unwrap_or_default()))
+    Err(format!(
+        "魔搭全量更新源不可用：{}",
+        last_error.unwrap_or_default()
+    ))
 }
 
-fn resolve_release(data: &Path, settings: &UpdateSettings) -> Result<Option<ResolvedRelease>, String> {
-    let lan = if settings.lan_update_enabled { published_lan_full(settings)? } else { None };
-    if lan.as_ref().is_some_and(|release| version_is_newer(&release.version, env!("CARGO_PKG_VERSION"))) {
+fn resolve_release(
+    data: &Path,
+    settings: &UpdateSettings,
+) -> Result<Option<ResolvedRelease>, String> {
+    let lan = if settings.lan_update_enabled {
+        published_lan_full(settings)?
+    } else {
+        None
+    };
+    if lan
+        .as_ref()
+        .is_some_and(|release| version_is_newer(&release.version, env!("CARGO_PKG_VERSION")))
+    {
         return Ok(lan);
     }
     match published_modelscope_full(settings) {
         Ok(Some(release)) => return Ok(Some(release)),
         Ok(None) => {}
-        Err(error) => {
-            if settings.lan_update_enabled && lan.is_none() {
-                return Err(error);
-            }
-            log(data, &error);
-        }
+        Err(error) if lan.is_none() => return Err(error),
+        Err(error) => log(data, &error),
     }
-    if settings.lan_update_enabled {
-        return Ok(lan);
-    }
-    for agent in update_agents(settings)? {
-        if let Ok(raw) = fetch_text(&agent, RELEASE_API_URL) {
-            return parse_release(&raw, agent).map(Some);
-        }
-    }
-    Err("无法连接更新服务器。请检查网络或代理设置后重试。".into())
+    Ok(lan)
 }
 
 fn published_lan_full(settings: &UpdateSettings) -> Result<Option<ResolvedRelease>, String> {
-    let agent=build_lan_update_agent();
-    let url=format!("{}/update/manifest.json",settings.lan_update_url);
-    let raw=match fetch_text(&agent,&url){Ok(raw)=>raw,Err(_)=>return Ok(None)};
-    let release=parse_release(&raw,agent)?;
-    let prefix=format!("{}/update/files/",settings.lan_update_url);
-    if !release.asset.browser_download_url.starts_with(&prefix) || !release.checksum.browser_download_url.starts_with(&prefix){return Err("局域网全量包地址越界".into());}
+    let agent = build_lan_update_agent();
+    let url = format!("{}/update/manifest.json", settings.lan_update_url);
+    let raw = match fetch_text(&agent, &url) {
+        Ok(raw) => raw,
+        Err(_) => return Ok(None),
+    };
+    let release = parse_release(&raw, agent)?;
+    let prefix = format!("{}/update/files/", settings.lan_update_url);
+    if !release.asset.browser_download_url.starts_with(&prefix)
+        || !release.checksum.browser_download_url.starts_with(&prefix)
+    {
+        return Err("局域网全量包地址越界".into());
+    }
     Ok(Some(release))
 }
 
@@ -664,7 +729,9 @@ fn checksum_value(raw: &str, expected_name: &str) -> Result<String, String> {
 }
 
 fn pending_valid(data: &Path, pending: &PendingUpdate) -> bool {
-    if pending.kind == "hot" { return hot::pending_valid(data, pending); }
+    if pending.kind == "hot" {
+        return hot::pending_valid(data, pending);
+    }
     let path = Path::new(&pending.asset_path);
     path.is_file()
         && path.file_name().and_then(|name| name.to_str()) == Some(pending.asset_name.as_str())
@@ -804,7 +871,11 @@ pub async fn check_for_update(state: State<'_, DesktopState>) -> Result<UpdateIn
             }
             let continuation = active_catchup_target(&data_root).is_some();
             if let Some((manifest, _, _)) = hot::check(&data_root, &settings)? {
-                let downloaded = load_pending(&data_root).is_some_and(|p| p.kind == "hot" && p.version == manifest.version && hot::pending_valid(&data_root, &p));
+                let downloaded = load_pending(&data_root).is_some_and(|p| {
+                    p.kind == "hot"
+                        && p.version == manifest.version
+                        && hot::pending_valid(&data_root, &p)
+                });
                 return Ok(hot::information(&manifest, downloaded, continuation));
             }
             let Some(release) = resolve_release(&data_root, &settings)? else {
@@ -814,7 +885,11 @@ pub async fn check_for_update(state: State<'_, DesktopState>) -> Result<UpdateIn
                 pending.kind == "full"
                     && pending.version == release.version
                     && pending.size == release.asset.size
-                    && release.asset.digest.strip_prefix("sha256:").is_none_or(|sha| sha.eq_ignore_ascii_case(&pending.sha256))
+                    && release
+                        .asset
+                        .digest
+                        .strip_prefix("sha256:")
+                        .is_none_or(|sha| sha.eq_ignore_ascii_case(&pending.sha256))
                     && pending_valid(&data_root, &pending)
             });
             Ok(info(&release, downloaded))
@@ -908,7 +983,7 @@ fn launch_helper(
     let current = std::env::current_exe().map_err(|e| format!("无法定位更新器：{e}"))?;
     let helper_dir = update_dir(data).join("helper");
     fs::create_dir_all(&helper_dir).map_err(|e| e.to_string())?;
-    let helper = helper_dir.join(format!("SHIYIN-AI-updater-{}.exe", Uuid::new_v4()));
+    let helper = helper_dir.join(format!("LW-Infinite-Canvas-updater-{}.exe", Uuid::new_v4()));
     fs::copy(current, &helper).map_err(|e| format!("无法准备独立更新器：{e}"))?;
     let session_id = format!("update_{}", Uuid::new_v4());
     let mut command = command_without_console(&helper);
@@ -927,13 +1002,18 @@ fn launch_helper(
     let writable = File::create(&write_probe).is_ok();
     let _ = fs::remove_file(&write_probe);
     if !writable && pending.kind == "hot" {
-        let arguments: Vec<String> = command.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let arguments: Vec<String> = command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
         let status = command_without_console("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", r#"$ErrorActionPreference='Stop'; $a=(($env:SHIYIN_HELPER_ARGS | ConvertFrom-Json) | ForEach-Object { '"' + $_.Replace('"','\"') + '"' }) -join ' '; Start-Process -FilePath $env:SHIYIN_HELPER_EXE -ArgumentList $a -WorkingDirectory $env:SHIYIN_HELPER_ROOT -WindowStyle Hidden -Verb RunAs | Out-Null"#])
             .env("SHIYIN_HELPER_ARGS", serde_json::to_string(&arguments).map_err(|e|e.to_string())?)
             .env("SHIYIN_HELPER_EXE", &helper).env("SHIYIN_HELPER_ROOT", root)
             .status().map_err(|e|e.to_string())?;
-        if !status.success() { return Err("没有获得更新应用文件所需的管理员权限，当前软件保持运行。".into()); }
+        if !status.success() {
+            return Err("没有获得更新应用文件所需的管理员权限，当前软件保持运行。".into());
+        }
         return Ok(());
     }
     command
@@ -1027,7 +1107,9 @@ fn parse_update_session_args(arguments: &[String]) -> Option<UpdateInstallSessio
 
 pub fn run_update_session_window_from_args() -> bool {
     let arguments: Vec<String> = std::env::args().collect();
-    if hot::cli(&arguments) { return true; }
+    if hot::cli(&arguments) {
+        return true;
+    }
     let Some(session) = parse_update_session_args(&arguments) else {
         return false;
     };
@@ -1039,7 +1121,7 @@ pub fn run_update_session_window_from_args() -> bool {
         })
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "update", WebviewUrl::App("updater.html".into()))
-                .title("SHIYIN AI 正在更新")
+                .title("LW无限画布 正在更新")
                 .inner_size(760.0, 500.0)
                 .min_inner_size(640.0, 460.0)
                 .build()
@@ -1058,7 +1140,7 @@ pub fn run_update_session_window_from_args() -> bool {
         log(&data_for_log, &format!("更新窗口启动失败：{error}"));
         MessageDialog::new()
             .set_level(MessageLevel::Error)
-            .set_title("SHIYIN AI 更新失败")
+            .set_title("LW无限画布 更新失败")
             .set_description(&format!("无法打开独立更新器：{error}"))
             .set_buttons(MessageButtons::Ok)
             .show();
@@ -1122,7 +1204,9 @@ fn emit_progress(
 }
 
 fn run_installer_session(app: &AppHandle, session: &UpdateInstallSession) -> Result<(), String> {
-    if session.kind == "hot" { return hot::session(app, session); }
+    if session.kind == "hot" {
+        return hot::session(app, session);
+    }
     let data = Path::new(&session.data_root);
     let installer = Path::new(&session.installer_path);
     let root = Path::new(&session.install_root);
@@ -1204,7 +1288,7 @@ fn run_installer_session(app: &AppHandle, session: &UpdateInstallSession) -> Res
         false,
         false,
     );
-    let installer_command = r#"$installer = $env:SHIYIN_UPDATE_INSTALLER; $root = $env:SHIYIN_UPDATE_ROOT; $log = $env:SHIYIN_UPDATE_INSTALLER_LOG; $progress = $env:SHIYIN_UPDATE_PROGRESS; $arguments = @('/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOCANCEL', '/CLOSEAPPLICATIONS', '/FORCECLOSEAPPLICATIONS', ('/DIR="' + $root + '"'), ('/LOG="' + $log + '"'), ('/UPDATEPROGRESS="' + $progress + '"')); $p = Start-Process -FilePath $installer -ArgumentList $arguments -Verb RunAs -Wait -PassThru; exit $p.ExitCode"#;
+    let installer_command = r#"$installer = $env:LW_CANVAS_UPDATE_INSTALLER; $root = $env:LW_CANVAS_UPDATE_ROOT; $log = $env:LW_CANVAS_UPDATE_INSTALLER_LOG; $progress = $env:LW_CANVAS_UPDATE_PROGRESS; $arguments = @('/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOCANCEL', '/CLOSEAPPLICATIONS', '/FORCECLOSEAPPLICATIONS', ('/DIR="' + $root + '"'), ('/LOG="' + $log + '"'), ('/UPDATEPROGRESS="' + $progress + '"')); $p = Start-Process -FilePath $installer -ArgumentList $arguments -Verb RunAs -Wait -PassThru; exit $p.ExitCode"#;
     let mut installer_process = command_without_console("powershell.exe")
         .args([
             "-NoProfile",
@@ -1214,10 +1298,10 @@ fn run_installer_session(app: &AppHandle, session: &UpdateInstallSession) -> Res
             "-Command",
             installer_command,
         ])
-        .env("SHIYIN_UPDATE_INSTALLER", installer)
-        .env("SHIYIN_UPDATE_ROOT", root)
-        .env("SHIYIN_UPDATE_INSTALLER_LOG", &installer_log)
-        .env("SHIYIN_UPDATE_PROGRESS", &installer_progress)
+        .env("LW_CANVAS_UPDATE_INSTALLER", installer)
+        .env("LW_CANVAS_UPDATE_ROOT", root)
+        .env("LW_CANVAS_UPDATE_INSTALLER_LOG", &installer_log)
+        .env("LW_CANVAS_UPDATE_PROGRESS", &installer_progress)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -1291,7 +1375,7 @@ fn run_installer_session(app: &AppHandle, session: &UpdateInstallSession) -> Res
         false,
         false,
     );
-    let app_exe = root.join("SHIYIN AI.exe");
+    let app_exe = root.join("LW无限画布.exe");
     let deadline = Instant::now() + Duration::from_secs(30);
     while !app_exe.is_file() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(300));
@@ -1359,8 +1443,8 @@ fn emit_installer_progress(
 fn repair_start_menu_shortcuts(root: &Path, data: &Path) {
     const SHORTCUT_SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
-$root = $env:SHIYIN_UPDATE_ROOT
-$target = Join-Path $root 'SHIYIN AI.exe'
+$root = $env:LW_CANVAS_UPDATE_ROOT
+$target = Join-Path $root 'LW无限画布.exe'
 if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { exit 2 }
 
 $shell = New-Object -ComObject WScript.Shell
@@ -1369,7 +1453,7 @@ function Set-Shortcut([string]$Path) {
     $shortcut.TargetPath = $target
     $shortcut.WorkingDirectory = $root
     $shortcut.IconLocation = "$target,0"
-    $shortcut.Description = 'SHIYIN AI'
+    $shortcut.Description = 'LW无限画布'
     $shortcut.Save()
 }
 function Try-Set-Shortcut([string]$Path) {
@@ -1384,7 +1468,7 @@ function Try-Set-Shortcut([string]$Path) {
 
 $commonPrograms = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)
 if ([string]::IsNullOrWhiteSpace($commonPrograms)) { exit 3 }
-$canonicalPath = Join-Path $commonPrograms 'SHIYIN AI.lnk'
+$canonicalPath = Join-Path $commonPrograms 'LW无限画布.lnk'
 [void](Try-Set-Shortcut $canonicalPath)
 
 $programRoots = @(
@@ -1395,7 +1479,7 @@ $programRoots = @(
 foreach ($programRoot in $programRoots) {
     if (-not (Test-Path -LiteralPath $programRoot -PathType Container)) { continue }
     Get-ChildItem -LiteralPath $programRoot -Filter '*.lnk' -File -Recurse -ErrorAction SilentlyContinue |
-        Where-Object { $_.BaseName -in @('SHIYIN AI', 'SHIYIN-AI') -and $_.FullName -ne $canonicalPath } |
+        Where-Object { $_.BaseName -in @('LW无限画布', 'LW-Infinite-Canvas') -and $_.FullName -ne $canonicalPath } |
         ForEach-Object { [void](Try-Set-Shortcut $_.FullName) }
 }
 
@@ -1414,7 +1498,7 @@ exit 0
             "-Command",
             SHORTCUT_SCRIPT,
         ])
-        .env("SHIYIN_UPDATE_ROOT", root)
+        .env("LW_CANVAS_UPDATE_ROOT", root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -1499,17 +1583,21 @@ mod tests {
     #[test]
     #[ignore = "需要访问已经发布的魔搭全量索引和安装包"]
     fn modelscope_full_download_when_lan_is_unreachable() {
-        let data = std::env::temp_dir().join(format!("shiyin-public-full-test-{}", Uuid::new_v4()));
+        let data =
+            std::env::temp_dir().join(format!("lw-canvas-public-full-test-{}", Uuid::new_v4()));
         let settings = UpdateSettings {
             network_mode: DIRECT.into(),
             lan_update_enabled: true,
             lan_update_url: "http://127.0.0.1:1".into(),
             ..UpdateSettings::default()
         };
-        let expected = std::env::var("SHIYIN_TEST_PUBLIC_FULL_VERSION").unwrap();
+        let expected = std::env::var("LW_CANVAS_TEST_PUBLIC_FULL_VERSION").unwrap();
         let release = resolve_release(&data, &settings).unwrap().unwrap();
         assert_eq!(release.version, expected);
-        assert!(release.asset.browser_download_url.starts_with("https://modelscope.cn/"));
+        assert!(release
+            .asset
+            .browser_download_url
+            .starts_with("https://modelscope.cn/"));
         assert!(release.asset.digest.starts_with("sha256:"));
         let raw = fetch_text(&release.agent, &hot::modelscope_file("public/full.json")).unwrap();
         let mut envelope: serde_json::Value = serde_json::from_str(&raw).unwrap();
@@ -1531,7 +1619,10 @@ mod tests {
     }
     #[test]
     fn asset_name_is_exact_and_versioned() {
-        assert_eq!(installer_asset_name("1.2.3"), "SHIYIN-AI-Setup-1.2.3.exe");
+        assert_eq!(
+            installer_asset_name("1.2.3"),
+            "LW-Infinite-Canvas-Setup-1.2.3.exe"
+        );
     }
     #[test]
     fn checksum_rejects_wrong_asset_name() {
@@ -1563,12 +1654,13 @@ mod tests {
         }
     }
     #[test]
-    fn old_settings_gain_lan_update_defaults_and_invalid_urls_are_rejected() {
+    fn old_settings_keep_lan_updates_disabled_and_invalid_urls_are_rejected() {
         let old = r#"{"updatePolicy":"manual","networkMode":"direct","manualProxyUrl":""}"#;
         let settings: UpdateSettings = serde_json::from_str(old).unwrap();
-        assert!(settings.lan_update_enabled);
-        assert_eq!(settings.lan_update_url, "http://192.168.0.24:3011");
+        assert!(!settings.lan_update_enabled);
+        assert!(settings.lan_update_url.is_empty());
         assert!(normalize_settings(UpdateSettings {
+            lan_update_enabled: true,
             lan_update_url: "https://example.com".into(),
             ..UpdateSettings::default()
         })
@@ -1581,7 +1673,7 @@ mod tests {
             hot_relative_path("app/web/js/canvas.js").unwrap(),
             PathBuf::from("app/web/js/canvas.js")
         );
-        assert!(hot_relative_path("SHIYIN AI.exe").is_err());
+        assert!(hot_relative_path("LW无限画布.exe").is_err());
         assert!(hot_relative_path("app/web/../../data/config/app.json").is_err());
         assert!(hot_relative_path("app\\web\\index.html").is_err());
     }
@@ -1609,9 +1701,15 @@ mod tests {
     fn catchup_plan_persists_until_installed_target_is_reached() {
         let data = std::env::temp_dir().join(format!("shiyin-catchup-test-{}", Uuid::new_v4()));
         activate_catchup(&data, "20990101000000", "20260915120000").unwrap();
-        assert_eq!(active_catchup_target(&data).as_deref(), Some("20990101000000"));
+        assert_eq!(
+            active_catchup_target(&data).as_deref(),
+            Some("20990101000000")
+        );
         activate_catchup(&data, "20980101000000", "20260915130000").unwrap();
-        assert_eq!(load_catchup(&data).unwrap().target_version, "20990101000000");
+        assert_eq!(
+            load_catchup(&data).unwrap().target_version,
+            "20990101000000"
+        );
         let applied = data.join("update/hot/applied.json");
         fs::create_dir_all(applied.parent().unwrap()).unwrap();
         fs::write(&applied, r#"{"version":"20990101000000"}"#).unwrap();

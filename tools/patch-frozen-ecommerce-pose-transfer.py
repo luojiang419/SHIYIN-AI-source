@@ -79,7 +79,7 @@ def main() -> None:
         raise ValueError("此已发布后端需要 Python 3.12")
     base = args.base_snapshot.resolve(strict=True)
     manifest = json.loads((base / "manifest.json").read_text(encoding="utf-8"))
-    prefix = "app/backend/canvas-backend/"
+    prefix = "app/backend/lw-canvas-backend/"
     entries = [item for item in manifest["files"] if item["path"].startswith(prefix)]
     if not entries:
         raise ValueError("底包不含后端")
@@ -90,8 +90,8 @@ def main() -> None:
     target_dir = args.output.resolve()
     if target_dir.exists():
         raise FileExistsError(target_dir)
-    shutil.copytree(base / "files/app/backend/canvas-backend", target_dir)
-    target = target_dir / "canvas-backend.exe"
+    shutil.copytree(base / "files/app/backend/lw-canvas-backend", target_dir)
+    target = target_dir / "lw-canvas-backend.exe"
     archive = CArchiveReader(str(target))
     original = target.read_bytes()
     payload = io.BytesIO()
@@ -116,7 +116,7 @@ def main() -> None:
     payload.write(struct.pack(CArchiveWriter._COOKIE_FORMAT, magic, payload.tell() + CArchiveWriter._COOKIE_LENGTH,
                               offset, len(serialized), version, library))
     target.write_bytes(original[:archive._start_offset] + payload.getvalue())
-    before = CArchiveReader(str(base / "files/app/backend/canvas-backend/canvas-backend.exe")).open_embedded_archive("PYZ.pyz")
+    before = CArchiveReader(str(base / "files/app/backend/lw-canvas-backend/lw-canvas-backend.exe")).open_embedded_archive("PYZ.pyz")
     after = CArchiveReader(str(target)).open_embedded_archive("PYZ.pyz")
     changed = {name for name in before.toc if before.extract(name, raw=True) != after.extract(name, raw=True)}
     if changed != {MODULE} or set(after.toc) != set(before.toc):
@@ -124,7 +124,7 @@ def main() -> None:
     report = {"base_version": manifest["version"], "changed_modules": sorted(changed),
               "backend_sha256": sha256(target), "other_files_unchanged": all(
                   sha256(target_dir / item["path"][len(prefix):]) == item["sha256"]
-                  for item in entries if not item["path"].endswith("/canvas-backend.exe"))}
+                  for item in entries if not item["path"].endswith("/lw-canvas-backend.exe"))}
     if not report["other_files_unchanged"]:
         raise ValueError("后端附属文件发生意外变化")
     print(json.dumps(report, ensure_ascii=False))

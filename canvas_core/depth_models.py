@@ -300,7 +300,7 @@ class DepthModelManager:
         if existing > spec.size:
             partial.unlink(missing_ok=True)
             existing = 0
-        headers = {"User-Agent": "SHIYIN-AI-Depth/1.0"}
+        headers = {"User-Agent": "LW-Infinite-Canvas-Depth/1.0"}
         if existing:
             headers["Range"] = f"bytes={existing}-"
         session = self._new_session(proxies)

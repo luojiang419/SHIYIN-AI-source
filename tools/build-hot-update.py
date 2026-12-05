@@ -236,25 +236,25 @@ def main():
     cache=ROOT/'.build/hot-build.json'
     state=json.loads(cache.read_text('utf-8')) if cache.exists() else {}
     desktop_files=list((ROOT/'src-tauri/src').rglob('*.rs'))+list((ROOT/'src-tauri').glob('*.toml'))+list((ROOT/'src-tauri').glob('*.json'))+list((ROOT/'desktop-placeholder').rglob('*'))+[ROOT/'src-tauri/distribution-public-key.hex',ROOT/'src-tauri/build.rs']
-    backend_files=list((ROOT/'canvas_core').rglob('*.py'))+list((ROOT/'canvas_core').glob('*.json'))+[ROOT/'main.py',ROOT/'backend_entry.py',ROOT/'installer/pyinstaller/canvas-backend.spec',ROOT/'canvas_core/distribution-public-key.hex',ROOT/'tools/prepare-person-depth-worker.py']
+    backend_files=list((ROOT/'canvas_core').rglob('*.py'))+list((ROOT/'canvas_core').glob('*.json'))+[ROOT/'main.py',ROOT/'backend_entry.py',ROOT/'installer/pyinstaller/lw-canvas-backend.spec',ROOT/'canvas_core/distribution-public-key.hex',ROOT/'tools/prepare-person-depth-worker.py']
     desktop_files.append(ROOT/'src-tauri/distribution-baseline.txt')
     backend_files += list((ROOT/'tools/video-depth-lab/worker').glob('*.py')) + [ROOT/'tools/video-depth-lab/scripts/build-worker-overlays.py']
     desktop_hash=fingerprint(desktop_files); backend_hash=fingerprint(backend_files)
-    desktop=args.desktop_exe.resolve() if args.desktop_exe else ROOT/'src-tauri/target/release/SHIYIN-AI.exe'
-    backend=args.backend_dir.resolve() if args.backend_dir else ROOT/'dist/hot-backend/canvas-backend'
+    desktop=args.desktop_exe.resolve() if args.desktop_exe else ROOT/'src-tauri/target/release/LW-Infinite-Canvas.exe'
+    backend=args.backend_dir.resolve() if args.backend_dir else ROOT/'dist/hot-backend/lw-canvas-backend'
     if args.desktop_exe and not desktop.is_file(): raise FileNotFoundError(desktop)
     if args.web_dir and not args.web_dir.is_dir(): raise FileNotFoundError(args.web_dir)
     if args.backend_dir:
         # 显式候选由调用方验证；不强迫专项修复同时升级无关的 Topaz 模块。
         from PyInstaller.archive.readers import CArchiveReader
         try:
-            prepared = CArchiveReader(str(backend/'canvas-backend.exe')).open_embedded_archive('PYZ.pyz')
+            prepared = CArchiveReader(str(backend/'lw-canvas-backend.exe')).open_embedded_archive('PYZ.pyz')
             prepared.extract('main')
         except (OSError, ValueError, KeyError) as error:
             raise ValueError('指定后端缺失或冻结归档损坏') from error
-        if not backend_supports_atlas_routes(backend/'canvas-backend.exe'):
+        if not backend_supports_atlas_routes(backend/'lw-canvas-backend.exe'):
             raise ValueError('指定后端缺少重构视界图层或生成结果展示接口')
-        if not backend_supports_try_on_depth(backend/'canvas-backend.exe'):
+        if not backend_supports_try_on_depth(backend/'lw-canvas-backend.exe'):
             raise ValueError('指定后端缺少自由换衣深度生成辅助函数')
         if 'canvas_core.ai_set_service' not in prepared.toc:
             raise ValueError('指定后端缺少 AI 片场服务，不能发布覆盖已有客户端')
@@ -264,18 +264,18 @@ def main():
         if not args.desktop_exe and (state.get('desktop')!=desktop_hash or not desktop.exists()):
             run(['cargo','build','--release','--manifest-path','src-tauri/Cargo.toml']);state['desktop']=desktop_hash
         if not args.backend_dir and not args.bootstrap and not args.updater_only and (
-            state.get('backend')!=backend_hash or not backend_supports_current_topaz_models(backend/'canvas-backend.exe')
-            or not backend_supports_atlas_routes(backend/'canvas-backend.exe')
-            or not backend_supports_try_on_depth(backend/'canvas-backend.exe')
+            state.get('backend')!=backend_hash or not backend_supports_current_topaz_models(backend/'lw-canvas-backend.exe')
+            or not backend_supports_atlas_routes(backend/'lw-canvas-backend.exe')
+            or not backend_supports_try_on_depth(backend/'lw-canvas-backend.exe')
         ):
             # PyInstaller可能把语法错误的main当成不可导入模块而继续产出EXE。
             run([sys.executable,'-m','compileall','-q','main.py','backend_entry.py','canvas_core'])
-            run([sys.executable,'-m','PyInstaller','--noconfirm','--distpath','dist/hot-backend','--workpath','.build/hot-backend','installer/pyinstaller/canvas-backend.spec']);state['backend']=backend_hash
-            if not backend_supports_current_topaz_models(backend/'canvas-backend.exe'):
+            run([sys.executable,'-m','PyInstaller','--noconfirm','--distpath','dist/hot-backend','--workpath','.build/hot-backend','installer/pyinstaller/lw-canvas-backend.spec']);state['backend']=backend_hash
+            if not backend_supports_current_topaz_models(backend/'lw-canvas-backend.exe'):
                 raise RuntimeError('热更新后端仍缺少 Topaz Video 新版模型目录检测，请清理 PyInstaller 缓存后重建')
-            if not backend_supports_atlas_routes(backend/'canvas-backend.exe'):
+            if not backend_supports_atlas_routes(backend/'lw-canvas-backend.exe'):
                 raise RuntimeError('热更新后端仍缺少重构视界图层或生成结果展示接口，请检查 PyInstaller 构建输入')
-            if not backend_supports_try_on_depth(backend/'canvas-backend.exe'):
+            if not backend_supports_try_on_depth(backend/'lw-canvas-backend.exe'):
                 raise RuntimeError('热更新后端缺少自由换衣深度生成辅助函数，请检查 PyInstaller 构建输入')
     snapshot=ROOT/'dist/hot-update'/args.version
     snapshot.mkdir(parents=True,exist_ok=False)
@@ -283,10 +283,10 @@ def main():
     roots=[]
     if args.bootstrap:
         files.mkdir()
-        shutil.copy2(desktop,files/'SHIYIN AI.exe')
+        shutil.copy2(desktop,files/'LW无限画布.exe')
     elif args.updater_only:
         files.mkdir()
-        shutil.copy2(desktop,files/'SHIYIN AI.exe')
+        shutil.copy2(desktop,files/'LW无限画布.exe')
         target=files/'app/web/js/desktop-updater.js'
         target.parent.mkdir(parents=True)
         shutil.copy2(ROOT/'static/js/desktop-updater.js',target)
@@ -315,12 +315,12 @@ def main():
             path.write_text(html,encoding='utf-8')
         roots=['app/web']
         if not args.web_only:
-            shutil.copytree(backend,files/'app/backend/canvas-backend')
+            shutil.copytree(backend,files/'app/backend/lw-canvas-backend')
             # 缓存及显式后端也须补齐；仅修改候选，保护已发布底包。
             run([sys.executable, 'tools/stage-optional-assets.py', '--backend',
-                 str(files/'app/backend/canvas-backend'), '--require-published'])
-            shutil.copy2(desktop,files/'SHIYIN AI.exe')
-            roots.append('app/backend/canvas-backend')
+                 str(files/'app/backend/lw-canvas-backend'), '--require-published'])
+            shutil.copy2(desktop,files/'LW无限画布.exe')
+            roots.append('app/backend/lw-canvas-backend')
     if not args.bootstrap and not args.updater_only:
         web = files/'app/web'
         page = web/'canvas.html'
@@ -356,7 +356,7 @@ def main():
     if args.legacy_bridge:
         assert_legacy_bridge(manifest)
     if not args.bootstrap:
-        package_name=f'SHIYIN-Hot-Update-{args.version}.shiyin-update'
+        package_name=f'LW-Infinite-Canvas-Hot-Update-{args.version}.lwcanvas-update'
         package=snapshot/package_name
         with zipfile.ZipFile(package,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6,allowZip64=True) as archive:
             for item in manifest['files']:

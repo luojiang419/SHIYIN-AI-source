@@ -74,11 +74,13 @@ class ApiProviderPriorityTests(unittest.TestCase):
             self.assertEqual(self.main.get_api_provider("", kind="chat")["id"], "first")
             self.assertEqual(self.main.get_api_provider("first", kind="video")["id"], "first")
 
-    def test_linkfox_default_has_real_models(self):
-        with patch.object(self.main, "api_default_provider_ids", return_value={"video": "linkfox"}):
+    def test_stale_linkfox_default_does_not_recreate_preset_card(self):
+        providers = [{**self.provider("workbench"), "video_models": ["MiniMax H3"]}]
+        with patch.object(self.main, "api_default_provider_ids", return_value={"video": "linkfox"}), patch.object(
+            self.main, "load_api_providers", return_value=providers
+        ):
             provider = self.main.get_api_provider("", kind="video")
-            self.assertEqual(provider["id"], "linkfox")
-            self.assertIn("seedance2.0", provider["video_models"])
+            self.assertEqual(provider["id"], "workbench")
 
     def test_chat_default_also_controls_automatic_prompt_and_vision_routes(self):
         providers = [{**self.provider("ecommerce-vision"), "chat_models": ["gpt-vision"]},

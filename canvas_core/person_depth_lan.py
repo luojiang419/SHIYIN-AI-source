@@ -81,11 +81,11 @@ class PersonDepthLanServer:
 
     def _latest_update(self) -> Optional[tuple[str, Path, Path]]:
         candidates: list[tuple[tuple[int, int, int], str, Path, Path]] = []
-        pattern = re.compile(r"^SHIYIN-AI-Setup-(\d+)\.(\d+)\.(\d+)\.exe$")
+        pattern = re.compile(r"^LW-Infinite-Canvas-Setup-(\d+)\.(\d+)\.(\d+)\.exe$")
         for root in self._update_roots():
             if not root.is_dir():
                 continue
-            for installer in root.glob("SHIYIN-AI-Setup-*.exe"):
+            for installer in root.glob("LW-Infinite-Canvas-Setup-*.exe"):
                 match = pattern.fullmatch(installer.name)
                 checksum = installer.with_name(f"{installer.name}.sha256")
                 if not match or not checksum.is_file() or installer.stat().st_size <= 0:

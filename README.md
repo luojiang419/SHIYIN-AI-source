@@ -1,9 +1,9 @@
-# SHIYIN AI
+# LW无限画布
 在线 API 图像、视频与对话创作工作台
 
 ## 项目资料入口
 
-2026-11-02 当前完整开发进度和新设备恢复步骤：[源码与任务文档跨设备接力](开发任务/296-源码与任务文档跨设备接力.md)。后续已核对全部本地/远程分支并补齐独立工作区遗漏，见[全部分支合并记录](开发任务/297-全部分支功能合并主线与遗漏修复.md)；继续开发请直接拉取默认主分支 `main`。
+当前隔离版本开发与验证记录见 [LW无限画布独立产品与魔搭更新源](开发任务/360-LW无限画布独立产品与魔搭更新源.md)。开发分支为 `codex/lw-infinite-canvas`，版本线从 `1.0.0` 开始。
 
 [文档总索引](文档/README.md) · [插件开发](tools/plugins/README.md) · [教程开发](文档/开发指南/教程开发.md) · [开发任务](开发任务/README.md) · [目录迁移对照](文档/目录迁移对照.md)
 
@@ -15,7 +15,7 @@
 
 | 项目 | 源码位置 |
 | --- | --- |
-| SHIYIN AI 主应用 | `main.py`、`canvas_core/`、`static/`、`src-tauri/` |
+| LW无限画布 主应用 | `main.py`、`canvas_core/`、`static/`、`src-tauri/` |
 | Atlas · 重构视界独立项目 | [atlas-reconstruct-vision/](atlas-reconstruct-vision/README.md) |
 | 重构视界主应用集成 | `canvas_core/atlas/`、`static/atlas/` |
 | 深度图片推理与组件管理 | `person_depth_worker/`、`canvas_core/person_depth_*.py`、`canvas_core/depth_*.py` |
@@ -27,13 +27,13 @@
 
 ## Windows x64 安装版
 
-当前全量安装基准：`2.0.25`，局域网与魔搭使用同版安装器。[公网下载安装包](https://modelscope.cn/api/v1/models/jiangjiang419/shiyingai-updates/repo?Revision=master&FilePath=installers%2F2.0.25%2FSHIYIN-AI-Setup-2.0.25.exe)；旧版手动覆盖安装时请选择原目录。
+当前开发版本：`1.0.0`。独立魔搭更新仓库为 [jiangjiang419/lw-infinite-canvas-updates](https://www.modelscope.cn/models/jiangjiang419/lw-infinite-canvas-updates)。仓库已创建，但在首个安装包与签名索引完成验证前不会激活 `public/full.json` 或 `public/latest.json`。
 
-2.0.25 基线保留完整外观，优化画布交互、后台轮询、作品分页、媒体缓存和视频播放，桌面先显示窗口并在后台启动服务；包含 AI 片场续写、局部动作替换、沙发布置、Lookbook 和工程总览。MiniMax 使用自己的 `minimaxh3/updates/latest.json`，本项目使用 `shiyingai-updates/public/latest.json`。详见[本次发布](开发任务/334-2.0.25性能优化基线双端发布.md)。
+LW无限画布使用独立产品标识 `com.lw.infinitecanvas.desktop`、默认端口 `7788`、源码数据目录 `%LOCALAPPDATA%\LW-Infinite-Canvas\source-dev` 和安装目录 `D:\Program Files\LW无限画布`。主程序发布名为 `LW无限画布.exe`，构建目标进程名为 `LW-Infinite-Canvas.exe`，后台进程名为 `lw-canvas-backend.exe`。
 
-配套完整热更新 `20261119094533` 与 2.0.25 安装基线使用同一套宿主、后端与应用资源。安装新基线后，宿主会跳过更旧的热更新。旧版仍可通过兼容路径升级。
+软件更新仅使用独立魔搭索引 `public/full.json`、`public/latest.json` 和 `public/catalog.json`；局域网更新默认关闭。可选模型、教程录像和公共运行时可继续复用固定摘要资源，但不参与软件版本判断。
 
-运行 `SHIYIN-AI-Setup-2.0.25.exe` 安装新的全量安装基准包，默认目录为 `D:\Program Files\SHIYIN AI`。程序资源位于安装根目录的 `app`，设置、数据库、媒体、缓存和日志写入同级 `data`。覆盖升级保留 `data`，后续更新通过独立局域网分发中心获取并校验热更新。
+正式安装器命名为 `LW-Infinite-Canvas-Setup-<version>.exe`，热更新包命名为 `LW-Infinite-Canvas-Hot-Update-<release>.lwcanvas-update`。只有明确要求全量安装包时才执行 `npm run installer:build`。
 
 精简基线不再内置参考图库与可独立分发的深度处理程序。图库在首次打开角色合成时自动从魔搭下载，深度程序在对应功能首次使用时补齐；下载支持校验、续传和重试，完成后离线复用，覆盖升级保留已有资源。
 
@@ -41,7 +41,7 @@
 
 首次启动在引导页自行设置账号和密码。首个在安装软件的本机注册的账号为管理员，可以配置 API 与软件设置；后续注册的账号为普通账号。桌面端安全保存登录状态，后续启动无需重复登录；主动退出、切换账号或修改密码后才需重新登录。账号主要用于多人使用时的数据隔离，支持中文、英文字母和数字，英文字母不区分大小写，密码不能为空。注册后继续完成图片服务、AI助手及保存方式引导。
 
-新用户安装包不带任何预置账号、API Key 或作品。管理员使用原有根数据目录，普通账号使用 `data/accounts/<内部ID>` 独立目录。旧版本覆盖安装后需要设置新的管理员账号，原管理员作品与配置保留；已有普通账号和数据不变。默认监听 7777 端口，可信局域网设备可通过显示的 `IP:7777` 注册或登录；必须先在本机完成管理员设置。请勿将端口直接映射到公网。
+新用户安装包不带任何预置账号、API Key 或作品。管理员使用根数据目录，普通账号使用 `data/accounts/<内部ID>` 独立目录。默认监听 `7788` 端口，可信局域网设备可通过显示的 `IP:7788` 注册或登录；必须先在本机完成管理员设置。请勿将端口直接映射到公网。
 
 深度图、深度视频、DWPose 和透明图片抠图等按需组件采用独立资源分发。抠图的运行时与 SAM 权重首次使用时优先从局域网分发中心下载，无法连接时从魔搭下载；已下载资源在升级时保留。正式构建全量安装包使用 `npm run installer:build`，常规热更新使用 `npm run update:publish`。
 

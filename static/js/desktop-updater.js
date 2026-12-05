@@ -24,7 +24,7 @@
         modal.className = 'studio-modal';
         modal.innerHTML = `
             <div class="studio-modal-panel" role="dialog" aria-modal="true" aria-label="更新已下载完成">
-                <div class="studio-modal-head"><div><div class="studio-modal-kicker">SHIYIN AI</div><h2 class="studio-modal-title">发现新更新</h2></div><button class="studio-modal-close" type="button" aria-label="关闭">×</button></div>
+                <div class="studio-modal-head"><div><div class="studio-modal-kicker">LW无限画布</div><h2 class="studio-modal-title">发现新更新</h2></div><button class="studio-modal-close" type="button" aria-label="关闭">×</button></div>
                 <div class="studio-modal-body"><p class="studio-modal-copy">新版本 ${version} 已准备好。现在更新会关闭并重启软件；也可以安排到下次启动时更新。</p><div class="update-notes-box"><div class="update-notes-head"><strong>更新说明</strong><span class="update-notes-version">${version}</span></div><p class="update-notes-empty"></p></div></div>
                 <div class="studio-modal-actions"><button class="studio-modal-btn" type="button" data-action="defer">下次启动更新</button><button class="studio-modal-btn primary" type="button" data-action="apply">立即更新</button></div>
             </div>`;
@@ -98,7 +98,7 @@
         modal.className = 'studio-modal';
         modal.innerHTML = `
             <div class="studio-modal-panel" role="dialog" aria-modal="true" aria-label="${title}">
-                <div class="studio-modal-head"><div><div class="studio-modal-kicker">SHIYIN AI</div><h2 class="studio-modal-title"></h2></div><button class="studio-modal-close" type="button" aria-label="关闭">×</button></div>
+                <div class="studio-modal-head"><div><div class="studio-modal-kicker">LW无限画布</div><h2 class="studio-modal-title"></h2></div><button class="studio-modal-close" type="button" aria-label="关闭">×</button></div>
                 <div class="studio-modal-body"><p class="studio-modal-copy"></p></div>
                 <div class="studio-modal-actions"><button class="studio-modal-btn primary" type="button" data-action="confirm">确定</button></div>
             </div>`;

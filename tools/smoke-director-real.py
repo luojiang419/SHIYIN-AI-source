@@ -25,7 +25,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--max-rounds', type=int, default=6)
     args = parser.parse_args()
-    installed = Path('D:/Program Files/SHIYIN AI')
+    installed = Path('D:/Program Files/LW无限画布')
     database = installed / 'data/system/accounts.db'
     with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as connection:
         row = connection.execute('SELECT token_encrypted FROM desktop_login WHERE id=1').fetchone()

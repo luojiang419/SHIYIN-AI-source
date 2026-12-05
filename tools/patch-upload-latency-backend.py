@@ -8,7 +8,7 @@
 main 采用覆盖层：先原样执行已部署 main，再定义新增符号；已改动函数通过替换 __code__ 保持原函数对象，
 已注册的 FastAPI 路由与其他模块持有的引用因此同时生效。
 
-用法：python tools/patch-upload-latency-backend.py <当前 canvas-backend.exe> <新输出 exe>
+用法：python tools/patch-upload-latency-backend.py <当前 lw-canvas-backend.exe> <新输出 exe>
 """
 from __future__ import annotations
 import argparse

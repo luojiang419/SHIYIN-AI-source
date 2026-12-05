@@ -21,7 +21,7 @@ def main():
     parser.add_argument('--async-tasks', action='store_true', help='验证持久化异步提交、查询与去重')
     args = parser.parse_args()
     stage = args.stage.resolve()
-    backend = stage / "app/backend/canvas-backend/canvas-backend.exe"
+    backend = stage / "app/backend/lw-canvas-backend/lw-canvas-backend.exe"
     assert backend.is_file(), backend
     skills = backend.parent / "_internal/skills/linkfox-expert-aigc-videogen-image-to-video/skills"
     for folder, script in [("linkfox-aigc-videogen", "aigc_videogen.py"), ("linkfox-aigc-videogen-multi", "aigc_videogen_multi.py")]:

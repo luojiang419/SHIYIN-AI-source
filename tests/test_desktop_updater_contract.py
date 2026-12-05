@@ -15,14 +15,14 @@ INSTALLER_BUILD_SCRIPT = ROOT / "tools" / "build-installer.ps1"
 VERSION_SYNC_SCRIPT = ROOT / "tools" / "assert-version-sync.ps1"
 WEB_CACHE_STAMP_SCRIPT = ROOT / "tools" / "stamp-web-cache-version.mjs"
 INSTALLER_VERIFY_SCRIPT = ROOT / "tools" / "verify-installer-artifact.ps1"
-INSTALLER_SCRIPT = ROOT / "installer" / "shiyin_ai.iss"
+INSTALLER_SCRIPT = ROOT / "installer" / "lw_infinite_canvas.iss"
 PUBLISH_SCRIPT = ROOT / "tools" / "publish-release.ps1"
 INSTALLER_SMOKE = ROOT / "tools" / "smoke-installer-updater.ps1"
 INSTALLER_PROGRESS_SMOKE = ROOT / "tools" / "smoke-installer-progress.ps1"
 CACHE_CLEAN_SCRIPT = ROOT / "tools" / "clean-development-cache.ps1"
 UPDATER_PAGE = ROOT / "desktop-placeholder" / "updater.html"
 BROWSER_SMOKE_SERVER = ROOT / "tools" / "browser-smoke-server.ps1"
-BACKEND_SPEC = ROOT / "installer/pyinstaller/canvas-backend.spec"
+BACKEND_SPEC = ROOT / "installer/pyinstaller/lw-canvas-backend.spec"
 REQUIREMENTS = ROOT / "config/requirements.txt"
 RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 RELEASE_VERSION_RESOLVER = ROOT / "tools" / "resolve-release-version.py"
@@ -32,18 +32,19 @@ GITIGNORE = ROOT / ".gitignore"
 class DesktopUpdaterContractTests(unittest.TestCase):
     def test_release_contract_uses_fixed_public_repository_and_exact_assets(self):
         source = UPDATER.read_text(encoding="utf-8")
-        self.assertIn("luojiang419/SHIYIN-AI/releases/latest", source)
-        self.assertIn('INSTALLER_PREFIX: &str = "SHIYIN-AI-Setup-"', source)
+        self.assertNotIn("api.github.com/repos", source)
+        self.assertIn("jiangjiang419/lw-infinite-canvas-updates", (ROOT / "src-tauri/src/hot_updater.rs").read_text(encoding="utf-8"))
+        self.assertIn('INSTALLER_PREFIX: &str = "LW-Infinite-Canvas-Setup-"', source)
         self.assertIn('installer_asset_name', source)
         self.assertIn("Release 校验文件格式或资产名不正确", source)
-        self.assertIn("GitHub 资产摘要与校验文件不一致", source)
+        self.assertIn("安装包摘要与校验文件不一致", source)
         self.assertIn("tauri::async_runtime::spawn_blocking", source)
-        self.assertIn("无法连接更新服务器。请检查网络或代理设置后重试。", source)
         self.assertIn("agents.push(build_update_agent(None)?)", source)
-        self.assertIn("const DOWNLOAD_ATTEMPTS: usize = 3", source)
-        self.assertIn("已重试 {DOWNLOAD_ATTEMPTS} 次", source)
-        self.assertIn("fs::remove_file(&part)", source)
-        self.assertIn('"SHIYIN_UPDATE_INSTALLER", installer', source)
+        hot_source = (ROOT / "src-tauri/src/hot_updater.rs").read_text(encoding="utf-8")
+        self.assertIn("const DOWNLOAD_ATTEMPTS: usize = 6", hot_source)
+        self.assertIn("已自动重试 {} 次", hot_source)
+        self.assertIn("fs::remove_file(part)", hot_source)
+        self.assertIn('"LW_CANVAS_UPDATE_INSTALLER", installer', source)
         self.assertIn("/VERYSILENT", source)
         self.assertNotIn("legacyZip", source)
         self.assertNotIn("--apply-update", source)
@@ -51,7 +52,7 @@ class DesktopUpdaterContractTests(unittest.TestCase):
 
     def test_updater_keeps_data_and_uses_independent_helper(self):
         source = UPDATER.read_text(encoding="utf-8")
-        self.assertIn("SHIYIN-AI-updater-", source)
+        self.assertIn("LW-Infinite-Canvas-updater-", source)
         self.assertIn("--run-update-session", source)
         self.assertIn("UpdateInstallSession", source)
         self.assertIn("wait_for_exit", source)
@@ -69,9 +70,9 @@ class DesktopUpdaterContractTests(unittest.TestCase):
         source = UPDATER.read_text(encoding="utf-8")
         self.assertIn("fn repair_start_menu_shortcuts", source)
         self.assertIn("CommonPrograms", source)
-        self.assertIn("SHIYIN AI.lnk", source)
-        self.assertIn("'SHIYIN-AI'", source)
-        self.assertIn("SHIYIN_UPDATE_ROOT", source)
+        self.assertIn("LW无限画布.lnk", source)
+        self.assertIn("'LW-Infinite-Canvas'", source)
+        self.assertIn("LW_CANVAS_UPDATE_ROOT", source)
         self.assertLess(
             source.index("repair_start_menu_shortcuts(root, data);"),
             source.index("Command::new(&app_exe)"),
@@ -96,8 +97,9 @@ class DesktopUpdaterContractTests(unittest.TestCase):
         self.assertIn("lan_update_enabled", updater)
         self.assertIn("lan_update_url", updater)
         self.assertIn('format!("{}/update/manifest.json", settings.lan_update_url)', updater)
-        self.assertIn("局域网更新源不可用，回退 GitHub", updater)
-        self.assertIn("局域网更新包下载或校验失败，回退 GitHub", updater)
+        self.assertIn("lan_update_enabled: false", updater)
+        self.assertIn("lan_update_url: String::new()", updater)
+        self.assertNotIn("回退 GitHub", updater)
 
     def test_local_desktop_page_can_invoke_only_update_commands(self):
         build_source = BUILD_RS.read_text(encoding="utf-8")
@@ -129,7 +131,7 @@ class DesktopUpdaterContractTests(unittest.TestCase):
     def test_build_and_publish_scripts_share_release_asset_contract(self):
         installer_build = INSTALLER_BUILD_SCRIPT.read_text(encoding="utf-8")
         package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
-        self.assertIn('SHIYIN-AI-Setup-$version.exe', installer_build)
+        self.assertIn('LW-Infinite-Canvas-Setup-$version.exe', installer_build)
         self.assertIn('Get-Command ISCC.exe', installer_build)
         self.assertIn('dist\\installer-stage', installer_build)
         self.assertIn("smoke-desktop.ps1", installer_build)
@@ -156,13 +158,13 @@ class DesktopUpdaterContractTests(unittest.TestCase):
             or "npx tauri build --no-bundle" in installer_build
         )
         installer_verify = INSTALLER_VERIFY_SCRIPT.read_text(encoding="utf-8")
-        self.assertIn('SHIYIN-AI-Setup-$Version.exe', installer_verify)
+        self.assertIn('LW-Infinite-Canvas-Setup-$Version.exe', installer_verify)
         self.assertIn('ProductVersion', installer_verify)
         installer = INSTALLER_SCRIPT.read_text(encoding="utf-8")
         self.assertIn('DefaultDirName={code:ResolveDefaultInstallDir}', installer)
         self.assertIn('UsePreviousAppDir=no', installer)
         self.assertIn('DirExistsWarning=no', installer)
-        self.assertIn("DefaultInstallDir = 'D:\\Program Files\\SHIYIN AI'", installer)
+        self.assertIn("DefaultInstallDir = 'D:\\Program Files\\LW无限画布'", installer)
         self.assertIn('function IsInstallerTestPath', installer)
         self.assertIn("Pos('\\.build\\installer-updater-e2e', Normalized) > 0", installer)
         self.assertIn("Pos('\\.build\\installer-progress-smoke-', Normalized) > 0", installer)
@@ -173,10 +175,10 @@ class DesktopUpdaterContractTests(unittest.TestCase):
         self.assertNotIn('Type: filesandordirs; Name: "{app}\\data"', installer)
         self.assertIn('Name: "{commonprograms}\\{#MyAppName}"', installer)
         publish = PUBLISH_SCRIPT.read_text(encoding="utf-8")
-        self.assertIn('SHIYIN-AI-Setup-$Version.exe', publish)
+        self.assertIn('LW-Infinite-Canvas-Setup-$Version.exe', publish)
         self.assertNotIn('legacyZip', publish)
-        self.assertNotIn('SHIYIN-AI-v$Version-windows-x64.zip', publish)
-        self.assertIn('luojiang419/SHIYIN-AI', publish)
+        self.assertNotIn('LW-Infinite-Canvas-v$Version-windows-x64.zip', publish)
+        self.assertIn('luojiang419/LW-Infinite-Canvas', publish)
         self.assertIn('function Get-Sha256', publish)
         self.assertNotIn('Get-FileHash', publish)
         self.assertIn('"${uploadBase}?name=$([Uri]::EscapeDataString($assetName))"', publish)
@@ -196,7 +198,7 @@ class DesktopUpdaterContractTests(unittest.TestCase):
         self.assertIn("runtime_health", progress_smoke)
         self.assertIn("Installed desktop runtime did not satisfy the startup contract", progress_smoke)
         self.assertIn("$runtimeSmokeSucceeded = $?", progress_smoke)
-        self.assertIn("refuses to overwrite an existing SHIYIN AI registration", progress_smoke)
+        self.assertIn("refuses to overwrite an existing LW无限画布 registration", progress_smoke)
         self.assertIn("Remove-Item -LiteralPath $uninstallKey", progress_smoke)
 
     def test_portable_backend_collects_websocket_runtime_modules(self):
@@ -226,11 +228,11 @@ class DesktopUpdaterContractTests(unittest.TestCase):
         self.assertEqual(update_notes["version"], version)
         self.assertEqual(re.search(r'^version\s*=\s*"([^"]+)"', cargo_toml, re.M).group(1), version)
         self.assertEqual(
-            re.search(r'\[\[package\]\]\s*name\s*=\s*"canvas-desktop"\s*version\s*=\s*"([^"]+)"', cargo_lock).group(1),
+            re.search(r'\[\[package\]\]\s*name\s*=\s*"lw-infinite-canvas-desktop"\s*version\s*=\s*"([^"]+)"', cargo_lock).group(1),
             version,
         )
         self.assertEqual(re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', backend, re.M).group(1), version)
-        self.assertEqual(re.search(r'^# SHIYIN AI v(\d+\.\d+\.\d+)$', release_notes, re.M).group(1), version)
+        self.assertEqual(re.search(r'^# LW无限画布 v(\d+\.\d+\.\d+)$', release_notes, re.M).group(1), version)
 
     def test_installer_fails_before_build_when_any_version_source_is_stale(self):
         installer_build = INSTALLER_BUILD_SCRIPT.read_text(encoding="utf-8")
@@ -254,13 +256,13 @@ class DesktopUpdaterContractTests(unittest.TestCase):
         workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
         publish = PUBLISH_SCRIPT.read_text(encoding="utf-8")
         resolver = RELEASE_VERSION_RESOLVER.read_text(encoding="utf-8")
-        self.assertIn("RELEASE_REPO: luojiang419/SHIYIN-AI", workflow)
+        self.assertIn("RELEASE_REPO: luojiang419/LW-Infinite-Canvas", workflow)
         self.assertIn("RELEASE_REPO_TOKEN", workflow)
         self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("draft = $true", publish)
         self.assertIn("make_latest = 'true'", publish)
         self.assertIn("source-sha:$SourceSha", publish)
-        self.assertIn("SHIYIN-AI-Setup-$Version.exe", publish)
+        self.assertIn("LW-Infinite-Canvas-Setup-$Version.exe", publish)
         self.assertIn("$releases = Invoke-RestMethod", workflow)
         self.assertNotIn("$releases = @(Invoke-RestMethod", workflow)
         self.assertIn("$sourceVersion = (Get-Content -LiteralPath 'VERSION' -Raw).Trim()", workflow)
@@ -281,7 +283,7 @@ class DesktopUpdaterContractTests(unittest.TestCase):
         page = UPDATER_PAGE.read_text(encoding="utf-8")
         smoke = INSTALLER_SMOKE.read_text(encoding="utf-8")
         progress_smoke = (ROOT / "tools" / "smoke-installer-progress.ps1").read_text(encoding="utf-8")
-        installer_script = (ROOT / "installer" / "shiyin_ai.iss").read_text(encoding="utf-8")
+        installer_script = (ROOT / "installer" / "lw_infinite_canvas.iss").read_text(encoding="utf-8")
         self.assertIn("update-progress", page)
         self.assertIn("progress-spinner", page)
         self.assertIn("@keyframes update-spin", page)

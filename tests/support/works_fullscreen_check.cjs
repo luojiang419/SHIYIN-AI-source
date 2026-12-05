@@ -6,7 +6,7 @@ const path = require('node:path');
 const {chromium, expect} = require('playwright/test');
 
 const root = path.resolve(__dirname, '../..');
-const local = 'D:/Program Files/SHIYIN AI';
+const local = 'D:/Program Files/LW无限画布';
 const installed = process.argv.includes('--installed');
 const web = installed ? path.join(local,'app/web') : path.join(root,'static');
 const port = process.env.WORKS_SMOKE_PORT || '3098';
@@ -18,7 +18,7 @@ const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 
 async function run(){
     const data = fs.mkdtempSync(path.join(scratch,'check-'));
-    const backend = spawn(path.join(local,'app/backend/canvas-backend/canvas-backend.exe'),[
+    const backend = spawn(path.join(local,'app/backend/lw-canvas-backend/lw-canvas-backend.exe'),[
         '--host','127.0.0.1','--port',port,'--data-dir',data,'--app-root',path.join(local,'app'),
         '--portable-root',local,'--runtime-mode','smoke'
     ],{cwd:local,windowsHide:true,stdio:['ignore',fs.openSync(path.join(data,'stdout.log'),'w'),fs.openSync(path.join(data,'stderr.log'),'w')]});

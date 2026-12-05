@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "SHIYIN AI",
-  "version": "2.0.31",
-  "identifier": "com.hero8152.canvas.desktop",
+  "productName": "LW无限画布",
+  "version": "1.0.0",
+  "identifier": "com.lw.infinitecanvas.desktop",
   "build": {
     "frontendDist": "../desktop-placeholder"
   },

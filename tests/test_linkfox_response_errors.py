@@ -11,7 +11,7 @@ from canvas_core import linkfox_video
 @pytest.mark.parametrize('encoding', ['utf-8', 'gbk'])
 @pytest.mark.parametrize('frozen', [False, True])
 def test_upstream_error_from_windows_path_preserves_reason_and_task_id(tmp_path, monkeypatch, encoding, frozen):
-    result_path = tmp_path / 'Program Files' / 'SHIYIN AI' / '生成结果.json'
+    result_path = tmp_path / 'Program Files' / 'LW无限画布' / '生成结果.json'
     result_path.parent.mkdir(parents=True)
     body = {'errcode': 200, 'errmsg': 'ok', 'status': 'FAILED',
             'errorMsg': '图片审核不通过', 'taskId': '2096848468580376576'}

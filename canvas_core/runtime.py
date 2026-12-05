@@ -32,7 +32,7 @@ def bootstrap_runtime(argv: Optional[Iterable[str]] = None) -> RuntimeOptions:
 
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--host", default=os.getenv("CANVAS_HOST", "0.0.0.0"))
-    parser.add_argument("--port", type=int, default=int(os.getenv("CANVAS_PORT", "7777")))
+    parser.add_argument("--port", type=int, default=int(os.getenv("CANVAS_PORT", "7788")))
     parser.add_argument("--data-dir", default=os.getenv("CANVAS_DATA_DIR", ""))
     parser.add_argument("--app-root", default=os.getenv("CANVAS_APP_ROOT", ""))
     parser.add_argument("--portable-root", default=os.getenv("CANVAS_PORTABLE_ROOT", ""))

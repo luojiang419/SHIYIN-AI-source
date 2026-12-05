@@ -65,7 +65,7 @@ def main() -> int:
         raise ValueError(f"Invalid smoke port: {arguments.port}")
 
     stage = arguments.stage.resolve(strict=True)
-    backend = stage / "app" / "backend" / "canvas-backend" / "canvas-backend.exe"
+    backend = stage / "app" / "backend" / "lw-canvas-backend" / "lw-canvas-backend.exe"
     if not backend.is_file():
         raise FileNotFoundError(f"Packaged backend not found: {backend}")
 
@@ -135,7 +135,7 @@ def main() -> int:
             )
             with authenticated_opener.open(f"http://127.0.0.1:{arguments.port}/", timeout=5) as page:
                 page_html = page.read().decode("utf-8", errors="replace")
-            if "SHIYIN AI" not in page_html or "<html" not in page_html.lower():
+            if "LW无限画布" not in page_html or "<html" not in page_html.lower():
                 raise AssertionError("Authenticated desktop homepage did not return HTML")
             with authenticated_opener.open(
                 f"http://127.0.0.1:{arguments.port}/api/canvases", timeout=5

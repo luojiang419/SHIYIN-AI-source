@@ -35,7 +35,7 @@ class BlenderBridgeError(RuntimeError):
 def blender_bridge_secret_path() -> Path:
     local_app_data = str(os.environ.get("LOCALAPPDATA") or "").strip()
     if local_app_data:
-        return Path(local_app_data) / "SHIYIN AI" / SECRET_FILE_NAME
+        return Path(local_app_data) / "LW无限画布" / SECRET_FILE_NAME
     return Path.home() / ".shiyin-ai" / SECRET_FILE_NAME
 
 
@@ -182,7 +182,7 @@ def blender_process_running() -> bool:
 def launch_blender() -> dict[str, Any]:
     installations = discover_blender_executables()
     if not installations:
-        raise BlenderBridgeError("未检测到 Blender 3.6 或更高版本，请先安装 Blender 或重新运行 SHIYIN AI 安装包")
+        raise BlenderBridgeError("未检测到 Blender 3.6 或更高版本，请先安装 Blender 或重新运行 LW无限画布 安装包")
     executable = installations[0]
     try:
         process = subprocess.Popen(
@@ -200,7 +200,7 @@ def launch_blender() -> dict[str, Any]:
 
 
 def blender_exchange_root() -> Path:
-    return (Path(tempfile.gettempdir()) / "SHIYIN-AI-Blender").resolve()
+    return (Path(tempfile.gettempdir()) / "LW-Infinite-Canvas-Blender").resolve()
 
 
 def validated_render_path(value: str | os.PathLike[str], kind: str) -> Path:
@@ -320,7 +320,7 @@ class BlenderBridgeClient:
         if not response.get("ok"):
             message_text = str(response.get("error") or "Blender 命令执行失败")
             if action == "ping" and "协议" in message_text:
-                raise BlenderBridgeError("Blender 插件版本过旧，请重新运行 SHIYIN AI 安装包更新插件")
+                raise BlenderBridgeError("Blender 插件版本过旧，请重新运行 LW无限画布 安装包更新插件")
             if "session" in message_text.lower() or "认证" in message_text:
                 with self._lock:
                     self._sessions.pop(safe_port, None)
@@ -375,7 +375,7 @@ class BlenderBridgeClient:
                     except BlenderBridgeError:
                         continue
                 raise BlenderBridgeError(
-                    "Blender 已运行，但 SHIYIN AI 插件未响应。请确认插件已安装并启用，然后重试"
+                    "Blender 已运行，但 LW无限画布 插件未响应。请确认插件已安装并启用，然后重试"
                 ) from first_error
         launch_result = launch_blender()
         deadline = time.monotonic() + max(3.0, min(float(wait_seconds), 60.0))
@@ -388,7 +388,7 @@ class BlenderBridgeClient:
                 last_error = exc
         detail = str(last_error or "插件服务未就绪")
         raise BlenderBridgeError(
-            f"Blender 已启动，但 SHIYIN AI 插件未响应：{detail}。请在 Blender 偏好设置中启用插件"
+            f"Blender 已启动，但 LW无限画布 插件未响应：{detail}。请在 Blender 偏好设置中启用插件"
         )
 
     def command(

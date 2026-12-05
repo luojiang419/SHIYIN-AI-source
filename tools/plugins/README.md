@@ -9,7 +9,7 @@
 
 源码统一放本目录；安装版仍使用 `app/connectors/chrome`、`photoshop`、`blender`，可灵的浏览器发行资源仍在 `static/extensions/`。这些是发布布局，修改插件后按对应插件说明核对发行副本，不直接移动发布布局。
 
-调用方：`tools/build-installer.ps1`、`tools/build-macos.sh`、`installer/shiyin_ai.iss`、`canvas_core/blender_bridge.py`。源码模式与安装模式分别查找对应插件位置。
+调用方：`tools/build-installer.ps1`、`tools/build-macos.sh`、`installer/lw_infinite_canvas.iss`、`canvas_core/blender_bridge.py`。源码模式与安装模式分别查找对应插件位置。
 
 验证入口（在项目根目录运行）：
 

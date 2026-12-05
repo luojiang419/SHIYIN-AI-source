@@ -1,4 +1,4 @@
-"""filmstoryboard → SHIYIN-AI 画布的幂等帧级增量同步。"""
+"""filmstoryboard → LW-Infinite-Canvas 画布的幂等帧级增量同步。"""
 from __future__ import annotations
 
 import math

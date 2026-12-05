@@ -7,7 +7,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("name", ["canvas-backend", "person-depth-worker", "video-depth-worker"])
+@pytest.mark.parametrize("name", ["lw-canvas-backend", "person-depth-worker", "video-depth-worker"])
 def test_spec_inputs_resolve_from_another_working_directory(name, tmp_path, monkeypatch):
     spec = ROOT / "installer/pyinstaller" / (name + ".spec")
     monkeypatch.chdir(tmp_path)

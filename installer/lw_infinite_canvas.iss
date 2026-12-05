@@ -2,15 +2,15 @@
 #define MyAppVersion "0.0.0"
 #endif
 
-#define MyAppName "SHIYIN AI"
-#define MyAppPublisher "SHIYIN AI"
-#define MyAppExeName "SHIYIN AI.exe"
+#define MyAppName "LW无限画布"
+#define MyAppPublisher "LW无限画布"
+#define MyAppExeName "LW无限画布.exe"
 #ifndef MyOutputSuffix
 #define MyOutputSuffix ""
 #endif
 
 [Setup]
-AppId={{5D7C3DA8-5D77-4C9A-BF1E-0F1A22D6A4A5}
+AppId={{CB95E673-FB99-482A-B179-4626914DF8A6}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
@@ -21,7 +21,7 @@ DirExistsWarning=no
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist\installer
-OutputBaseFilename=SHIYIN-AI-Setup-{#MyAppVersion}{#MyOutputSuffix}
+OutputBaseFilename=LW-Infinite-Canvas-Setup-{#MyAppVersion}{#MyOutputSuffix}
 SetupIconFile=..\src-tauri\icons\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
@@ -52,7 +52,7 @@ Source: "..\dist\installer-stage\app\*"; DestDir: "{app}\app"; Flags: ignorevers
 Source: "..\dist\installer-stage\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\installer-stage\README.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\tools\plugins\blender-addon\windows\Install-SHIYINBlenderAddon.ps1"; Flags: dontcopy
-Source: "..\tools\stop-shiyin-processes.ps1"; Flags: dontcopy
+Source: "..\tools\stop-lw-infinite-canvas-processes.ps1"; Flags: dontcopy
 
 [Icons]
 Name: "{commonprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
@@ -63,8 +63,8 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 
 [Code]
 const
-  DefaultInstallDir = 'D:\Program Files\SHIYIN AI';
-  UninstallRegistryKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{5D7C3DA8-5D77-4C9A-BF1E-0F1A22D6A4A5}_is1';
+  DefaultInstallDir = 'D:\Program Files\LW无限画布';
+  UninstallRegistryKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{CB95E673-FB99-482A-B179-4626914DF8A6}_is1';
 
 var
   UpdateProgressFile: String;
@@ -120,7 +120,7 @@ begin
     if IsExistingInstallDir(RegisteredDir) then
     begin
       Result := NormalizeInstallDir(RegisteredDir);
-      Log('复用已验证的 SHIYIN AI 安装目录：' + Result);
+      Log('复用已验证的 LW无限画布 安装目录：' + Result);
     end
     else
       Log('忽略无效或测试安装目录，恢复正式默认目录：' + RegisteredDir);
@@ -170,7 +170,7 @@ var
   Line: String;
   ItemText: String;
 begin
-  Result := '未检测到 Blender 3.6 或更高版本。插件包仍会随 SHIYIN AI 安装，可在以后安装 Blender 后手动部署。';
+  Result := '未检测到 Blender 3.6 或更高版本。插件包仍会随 LW无限画布 安装，可在以后安装 Blender 后手动部署。';
   BlenderDetected := False;
   BlenderHelperPath := ExpandConstant('{tmp}\Install-SHIYINBlenderAddon.ps1');
   ResultPath := ExpandConstant('{tmp}\shiyin-blender-discovery.txt');
@@ -206,7 +206,7 @@ begin
     end;
   end;
   if BlenderDetected then
-    Result := '已检测到以下 Blender，将安装并启用 SHIYIN AI Bridge：' + #13#10 +
+    Result := '已检测到以下 Blender，将安装并启用 LW无限画布 Bridge：' + #13#10 +
       ItemText + #13#10 + #13#10 +
       '安装时会以当前桌面用户身份运行 Blender 内置 Python，不会打开或保存任何 .blend 工程。' + #13#10 +
       '安装后无需配对码，3D 导演台节点可自动连接，并可在 Blender 未运行时一键启动。';
@@ -218,7 +218,7 @@ begin
   BlenderPluginPage := CreateInputOptionPage(
     wpSelectTasks,
     'Blender 联动插件',
-    '是否安装或更新 SHIYIN AI Blender Bridge？',
+    '是否安装或更新 LW无限画布 Blender Bridge？',
     BlenderDiscoveryText,
     True,
     True);
@@ -256,11 +256,11 @@ var
   ResultCode: Integer;
 begin
   Result := True;
-  HelperPath := ExpandConstant('{tmp}\stop-shiyin-processes.ps1');
+  HelperPath := ExpandConstant('{tmp}\stop-lw-infinite-canvas-processes.ps1');
   try
-    ExtractTemporaryFile('stop-shiyin-processes.ps1');
+    ExtractTemporaryFile('stop-lw-infinite-canvas-processes.ps1');
   except
-    Log('Unable to extract SHIYIN AI process cleanup helper: ' + GetExceptionMessage);
+    Log('Unable to extract LW无限画布 process cleanup helper: ' + GetExceptionMessage);
     Result := False;
     exit;
   end;
@@ -271,7 +271,7 @@ begin
   if (not Exec(PowerShellPath, Parameters, '', SW_HIDE,
       ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
   begin
-    Log(Format('SHIYIN AI process cleanup failed, exit code %d.', [ResultCode]));
+    Log(Format('LW无限画布 process cleanup failed, exit code %d.', [ResultCode]));
     Result := False;
   end;
 end;
@@ -351,7 +351,7 @@ var
   MetadataPrefixes: TArrayOfString;
   I: Integer;
 begin
-  LegacyInternal := ExpandConstant('{app}\app\backend\canvas-backend\_internal');
+  LegacyInternal := ExpandConstant('{app}\app\backend\lw-canvas-backend\_internal');
   LegacyModel := AddBackslash(LegacyInternal) + 'models\sam-vit-base';
   ComponentRoot := ExpandConstant('{app}\data\system\components\cutout-runtime');
   InstallationRoot := AddBackslash(ComponentRoot) + 'installations\legacy-2.0.3';
@@ -463,7 +463,7 @@ begin
   NeedsRestart := False;
   Result := '';
   if not StopRunningShiyinProcesses() then
-    Result := 'Unable to close the old SHIYIN AI process. End SHIYIN AI.exe or app\\backend\\canvas-backend\\canvas-backend.exe in Task Manager and retry.';
+    Result := 'Unable to close the old LW无限画布 process. End LW无限画布.exe or app\\backend\\lw-canvas-backend\\lw-canvas-backend.exe in Task Manager and retry.';
   if Result = '' then
   begin
     MigrateLegacyCutoutRuntime();
@@ -553,7 +553,7 @@ begin
   begin
     ErrorDetail := ReadTextFileForMessage(ErrorPath);
     ErrorMessage := Format(
-      'SHIYIN AI 主程序已安装，但 Blender 插件安装失败（退出码 %d）。' + #13#10 +
+      'LW无限画布 主程序已安装，但 Blender 插件安装失败（退出码 %d）。' + #13#10 +
       '主程序和插件包均已保留，可稍后关闭 Blender 后手动重试：' + #13#10 +
       '%s', [ResultCode, ScriptPath]);
     if ErrorDetail <> '' then

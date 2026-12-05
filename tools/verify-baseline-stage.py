@@ -10,8 +10,8 @@ from PyInstaller.archive.readers import CArchiveReader
 
 def verify(stage: Path, version: str) -> dict:
     stage = stage.resolve(strict=True)
-    required = ["SHIYIN AI.exe", "app/VERSION", "app/web/login.html", "app/web/index.html",
-                "app/backend/canvas-backend/canvas-backend.exe", "README.md", "LICENSE"]
+    required = ["LW无限画布.exe", "app/VERSION", "app/web/login.html", "app/web/index.html",
+                "app/backend/lw-canvas-backend/lw-canvas-backend.exe", "README.md", "LICENSE"]
     for relative in required:
         file = stage / relative
         if not file.is_file() or not file.stat().st_size:
@@ -29,7 +29,7 @@ def verify(stage: Path, version: str) -> dict:
     for marker in ("/api/account/setup", "confirmPassword", "首次在软件本机注册", "后续启动无需再登录"):
         if marker not in login:
             raise ValueError(f"缺少首次账号引导：{marker}")
-    archive = CArchiveReader(str(stage / "app/backend/canvas-backend/canvas-backend.exe"))
+    archive = CArchiveReader(str(stage / "app/backend/lw-canvas-backend/lw-canvas-backend.exe"))
     python_archive = archive.open_embedded_archive("PYZ.pyz")
     python_modules = python_archive.toc
     for module in ("main", "canvas_core.accounts", "canvas_core.ccswitch_import"):
@@ -38,7 +38,7 @@ def verify(stage: Path, version: str) -> dict:
     # 抠图运行时和 SAM 权重是首次使用时下载的独立组件，不能重新混入基准安装包。
     # tokenizers/safetensors的轻量兼容层供旧迁移组件使用；完整推理栈和权重仍按需下载。
     forbidden_runtime = ("torch", "transformers")
-    internal = stage / "app/backend/canvas-backend/_internal"
+    internal = stage / "app/backend/lw-canvas-backend/_internal"
     bundled_runtime = [name for name in forbidden_runtime if (internal / name).exists()]
     if bundled_runtime:
         raise ValueError(f"安装包仍包含按需抠图运行时：{bundled_runtime}")

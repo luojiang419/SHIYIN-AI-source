@@ -76,13 +76,13 @@ def merge_html(relative, current, changed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--install-root', type=Path, default=Path('D:/Program Files/SHIYIN AI'))
+    parser.add_argument('--install-root', type=Path, default=Path('D:/Program Files/LW无限画布'))
     parser.add_argument('--base-ref', default='2c727417')
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     installed = args.install_root.resolve()
     web = installed / 'app/web'
-    if not (installed / 'SHIYIN AI.exe').is_file() or not (web / 'director/index.html').is_file():
+    if not (installed / 'LW无限画布.exe').is_file() or not (web / 'director/index.html').is_file():
         raise SystemExit('安装目录无效，停止同步')
     for name in ['index-oQuo7db8.js', 'index-BaMsYsAL.css']:
         local = ROOT / 'static/director/assets' / name

@@ -40,23 +40,23 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
 $source = Join-Path $stage 'source'
 $installRoot = Join-Path $stage 'installed'
-$helper = Join-Path $installRoot 'data\update\helper\SHIYIN-AI-updater-installer-e2e.exe'
-$desktopExe = Join-Path $installRoot 'SHIYIN AI.exe'
+$helper = Join-Path $installRoot 'data\update\helper\LW-Infinite-Canvas-updater-installer-e2e.exe'
+$desktopExe = Join-Path $installRoot 'LW无限画布.exe'
 $dataRoot = Join-Path $installRoot 'data'
 $pending = Join-Path $dataRoot 'update\pending.json'
 $uninstallKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{5D7C3DA8-5D77-4C9A-BF1E-0F1A22D6A4A5}_is1'
 $smokeShortcutPaths = @(
-    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)) 'SHIYIN AI.lnk'),
-    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)) 'SHIYIN AI.lnk'),
-    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) 'SHIYIN AI.lnk'),
-    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)) 'SHIYIN AI.lnk')
+    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)) 'LW无限画布.lnk'),
+    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)) 'LW无限画布.lnk'),
+    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)) 'LW无限画布.lnk'),
+    (Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)) 'LW无限画布.lnk')
 ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
 $success = $false
 
 try {
     if (Test-Path -LiteralPath $uninstallKey) {
         $existingInstall = [string](Get-ItemPropertyValue -LiteralPath $uninstallKey -Name InstallLocation -ErrorAction SilentlyContinue)
-        throw "Installer updater smoke test requires a clean machine and refuses to overwrite an existing SHIYIN AI registration: $existingInstall"
+        throw "Installer updater smoke test requires a clean machine and refuses to overwrite an existing LW无限画布 registration: $existingInstall"
     }
     $fromInstallerPath = (Resolve-Path -LiteralPath $FromInstaller).Path
     New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
@@ -110,7 +110,7 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $dataRoot 'e2e-user-data.txt'))) { throw 'Installer updater removed user data.' }
     if (Test-Path -LiteralPath $pending) { throw 'Installer updater did not clear pending update state.' }
     if (Test-Path -LiteralPath (Join-Path $installRoot 'app\obsolete-runtime-file.txt')) { throw 'Installer did not replace the app directory.' }
-    $commonShortcutPath = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)) 'SHIYIN AI.lnk'
+    $commonShortcutPath = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)) 'LW无限画布.lnk'
     if (-not (Test-Path -LiteralPath $commonShortcutPath -PathType Leaf)) { throw 'Installer updater did not register the common Start Menu shortcut.' }
     $commonShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($commonShortcutPath)
     if ($commonShortcut.TargetPath -ne $desktopExe) { throw "Updated Start Menu shortcut target mismatch: $($commonShortcut.TargetPath)" }

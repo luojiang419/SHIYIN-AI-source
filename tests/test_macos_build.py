@@ -15,7 +15,7 @@ def test_macos_tauri_config_builds_app_bundle():
 def test_macos_build_packages_same_web_skills_and_backend():
     script = (ROOT / "tools/build-macos.sh").read_text(encoding="utf-8")
     for contract in (
-        "installer/pyinstaller/canvas-backend.spec", "cp -R static", "cp -R skills",
+        "installer/pyinstaller/lw-canvas-backend.spec", "cp -R static", "cp -R skills",
         "prepare-kling-runtime.py", "seedance-2.5/SKILL.md",
         "smoke-macos-bundle.py", "codesign --verify", "hdiutil create",
     ):
@@ -54,5 +54,5 @@ def test_desktop_runtime_has_platform_specific_updater_and_bundle_paths():
     assert '#[path = "updater_macos.rs"]' in source
     assert 'join("Resources")' in source
     assert '"Application Support"' in source
-    assert '"canvas-backend.exe"' in source and '"canvas-backend"' in source
+    assert '"lw-canvas-backend.exe"' in source and '"lw-canvas-backend"' in source
     assert "macOS 暂不支持应用内自动替换" in mac_updater

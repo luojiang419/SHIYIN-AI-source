@@ -30,9 +30,9 @@ $sources['static/update-notes.json'] = [string]$updateNotes.version
 
 $textSources = @{
     'src-tauri/Cargo.toml' = @{ Pattern = '(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"'; Group = 1 }
-    'src-tauri/Cargo.lock' = @{ Pattern = '(?ms)\[\[package\]\]\s*name\s*=\s*"canvas-desktop"\s*version\s*=\s*"([^"]+)"'; Group = 1 }
+    'src-tauri/Cargo.lock' = @{ Pattern = '(?ms)\[\[package\]\]\s*name\s*=\s*"lw-infinite-canvas-desktop"\s*version\s*=\s*"([^"]+)"'; Group = 1 }
     'main.py' = @{ Pattern = '(?m)^APP_VERSION\s*=\s*"([^"]+)"'; Group = 1 }
-    'release-notes/current.md' = @{ Pattern = '(?m)^# SHIYIN AI v(\d+\.\d+\.\d+)\s*$'; Group = 1 }
+    'release-notes/current.md' = @{ Pattern = '(?m)^# [^\r\n]+ v(\d+\.\d+\.\d+)\s*$'; Group = 1 }
 }
 foreach ($entry in $textSources.GetEnumerator()) {
     $path = Join-Path $projectRoot $entry.Key

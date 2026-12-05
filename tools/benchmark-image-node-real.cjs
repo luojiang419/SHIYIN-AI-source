@@ -21,7 +21,7 @@ async function main() {
     if (new URL(base).hostname !== '127.0.0.1') throw new Error('此入口仅测本机安装版');
     if (!plan.references?.length || !plan.shots?.length) throw new Error('计划需要 references 和 shots');
     const commandLine = execFileSync('powershell', ['-NoProfile', '-Command',
-        "(Get-CimInstance Win32_Process -Filter \"Name='canvas-backend.exe'\" | Where-Object { $_.ExecutablePath -eq 'D:\\Program Files\\SHIYIN AI\\app\\backend\\canvas-backend\\canvas-backend.exe' }).CommandLine"],
+        "(Get-CimInstance Win32_Process -Filter \"Name='lw-canvas-backend.exe'\" | Where-Object { $_.ExecutablePath -eq 'D:\\Program Files\\LW无限画布\\app\\backend\\lw-canvas-backend\\lw-canvas-backend.exe' }).CommandLine"],
         {encoding:'utf8', windowsHide:true});
     const token = commandLine.match(/--desktop-token\s+(\S+)/)?.[1];
     if (!token) throw new Error('未发现目标安装版运行组件');

@@ -9,6 +9,31 @@ import pytest
 import main
 
 
+def test_api_list_only_seeds_workbench_and_keeps_manual_cards(monkeypatch, tmp_path):
+    app = tmp_path / 'app'
+    app.mkdir()
+    (app / 'image_studio.py').touch()
+    (app / 'image_model_api.py').touch()
+    raw = [
+        *main.default_api_providers(),
+        {'id': 'grsai', 'name': '用户手动添加的 Grsai', 'user_added': True, 'image_models': ['manual-image']},
+        {'id': 'custom-api', 'name': '用户自定义', 'image_models': ['custom-image']},
+    ]
+    monkeypatch.setattr(main.ADMIN_DATABASE, 'load_providers', lambda: raw)
+    monkeypatch.setattr(main.minimax_workbench, 'installed_workbenches', lambda: [tmp_path])
+    monkeypatch.setattr(main.minimax_workbench, 'assistant_profiles', lambda _: [])
+
+    providers = main.load_api_providers()
+    ids = [item['id'] for item in providers]
+
+    assert ids == [
+        'minimax-h3', 'grsai', 'custom-api',
+        'minimax-workbench-image', 'minimax-assistant-setup',
+    ]
+    assert next(item for item in providers if item['id'] == 'grsai')['user_added'] is True
+    assert all(item.get('workbench_local') for item in providers if item['id'].startswith('minimax-'))
+
+
 @pytest.mark.parametrize('installed,remote', [(False, False), (False, True), (True, False), (True, True)])
 def test_workbench_cards_match_installation_and_keep_remote_config(monkeypatch, tmp_path, installed, remote):
     app = tmp_path / 'app'
@@ -167,7 +192,7 @@ def test_assistant_chat_routes_workbench_profile_without_handling_key(monkeypatc
     ensure.assert_awaited_once_with(roots, fallback)
 
 
-def test_workbench_defaults_only_fill_unconfigured_categories(monkeypatch, tmp_path):
+def test_workbench_defaults_override_local_api_configuration(monkeypatch, tmp_path):
     app = tmp_path / 'app'
     app.mkdir()
     (app / 'image_studio.py').touch()
@@ -191,13 +216,14 @@ def test_workbench_defaults_only_fill_unconfigured_categories(monkeypatch, tmp_p
     assert main.resolve_image_generation_selection(providers=providers)['model'] == '工作台默认'
     assert explicit == {}
     manual = main.normalize_provider({'id': 'custom-video', 'base_url': 'http://127.0.0.1:12345', 'video_models': ['video']})
-    assert main.effective_api_default_provider_ids(providers + [manual]) == {k: auto[k] for k in ('image', 'chat')}
+    assert main.effective_api_default_provider_ids(providers + [manual]) == auto
     secrets['grsai'] = 'existing-key'
-    assert main.effective_api_default_provider_ids(providers) == {k: auto[k] for k in ('video', 'chat')}
+    assert main.effective_api_default_provider_ids(providers) == auto
     explicit['video'] = 'youyun-h3'
-    assert main.effective_api_default_provider_ids(providers)['video'] == 'youyun-h3'
+    assert main.effective_api_default_provider_ids(providers) == auto
     preferences['defaultImageProvider'] = 'grsai'
-    assert main.resolve_image_generation_selection(providers=providers)['provider_id'] == 'grsai'
+    assert main.preferred_api_provider_id('image', providers) == 'minimax-workbench-image'
+    assert main.resolve_image_generation_selection(providers=providers)['provider_id'] == 'minimax-workbench-image'
 
 
 def test_workbench_default_image_uses_current_default_workflow(monkeypatch):

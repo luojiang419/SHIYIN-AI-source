@@ -11,7 +11,7 @@ publisher=importlib.util.module_from_spec(spec);spec.loader.exec_module(publishe
 
 def test_readback_resumes_premature_eof_and_checks_complete_sha(tmp_path,monkeypatch):
     data=b'0123456789abcdef'*100000
-    path=tmp_path/'update.shiyin-update';path.write_bytes(data)
+    path=tmp_path/'update.lwcanvas-update';path.write_bytes(data)
     positions=[]
     class Response(io.BytesIO):
         status=206
@@ -30,7 +30,7 @@ def test_readback_resumes_premature_eof_and_checks_complete_sha(tmp_path,monkeyp
 
 
 def test_readback_rejects_server_ignoring_range(tmp_path,monkeypatch):
-    path=tmp_path/'update.shiyin-update';path.write_bytes(b'payload')
+    path=tmp_path/'update.lwcanvas-update';path.write_bytes(b'payload')
     class Response(io.BytesIO):
         status=200
         headers={}

@@ -5,7 +5,7 @@ API 挂载于 /api/cutout，透明结果通过主应用 /api/ai/upload 保存为
 
 运行源码主服务需安装 tools/click-segmentation-lab/requirements.txt；本机已验证 torch 2.6.0+cu126、Transformers SAM 与 NVIDIA CUDA。
 首次加载模型需要下载 facebook/sam-vit-base，后续复用本机缓存。
-当前尚未制作可分发的 SAM 可选运行组件。现有 installer/pyinstaller/canvas-backend.spec 排除了 torch/transformers，
+当前尚未制作可分发的 SAM 可选运行组件。现有 installer/pyinstaller/lw-canvas-backend.spec 排除了 torch/transformers，
 因此安装版发布前必须补齐独立推理运行时；本次未构建或发布安装包/热更新。
 
 编辑器发送 cutout:ready / cutout:saved / cutout:fullscreen 消息；宿主校验同源与 iframe 来源。

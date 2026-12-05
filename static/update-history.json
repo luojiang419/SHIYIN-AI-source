@@ -1,6 +1,33 @@
 {
   "history": [
     {
+      "id": "baseline:1.0.0:20261130093332",
+      "version": "1.0.0",
+      "kind": "baseline",
+      "updated_at": "2026-11-30T09:33:32+08:00",
+      "record_status": "built",
+      "baseline": "20261130093332",
+      "min_desktop_version": "",
+      "items": [
+        {
+          "type": "baseline",
+          "text": "全量安装基线切换至 1.0.0，内置更新基线 20261130093332；历史更新日志持续保留。"
+        },
+        {
+          "type": "update",
+          "text": "从现有无限画布能力建立独立产品身份：软件标题、主进程、后台进程、安装目录、数据目录、默认端口和单实例标识均与 SHIYIN AI 隔离。"
+        },
+        {
+          "type": "update",
+          "text": "使用独立 Ed25519 签名根和魔搭仓库 `jiangjiang419/lw-infinite-canvas-updates`；不会读取 SHIYIN AI 或 MiniMax H3 的活动更新索引。"
+        },
+        {
+          "type": "update",
+          "text": "新产品从 `1.0.0` 开始，默认安装目录为 `D:\\Program Files\\LW无限画布`，源码开发默认监听 `7788`。"
+        }
+      ]
+    },
+    {
       "id": "baseline:2.0.31:20261124210130",
       "version": "2.0.31",
       "kind": "baseline",
@@ -34,7 +61,7 @@
       "items": [
         {
           "type": "update",
-          "text": "公网兼容热更新：升级到 SHIYIN AI 2.0.31，新增魔搭全量自动检查并保留公网热更新。"
+          "text": "公网兼容热更新：升级到 LW无限画布 2.0.31，新增魔搭全量自动检查并保留公网热更新。"
         }
       ]
     },
@@ -5320,7 +5347,7 @@
       "items": [
         {
           "type": "update",
-          "text": "SHIYIN AI 2.0.7 新全量基准：包含截至2026-09-29的完整功能；1.0.x与旧2.0.x可覆盖升级并保留data；不内置可选AI运行时和模型权重"
+          "text": "LW无限画布 2.0.7 新全量基准：包含截至2026-09-29的完整功能；1.0.x与旧2.0.x可覆盖升级并保留data；不内置可选AI运行时和模型权重"
         }
       ],
       "source": "分发数据库发布记录"
@@ -6407,7 +6434,7 @@
       "items": [
         {
           "type": "update",
-          "text": "SHIYIN AI 2.0.6 新全量基准：完整功能，排除可选 AI 运行时与模型；旧版覆盖升级保留 data"
+          "text": "LW无限画布 2.0.6 新全量基准：完整功能，排除可选 AI 运行时与模型；旧版覆盖升级保留 data"
         }
       ],
       "source": "分发数据库发布记录"
@@ -9904,7 +9931,7 @@
         },
         {
           "type": "safe",
-          "text": "安装器默认使用 D:\\Program Files\\SHIYIN AI，仅在历史目录存在主程序或用户数据库且不是测试缓存时复用真实自定义目录；升级继续保留 data 用户数据"
+          "text": "安装器默认使用 D:\\Program Files\\LW无限画布，仅在历史目录存在主程序或用户数据库且不是测试缓存时复用真实自定义目录；升级继续保留 data 用户数据"
         },
         {
           "type": "test",
@@ -10140,7 +10167,7 @@
       "items": [
         {
           "type": "fix",
-          "text": "安装前自动清理指定安装目录下残留的 SHIYIN AI 与 canvas-backend 孤儿进程，避免旧进程锁定文件导致无法覆盖安装"
+          "text": "安装前自动清理指定安装目录下残留的 LW无限画布 与 lw-canvas-backend 孤儿进程，避免旧进程锁定文件导致无法覆盖安装"
         }
       ]
     },
@@ -10629,7 +10656,7 @@
         },
         {
           "type": "test",
-          "text": "新增反向桥接自动发送契约；filmstoryboard 全量 797 项测试、SHIYIN-AI 全量 515 项测试通过"
+          "text": "新增反向桥接自动发送契约；filmstoryboard 全量 797 项测试、LW-Infinite-Canvas 全量 515 项测试通过"
         },
         {
           "type": "test",
@@ -10665,7 +10692,7 @@
         },
         {
           "type": "feature",
-          "text": "filmstoryboard 现在可通过本机 Loopback 一键发送到无限画布；SHIYIN-AI 自动创建画布、网格图片 GROUP 与 Prompt，连接失败自动回退桥接包文件"
+          "text": "filmstoryboard 现在可通过本机 Loopback 一键发送到无限画布；LW-Infinite-Canvas 自动创建画布、网格图片 GROUP 与 Prompt，连接失败自动回退桥接包文件"
         },
         {
           "type": "safe",

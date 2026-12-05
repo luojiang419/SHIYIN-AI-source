@@ -16,7 +16,7 @@ def verify() -> None:
     # Git worktree 的 .git 是元数据文件，普通 checkout 中则是目录。
     root_files = {".git", ".gitignore", "AGENTS.md", "CLAUDE.local.md", "README.md", "LICENSE", "VERSION",
                   "main.py", "backend_entry.py", "package.json", "package-lock.json", "pytest.ini",
-                  "skills-lock.json", "SHIYIN AI.exe"}
+                  "skills-lock.json", "LW无限画布.exe"}
     for path in ROOT.iterdir():
         if path.is_file() and path.name not in root_files and not path.name.startswith(".env"):
             errors.append(f"根目录出现未归类文件：{path.name}")

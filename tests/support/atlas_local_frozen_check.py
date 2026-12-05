@@ -23,7 +23,7 @@ binary=Path(sys.argv[1]).resolve()
 data=OUT/('data-'+secrets.token_hex(3))
 component=data/'system/components/cutout-runtime'
 component.mkdir(parents=True)
-legacy=Path('D:/Program Files/SHIYIN AI/data/system/components/cutout-runtime')
+legacy=Path('D:/Program Files/LW无限画布/data/system/components/cutout-runtime')
 (component/'current.json').write_bytes((legacy/'current.json').read_bytes())
 subprocess.run(['powershell','-NoProfile','-Command',
     f"New-Item -ItemType Junction -Path '{component / 'installations'}' -Target '{legacy / 'installations'}' | Out-Null"],check=True)

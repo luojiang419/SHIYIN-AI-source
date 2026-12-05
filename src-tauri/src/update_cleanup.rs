@@ -133,7 +133,7 @@ pub(super) fn clean(
     for file in entries(&update.join("helper"), &mut report) {
         let name = file.file_name().and_then(OsStr::to_str).unwrap_or("");
         let id = name
-            .strip_prefix("SHIYIN-AI-updater-")
+            .strip_prefix("LW-Infinite-Canvas-updater-")
             .and_then(|name| name.strip_suffix(".exe"));
         if !id.is_some_and(|id| Uuid::parse_str(id).is_ok()) || current_exe.as_ref() == Some(&file)
         {
@@ -162,7 +162,7 @@ mod tests {
     struct Fixture(PathBuf);
     impl Fixture {
         fn new() -> Self {
-            Self(std::env::temp_dir().join(format!("shiyin-update-cleanup-{}", Uuid::new_v4())))
+            Self(std::env::temp_dir().join(format!("lwcanvas-update-cleanup-{}", Uuid::new_v4())))
         }
         fn put(&self, name: &str) -> PathBuf {
             let file = self.0.join(name);
@@ -203,7 +203,7 @@ mod tests {
         let f = Fixture::new();
         for version in ["20261017090000", "20261018090000"] {
             for name in [
-                "package.shiyin-update",
+                "package.lwcanvas-update",
                 "files/app/web/a.js",
                 "backup/app/web/a.js",
                 "envelope.json",
@@ -240,7 +240,7 @@ mod tests {
         let active = f.put("data/update/hot/20261018090000/backup/old.js");
         let interrupted = f.put("data/update/hot/20261017090000/journal.json");
         let backup = f.put("data/update/hot/20261017090000/backup/old.js");
-        let future = f.put("data/update/hot/20261019090000/package.shiyin-update");
+        let future = f.put("data/update/hot/20261019090000/package.lwcanvas-update");
         let pending = pending("hot", "20261019090000");
         assert_eq!(f.clean(Some("20261018090000"), Some(&pending)).files, 0);
         for file in [&active, &interrupted, &backup, &future] {
@@ -254,14 +254,14 @@ mod tests {
     #[test]
     fn explicit_pending_versions_are_protected_even_at_installed_boundary() {
         let f = Fixture::new();
-        let hot = f.put("data/update/hot/20261018090000/package.shiyin-update");
-        let full = f.put("data/update/downloads/SHIYIN-AI-Setup-2.0.7.exe");
+        let hot = f.put("data/update/hot/20261018090000/package.lwcanvas-update");
+        let full = f.put("data/update/downloads/LW-Infinite-Canvas-Setup-2.0.7.exe");
         assert_eq!(
             f.clean(None, Some(&pending("hot", "20261018090000"))).files,
             1
         );
         assert!(hot.exists() && !full.exists());
-        f.put("data/update/downloads/SHIYIN-AI-Setup-2.0.7.exe");
+        f.put("data/update/downloads/LW-Infinite-Canvas-Setup-2.0.7.exe");
         assert_eq!(f.clean(None, Some(&pending("full", "2.0.7"))).files, 1);
         assert!(!hot.exists() && full.exists());
     }
@@ -270,18 +270,18 @@ mod tests {
     fn removes_installed_full_installers_and_parts_with_numeric_versions() {
         let f = Fixture::new();
         for name in [
-            "SHIYIN-AI-Setup-2.0.6.exe",
-            "SHIYIN-AI-Setup-2.0.7.exe",
-            "SHIYIN-AI-Setup-2.0.7.part",
+            "LW-Infinite-Canvas-Setup-2.0.6.exe",
+            "LW-Infinite-Canvas-Setup-2.0.7.exe",
+            "LW-Infinite-Canvas-Setup-2.0.7.part",
         ] {
             f.put(&format!("data/update/downloads/{name}"));
         }
         let protected = [
-            f.put("data/update/downloads/SHIYIN-AI-Setup-2.0.10.exe"),
-            f.put("data/update/downloads/SHIYIN-AI-Setup-2.0.8.part"),
-            f.put("data/update/downloads/SHIYIN-AI-Setup-invalid.exe"),
+            f.put("data/update/downloads/LW-Infinite-Canvas-Setup-2.0.10.exe"),
+            f.put("data/update/downloads/LW-Infinite-Canvas-Setup-2.0.8.part"),
+            f.put("data/update/downloads/LW-Infinite-Canvas-Setup-invalid.exe"),
             f.put("data/update/downloads/user.exe"),
-            f.put("data/update/downloads/SHIYIN-AI-Setup-999999999999999999999.0.1.exe"),
+            f.put("data/update/downloads/LW-Infinite-Canvas-Setup-999999999999999999999.0.1.exe"),
         ];
         let report = f.clean(None, None);
         assert_eq!(report.files, 3);
@@ -293,8 +293,8 @@ mod tests {
     #[test]
     fn absent_or_invalid_installed_versions_do_not_reclaim_packages() {
         let f = Fixture::new();
-        let hot = f.put("data/update/hot/20261017090000/package.shiyin-update");
-        let full = f.put("data/update/downloads/SHIYIN-AI-Setup-2.0.7.exe");
+        let hot = f.put("data/update/hot/20261017090000/package.lwcanvas-update");
+        let full = f.put("data/update/downloads/LW-Infinite-Canvas-Setup-2.0.7.exe");
         assert_eq!(clean(&f.0.join("data"), "", "invalid", None, None).files, 0);
         assert!(hot.exists() && full.exists());
     }
@@ -303,8 +303,8 @@ mod tests {
     fn locked_file_is_retried_without_blocking_other_cleanup() {
         use std::os::windows::fs::OpenOptionsExt;
         let f = Fixture::new();
-        let file = f.put("data/update/hot/20261017090000/package.shiyin-update");
-        let unlocked = f.put("data/update/downloads/SHIYIN-AI-Setup-2.0.7.exe");
+        let file = f.put("data/update/hot/20261017090000/package.lwcanvas-update");
+        let unlocked = f.put("data/update/downloads/LW-Infinite-Canvas-Setup-2.0.7.exe");
         let lock = OpenOptions::new()
             .read(true)
             .share_mode(0)
@@ -330,8 +330,8 @@ mod tests {
         ] {
             let f = Fixture::new();
             let user = f.put("outside/user.bin");
-            let full = f.put("outside/SHIYIN-AI-Setup-2.0.6.exe");
-            let hot = f.put("outside/20261017090000/package.shiyin-update");
+            let full = f.put("outside/LW-Infinite-Canvas-Setup-2.0.6.exe");
+            let hot = f.put("outside/20261017090000/package.lwcanvas-update");
             let junction = f.0.join(linked_path);
             fs::create_dir_all(junction.parent().unwrap()).unwrap();
             let output = command_without_console("cmd.exe")
@@ -355,7 +355,7 @@ mod tests {
         use std::time::SystemTime;
         let f = Fixture::new();
         let old = f.put(&format!(
-            "data/update/helper/SHIYIN-AI-updater-{}.exe",
+            "data/update/helper/LW-Infinite-Canvas-updater-{}.exe",
             Uuid::new_v4()
         ));
         File::options()
@@ -367,7 +367,7 @@ mod tests {
             )
             .unwrap();
         let fresh = f.put(&format!(
-            "data/update/helper/SHIYIN-AI-updater-{}.exe",
+            "data/update/helper/LW-Infinite-Canvas-updater-{}.exe",
             Uuid::new_v4()
         ));
         let unknown = f.put("data/update/helper/user.exe");
@@ -379,7 +379,9 @@ mod tests {
     fn successful_state_with_stale_pending_is_cleaned_and_catchup_state_is_kept() {
         let f = Fixture::new();
         let version = "20991231235959";
-        let package = f.put(&format!("data/update/hot/{version}/package.shiyin-update"));
+        let package = f.put(&format!(
+            "data/update/hot/{version}/package.lwcanvas-update"
+        ));
         let applied = f.put("data/update/hot/applied.json");
         fs::write(
             &applied,
@@ -402,7 +404,7 @@ mod tests {
     #[test]
     fn unreadable_pending_record_keeps_cache_for_recovery() {
         let f = Fixture::new();
-        let package = f.put("data/update/hot/20000101000000/package.shiyin-update");
+        let package = f.put("data/update/hot/20000101000000/package.lwcanvas-update");
         f.put("data/update/pending.json");
         cleanup_update_cache(&f.0.join("data"), "2.0.7", None);
         assert!(package.exists());

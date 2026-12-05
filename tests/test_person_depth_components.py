@@ -627,7 +627,7 @@ sys.exit(1)
 def test_backend_exposes_person_depth_contract_without_replacing_fast_depth():
     root = Path(__file__).resolve().parents[1]
     main = (root / "main.py").read_text(encoding="utf-8")
-    spec = (root / "installer/pyinstaller/canvas-backend.spec").read_text(encoding="utf-8")
+    spec = (root / "installer/pyinstaller/lw-canvas-backend.spec").read_text(encoding="utf-8")
     installer = (root / "tools/build-installer.ps1").read_text(encoding="utf-8")
     assert '@app.get("/api/person-depth/component/status")' in main
     assert '@app.post("/api/person-depth/component/install", status_code=202)' in main

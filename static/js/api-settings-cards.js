@@ -198,7 +198,7 @@ renderEditor = function(){
         apiById('workbenchEnabled').disabled = kind==='chat' && !item.workbench_model_options;
         if(kind==='chat'){
             apiById('workbenchSettingsHint').textContent = item.workbench_model_options
-                ? '地址和 API Key 沿用工作台设置。可勾选在 SHIYIN AI 使用的助手模型。'
+                ? '地址和 API Key 沿用工作台设置。可勾选在 LW无限画布 使用的助手模型。'
                 : '请先在 MiniMax 工作台的 AI 助手设置中添加并启用助手，再返回此页刷新。';
         }else{
             apiById('workbenchSettingsHint').textContent = item.workbench_model_options
@@ -246,7 +246,7 @@ selectProvider = function(id){
 addProvider = function(){
     let id='custom-api', index=2;
     while(providers.some(item=>item.id===id)) id=`custom-api-${index++}`;
-    providers.push({id,name:'新配置',base_url:'',protocol:'openai',enabled:true,image_models:[],video_models:[],chat_models:[],has_key:false});
+    providers.push({id,name:'新配置',base_url:'',protocol:'openai',enabled:true,user_added:true,image_models:[],video_models:[],chat_models:[],has_key:false});
     apiNewProviderId=id;selectProvider(id);
 };
 async function closeProviderEditor(){

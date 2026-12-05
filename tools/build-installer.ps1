@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$IncrementVersion,
     [switch]$SkipBackend,
     [switch]$SkipDesktop,
@@ -33,13 +33,17 @@ $buildRoot = Join-Path $projectRoot '.build\installer'
 $backendDist = Join-Path $buildRoot 'backend-dist'
 $backendWork = Join-Path $buildRoot 'backend-work'
 $stageRoot = Join-Path $projectRoot 'dist\installer-stage'
-$installerName = "SHIYIN-AI-Setup-$version.exe"
-if ($OutputSuffix) { $installerName = "SHIYIN-AI-Setup-$version$OutputSuffix.exe" }
+$installerName = "LW-Infinite-Canvas-Setup-$version.exe"
+if ($OutputSuffix) { $installerName = "LW-Infinite-Canvas-Setup-$version$OutputSuffix.exe" }
 $installerPath = Join-Path $projectRoot "dist\installer\$installerName"
 $officialSeedance25Skill = Join-Path $projectRoot '.agents\skills\sd25-pe\SKILL.md'
 if (-not (Test-Path -LiteralPath $officialSeedance25Skill -PathType Leaf)) {
     throw "Official sd25-pe skill is missing: $officialSeedance25Skill"
 }
+$workerPython = Join-Path $projectRoot 'python\python.exe'
+if (-not (Test-Path -LiteralPath $workerPython -PathType Leaf)) { $workerPython = 'python' }
+& $workerPython (Join-Path $PSScriptRoot 'prepare-published-optional-assets.py')
+if ($LASTEXITCODE -ne 0) { throw 'Published optional assets are unavailable or invalid.' }
 
 function Remove-BuildPath([string]$Path, [string]$AllowedRoot) {
     $fullPath = [IO.Path]::GetFullPath($Path)
@@ -56,9 +60,9 @@ function Assert-StagedWebAssets([string]$Root, [string]$ExpectedVersion) {
     $specialNodesPath = Join-Path $Root 'app\web\js\canvas-special-nodes.js'
     $canvasEnginePath = Join-Path $Root 'app\web\vendor\js\infinite-canvas-engine.js'
     $topazPath = Join-Path $Root 'app\web\js\canvas-topaz-node.js'
-    $personDepthManifestPath = Join-Path $Root 'app\backend\canvas-backend\_internal\canvas_core\person_depth_manifest.json'
-    $videoDepthManifestPath = Join-Path $Root 'app\backend\canvas-backend\_internal\canvas_core\video_depth_manifest.json'
-    $videoDepthRuntimeManifestPath = Join-Path $Root 'app\backend\canvas-backend\_internal\canvas_core\video_depth_runtime_manifest.json'
+    $personDepthManifestPath = Join-Path $Root 'app\backend\lw-canvas-backend\_internal\canvas_core\person_depth_manifest.json'
+    $videoDepthManifestPath = Join-Path $Root 'app\backend\lw-canvas-backend\_internal\canvas_core\video_depth_manifest.json'
+    $videoDepthRuntimeManifestPath = Join-Path $Root 'app\backend\lw-canvas-backend\_internal\canvas_core\video_depth_runtime_manifest.json'
     foreach ($requiredPath in @($canvasPath, $canvasListPath, $specialNodesPath, $canvasEnginePath, $topazPath, $personDepthManifestPath, $videoDepthManifestPath, $videoDepthRuntimeManifestPath)) {
         if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
             throw "Staged web asset is missing: $requiredPath"
@@ -137,7 +141,7 @@ if (-not $SkipBackend) {
     Remove-BuildPath $backendWork $buildRoot
     $pythonExe = Join-Path $projectRoot 'python\python.exe'
     if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) { $pythonExe = 'python' }
-    & $pythonExe -m PyInstaller --noconfirm --clean --distpath $backendDist --workpath $backendWork (Join-Path $projectRoot 'installer/pyinstaller/canvas-backend.spec')
+    & $pythonExe -m PyInstaller --noconfirm --clean --distpath $backendDist --workpath $backendWork (Join-Path $projectRoot 'installer/pyinstaller/lw-canvas-backend.spec')
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller build failed.' }
 }
 
@@ -151,23 +155,21 @@ if (-not $SkipDesktop) {
     if ($LASTEXITCODE -ne 0) { throw 'Tauri build failed.' }
 }
 
-$desktopExe = Join-Path $projectRoot 'src-tauri\target\release\SHIYIN-AI.exe'
-$backendSource = Join-Path $backendDist 'canvas-backend'
+$desktopExe = Join-Path $projectRoot 'src-tauri\target\release\LW-Infinite-Canvas.exe'
+$backendSource = Join-Path $backendDist 'lw-canvas-backend'
 if (-not (Test-Path -LiteralPath $desktopExe -PathType Leaf)) { throw "Desktop executable not found: $desktopExe" }
-if (-not (Test-Path -LiteralPath (Join-Path $backendSource 'canvas-backend.exe') -PathType Leaf)) { throw "Sidecar not found: $backendSource" }
+if (-not (Test-Path -LiteralPath (Join-Path $backendSource 'lw-canvas-backend.exe') -PathType Leaf)) { throw "Sidecar not found: $backendSource" }
 
 Remove-BuildPath $stageRoot (Join-Path $projectRoot 'dist')
 New-Item -ItemType Directory -Force (Join-Path $stageRoot 'app\backend') | Out-Null
-Copy-Item -LiteralPath $desktopExe -Destination (Join-Path $stageRoot 'SHIYIN AI.exe')
-Copy-Item -LiteralPath $backendSource -Destination (Join-Path $stageRoot 'app\backend\canvas-backend') -Recurse
-$workerPython = Join-Path $projectRoot 'python\python.exe'
-if (-not (Test-Path -LiteralPath $workerPython -PathType Leaf)) { $workerPython = 'python' }
-& $workerPython (Join-Path $PSScriptRoot 'stage-optional-assets.py') --backend (Join-Path $stageRoot 'app\backend\canvas-backend') --require-published
+Copy-Item -LiteralPath $desktopExe -Destination (Join-Path $stageRoot 'LW无限画布.exe')
+Copy-Item -LiteralPath $backendSource -Destination (Join-Path $stageRoot 'app\backend\lw-canvas-backend') -Recurse
+& $workerPython (Join-Path $PSScriptRoot 'stage-optional-assets.py') --backend (Join-Path $stageRoot 'app\backend\lw-canvas-backend') --require-published
 if ($LASTEXITCODE -ne 0) { throw 'Staged optional asset manifests are missing, stale or unpublished.' }
 & $workerPython (Join-Path $PSScriptRoot 'stage-optional-assets.py') --web-source (Join-Path $projectRoot 'static') --web-target (Join-Path $stageRoot 'app\web')
 if ($LASTEXITCODE -ne 0) { throw 'Core web staging failed.' }
 if (Test-Path -LiteralPath (Join-Path $stageRoot 'app\web\assets\pose-gallery\library')) { throw 'Installer must not contain the on-demand reference gallery.' }
-if (Get-ChildItem -LiteralPath (Join-Path $stageRoot 'app\backend\canvas-backend') -Recurse -File | Where-Object { $_.Name -match '^(person-depth-worker-512|cpu|cuda126|cuda128)\.exe$' }) { throw 'Installer must not contain optional worker binaries.' }
+if (Get-ChildItem -LiteralPath (Join-Path $stageRoot 'app\backend\lw-canvas-backend') -Recurse -File | Where-Object { $_.Name -match '^(person-depth-worker-512|cpu|cuda126|cuda128)\.exe$' }) { throw 'Installer must not contain optional worker binaries.' }
 
 # 深度视频运行时由 tools/build-video-depth-runtime.ps1 独立构建并按设备下载。
 # 独立 Node + 官方自包含 CLI，安装用户无需预装 npm；构建门禁验证空 PATH 执行。
@@ -253,7 +255,7 @@ if (Test-Path -LiteralPath $installerPath) { Remove-Item -LiteralPath $installer
 $iscc = (Get-Command ISCC.exe -ErrorAction Stop).Source
 $isccArguments = @("/DMyAppVersion=$version")
 if ($OutputSuffix) { $isccArguments += "/DMyOutputSuffix=$OutputSuffix" }
-$isccArguments += (Join-Path $projectRoot 'installer\shiyin_ai.iss')
+$isccArguments += (Join-Path $projectRoot 'installer\lw_infinite_canvas.iss')
 & $iscc @isccArguments
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup build failed.' }
 if (-not (Test-Path -LiteralPath $installerPath -PathType Leaf)) { throw "Installer not found: $installerPath" }

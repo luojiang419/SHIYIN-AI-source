@@ -134,7 +134,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="canvas-backend",
+    name="lw-canvas-backend",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -150,7 +150,7 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="canvas-backend",
+    name="lw-canvas-backend",
 )
 
 # worker按实际使用设备从魔搭补齐，安装器只带固定摘要清单。

@@ -6,8 +6,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath($PortableRoot).TrimEnd('\')
 $targets = @(
-    [IO.Path]::GetFullPath((Join-Path $root 'SHIYIN AI.exe')),
-    [IO.Path]::GetFullPath((Join-Path $root 'app\backend\canvas-backend\canvas-backend.exe'))
+    [IO.Path]::GetFullPath((Join-Path $root 'LW无限画布.exe')),
+    [IO.Path]::GetFullPath((Join-Path $root 'app\backend\lw-canvas-backend\lw-canvas-backend.exe'))
 )
 
 function Get-TargetProcesses {
@@ -22,7 +22,7 @@ foreach ($process in $processes) {
     try {
         Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction Stop
     } catch {
-        throw "Unable to stop SHIYIN AI process $($process.ProcessId): $($_.Exception.Message)"
+        throw "Unable to stop LW无限画布 process $($process.ProcessId): $($_.Exception.Message)"
     }
 }
 
@@ -34,4 +34,4 @@ do {
 } while ([DateTime]::UtcNow -lt $deadline)
 
 $ids = ($remaining | ForEach-Object { $_.ProcessId }) -join ', '
-throw "SHIYIN AI processes are still running: $ids"
+throw "LW无限画布 processes are still running: $ids"

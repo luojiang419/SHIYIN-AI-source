@@ -10,15 +10,15 @@ on:
         default: false
 
 concurrency:
-  group: shiyin-ai-production-release
+  group: lw-infinite-canvas-production-release
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 env:
-  RELEASE_REPO: luojiang419/SHIYIN-AI
-  MINIMUM_VERSION: v1.0.101
+  RELEASE_REPO: luojiang419/LW-Infinite-Canvas
+  MINIMUM_VERSION: v1.0.0
 
 jobs:
   release:
@@ -50,7 +50,7 @@ jobs:
             Accept = 'application/vnd.github+json'
             Authorization = "Bearer $env:GH_TOKEN"
             'X-GitHub-Api-Version' = '2022-11-28'
-            'User-Agent' = 'SHIYIN-AI-Release-Workflow'
+            'User-Agent' = 'LW-Infinite-Canvas-Release-Workflow'
           }
           $api = "https://api.github.com/repos/$env:RELEASE_REPO"
           $commitMessage = (git log -1 --format=%B).Trim()
@@ -138,9 +138,9 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $headers = @{ Accept = 'application/vnd.github+json'; Authorization = "Bearer $env:GH_TOKEN"; 'User-Agent' = 'SHIYIN-AI-Updater-E2E' }
+          $headers = @{ Accept = 'application/vnd.github+json'; Authorization = "Bearer $env:GH_TOKEN"; 'User-Agent' = 'LW-Infinite-Canvas-Updater-E2E' }
           $latest = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$env:RELEASE_REPO/releases/latest"
-          $fromInstaller = @($latest.assets | Where-Object { $_.name -eq "SHIYIN-AI-Setup-$($latest.tag_name -replace '^v', '').exe" })
+          $fromInstaller = @($latest.assets | Where-Object { $_.name -eq "LW-Infinite-Canvas-Setup-$($latest.tag_name -replace '^v', '').exe" })
           if ($latest.draft -or $latest.prerelease) { throw 'Latest release cannot be used as the updater E2E source.' }
           if ($fromInstaller.Count -ne 1) { throw 'Latest release does not expose the installer required by the updater smoke test.' }
           $fromDir = Join-Path $env:RUNNER_TEMP 'shiyin-updater-from'

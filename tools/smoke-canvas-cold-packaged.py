@@ -53,7 +53,7 @@ const assert=require('node:assert/strict');
 
 
 def launch(stage, data, port, logs):
-    backend = stage / 'app/backend/canvas-backend/canvas-backend.exe'
+    backend = stage / 'app/backend/lw-canvas-backend/lw-canvas-backend.exe'
     env = dict(os.environ, CANVAS_DWPOSE_AUTO_DOWNLOAD='0', CANVAS_DEPTH_AUTO_DOWNLOAD='0')
     started = time.monotonic()
     with logs.open('wb') as log:

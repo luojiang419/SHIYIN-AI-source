@@ -208,7 +208,7 @@
             'compareStage','afterClip','compareHandle','beforeBackdrop','beforeImage','afterBackdrop','afterImage','compareBeforeLabel','candidateList','resultMeta',
             'generationOverlay','generationTimer','generationMessage','resultErrorOverlay','resultErrorTitle','resultErrorMessage','resultErrorClear',
             'taskDrawer','taskList','drawerBackdrop','closeHistory',
-            'assetDialog','assetLibrarySelect',
+            'assetDialog','assetLibraryToggle','assetSourceSelect','assetLibrarySelect','assetSearch','assetStatus',
             'assetCategorySelect','assetReferenceTypeSelect','assetGrid','assetDialogTitle','assetSaveConfirm','qualityDialog','qualityForm',
             'studioDialog','studioReferenceGrid','studioClear',
             'qualityChecks','qualityNote','cancelQuality','zoomIn','zoomOut','zoomReset','compareFullscreen','toast',
@@ -1710,7 +1710,7 @@
         </div>`).join('');
         const emptyModelCards = pendingModelCards.map((pendingModel,offset) => `<div class="ec-tryon-slot-card is-model is-empty-model">
             <div class="ec-tryon-card-kicker"><b>${String(modelCandidates.length + offset + 1).padStart(2,'0')}</b><span>选择模特图片</span>${modelCandidates.length || pendingModelCards.length > 1 ? `<button type="button" class="ec-tryon-remove-slot" data-remove-pending-model="${offset}" title="删除空卡片" aria-label="删除空卡片">×</button>` : ''}</div>
-            <div class="ec-tryon-media-card"><article class="ec-upload-slot" data-role="source" data-tryon-model-empty-index="${offset}"><div class="ec-upload-empty" data-action="upload" role="button" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"></path></svg><small>${escapeHtml(t('ecommerce.dropOrChoose'))}</small></div></article>${modelTypeRow(pendingModel,`empty_${offset}`)}</div>
+            <div class="ec-tryon-media-card"><article class="ec-upload-slot" data-role="source" data-tryon-model-empty-index="${offset}"><div class="ec-upload-empty" data-action="upload" role="button" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"></path></svg><small>${escapeHtml(t('ecommerce.dropOrChoose'))}</small><span class="ec-upload-actions"><button type="button" data-action="assets">${escapeHtml(t('ecommerce.fromAssets'))}</button></span></div></article>${modelTypeRow(pendingModel,`empty_${offset}`)}</div>
             ${tryOnDescriptionRow('source',pendingModel,`empty_${offset}`)}
         </div>`).join('');
         const addModelCard = `<div class="ec-tryon-slot-card is-add-reference is-add-model">
@@ -2637,7 +2637,7 @@
                         if(role === 'source' && slot.dataset.tryonModelEmptyIndex !== undefined) state.activeUploadModelIndex = Number(slot.dataset.tryonModelEmptyIndex);
                         openFilePicker(role);
                     }
-                    if(action === 'assets') openAssetPicker(role);
+                    if(action === 'assets') openAssetPickerForRole(role, slot.dataset.tryonModelEmptyIndex);
                 });
             });
             slot.querySelectorAll('[data-preview-reference]').forEach(button => button.addEventListener('click', event => {
@@ -3103,11 +3103,6 @@
     function openFilePicker(role){
         state.activeUploadRole = role;
         byId('fileInput')?.click();
-    }
-
-    function openAssetPicker(role){
-        state.activeUploadRole = role;
-        window.EcommerceStudio?.openAssetPicker?.(role);
     }
 
     async function handleSelectedFile(file, role){
@@ -3822,9 +3817,20 @@
         return [...extra,...current,...library];
     }
 
+    const assetCatalogs = {yizhi:[], local:[], shared:[]};
+    let assetCatalogRequest, assetRefreshTimer, assetSelection, assetImporting = false;
+
+    function activeAssetSource(){
+        return state.assetDialogMode === 'save' ? 'personal' : el.assetSourceSelect.value;
+    }
+
+    function displayedAssetLibraries(){
+        const source = activeAssetSource();
+        return source === 'personal' ? assetLibraries() : assetCatalogs[source];
+    }
+
     function selectedAssetLibrary(){
-        const libraries = assetLibraries();
-        return libraries.find(item => item.id === el.assetLibrarySelect.value) || libraries[0] || null;
+        return displayedAssetLibraries().find(item => item.id === el.assetLibrarySelect.value) || null;
     }
 
     function selectedAssetCategory(){
@@ -3841,7 +3847,6 @@
     function renderAssetReferenceTypeSelector(){
         if(!el.assetReferenceTypeSelect) return;
         const selectable = state.assetDialogMode === 'select' && (state.operation === 'try_on' || currentConfig()?.universal);
-        el.assetReferenceTypeSelect.parentElement?.classList.toggle('has-reference-type', selectable);
         el.assetReferenceTypeSelect.classList.toggle('hidden', !selectable);
         if(!selectable) {
             el.assetReferenceTypeSelect.innerHTML = '';
@@ -3857,104 +3862,228 @@
     }
 
     function renderAssetLibrarySelectors(){
-        const libraries = assetLibraries();
-        const currentLibraryId = el.assetLibrarySelect.value || state.assetLibrary?.active_library_id || libraries[0]?.id || '';
-        el.assetLibrarySelect.innerHTML = libraries.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name || item.id)}</option>`).join('');
-        el.assetLibrarySelect.value = libraries.some(item => item.id === currentLibraryId) ? currentLibraryId : (libraries[0]?.id || '');
+        const source = activeAssetSource();
+        const libraries = displayedAssetLibraries();
+        const preferred = source === 'personal' ? state.assetLibrary?.active_library_id
+            : libraries.find(item => item.collectionId === 'costume')?.id;
+        renderAssetOptions(el.assetLibrarySelect, libraries, preferred, '暂无图库');
         const categories = (selectedAssetLibrary()?.categories || []).filter(item => item.type === 'image');
-        const currentCategoryId = el.assetCategorySelect.value;
-        el.assetCategorySelect.innerHTML = categories.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name || item.id)}</option>`).join('');
-        el.assetCategorySelect.value = categories.some(item => item.id === currentCategoryId) ? currentCategoryId : (categories[0]?.id || '');
-        renderAssetReferenceTypeSelector();
+        renderAssetOptions(el.assetCategorySelect, categories, '', '暂无分类');
         renderAssetGrid();
+    }
+
+    function renderAssetOptions(select, entries, preferred, emptyLabel){
+        const current = select.value;
+        select.replaceChildren(...entries.map(item => new Option(item.name || item.id, item.id)));
+        if(!entries.length) select.add(new Option(emptyLabel, ''));
+        select.disabled = !entries.length;
+        if(entries.some(item => item.id === current)) select.value = current;
+        else if(entries.some(item => item.id === preferred)) select.value = preferred;
+    }
+
+    function imageAssetCategory(id, name, items){
+        return {id,name,items,type:'image'};
+    }
+
+    async function loadAssetCatalog(source, signal){
+        if(source === 'personal') {
+            const {library} = await fetchJson('/api/asset-library', {signal});
+            state.assetLibrary = library || {};
+            promptLibraryLoadedAt = Date.now();
+            return '';
+        }
+        if(source === 'local') {
+            const {tree,items} = await fetchJson('/api/local-assets', {signal});
+            const categories = [imageAssetCategory('__root__','全部上传',items || [])];
+            function walk(folder){
+                categories.push(imageAssetCategory(folder.id || folder.path,folder.name,folder.items || []));
+                (folder.children || []).forEach(walk);
+            }
+            (tree?.children || []).forEach(walk);
+            assetCatalogs.local = [{id:'local',name:'本地素材',categories}];
+            return '';
+        }
+        if(source === 'shared') {
+            const {items} = await fetchJson('/api/shared/works?limit=200', {signal});
+            const images = (items || []).map(item => ({...item,sharedWorkId:item.id}));
+            assetCatalogs.shared = [{id:'shared',name:'共享作品',categories:[imageAssetCategory('image','图片',images)]}];
+            return '';
+        }
+        const {sources,replies} = await window.YizhiLibrary.readCatalogs(signal);
+        if(signal.aborted) return '';
+        assetCatalogs.yizhi = sources.flatMap((connection,index) => {
+            const reply = replies[index];
+            if(reply.status === 'rejected') return assetCatalogs.yizhi.filter(library => library.sourceId === connection.id);
+            return reply.value.collections.map(collection => {
+                const items = collection.items.map(item => ({id:item.id,name:item.name,url:item.imageUrl,
+                    thumbnail_url:item.thumbnailUrl,category:item.category || '未分类',kind:'image',yizhi:true}));
+                const names = new Set([...collection.categories,...items.map(item => item.category)]);
+                return {
+                    id:JSON.stringify([connection.id,collection.id]), sourceId:connection.id, collectionId:collection.id,
+                    name:sources.length > 1 ? `${connection.name} · ${collection.name}` : collection.name,
+                    categories:[imageAssetCategory('', '全部图片', items),
+                        ...[...names].map(name => imageAssetCategory(name,name,items.filter(item => item.category === name)))],
+                };
+            });
+        });
+        if(!sources.length) return '请在设置 → API 设置 → 图库连接 YIZHI';
+        return replies.flatMap((reply,index) => reply.status === 'rejected' ? [`${sources[index].name}：${reply.reason.message}`] : []).join(' · ');
+    }
+
+    async function refreshAssetCatalog({reset=false, restart=false}={}){
+        if(!el.assetDialog.open) return;
+        if(reset || restart) assetCatalogRequest?.abort();
+        else if(assetCatalogRequest || assetImporting) return;
+        const source = activeAssetSource();
+        const request = new AbortController();
+        assetCatalogRequest = request;
+        if(reset) {
+            el.assetLibrarySelect.value = '';
+            el.assetCategorySelect.value = '';
+            el.assetStatus.textContent = '正在读取素材…';
+            renderAssetLibrarySelectors();
+        }
+        if(state.assetDialogMode === 'save') el.assetSaveConfirm.disabled = true;
+        try {
+            const previousCatalog = source === 'yizhi' ? JSON.stringify(assetCatalogs.yizhi) : '';
+            const status = await loadAssetCatalog(source, request.signal);
+            if(request.signal.aborted) return;
+            el.assetStatus.textContent = status;
+            if(reset || source !== 'yizhi' || JSON.stringify(assetCatalogs.yizhi) !== previousCatalog) renderAssetLibrarySelectors();
+        } catch(error) {
+            if(!request.signal.aborted) el.assetStatus.textContent = error.message;
+        } finally {
+            if(assetCatalogRequest === request) {
+                assetCatalogRequest = null;
+                el.assetSaveConfirm.disabled = false;
+            }
+        }
+    }
+
+    async function importLibraryAsset(item){
+        if(item.sharedWorkId) {
+            const imported = await fetchJson(`/api/shared/works/${encodeURIComponent(item.sharedWorkId)}/import`, {method:'POST'});
+            return {...item,url:imported.url,thumbnail_url:imported.url};
+        }
+        if(!item.yizhi) return item;
+        const query = new URLSearchParams({inline:'1',url:item.url,name:item.name});
+        const response = await fetch(`/api/download-output?${query}`);
+        if(!response.ok) throw new Error('无法读取共享素材原图');
+        const blob = await response.blob();
+        const file = new File([blob], item.name, {type:blob.type.startsWith('image/') ? blob.type : 'image/png'});
+        const uploaded = await uploadReferenceFile(file);
+        return {...item,...uploaded,name:item.name};
     }
 
     function renderAssetGrid(){
         const category = selectedAssetCategory();
+        el.assetGrid.onclick = null;
         if(state.assetDialogMode === 'save') {
             el.assetGrid.innerHTML = `<div class="ec-task-empty">${escapeHtml(t('ecommerce.destinationHint',{name:category?.name || '—'}))}</div>`;
             return;
         }
-        const items = (category?.items || []).filter(item => item.kind === 'image' && item.url);
+        const query = el.assetSearch.value.trim().toLowerCase();
+        const items = (category?.items || []).filter(item => item.kind === 'image' && item.url &&
+            (!query || `${item.name || ''} ${item.category || category.name || ''}`.toLowerCase().includes(query)));
         if(!items.length) {
             el.assetGrid.innerHTML = `<div class="ec-task-empty">${escapeHtml(t('ecommerce.noAssets'))}</div>`;
             return;
         }
-        el.assetGrid.innerHTML = items.map((item,index) => `<button type="button" class="ec-asset-item" data-asset-index="${index}">
-            <img src="${escapeHtml(item.thumbnail_url || item.preview_url || item.url)}" alt="${escapeHtml(item.name || '')}" loading="lazy">
+        const tag = assetSelection ? 'button' : 'a';
+        el.assetGrid.innerHTML = items.map((item,index) => `<${tag} class="ec-asset-item" ${assetSelection ? `type="button" data-asset-index="${index}"` : `href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer"`}>
+            <img src="${escapeHtml(item.thumbnail_url || item.thumbnail || item.preview_url || item.url)}" alt="" loading="lazy" decoding="async">
             <span>${escapeHtml(item.name || item.url)}</span>
-        </button>`).join('');
-        el.assetGrid.querySelectorAll('[data-asset-index]').forEach(button => {
-            button.addEventListener('click', async () => {
-                const item = items[Number(button.dataset.assetIndex)];
-                if(!item) return;
-                try {
-                    const dimensions = await imageDimensions(item.url);
-                    const existing = state.inputs[state.activeUploadRole] || {};
-                    const nextInput = {
-                        ...existing,
-                        url:item.url,
-                        name:item.name || item.url.split('/').pop(),
-                        kind:'image',
-                        mime:item.mime || '',
-                        role:existing.reference_type || state.activeUploadRole,
-                        reference_id:existing.reference_id || state.activeUploadRole,
-                        original_url:item.url,
-                        original_name:item.name || item.url.split('/').pop(),
-                        original_width:dimensions.width,
-                        original_height:dimensions.height,
-                        crop_history:[],
-                        ...dimensions,
-                    };
-                    if(state.operation === 'try_on' || currentConfig()?.universal) {
-                        applySlotTypeToInput(nextInput, el.assetReferenceTypeSelect?.value || selectedSlotTypeId(existing, activeAssetReferenceFallbackRole()), activeAssetReferenceFallbackRole());
-                    }
-                    if(state.operation === 'try_on' && isTryOnReferenceRole(state.activeUploadRole)) setTryOnInputCandidate(state.activeUploadRole, nextInput);
-                    else state.inputs[state.activeUploadRole] = nextInput;
-                    if(state.operation === 'pose_transfer' && state.activeUploadRole === 'pose') {
-                        currentOptions().pose_source = 'reference';
-                        renderOperationControls();
-                        preparePoseDepthInBackground();
-                    }
-                    window.EcommerceMotion.closeDialog(el.assetDialog);
-                    renderInputs();
-                    validateForm(false);
-                    persistSettings();
-                } catch(error) {
-                    showToast(error.message, true);
-                }
-            });
-        });
+        </${tag}>`).join('');
+        el.assetGrid.onclick = async event => {
+            const button = event.target.closest('[data-asset-index]');
+            if(!button || assetImporting) return;
+            const selection = assetSelection;
+            const type = el.assetReferenceTypeSelect.value;
+            assetImporting = true;
+            el.assetStatus.textContent = '正在读取所选素材…';
+            try {
+                const item = await importLibraryAsset(items[Number(button.dataset.assetIndex)]);
+                if(assetSelection !== selection) return;
+                await selection(item, type);
+                if(assetSelection === selection) window.EcommerceMotion.closeDialog(el.assetDialog);
+            } catch(error) {
+                el.assetStatus.textContent = error.message;
+            } finally {
+                assetImporting = false;
+            }
+        };
     }
 
-    async function openAssetPickerForRole(role){
+    function openAssetPickerForRole(role, pendingModelIndex){
         state.activeUploadRole = role;
-        state.assetDialogMode = 'select';
-        el.assetDialogTitle.textContent = t('ecommerce.chooseAsset');
-        el.assetSaveConfirm.classList.add('hidden');
-        try {
-            const response = await fetchJson('/api/asset-library');
-            state.assetLibrary = response.library || {};
-            renderAssetLibrarySelectors();
-            window.EcommerceMotion.openDialog(el.assetDialog);
-        } catch(error) {
-            showToast(`${t('ecommerce.taskLoadFailed')}：${error.message}`, true);
-        }
+        const operation = state.operation;
+        const pendingModel = pendingModelIndex === undefined ? null : tryOnPendingModelCards()[Number(pendingModelIndex)];
+        openAssetLibrary(async (item,type) => {
+            const dimensions = await uploadedImageDimensions(item);
+            if(state.operation !== operation) return;
+            const existing = pendingModel || state.inputs[role] || {};
+            const name = item.name || item.url.split('/').pop();
+            const nextInput = stripUploadPreviewFields({
+                ...existing,
+                url:item.url,
+                name,
+                kind:'image',
+                mime:item.mime || '',
+                preview_url:item.preview_url || '',
+                role:existing.reference_type || role,
+                reference_id:existing.reference_id || role,
+                original_url:item.url,
+                original_name:name,
+                original_width:dimensions.width,
+                original_height:dimensions.height,
+                crop_history:[],
+                ...dimensions,
+            });
+            if(operation === 'try_on' || OPERATION_CONFIG[operation].universal) {
+                const fallback = activeAssetReferenceFallbackRole();
+                applySlotTypeToInput(nextInput, type || selectedSlotTypeId(existing, fallback), fallback);
+            }
+            if(operation === 'try_on' && isTryOnReferenceRole(role)) {
+                state.tryOnPromptPreview = null;
+                setTryOnInputCandidate(role, nextInput);
+                if(pendingModel) {
+                    const cards = tryOnPendingModelCards();
+                    const index = cards.indexOf(pendingModel);
+                    if(index >= 0) cards.splice(index,1);
+                }
+            }
+            else state.inputs[role] = nextInput;
+            if(operation === 'pose_transfer' && role === 'pose') {
+                currentOptions().pose_source = 'reference';
+                renderOperationControls();
+                preparePoseDepthInBackground();
+            }
+            renderInputs();
+            validateForm(false);
+            persistSettings();
+        }, 'select');
     }
 
-    async function openAssetSaveDialog(){
-        if(el.saveAsset.disabled) return;
-        state.assetDialogMode = 'save';
-        el.assetDialogTitle.textContent = t('ecommerce.chooseDestination');
-        el.assetSaveConfirm.classList.remove('hidden');
-        try {
-            const response = await fetchJson('/api/asset-library');
-            state.assetLibrary = response.library || {};
-            renderAssetLibrarySelectors();
-            window.EcommerceMotion.openDialog(el.assetDialog);
-        } catch(error) {
-            showToast(error.message, true);
-        }
+    function openAssetLibrary(selectItem, mode=selectItem ? 'reference' : 'browse'){
+        const saving = mode === 'save';
+        state.assetDialogMode = mode;
+        assetSelection = selectItem;
+        el.assetDialogTitle.textContent = saving ? t('ecommerce.chooseDestination') : selectItem ? t('ecommerce.chooseAsset') : '素材库';
+        el.assetSourceSelect.classList.toggle('hidden', saving);
+        el.assetSearch.classList.toggle('hidden', saving);
+        el.assetSearch.value = '';
+        el.assetSaveConfirm.classList.toggle('hidden', !saving);
+        renderAssetReferenceTypeSelector();
+        window.EcommerceMotion.openDialog(el.assetDialog);
+        void refreshAssetCatalog({reset:true});
+        clearInterval(assetRefreshTimer);
+        assetRefreshTimer = setInterval(() => {
+            if(activeAssetSource() === 'yizhi' && !document.hidden) void refreshAssetCatalog();
+        }, window.YizhiLibrary.refreshInterval);
+    }
+
+    function openAssetSaveDialog(){
+        if(!el.saveAsset.disabled) openAssetLibrary(null, 'save');
     }
 
     function validateForm(show=true){
@@ -5422,6 +5551,18 @@
         el.drawerBackdrop.addEventListener('click', () => setHistoryOpen(false));
         el.qualityForm.addEventListener('submit', approveSelectedCandidate);
         el.cancelQuality.addEventListener('click', () => window.EcommerceMotion.closeDialog(el.qualityDialog));
+        el.assetLibraryToggle.addEventListener('click', () => openAssetLibrary());
+        el.assetDialog.addEventListener('close', () => {
+            clearInterval(assetRefreshTimer);
+            assetCatalogRequest?.abort();
+            assetCatalogRequest = null;
+            assetSelection = null;
+        });
+        window.addEventListener('yizhi-sources-changed', () => {
+            if(activeAssetSource() === 'yizhi') void refreshAssetCatalog({restart:true});
+        });
+        el.assetSourceSelect.addEventListener('change', () => void refreshAssetCatalog({reset:true}));
+        el.assetSearch.addEventListener('input', renderAssetGrid);
         el.assetSaveConfirm.addEventListener('click', saveApprovedAsset);
         el.assetLibrarySelect.addEventListener('change', renderAssetLibrarySelectors);
         el.assetCategorySelect.addEventListener('change', renderAssetGrid);
@@ -5578,6 +5719,7 @@
         hideResult,
         updateRouteSummary,
         openAssetPicker:openAssetPickerForRole,
+        openAssetLibrary,
         uploadInput,
         uploadInputPairs,
         createTask,

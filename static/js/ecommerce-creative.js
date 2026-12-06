@@ -549,25 +549,18 @@
             });
         });
     }
-    async function openLibrary({category='product',replaceId=''}={}){
-        const data=await json('/api/asset-library');
-        const libraries=data.library?.libraries||[];
-        const images=libraries.flatMap(lib=>(lib.categories||[]).flatMap(category=>(category.items||[]).filter(item=>item.kind==='image'&&item.url).map(item=>({...item,folder:`${lib.name} / ${category.name}`}))));
-        const node=dialog('从素材库添加参考图');
-        node.querySelector('[data-content]').innerHTML=`<label class="cd-field"><span>搜索素材</span><input data-search placeholder="名称或分类"></label><div class="cd-asset-grid"></div>`;
-        const render=()=>{
-            const search=node.querySelector('[data-search]').value.trim().toLowerCase();
-            const matching=images.filter(item=>`${item.name} ${item.folder}`.toLowerCase().includes(search));
-            node.querySelector('.cd-asset-grid').innerHTML=matching.slice(0,300).map(item=>`<button type="button" class="cd-asset" data-asset="${images.indexOf(item)}"><img src="${esc(item.thumbnail_url||item.preview_url||item.url)}" alt="${esc(item.name)}" loading="lazy"><span>${esc(item.name)}</span><span class="cd-muted">${esc(item.folder)}</span></button>`).join('')||'<p class="cd-muted">暂无匹配的图片素材</p>';
-        };
-        render();node.querySelector('[data-search]').addEventListener('input',render);
-        node.addEventListener('click',event=>{const target=event.target.closest('[data-asset]');if(!target)return;
-            const index=state.project.materials.findIndex(item=>item.id===replaceId);
-            if(state.project.materials.length>=8&&index<0){alert('最多 8 张参考图');return;}
-            const item=images[Number(target.dataset.asset)],material={id:index>=0?replaceId:uid(),url:item.url,name:item.name||'素材',category};
-            if(index>=0)state.project.materials[index]=material;else state.project.materials.push(material);
+    function openLibrary({category='product',replaceId=''}={}){
+        if(projectBusy()) throw new Error('请等待当前任务完成后再修改素材');
+        const project = state.project;
+        window.EcommerceStudio.openAssetLibrary(item => {
+            if(state.project !== project || projectBusy()) throw new Error('当前项目已切换或正在生成');
+            const index = project.materials.findIndex(entry => entry.id === replaceId);
+            if(project.materials.length >= 8 && index < 0) throw new Error('最多 8 张参考图，请先移除不需要的素材');
+            const material = {id:index >= 0 ? replaceId : uid(),url:item.url,name:item.name || '素材',category};
+            if(index >= 0) project.materials[index] = material;
+            else project.materials.push(material);
             state.dockSelection[category]=material.id;
-            renderReferenceDock();renderSlots();markDirty();node.close();
+            renderReferenceDock();renderSlots();markDirty();
         });
     }
     async function importProject(file){

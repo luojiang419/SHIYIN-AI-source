@@ -355,7 +355,10 @@
                 <button type="button" class="danger" data-batch-remove-group="${escapeHtml(group.id)}" ${running ? 'disabled' : ''} aria-label="删除换款任务">×</button>
             </header>
             <div class="ec-batch-group-slots">
-                ${INPUTS.map(item => inputCardHtml(group, item)).join('')}
+                ${INPUTS.map(item => `<div class="ec-batch-asset-slot">
+                    ${inputCardHtml(group, item)}
+                    <button class="ec-secondary-button" type="button" data-batch-assets="${item.role}" aria-label="从素材库选择${escapeHtml(item.label)}" ${running ? 'disabled' : ''}>素材库</button>
+                </div>`).join('')}
                 <button type="button" class="ec-batch-view-card ${preview ? 'has-image' : ''}" data-batch-view="${escapeHtml(group.id)}">
                     <span class="ec-batch-input-label">查看</span>
                     ${preview ? `<img src="${escapeHtml(preview.url)}" alt="${escapeHtml(group.styleName)}作品"><strong>${group.works.length} 张作品</strong>` : '<span class="ec-batch-view-icon">↗</span><strong>查看作品</strong><small>生成结果将在右侧显示</small>'}
@@ -711,6 +714,27 @@
         el.fileInput.click();
     }
 
+    function chooseLibraryAsset(groupId, role){
+        const group = groupById(groupId);
+        const garmentUrl = inputImages(group, 'target_image')[group.targetImageIndex || 0]?.url;
+        if(role === 'fabric_detail' && !garmentUrl) return showToast('请先添加并选中服装参考', true);
+        api().openAssetLibrary(item => {
+            if(!groupById(groupId) || ACTIVE_STATUSES.has(group.status) || ['uploading','preparing'].includes(group.status)) {
+                throw new Error('当前换款任务不可修改');
+            }
+            const image = cleanImage(item);
+            if(role === 'target_image') {
+                const images = inputImages(group, role);
+                if(images.length >= TARGET_IMAGE_MAX) throw new Error(`服装参考最多添加 ${TARGET_IMAGE_MAX} 张`);
+                group.targetImageIndex = images.length;
+                group.inputs[role] = [...images,image];
+            } else if(role === 'fabric_detail') {
+                (group.fabricDetails ||= {})[garmentUrl] = image;
+            } else group.inputs[role] = image;
+            return finishInputUpdate(group, role);
+        });
+    }
+
     async function uploadFile(file){
         if(!file || !file.type.startsWith('image/')) throw new Error('请选择 PNG、JPG 或 WEBP 图片');
         if(file.size > MAX_REFERENCE_UPLOAD_BYTES) throw new Error('单张图片不能超过 50MB');
@@ -797,7 +821,14 @@
                 pending.upload_error = message;
             }
         }
-        if(target.role === 'pose_reference' && group.inputs.pose_reference?.url) {
+        const depth = finishInputUpdate(group, target.role, failures.length ? `图片上传失败（${failures.length}/${accepted.length}）：${failures[0]}` : '');
+        if(accepted.length < selected.length) showToast(`已达到 ${TARGET_IMAGE_MAX} 张服装参考上限`, true);
+        await depth;
+    }
+
+    function finishInputUpdate(group, role, error=''){
+        const prepareDepth = role === 'pose_reference' && group.inputs.pose_reference?.url;
+        if(prepareDepth) {
             group.controlMap = null;
             group.baseControlMap = null;
             group.depthControls = normalizeDepthControls(null);
@@ -805,12 +836,11 @@
             group.controlSettingsSignature = '';
         }
         group.status = 'draft';
-        group.error = failures.length ? `图片上传失败（${failures.length}/${accepted.length}）：${failures[0]}` : '';
+        group.error = error;
         group.updatedAt = Date.now();
         persist();
         render();
-        if(accepted.length < selected.length) showToast(`已达到 ${TARGET_IMAGE_MAX} 张服装参考上限`, true);
-        if(target.role === 'pose_reference' && group.inputs.pose_reference?.url) await ensureControlMap(group);
+        if(prepareDepth) return ensureControlMap(group);
     }
 
     function removeInput(groupId, role, index=-1){
@@ -1401,6 +1431,8 @@
             const article = event.target.closest('[data-batch-group]');
             if(!article) return;
             const groupId = article.dataset.batchGroup;
+            const assets = event.target.closest('[data-batch-assets]');
+            if(assets) { chooseLibraryAsset(groupId, assets.dataset.batchAssets); return; }
             const adjustDepth = event.target.closest('[data-batch-adjust-depth]');
             if(adjustDepth) { event.preventDefault(); event.stopPropagation(); openDepthAdjuster(groupById(groupId),adjustDepth).catch(error=>showToast(error.message||'深度图调整失败',true)); return; }
             const removeInputButton = event.target.closest('[data-batch-remove-input]');

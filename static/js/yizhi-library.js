@@ -79,11 +79,17 @@
         const message = current ? (query ? '没有符合条件的图片' : '当前分组没有图片')
             : (sources.length ? '暂无可浏览的图库' : '在「设置 → API 设置 → 图库」添加 YIZHI 连接后即可浏览。');
         find('[data-yizhi-items]').innerHTML = items.length
-            ? items.slice(0, limit).map(item => `<a class="asset-card yizhi-image" href="${escapeAttr(item.imageUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeAttr(item.name)}">
+            ? items.slice(0, limit).map((item, index) => `<a class="asset-card yizhi-image" data-yizhi-preview="${index}" href="${escapeAttr(item.imageUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeAttr(item.name)}">
                 <div class="asset-thumb"><img src="${escapeAttr(item.thumbnailUrl)}" alt="" loading="lazy" decoding="async"></div>
                 <div class="asset-card-body"><div class="asset-card-name">${escapeHtml(item.name)}</div></div>
             </a>`).join('')
             : `<div class="empty-state">${message}</div>`;
+        find('[data-yizhi-items]').onclick = event => {
+            const card = event.target.closest('[data-yizhi-preview]');
+            if(!card || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            openAssetImagePreview(items, Number(card.dataset.yizhiPreview), item => item.imageUrl, card);
+        };
         find('[data-yizhi-more]').hidden = items.length <= limit;
     }
 

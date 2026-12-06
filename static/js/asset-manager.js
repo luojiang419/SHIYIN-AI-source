@@ -166,7 +166,7 @@ function referenceTypeRoleOptions(selected='prop'){
 function referenceTypeSelectOptions(selected=''){
     return referenceSlotTypes.filter(item => item.enabled !== false).map(item => `<option value="${escapeAttr(item.id)}" ${item.id === selected ? 'selected' : ''}>${escapeHtml(referenceTypeLabel(item))}</option>`).join('');
 }
-async function copyTextToClipboard(text){
+async function copyTextToClipboard(text, container=document.body){
     const value = String(text || '');
     if(!value) return false;
     try {
@@ -179,7 +179,7 @@ async function copyTextToClipboard(text){
         ta.style.position = 'fixed';
         ta.style.left = '-9999px';
         ta.style.top = '0';
-        document.body.appendChild(ta);
+        container.appendChild(ta);
         ta.focus();
         ta.select();
         const ok = document.execCommand('copy');
@@ -1492,10 +1492,16 @@ function renderCanvasAssetGroup(group){
         </div>
     </section>`;
 }
+function renderCardThumbnail(item, source, html, canPreview, extraClass=''){
+    const classes = `asset-thumb ${extraClass}`;
+    return canPreview
+        ? `<button class="${classes} asset-thumb-preview" type="button" data-${source}-preview="${escapeAttr(item.id)}" aria-label="预览${escapeAttr(item.name || '图片')}">${html}</button>`
+        : `<div class="${classes}">${html}</div>`;
+}
 function renderCanvasAssetCard(item){
     return `<article class="asset-card canvas-asset-card ${item.id === selectedCanvasAssetId ? 'active' : ''}" data-canvas-asset-card="${escapeAttr(item.id)}">
         <input class="asset-card-check" type="checkbox" data-canvas-asset-check="${escapeAttr(item.id)}" ${selectedCanvasAssetIds.has(item.id) ? 'checked' : ''}>
-        <div class="asset-thumb canvas-asset-thumb">${assetThumb(item)}${renderCanvasAssetKindBadge(item)}</div>
+        ${renderCardThumbnail(item, 'canvas-asset', assetThumb(item) + renderCanvasAssetKindBadge(item), !canvasAssetManageMode && assetKind(item) === 'image', 'canvas-asset-thumb')}
         <div class="asset-card-body">
             <div class="asset-card-name" title="${escapeAttr(item.name || '')}">${escapeHtml(item.name || 'canvas asset')}</div>
             <div class="asset-card-meta">${escapeHtml(canvasAssetKindLabel(item))} · ${escapeHtml(item.canvas_title || '未命名画布')}</div>
@@ -1766,7 +1772,7 @@ function renderLocalUploadCard(item){
     const hasCaption = assetKind(item) === 'image' && String(item.caption || '').trim();
     return `<article class="asset-card ${item.id === selectedLocalUploadId ? 'active' : ''}" data-localup-card="${escapeAttr(item.id)}">
         <input class="asset-card-check" type="checkbox" data-localup-check="${escapeAttr(item.id)}" ${selectedLocalUploadIds.has(item.id) ? 'checked' : ''}>
-        <div class="asset-thumb">${assetThumb(item)}</div>
+        ${renderCardThumbnail(item, 'localup', assetThumb(item), !localUploadManageMode && assetKind(item) === 'image')}
         <div class="asset-card-body">
             <div class="asset-card-name" data-localup-rename="${escapeAttr(item.id)}" title="${escapeAttr(item.name || '')}">${escapeHtml(item.name || '本地素材')}</div>
             <div class="asset-card-meta">${escapeHtml(assetKindLabel(item))} · ${escapeHtml(formatFileSize(item.size))}${hasCaption ? ' · 有提示词' : ''}</div>
@@ -1854,7 +1860,7 @@ function renderLocalCard(item){
     const hasCaption = localItemKind(item) === 'image' && String(item.caption || '').trim();
     return `<article class="asset-card ${item.id === selectedLocalId ? 'active' : ''}" data-local-card="${escapeAttr(item.id)}">
         <input class="asset-card-check" type="checkbox" data-local-check="${escapeAttr(item.id)}" ${selectedLocalIds.has(item.id) ? 'checked' : ''}>
-        <div class="asset-thumb">${localAssetThumb(item)}</div>
+        ${renderCardThumbnail(item, 'local', localAssetThumb(item), !localManageMode && localItemKind(item) === 'image')}
         <div class="asset-card-body">
             <div class="asset-card-name" title="${escapeAttr(item.relativePath || item.name || '')}">${escapeHtml(item.name || 'local')}</div>
             <div class="asset-card-meta">${escapeHtml(assetKindLabel(item))} · ${escapeHtml(formatFileSize(item.size))}${hasCaption ? ' · 有提示词' : ''}</div>
@@ -2199,7 +2205,7 @@ function renderAssetTreeInlineEdit(kind){
 function renderAssetCard(item){
     return `<article class="asset-card ${item.id === selectedAssetId ? 'active' : ''}" data-asset-card="${escapeAttr(item.id)}">
         <input class="asset-card-check" type="checkbox" data-asset-check="${escapeAttr(item.id)}" ${selectedAssetIds.has(item.id) ? 'checked' : ''}>
-        <div class="asset-thumb">${assetThumb(item)}</div>
+        ${renderCardThumbnail(item, 'asset', assetThumb(item), !assetManageMode && assetKind(item) === 'image')}
         <div class="asset-card-body">
             <div class="asset-card-name" title="${escapeAttr(item.name || '')}">${escapeHtml(item.name || 'asset')}</div>
             <div class="asset-card-meta">${escapeHtml(assetKindLabel(item))} · ${escapeHtml(formatDate(item.created_at))}</div>
@@ -3255,13 +3261,13 @@ async function handleClick(event){
     }
     if(target.closest?.('#refreshBtn')){ await loadAll(); return; }
     const assetPreview = target.closest?.('[data-asset-preview]');
-    if(assetPreview){ showDetailPreview('asset', assetPreview.dataset.assetPreview || ''); return; }
+    if(assetPreview){ showDetailPreview('asset', assetPreview.dataset.assetPreview || '', assetPreview); return; }
     const canvasAssetPreview = target.closest?.('[data-canvas-asset-preview]');
-    if(canvasAssetPreview){ showDetailPreview('canvas-asset', canvasAssetPreview.dataset.canvasAssetPreview || ''); return; }
+    if(canvasAssetPreview){ showDetailPreview('canvas-asset', canvasAssetPreview.dataset.canvasAssetPreview || '', canvasAssetPreview); return; }
     const localPreview = target.closest?.('[data-local-preview]');
-    if(localPreview){ showDetailPreview('local', localPreview.dataset.localPreview || ''); return; }
+    if(localPreview){ showDetailPreview('local', localPreview.dataset.localPreview || '', localPreview); return; }
     const localUpPreview = target.closest?.('[data-localup-preview]');
-    if(localUpPreview){ showDetailPreview('localup', localUpPreview.dataset.localupPreview || ''); return; }
+    if(localUpPreview){ showDetailPreview('localup', localUpPreview.dataset.localupPreview || '', localUpPreview); return; }
     if(target.closest?.('[data-localup-upload]')){ uploadInput?.click(); return; }
     if(target.closest?.('[data-localup-folder-new]')){ await createLocalUploadFolder(); return; }
     if(target.closest?.('[data-localup-folder-rename]')){ await renameLocalUploadFolder(); return; }
@@ -3759,7 +3765,7 @@ function openAssetItem(id){
     const item = findAssetItem(id);
     if(item?.url) window.open(assetKind(item) === 'video' ? assetMediaPlaybackUrl(item.url, item.name) : item.url, '_blank', 'noopener');
 }
-function showDetailPreview(source, id){
+function showDetailPreview(source, id, trigger){
     const item = source === 'local'
         ? findLocalItem(id)
         : source === 'localup'
@@ -3775,24 +3781,176 @@ function showDetailPreview(source, id){
     }
     const url = source === 'local' ? localObjectUrl(item) : item.url;
     if(!url) return;
-    document.querySelector('.asset-lightbox')?.remove();
+    if(kind === 'image'){
+        const items = {
+            asset:currentAssetItems, 'canvas-asset':currentCanvasAssetItems,
+            local:localItemsForFolder, localup:localUploadItems
+        }[source]().filter(entry => entry.url && (source === 'local' ? localItemKind(entry) : assetKind(entry)) === 'image');
+        const index = items.findIndex(entry => entry.id === id);
+        openAssetImagePreview(index < 0 ? [item] : items, Math.max(0,index), entry => entry.url, trigger);
+        return;
+    }
+    closeDetailPreview();
     const overlay = document.createElement('div');
     overlay.className = 'asset-lightbox';
-    overlay.dataset.scale = '1';
-    overlay.dataset.x = '0';
-    overlay.dataset.y = '0';
     overlay.innerHTML = `
-        <div class="asset-lightbox-inner" role="dialog" aria-modal="true" aria-label="${kind === 'video' ? '视频预览' : '图片预览'}">
-            ${kind === 'video'
-                ? `<video class="asset-lightbox-video" src="${escapeAttr(assetMediaPlaybackUrl(url, item.name))}" controls autoplay muted playsinline preload="metadata"></video>`
-                : `<img class="asset-lightbox-image" src="${escapeAttr(url)}" alt="${escapeAttr(item.name || 'preview')}" draggable="false">`}
+        <div class="asset-lightbox-inner" role="dialog" aria-modal="true" aria-label="视频预览">
+            <video class="asset-lightbox-video" src="${escapeAttr(assetMediaPlaybackUrl(url, item.name))}" controls autoplay muted playsinline preload="metadata"></video>
         </div>
     `;
     document.body.appendChild(overlay);
     document.body.classList.add('asset-lightbox-open');
 }
+function openAssetImagePreview(items, index, getUrl, trigger){
+    closeDetailPreview();
+    const dialog = document.createElement('dialog');
+    dialog.className = 'asset-lightbox asset-image-preview';
+    dialog.setAttribute('aria-label','图片全屏预览');
+    const button = (action, label, icon) =>
+        `<button type="button" class="asset-preview-button" data-preview-action="${action}" title="${label}" aria-label="${label}" ${action === 'close' ? 'autofocus' : ''}><i data-lucide="${icon}" aria-hidden="true"></i></button>`;
+    dialog.innerHTML = `
+        <header class="asset-preview-header">
+            <div class="asset-preview-info">
+                <strong class="asset-preview-name"></strong>
+                <span class="asset-preview-position" aria-live="polite"></span>
+            </div>
+            <div class="asset-preview-actions">
+                ${button('zoom-out','缩小','zoom-out')}
+                ${button('zoom-in','放大','zoom-in')}
+                ${button('fit','适应窗口','scan')}
+                ${button('copy','复制原图','copy')}
+                ${button('copy-link','复制链接','link')}
+                ${button('download','下载原图','download')}
+                ${button('open','在新窗口打开原图','external-link')}
+                ${button('fullscreen','切换屏幕全屏','maximize')}
+                ${button('close','关闭预览','x')}
+            </div>
+        </header>
+        <div class="asset-preview-stage"><img class="asset-lightbox-image" alt="" draggable="false"></div>
+        <footer class="asset-preview-footer">
+            <span class="asset-preview-message" role="status"></span>
+            <div class="asset-preview-actions asset-preview-navigation" ${items.length < 2 ? 'hidden' : ''}>
+                ${button('previous','上一张 · ←','chevron-left')}
+                ${button('next','下一张 · →','chevron-right')}
+            </div>
+            <span class="asset-preview-scale"></span>
+        </footer>`;
+    const image = dialog.querySelector('img');
+    const stage = dialog.querySelector('.asset-preview-stage');
+    const message = dialog.querySelector('.asset-preview-message');
+    const controls = Object.fromEntries([...dialog.querySelectorAll('[data-preview-action]')].map(control => [control.dataset.previewAction,control]));
+    let url, name;
+    function reset(){
+        Object.assign(dialog.dataset,{scale:'1', x:'0', y:'0'});
+        applyLightboxTransform(dialog);
+    }
+    function display(){
+        name = items[index].name || '图片';
+        url = getUrl(items[index]);
+        message.textContent = '';
+        image.alt = name;
+        image.src = url;
+        const title = dialog.querySelector('.asset-preview-name');
+        title.textContent = title.title = name;
+        dialog.querySelector('.asset-preview-position').textContent = `${index + 1} / ${items.length}`;
+        controls.previous.disabled = index === 0;
+        controls.next.disabled = index === items.length - 1;
+        reset();
+    }
+    function step(direction){
+        const next = index + direction;
+        if(next < 0 || next >= items.length) return;
+        index = next;
+        display();
+    }
+    function changeScale(factor){
+        const rect = stage.getBoundingClientRect();
+        scaleDetailPreview(dialog, factor, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    }
+    const actions = {
+        'zoom-out':() => changeScale(1 / 1.25),
+        'zoom-in':() => changeScale(1.25),
+        fit:reset,
+        previous:() => step(-1),
+        next:() => step(1),
+        open:() => window.open(url,'_blank','noopener'),
+        download:() => {
+            const filename = assetDownloadName({url,name});
+            downloadUrl(`/api/download-output?url=${encodeURIComponent(url)}&name=${encodeURIComponent(filename)}`, filename);
+            message.textContent = '已开始下载';
+        },
+        'copy-link':async () => {
+            const current = url;
+            const copied = await copyTextToClipboard(new URL(current,location.href).href,dialog);
+            if(url === current) message.textContent = copied ? '已复制链接' : '复制链接失败';
+        },
+        copy:async () => {
+            const current = url;
+            try {
+                await copyAssetPreviewImage(current,image);
+                if(url === current) message.textContent = '已复制原图';
+            } catch {
+                if(url === current) message.textContent = '复制原图失败，可下载原图';
+            }
+        },
+        fullscreen:async () => {
+            try {
+                if(document.fullscreenElement) await document.exitFullscreen();
+                else await document.documentElement.requestFullscreen();
+            } catch {
+                message.textContent = '当前窗口无法切换屏幕全屏';
+            }
+        },
+        close:() => dialog.close()
+    };
+    dialog.addEventListener('click',event => {
+        const control = event.target.closest('[data-preview-action]');
+        if(control) void actions[control.dataset.previewAction]();
+        else if(event.target === stage) dialog.close();
+    });
+    dialog.addEventListener('keydown',event => {
+        if(event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        step(event.key === 'ArrowLeft' ? -1 : 1);
+    });
+    image.addEventListener('error',() => { message.textContent = '无法加载原图'; });
+    dialog.addEventListener('close',() => {
+        dialog.remove();
+        if(document.querySelector('.asset-lightbox')) return;
+        if(document.fullscreenElement) void document.exitFullscreen();
+        document.body.classList.remove('asset-lightbox-open');
+        lightboxPanState = null;
+        trigger?.focus({preventScroll:true});
+    },{once:true});
+    document.body.append(dialog);
+    document.body.classList.add('asset-lightbox-open');
+    display();
+    refreshIcons();
+    dialog.showModal();
+}
+function copyAssetPreviewImage(url, preview){
+    const readPng = async () => {
+        let image = preview;
+        if(new URL(url,location.href).origin !== location.origin){
+            image = new Image();
+            image.src = `/api/download-output?inline=true&url=${encodeURIComponent(url)}`;
+        }
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        canvas.getContext('2d').drawImage(image,0,0);
+        return new Promise((resolve,reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法读取原图')),'image/png'));
+    };
+    return navigator.clipboard.write([new ClipboardItem({'image/png':readPng()})]);
+}
 function closeDetailPreview(){
-    document.querySelector('.asset-lightbox')?.remove();
+    const overlay = document.querySelector('.asset-lightbox');
+    if(overlay instanceof HTMLDialogElement){
+        overlay.close();
+        return;
+    }
+    overlay?.remove();
     document.body.classList.remove('asset-lightbox-open');
     lightboxPanState = null;
 }
@@ -3804,17 +3962,21 @@ function applyLightboxTransform(overlay){
     const y = Number(overlay.dataset.y || 0);
     image.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
     overlay.classList.toggle('zoomed', scale > 1.01);
+    overlay.querySelector('.asset-preview-scale').textContent = `${Math.round(scale * 100)}%`;
 }
 function zoomDetailPreview(event){
     const overlay = event.target.closest?.('.asset-lightbox');
     const image = event.target.closest?.('.asset-lightbox-image');
     if(!overlay || !image) return;
     event.preventDefault();
+    scaleDetailPreview(overlay, event.deltaY < 0 ? 1.15 : 1 / 1.15, event.clientX, event.clientY);
+}
+function scaleDetailPreview(overlay, factor, clientX, clientY){
     const current = Number(overlay.dataset.scale || 1);
-    const next = Math.max(0.25, Math.min(8, current * (event.deltaY < 0 ? 1.15 : 0.87)));
-    const rect = overlay.getBoundingClientRect();
-    const anchorX = event.clientX - (rect.left + rect.width / 2);
-    const anchorY = event.clientY - (rect.top + rect.height / 2);
+    const next = Math.max(0.25, Math.min(8, current * factor));
+    const rect = overlay.querySelector('.asset-preview-stage').getBoundingClientRect();
+    const anchorX = clientX - (rect.left + rect.width / 2);
+    const anchorY = clientY - (rect.top + rect.height / 2);
     const currentX = Number(overlay.dataset.x || 0);
     const currentY = Number(overlay.dataset.y || 0);
     const ratio = next / current;
@@ -4564,10 +4726,10 @@ root.addEventListener('click', event => {
     handleClick(event).catch(err => setStatus(err.message || '操作失败'));
 });
 document.addEventListener('click', event => {
-    if(event.target.closest?.('.asset-lightbox') && !event.target.closest?.('.asset-lightbox-image,.asset-lightbox-video')) closeDetailPreview();
+    if(event.target.closest?.('.asset-lightbox:not(.asset-image-preview)') && !event.target.closest?.('.asset-lightbox-video')) closeDetailPreview();
 });
 document.addEventListener('keydown', event => {
-    if(event.key === 'Escape') closeDetailPreview();
+    if(event.key === 'Escape' && !document.querySelector('.asset-image-preview[open]')) closeDetailPreview();
     if(event.target?.id === 'assetTreeEditInput'){
         if(event.key === 'Enter'){ event.preventDefault(); saveAssetTreeEdit().catch(err => setStatus(err.message || '保存失败')); }
         if(event.key === 'Escape'){ event.preventDefault(); assetTreeEdit = null; render(); }

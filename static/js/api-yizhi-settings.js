@@ -6,17 +6,19 @@
     const form = document.getElementById('apiGalleryForm');
     const status = document.getElementById('apiGalleryStatus');
     const scan = document.getElementById('apiGalleryScan');
+    const submit = document.getElementById('apiGallerySubmit');
     let sources = [], devices = [], selected = null;
     const address = ({ip, port}) => `${ip.includes(':') ? '[' + ip + ']' : ip}:${port}`;
 
     function paintSources(){
         list.innerHTML = sources.map(source => `<div class="api-gallery-card">
             <div><strong>${escapeHtml(source.name)}</strong><small>${escapeHtml(address(source))}</small></div>
-            <div class="content-actions">
-                <button type="button" class="ghost-btn" data-gallery-edit="${source.id}" aria-label="更新 ${escapeAttr(source.name)} 的连接码">更新连接码</button>
-                <button type="button" class="ghost-btn" data-gallery-remove="${source.id}" aria-label="移除 ${escapeAttr(source.name)}">移除</button>
+            <div class="api-gallery-actions">
+                <button type="button" class="api-gallery-button" data-gallery-edit="${source.id}" aria-label="更新 ${escapeAttr(source.name)} 的连接码"><i data-lucide="key-round" class="w-4 h-4" aria-hidden="true"></i>更新连接码</button>
+                <button type="button" class="api-gallery-button" data-gallery-remove="${source.id}" aria-label="移除 ${escapeAttr(source.name)}"><i data-lucide="trash-2" class="w-4 h-4" aria-hidden="true"></i>移除</button>
             </div>
         </div>`).join('') || '尚未添加图库';
+        refreshIcons();
     }
 
     async function loadSources(){
@@ -85,8 +87,7 @@
         const port = Number(form.elements.port.value);
         const code = form.elements.code.value;
         const name = selected && selected.ip === ip && selected.port === port ? selected.name : '';
-        const button = form.querySelector('[type="submit"]');
-        button.disabled = true;
+        submit.disabled = true;
         status.textContent = '正在验证图库连接…';
         try {
             await apiRequest(ROOT + '/sources', {
@@ -101,7 +102,7 @@
         } catch(error){
             status.textContent = error.message;
         } finally {
-            button.disabled = false;
+            submit.disabled = false;
         }
     };
 

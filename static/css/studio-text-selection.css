@@ -1,0 +1,25 @@
+/* 界面文字不参与选区，编辑区及其内容保留浏览器原生选区。 */
+body,
+body :not(:where(
+    textarea,
+    input:not([type]),
+    input:is([type="text" i], [type="search" i], [type="url" i], [type="tel" i], [type="email" i], [type="password" i], [type="number" i]),
+    [contenteditable]:not([contenteditable="false" i]),
+    [contenteditable]:not([contenteditable="false" i]) *,
+    .studio-focus-body > [contenteditable],
+    .studio-focus-body > [contenteditable] *
+)) {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+}
+
+:where(
+    textarea,
+    input:not([type]),
+    input:is([type="text" i], [type="search" i], [type="url" i], [type="tel" i], [type="email" i], [type="password" i], [type="number" i]),
+    [contenteditable]:not([contenteditable="false" i]),
+    .studio-focus-body > [contenteditable]
+) {
+    -webkit-user-select: text;
+    user-select: text;
+}

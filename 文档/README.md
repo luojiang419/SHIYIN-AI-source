@@ -23,6 +23,7 @@
 ## 项目边界
 
 - 主应用：`main.py`、`canvas_core/`、`static/`、`src/`、`src-tauri/`；桌面占位页在 `desktop-placeholder/`。
+- 应用内页面使用[全局文本选区样式](../static/css/studio-text-selection.css)，控件文字禁用选区，输入框、文本域和富文本编辑区保留原生选区。
 - 独立模块：[Atlas](../atlas-reconstruct-vision/README.md)、`person_depth_worker/`、`distribution/`；独立项目的任务、测试和 outputs 保持自身边界。
 - 构建与分发：`installer/`、`tools/`、`CLI/`、`release-notes/`；依赖、运行时、固定模型和用户 data 保留既有位置。
 - `.agents/skills/` 是开发代理技能发现入口；`skills/` 是应用内置技能，职责不同，分别保留。

@@ -1,11 +1,11 @@
 # GitHub 源码文档私有同步
 
-- 当前状态：已完成源码、文档、全部本地分支和标签推送，GitHub 私有状态已回读确认，2026-11-29。
-- 下一步：无待办；新开发沿用各自任务文档。
+- 当前状态：2026-12-06 源码提交已推送至 GitHub 私有仓库，独立工作树源码已与既有备份核对。
+- 下一步：新开发沿用各自任务文档。
 - TODO：无。
-- 最近验证：362 个本地分支、4 个标签均与 GitHub 引用一致；默认分支 `main` 已更新到源码提交 `50ce5d71`。目标 `luojiang419/SHIYIN-AI-source` 已为 `PRIVATE`，当前账号有 `ADMIN` 权限；主目录 3043 个候选文件未发现高置信凭据匹配；未推送历史对象无超过 50 MiB 的文件。
-- 分支与提交：同步分支 `chore/github-private-sync-20261129`；原主工作树 `feat/minimax-local-workflows`，同步前 HEAD `7ce03ced`；`origin/main` 是当前 HEAD 的祖先，允许普通快进同步。
-- 阻塞：无推送阻塞。目录检查有两处原有失效链接：`避坑指南/README.md` 引用的 `SAM可选音频库误探测导致已下载仍失败.md`、`Topaz新版默认QSV探测崩溃与颗粒尺寸下限.md` 原件不在现有工作树中；不编造文档内容。
+- 最近验证：GitHub 回读确认源码分支位于 `abbbdfa0`，仓库 `luojiang419/SHIYIN-AI-source` 为 `PRIVATE`。
+- 分支与提交：`fix/minimax-canvas-cluster-routing`，本次同步源码提交 `64f414f5`、`abbbdfa0`。
+- 阻塞：无。
 
 ## 范围与验收
 
@@ -21,7 +21,7 @@
 - 独立工作树使用临时索引保存为 20 个有实际源码差异的快照。仅换行差异及构建提取目录不另行入库。
 - 对尚未推送的 2471 个历史文件对象（约 333 MB）检查高置信密钥模式与凭据文件路径，未发现匹配项。工作树待保存文件也通过同类检查。
 - `git diff --cached --check` 剩余 25 项历史文档空白格式提示，保留原文；未改动应用功能，未重新执行构建或功能测试。
-- `python tools/verify-repository-layout.py` 有前述两处原有失效链接，其余同步不受阻塞。
+- `python tools/verify-repository-layout.py` 发现两处历史失效链接，均来自 `避坑指南/README.md`。缺失文件为 `SAM可选音频库误探测导致已下载仍失败.md` 和 `Topaz新版默认QSV探测崩溃与颗粒尺寸上限.md`。
 
 ## 独立工作树快照
 
@@ -55,5 +55,11 @@
 - 20 个有内容差异的工作树快照已经上传；额外保留此前无分支引用的 `lookbook-publish-20260915-1029` 提交 `cb112027`，分支为 `backup/source-20261129/lookbook-publish-20260915-1029-cb112027`；其新增的 47 个历史文件对象也通过凭据模式检查。
 - 仓库地址：https://github.com/luojiang419/SHIYIN-AI-source ，`visibility=PRIVATE`，默认分支 `main`。
 - 本次没有应用功能改动，也没有安装版同步、全量打包或产品发布。前述两处历史文档链接缺失与空白格式提示保留，源码推送已完成。
+
+## 2026-12-06 增量同步
+
+- 当前工作树的两笔源码提交已快进推送至 `fix/minimax-canvas-cluster-routing`，分支包含 `开发任务/` 下的 436 个受版本控制文件。
+- 核对 52 条工作树登记。现存工作树中未提交的源码差异已由 11 月 29 日的备份分支覆盖。另有一条已失效的临时工作树登记，其提交 `147e3bab` 已在 GitHub 上。
+- 对照 363 个本地分支和 4 个标签的远程引用。本地 `main` 的提交已包含在远程 `main` 历史中。远程 `main` 的 `c9be5b37` 属于 LW 独立产品线，本次按原开发分支同步。
 
 [CODEX_LONG_TASK_CONTINUE_V3]

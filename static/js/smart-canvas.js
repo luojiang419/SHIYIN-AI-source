@@ -13826,6 +13826,7 @@ function setImageEditMode(mode, userTouched=false){
     syncGridCustomCursor();
     document.querySelectorAll('[data-image-edit-mode]').forEach(btn => btn.classList.toggle('active', btn.dataset.imageEditMode === imageEditMode));
     document.getElementById('imagePreviewTools').classList.toggle('active', isPreview && !isVideoPreview);
+    syncCropMirror();
     document.getElementById('imageCropTools')?.classList.toggle('active', imageEditMode === 'crop');
     document.getElementById('imageMaskTools').classList.toggle('active', imageEditMode === 'mask');
     document.getElementById('imageBrushTools').classList.toggle('active', imageEditMode === 'brush');
@@ -15498,7 +15499,19 @@ function cropRatioFromPreset(preset){
     const parts = String(preset).split(':').map(v => Math.max(0, Number(v)));
     return parts.length === 2 && parts[0] > 0 && parts[1] > 0 ? parts[0] / parts[1] : null;
 }
+function syncCropMirror(){
+    const mirrorX = imageEditMode === 'crop' && Boolean(cropState?.mirrorX);
+    const mirrorY = imageEditMode === 'crop' && Boolean(cropState?.mirrorY);
+    document.getElementById('cropImage').style.scale =
+        mirrorX || mirrorY ? `${mirrorX ? -1 : 1} ${mirrorY ? -1 : 1}` : '';
+    document.querySelectorAll('[data-crop-mirror]').forEach(button => {
+        const active = button.dataset.cropMirror === 'mirrorX' ? mirrorX : mirrorY;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
+}
 function syncCropRatioButtons(){
+    syncCropMirror();
     document.querySelectorAll('[data-crop-ratio]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.cropRatio === cropAspectPreset);
     });
@@ -15895,7 +15908,13 @@ async function applyImageCrop(){
     const sw = Math.max(1, Math.round(cropState.w * scaleX)), sh = Math.max(1, Math.round(cropState.h * scaleY));
     const canvasEl = document.createElement('canvas');
     canvasEl.width = sw; canvasEl.height = sh;
-    canvasEl.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    const {mirrorX, mirrorY} = cropState;
+    const ctx = canvasEl.getContext('2d');
+    ctx.translate(mirrorX ? sw : 0, mirrorY ? sh : 0);
+    ctx.scale(mirrorX ? -1 : 1, mirrorY ? -1 : 1);
+    const sourceX = mirrorX ? img.naturalWidth - sx - sw : sx;
+    const sourceY = mirrorY ? img.naturalHeight - sy - sh : sy;
+    ctx.drawImage(img, sourceX, sourceY, sw, sh, 0, 0, sw, sh);
     const blob = await new Promise(resolve => canvasEl.toBlob(resolve, 'image/png'));
     const base = (image.name || 'image').replace(/\.[^.]+$/, '');
     const file = blob ? await uploadCroppedBlob(blob, `${base}_crop.png`) : null;
@@ -21885,6 +21904,14 @@ function cropDragModeFromPointer(event){
 document.getElementById('cropBox').addEventListener('mousedown', event => beginCropDrag(event, cropDragModeFromPointer(event)));
 document.querySelectorAll('[data-crop-handle]').forEach(handle => {
     handle.addEventListener('mousedown', event => beginCropDrag(event, `crop-${handle.dataset.cropHandle || 'se'}`));
+});
+document.querySelectorAll('[data-crop-mirror]').forEach(button => {
+    button.addEventListener('click', () => {
+        if(!cropState) return;
+        const axis = button.dataset.cropMirror;
+        cropState[axis] = !cropState[axis];
+        syncCropMirror();
+    });
 });
 document.querySelectorAll('[data-crop-ratio]').forEach(btn => {
     btn.addEventListener('click', event => {

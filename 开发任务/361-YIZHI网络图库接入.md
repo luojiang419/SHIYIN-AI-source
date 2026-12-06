@@ -34,3 +34,4 @@
 - 本轮后续检查：JavaScript 语法通过；`tests/test_canvas_download_and_asset_sync.py`、`tests/test_canvas_unified_entry.py`、`tests/test_quick_save.py` 共 18 项通过。`tests/test_ecommerce.py -k asset` 因仓库原有缺失的 `static/gpt-chat.html` 在 setup 阶段未运行测试。仓库布局检查仍因原有两条「避坑指南」失效链接未通过。
 - 本机安装版定向同步：将 6 个本任务前端文件备份到 `D:\Program Files\SHIYIN AI\backup\shared-personal-library-20261206-191325\`，再复制至 `app/web` 并逐一比对 SHA-256。已登录的安装版 HTTP 会话请求 `static/asset-manager.html` 与新版 JS 均返回 200，页面包含「共享服装素材」与「个人素材库」，后端健康检查返回 200。桌面应用仍在运行；当前页面如未重新进入，需要刷新或重新打开素材库以载入新资源。
 - YIZHI 图库服务曾停止，本轮已重新启动在 `0.0.0.0:5173`；实际 GET 目录返回 200、9 个父图库和 1708 项，PUT 返回 404。
+- 使用本机已登录的桌面会话直接请求安装版后端：`/api/asset-library` 返回 200、当前账号个人素材库 1 个；`/api/yizhi-library/sources` 返回 200、已配置共享源 1 个；经 SHIYIN 后端读取该共享源目录返回 200、9 个父图库和 1708 项。桌面窗口自动化工具本轮不可用，未声称完成新页面的可视操作复测；安装版静态页面、JS 和上述实际接口均已核对。

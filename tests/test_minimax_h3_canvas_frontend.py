@@ -8,6 +8,7 @@ class MiniMaxH3CanvasFrontendTests(unittest.TestCase):
         root = Path(__file__).resolve().parent.parent
         cls.html = (root / "static" / "canvas.html").read_text(encoding="utf-8")
         cls.javascript = (root / "static" / "js" / "canvas.js").read_text(encoding="utf-8")
+        cls.resolutions = (root / "static" / "js" / "minimax-h3-resolutions.js").read_text(encoding="utf-8")
 
     def test_h3_entry_is_merged_into_unified_video_node(self):
         self.assertNotIn('onclick="addH3VideoNode()"', self.html)
@@ -23,8 +24,10 @@ class MiniMaxH3CanvasFrontendTests(unittest.TestCase):
 
     def test_h3_node_exposes_steps_and_deployed_resolutions(self):
         self.assertIn("data-h3-steps", self.javascript)
-        self.assertIn("0.2MP 16:9 - 608x352", self.javascript)
-        self.assertIn("0.4MP 9:16 - 480x864", self.javascript)
+        self.assertLess(self.html.index("/static/js/minimax-h3-resolutions.js"), self.html.index("/static/js/canvas.js?"))
+        self.assertIn("MiniMaxH3Resolutions.options", self.javascript)
+        self.assertIn("0.2MP 16:9 - 608x352", self.resolutions)
+        self.assertIn("0.4MP 9:16 - 480x864", self.resolutions)
 
     def test_h3_new_node_defaults_are_explicit_and_reused(self):
         self.assertIn("const MINIMAX_H3_VIDEO_DEFAULTS = Object.freeze({", self.javascript)

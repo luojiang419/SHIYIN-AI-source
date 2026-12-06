@@ -208,7 +208,7 @@
             'compareStage','afterClip','compareHandle','beforeBackdrop','beforeImage','afterBackdrop','afterImage','compareBeforeLabel','candidateList','resultMeta',
             'generationOverlay','generationTimer','generationMessage','resultErrorOverlay','resultErrorTitle','resultErrorMessage','resultErrorClear',
             'taskDrawer','taskList','drawerBackdrop','closeHistory',
-            'assetDialog','assetLibraryToggle','assetSourceSelect','assetLibrarySelect','assetSearch','assetStatus',
+            'assetDialog','assetLibraryToggle','assetSourceSelect','assetLibrarySelect','assetFiltersMount','assetStatus',
             'assetCategorySelect','assetReferenceTypeSelect','assetGrid','assetDialogTitle','assetSaveConfirm','qualityDialog','qualityForm',
             'studioDialog','studioReferenceGrid','studioClear',
             'qualityChecks','qualityNote','cancelQuality','zoomIn','zoomOut','zoomReset','compareFullscreen','toast',
@@ -3819,6 +3819,7 @@
 
     const assetCatalogs = {yizhi:[], local:[], shared:[]};
     let assetCatalogRequest, assetRefreshTimer, assetSelection, assetImporting = false;
+    let assetFilters;
 
     function activeAssetSource(){
         return state.assetDialogMode === 'save' ? 'personal' : el.assetSourceSelect.value;
@@ -3873,12 +3874,10 @@
     }
 
     function renderAssetOptions(select, entries, preferred, emptyLabel){
-        const current = select.value;
-        select.replaceChildren(...entries.map(item => new Option(item.name || item.id, item.id)));
-        if(!entries.length) select.add(new Option(emptyLabel, ''));
+        const current = entries.some(item => item.id === select.value) ? select.value : preferred;
+        const choices = entries.map(item => ({id:item.id,name:item.name || item.id,count:item.items?.length}));
+        window.AssetFilters.options(select,choices.length ? choices : [{id:'',name:emptyLabel}],current);
         select.disabled = !entries.length;
-        if(entries.some(item => item.id === current)) select.value = current;
-        else if(entries.some(item => item.id === preferred)) select.value = preferred;
     }
 
     function imageAssetCategory(id, name, items){
@@ -3915,7 +3914,7 @@
             const reply = replies[index];
             if(reply.status === 'rejected') return assetCatalogs.yizhi.filter(library => library.sourceId === connection.id);
             return reply.value.collections.map(collection => {
-                const items = collection.items.map(item => ({id:item.id,name:item.name,url:item.imageUrl,
+                const items = collection.items.map(item => ({...item,url:item.imageUrl,
                     thumbnail_url:item.thumbnailUrl,category:item.category || '未分类',kind:'image',yizhi:true}));
                 const names = new Set([...collection.categories,...items.map(item => item.category)]);
                 return {
@@ -3982,9 +3981,8 @@
             el.assetGrid.innerHTML = `<div class="ec-task-empty">${escapeHtml(t('ecommerce.destinationHint',{name:category?.name || '—'}))}</div>`;
             return;
         }
-        const query = el.assetSearch.value.trim().toLowerCase();
-        const items = (category?.items || []).filter(item => item.kind === 'image' && item.url &&
-            (!query || `${item.name || ''} ${item.category || category.name || ''}`.toLowerCase().includes(query)));
+        const candidates = (category?.items || []).filter(item => item.kind === 'image' && item.url);
+        const items = assetFilters.filter(candidates);
         if(!items.length) {
             el.assetGrid.innerHTML = `<div class="ec-task-empty">${escapeHtml(t('ecommerce.noAssets'))}</div>`;
             return;
@@ -4070,10 +4068,15 @@
         assetSelection = selectItem;
         el.assetDialogTitle.textContent = saving ? t('ecommerce.chooseDestination') : selectItem ? t('ecommerce.chooseAsset') : '素材库';
         el.assetSourceSelect.classList.toggle('hidden', saving);
-        el.assetSearch.classList.toggle('hidden', saving);
-        el.assetSearch.value = '';
+        el.assetFiltersMount.classList.toggle('hidden',saving);
+        const toolbar = el.assetReferenceTypeSelect.parentElement;
+        if(saving) toolbar.prepend(el.assetLibrarySelect,el.assetCategorySelect);
+        else assetFilters.setFields([['来源',el.assetSourceSelect],['图库',el.assetLibrarySelect],['分类',el.assetCategorySelect]]);
+        assetFilters.input.value = '';
+        assetFilters.clearTag();
         el.assetSaveConfirm.classList.toggle('hidden', !saving);
         renderAssetReferenceTypeSelector();
+        toolbar.classList.toggle('hidden',!saving && el.assetReferenceTypeSelect.classList.contains('hidden'));
         window.EcommerceMotion.openDialog(el.assetDialog);
         void refreshAssetCatalog({reset:true});
         clearInterval(assetRefreshTimer);
@@ -5454,6 +5457,11 @@
     }
 
     function bindBaseEvents(){
+        assetFilters = window.AssetFilters.create({change:renderAssetGrid,reset:() => {
+            el.assetSourceSelect.value = 'yizhi';
+            void refreshAssetCatalog({reset:true});
+        }});
+        el.assetFiltersMount.append(assetFilters.element);
         document.querySelectorAll('[data-clear-inputs]').forEach(button => button.addEventListener('click', clearCurrentInputs));
         document.addEventListener('pointerdown', () => { state.lastPointerDownAt = Date.now(); }, true);
         el.operationTabs.addEventListener('click', event => {
@@ -5562,7 +5570,6 @@
             if(activeAssetSource() === 'yizhi') void refreshAssetCatalog({restart:true});
         });
         el.assetSourceSelect.addEventListener('change', () => void refreshAssetCatalog({reset:true}));
-        el.assetSearch.addEventListener('input', renderAssetGrid);
         el.assetSaveConfirm.addEventListener('click', saveApprovedAsset);
         el.assetLibrarySelect.addEventListener('change', renderAssetLibrarySelectors);
         el.assetCategorySelect.addEventListener('change', renderAssetGrid);

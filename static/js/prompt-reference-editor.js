@@ -75,10 +75,34 @@
             try{
                 const items=await this.options.candidates();if(this.signal.aborted||ticket!==this.queryId||!this.wrap.isConnected)return;
                 const unique=new Map();for(const item of items||[]){if(item?.url&&(this.options.kinds||['image']).includes(item.kind||'image')&&!unique.has(item.url))unique.set(item.url,item);}
-                this.items=[...unique.values()].filter(item=>(`${item.name||''} ${item.group||''}`).toLocaleLowerCase().includes(query.query.toLocaleLowerCase()));this.index=Math.min(this.index,Math.max(0,this.items.length-1));
-                this.popup.innerHTML='<div class="pre-picker-head"><b>引用素材</b><span>↑↓ 选择 · Enter 插入 · Esc 关闭</span></div>'+ (this.items.length?this.items.map((item,index)=>`<button type="button" class="pre-option ${index===this.index?'active':''}" data-pre-index="${index}">${this.media(item)}<span><b>${esc(item.name||'图片素材')}</b><small>${item.kind==='video'?'视频 · ':''}${esc(item.group||'素材库')}</small></span></button>`).join(''):'<p class="pre-empty">没有匹配素材，可先上传或保存到素材库</p>');
+                this.mountPicker([...unique.values()],query.query);
                 this.editor.setAttribute('aria-expanded','true');this.position();
             }catch(error){if(ticket===this.queryId){this.popup.textContent='素材库加载失败，可重新输入 @ 重试';this.position();}}
+        }
+        mountPicker(items, query){
+            this.popup.innerHTML='<div class="pre-picker-head"><b>引用素材</b><span>↑↓ 选择 · Enter 插入 · Esc 关闭</span></div><div class="pre-picker-results"></div>';
+            const results=this.popup.querySelector('.pre-picker-results');
+            const source=document.createElement('select');
+            const category=document.createElement('select');
+            const sourceOf=item=>(item.group || '素材库').split(' / ')[0];
+            const categoryOf=item=>item.category || (item.group || '').split(' / ')[1] || '';
+            const choices=(values,label)=>[{id:'',name:label},...[...new Set(values.filter(Boolean))].map(name=>({id:name,name}))];
+            const draw=()=>{
+                const inSource=source.value ? items.filter(item=>sourceOf(item)===source.value) : items;
+                window.AssetFilters.options(category,choices(inSource.map(categoryOf),'全部分类'));
+                this.items=filters.filter(inSource.filter(item=>!category.value || categoryOf(item)===category.value));
+                this.index=Math.min(this.index,Math.max(0,this.items.length-1));
+                results.innerHTML=this.items.map((item,index)=>`<button type="button" class="pre-option ${index===this.index?'active':''}" data-pre-index="${index}">${this.media(item)}<span><b>${esc(item.name||'图片素材')}</b><small>${item.kind==='video'?'视频 · ':''}${esc(item.group||'素材库')}</small></span></button>`).join('') || '<p class="pre-empty">没有匹配素材，可先上传或保存到素材库</p>';
+                this.position();
+            };
+            const filters=window.AssetFilters.create({change:draw,reset:()=>{source.value='';category.value='';draw();}});
+            filters.input.value=query;
+            filters.setFields([['来源',source],['分类',category]]);
+            window.AssetFilters.options(source,choices(items.map(sourceOf),'全部来源'));
+            source.onchange=draw;
+            category.onchange=draw;
+            results.before(filters.element);
+            draw();
         }
         position(){let rect=this.range()?.getBoundingClientRect();if(!rect?.height)rect=this.editor.getBoundingClientRect();const w=this.popup.offsetWidth,h=this.popup.offsetHeight;this.popup.style.left=Math.max(8,Math.min(innerWidth-w-8,rect.left))+'px';this.popup.style.top=(rect.bottom+h+8<innerHeight?rect.bottom+6:Math.max(8,rect.top-h-6))+'px';}
         choose(index){const item=this.items[index],query=this.query;if(!item||!query)return;this.close();this.insert(item,query.start,query.end);}
@@ -104,7 +128,9 @@
             for(const type of ['copy','cut'])this.on(this.editor,type,event=>{const r=this.range();if(!r||r.collapsed)return;event.preventDefault();event.clipboardData.setData('text/plain',this.read(r.cloneContents()).replace(MARKER,(_,id)=>'@'+(this.refs.get(id)?.name||'素材')));if(type==='cut'){this.remember();this.replace('');}});
             this.on(document,'selectionchange',()=>{if(this.range())this.savedCaret=this.caret();});
             this.on(this.editor,'mouseup',()=>{if(!this.popup.hidden)void this.open();});
-            this.on(this.popup,'mousedown',event=>event.preventDefault());this.on(this.popup,'click',event=>{const row=event.target.closest('[data-pre-index]');if(row)this.choose(Number(row.dataset.preIndex));});
+            this.on(this.popup,'mousedown',event=>{if(event.target.closest('[data-pre-index]'))event.preventDefault();});
+            this.on(this.popup,'click',event=>{const row=event.target.closest('[data-pre-index]');if(row)this.choose(Number(row.dataset.preIndex));else if(event.target.closest('.asset-filters-toggle'))this.position();});
+            this.on(this.popup,'keydown',event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();const caret=this.caret();this.close();this.select(caret.start,caret.end);}});
             this.on(this.toolbar,'mousedown',event=>event.preventDefault());this.on(this.toolbar,'click',event=>{if(event.target.closest('[data-pre-add]')){this.select(this.caret().start,this.caret().end);this.index=0;void this.open({...this.caret(),query:''});}if(event.target.closest('[data-pre-undo]'))this.undo();if(event.target.closest('[data-pre-redo]'))this.undo(true);});
             this.on(document,'pointerdown',event=>{if(!this.wrap.contains(event.target)&&!this.popup.contains(event.target))this.close();});
             this.on(this.editor,'mouseover',event=>{const token=event.target.closest('[data-ref-id]');if(token&&!token.contains(event.relatedTarget))this.hover(this.refs.get(token.dataset.refId),token);});this.on(this.editor,'mouseout',event=>{const token=event.target.closest('[data-ref-id]');if(token&&!token.contains(event.relatedTarget))this.hidePreview();});

@@ -5,6 +5,7 @@
     let panel, timer, pending, activeParent = '', activeCategory = '';
     let routeActive = true, limit = PAGE_SIZE;
     let sources = [], catalogs = new Map(), lastView = '', status = '';
+    let filters, filterGallery, filterCategory, filterOrigin, originParent = '';
     const expanded = new Set();
     const find = selector => panel.querySelector(selector);
     const keyFor = (source, collection) => JSON.stringify([source.id, collection.id]);
@@ -72,17 +73,34 @@
     }
 
     function paintItems(){
-        const current = sources.flatMap(source => (catalogs.get(source.id)?.collections || [])
-            .filter(collection => keyFor(source, collection) === activeParent))[0];
-        const search = find('[data-yizhi-search]');
-        const query = search.value.trim().toLowerCase();
-        search.disabled = !current;
-        const items = (current?.items || []).filter(item =>
-            (!activeCategory || (item.category || '未分类') === activeCategory) && item.name.toLowerCase().includes(query)
-        );
+        const rows = parentRows();
+        const currentRow = rows.find(row => row.key === activeParent);
+        const current = currentRow?.collection;
+        const libraryItems = current?.items || [];
+        const originOf = item => item.source || currentRow.source.name;
+        if(originParent !== activeParent) {
+            originParent = activeParent;
+            filterOrigin.value = '';
+        }
+        const origins = new Map();
+        for(const item of libraryItems) origins.set(originOf(item),(origins.get(originOf(item)) || 0) + 1);
+        window.AssetFilters.options(filterGallery, rows.map(row => ({id:row.key,
+            name:sources.length > 1 ? `${row.source.name} · ${row.collection.name}` : row.collection.name,
+            count:row.collection.items.length})),activeParent);
+        window.AssetFilters.options(filterOrigin,[{id:'',name:'全部',count:libraryItems.length},
+            ...[...origins].map(([name,count]) => ({id:name,name,count}))]);
+        const originItems = filterOrigin.value ? libraryItems.filter(item => originOf(item) === filterOrigin.value) : libraryItems;
+        const categories = new Map([...(currentRow?.categories.keys() || [])].map(name => [name,0]));
+        for(const item of originItems){
+            const name = item.category || '未分类';
+            categories.set(name,(categories.get(name) || 0) + 1);
+        }
+        window.AssetFilters.options(filterCategory,[{id:'',name:'全部',count:originItems.length},
+            ...[...categories].map(([name,count]) => ({id:name,name,count}))],activeCategory);
+        const items = filters.filter(originItems.filter(item => !activeCategory || (item.category || '未分类') === activeCategory));
         find('[data-yizhi-heading]').textContent = activeCategory || current?.name || '共享服装素材';
         find('[data-yizhi-count]').textContent = current ? `${items.length} 张图片` : '';
-        const message = current ? (query ? '没有符合条件的图片' : '当前分组没有图片')
+        const message = current ? (filters.active ? '没有符合条件的图片' : '当前分组没有图片')
             : (sources.length ? '暂无可浏览的图库' : '在「设置 → API 设置 → 图库」添加 YIZHI 连接后即可浏览。');
         find('[data-yizhi-items]').innerHTML = items.length
             ? items.slice(0, limit).map((item, index) => `<a class="asset-card yizhi-image" data-yizhi-preview="${index}" href="${escapeAttr(item.imageUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeAttr(item.name)}">
@@ -143,7 +161,7 @@
         pending = null;
     }
 
-    function mount(root){
+    function mount(root, filterHost){
         if(panel) return;
         root.classList.add('yizhi-library-root');
         root.innerHTML = `
@@ -154,10 +172,7 @@
             <section class="asset-panel asset-content">
                 <div class="content-toolbar">
                     <div class="content-heading"><strong data-yizhi-heading>共享服装素材</strong><span data-yizhi-count></span></div>
-                    <div class="asset-tools">
-                        <span class="yizhi-status" data-yizhi-status role="status"></span>
-                        <label class="asset-search-wrap"><i data-lucide="search"></i><input class="asset-search" data-yizhi-search type="search" aria-label="搜索图片" placeholder="搜索图片"></label>
-                    </div>
+                    <span class="yizhi-status" data-yizhi-status role="status"></span>
                 </div>
                 <div class="content-scroll">
                     <div class="asset-grid" data-yizhi-items></div>
@@ -165,6 +180,38 @@
                 </div>
             </section>`;
         panel = root;
+        function updateFilterResults(){
+            limit = PAGE_SIZE;
+            find('.content-scroll').scrollTop = 0;
+            paintItems();
+        }
+        filters = window.AssetFilters.create({change:updateFilterResults,reset:() => {
+            activeCategory = '';
+            filterOrigin.value = '';
+            limit = PAGE_SIZE;
+            find('.content-scroll').scrollTop = 0;
+            paintTree();
+        }});
+        filterGallery = document.createElement('select');
+        filterOrigin = document.createElement('select');
+        filterCategory = document.createElement('select');
+        filters.setFields([['来源',filterOrigin],['图库',filterGallery],['分类',filterCategory]]);
+        filterGallery.onchange = () => {
+            activeParent = filterGallery.value;
+            activeCategory = '';
+            expanded.add(activeParent);
+            limit = PAGE_SIZE;
+            find('.content-scroll').scrollTop = 0;
+            paintTree();
+        };
+        filterCategory.onchange = () => {
+            activeCategory = filterCategory.value;
+            limit = PAGE_SIZE;
+            find('.content-scroll').scrollTop = 0;
+            paintTree();
+        };
+        filterOrigin.onchange = updateFilterResults;
+        filterHost.replaceChildren(filters.element);
         find('[data-yizhi-status]').textContent = status;
         find('[data-yizhi-tree]').onclick = event => {
             const child = event.target.closest('[data-yizhi-child]');
@@ -188,11 +235,6 @@
             );
             target?.focus({preventScroll:true});
         };
-        find('[data-yizhi-search]').oninput = () => {
-            limit = PAGE_SIZE;
-            find('.content-scroll').scrollTop = 0;
-            paintItems();
-        };
         find('[data-yizhi-more]').onclick = () => {
             limit += PAGE_SIZE;
             paintItems();
@@ -204,6 +246,7 @@
         if(!panel) return;
         pause();
         panel.classList.remove('yizhi-library-root');
+        filters.element.remove();
         panel = null;
     }
 

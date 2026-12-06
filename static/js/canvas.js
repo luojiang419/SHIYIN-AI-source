@@ -14446,7 +14446,7 @@ async function refreshCanvasYizhiLibrary(){
             if(reply.status === 'rejected') return canvasYizhiGroups.filter(group => group.sourceId === source.id);
             return reply.value.collections.map(collection => {
                 const items = collection.items.map(item => ({
-                    id:item.id, name:item.name, url:item.imageUrl, thumbnail:item.thumbnailUrl,
+                    ...item, url:item.imageUrl, thumbnail:item.thumbnailUrl,
                     kind:'image', category:item.category || '未分类', yizhi:true
                 }));
                 const names = new Set([...collection.categories,...items.map(item => item.category)]);
@@ -14889,8 +14889,18 @@ async function loadCanvasAssetLibrary({renderPanel=true}={}){
         return null;
     }
 }
+let canvasBrowseFilters;
 function renderCanvasAssetLibrary(){
     if(!canvasAssetPanel || !canvasAssetGrid) return;
+    if(!canvasBrowseFilters){
+        canvasBrowseFilters = window.AssetFilters.create({change:renderCanvasAssetLibrary,reset:() => {
+            canvasAssetLibrarySelect.value = YIZHI_CANVAS_ASSET_LIBRARY_ID;
+            canvasYizhiCategoryId = '';
+            canvasAssetLibrarySelect.dispatchEvent(new Event('change'));
+        }});
+        canvasBrowseFilters.setFields([['来源',canvasAssetLibrarySelect],['分类',canvasAssetCategorySelect]]);
+        document.getElementById('canvasAssetFiltersMount').append(canvasBrowseFilters.element);
+    }
     hideCanvasAssetHoverPreview();
     const libs = canvasAssetSourceLibraries();
     if(canvasAssetLibrary.id || Array.isArray(canvasAssetLibrary.libraries)){
@@ -14917,7 +14927,7 @@ function renderCanvasAssetLibrary(){
         canvasAssetDropZone.style.display = localMode ? 'none' : 'flex';
         canvasAssetDropZone.textContent = '拖入外部图片、视频或音频保存到当前分组';
     }
-    const items = cat?.items || [];
+    const items = canvasBrowseFilters.filter(cat?.items || []);
     const selectionScope = canvasYizhiSelected && cat ? JSON.parse(cat.id).slice(0,2) : activeCanvasAssetLibraryId;
     canvasAssetGrid.innerHTML = items.length ? items.map(item => `
         <div class="canvas-asset-item" draggable="true" data-asset-id="${escapeAttr(item.id || '')}" data-shared-work-id="${escapeAttr(item.sharedWorkId || '')}" data-url="${escapeAttr(item.url)}" data-name="${escapeAttr(item.name || 'asset')}" data-kind="${escapeAttr(canvasAssetItemKind(item))}">
@@ -14930,7 +14940,7 @@ function renderCanvasAssetLibrary(){
                        <button class="canvas-asset-action danger" type="button" data-canvas-asset-delete="${escapeAttr(item.id || '')}" title="删除" aria-label="删除"><i data-lucide="trash-2" class="w-4 h-4"></i></button>`}
             </div>
         </div>
-    `).join('') : `<div class="canvas-asset-empty">${escapeHtml(canvasYizhiSelected ? (cat ? '当前分组暂无图片' : canvasYizhiMessage) : canvasAssetLibraryIsShared() ? '暂无共享作品，可在悬浮工具条或预览中共享你的作品' : localMode ? '暂无本地素材，请在素材库管理中上传' : '当前分组还没有服装素材')}</div>`;
+    `).join('') : `<div class="canvas-asset-empty">${escapeHtml(canvasBrowseFilters.active ? '没有匹配的素材' : canvasYizhiSelected ? (cat ? '当前分组暂无图片' : canvasYizhiMessage) : canvasAssetLibraryIsShared() ? '暂无共享作品，可在悬浮工具条或预览中共享你的作品' : localMode ? '暂无本地素材，请在素材库管理中上传' : '当前分组还没有服装素材')}</div>`;
     bindCanvasPreviewImageFallbacks(canvasAssetGrid);
     canvasAssetGrid.querySelectorAll('.canvas-asset-item').forEach((card,index) => {
         const item = items[index];
@@ -15054,21 +15064,47 @@ function closeAssetManager(){
     assetManagerModal?.classList.remove('open');
 }
 window.closeAssetManager = closeAssetManager;
+let canvasManagerFilters, canvasManagerLibraryFilter, canvasManagerCategoryFilter;
 function renderAssetManager(){
     if(!assetManagerBody) return;
     if(assetManagerTab === 'workflows') assetManagerTab = 'assets';
     document.querySelectorAll('[data-manager-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.managerTab === assetManagerTab));
+    document.getElementById('canvasManagerFiltersMount').hidden = assetManagerTab !== 'assets';
     if(assetManagerTab === 'prompts') renderPromptAssetManager();
     else renderImageAssetManager();
     refreshIcons();
 }
 function renderImageAssetManager(){
     const libs = canvasAssetLibraries();
+    if(!canvasManagerFilters){
+        canvasManagerLibraryFilter = document.createElement('select');
+        canvasManagerCategoryFilter = document.createElement('select');
+        canvasManagerFilters = window.AssetFilters.create({change:renderAssetManager,reset:() => {
+            activeCanvasAssetLibraryId = canvasAssetLibrary.active_library_id || canvasAssetLibraries()[0]?.id || '';
+            activeCanvasAssetCategoryId = '';
+            renderAssetManager();
+        }});
+        canvasManagerFilters.setFields([['来源',canvasManagerLibraryFilter],['分类',canvasManagerCategoryFilter]]);
+        canvasManagerLibraryFilter.onchange = () => {
+            activeCanvasAssetLibraryId = canvasManagerLibraryFilter.value;
+            activeCanvasAssetCategoryId = '';
+            managerSelectedAssetIds.clear();
+            renderAssetManager();
+        };
+        canvasManagerCategoryFilter.onchange = () => {
+            activeCanvasAssetCategoryId = canvasManagerCategoryFilter.value;
+            managerSelectedAssetIds.clear();
+            renderAssetManager();
+        };
+        document.getElementById('canvasManagerFiltersMount').append(canvasManagerFilters.element);
+    }
     const library = activeCanvasAssetLibrary();
     const cats = canvasMediaCategories();
     if(!cats.some(cat => cat.id === activeCanvasAssetCategoryId)) activeCanvasAssetCategoryId = cats[0]?.id || '';
     const cat = activeCanvasMediaCategory();
-    const items = cat?.items || [];
+    window.AssetFilters.options(canvasManagerLibraryFilter,libs.map(item => ({id:item.id,name:item.name})),library?.id);
+    window.AssetFilters.options(canvasManagerCategoryFilter,cats.map(item => ({id:item.id,name:item.name,count:(item.items || []).length})),cat?.id);
+    const items = canvasManagerFilters.filter(cat?.items || []);
     const canEditLibrary = !!library;
     const canEditCategory = !!cat;
     assetManagerBody.innerHTML = `

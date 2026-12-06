@@ -1,5 +1,7 @@
 const assetPageSession = window.StudioPageState?.session('asset-manager');
 const root = document.getElementById('assetManagerRoot');
+const assetFilterHost = document.getElementById('assetManagerFilters');
+const managerFilters = new Map();
 const statusEl = document.getElementById('assetStatus');
 const refreshBtn = document.getElementById('refreshBtn');
 const uploadInput = document.getElementById('assetUploadInput');
@@ -732,16 +734,12 @@ async function openSharedFolder(folderId){
     }
 }
 function currentAssetItems(){
-    const query = assetQuery.trim().toLowerCase();
     const source = activeAssetClassFilter
         ? assetItemsForClassFilter(activeAssetClassFilter)
-        : query
+        : assetTreeFocus === 'library'
             ? assetCategories().flatMap(cat => cat.items || [])
             : (activeAssetCategory()?.items || []);
-    return source.filter(item => {
-        if(!query) return true;
-        return [item.name, item.url, assetKindLabel(item), assetClassificationSearchText(item)].join(' ').toLowerCase().includes(query);
-    });
+    return filterManagerItems('personal-assets', source);
 }
 function currentWorkflowItems(){
     const query = workflowQuery.trim().toLowerCase();
@@ -819,21 +817,11 @@ function canvasAssetSortLabel(){
     return `${map[canvasAssetSort] || map.updated} / ${canvasAssetSortOrder === 'asc' ? '最早优先' : '最新优先'}`;
 }
 function currentCanvasAssetItems(){
-    const q = String(canvasAssetQuery || '').trim().toLowerCase();
     let list = uniqueCanvasAssets(canvasAssetsData.items || []).filter(item => {
         if(activeCanvasAssetCategory !== 'all' && (item.canvas_kind || 'classic') !== activeCanvasAssetCategory) return false;
         if(activeCanvasAssetCanvasId && item.canvas_id !== activeCanvasAssetCanvasId) return false;
         if(canvasAssetMediaType !== 'all' && assetKind(item) !== canvasAssetMediaType) return false;
-        if(!q) return true;
-        return [
-            item.name,
-            item.url,
-            item.canvas_title,
-            item.node_title,
-            item.node_type,
-            canvasAssetKindLabel(item),
-            canvasKindLabel(item.canvas_kind)
-        ].join(' ').toLowerCase().includes(q);
+        return true;
     });
     list = list.slice();
     const byTime = item => Number(item.canvas_updated_at || item.created_at || 0);
@@ -851,7 +839,7 @@ function currentCanvasAssetItems(){
         const result = compare(a, b);
         return canvasAssetSortOrder === 'asc' ? result : -result;
     });
-    return list;
+    return filterManagerItems('canvas-assets', list);
 }
 function groupCanvasAssetItems(items){
     if(canvasAssetSort !== 'canvas') return [{key:'__all__', title:'', subtitle:'', items}];
@@ -1212,7 +1200,8 @@ function render(){
     document.querySelectorAll('[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === activeTab));
     root.classList.toggle('asset-library-root', activeTab === 'assets' || activeTab === 'personal-assets');
     if(activeTab !== 'personal-assets') root.classList.remove('asset-library-with-detail');
-    if(activeTab === 'assets') window.YizhiLibrary.mount(root);
+    assetFilterHost.hidden = !['assets','personal-assets','local','canvas-assets'].includes(activeTab);
+    if(activeTab === 'assets') window.YizhiLibrary.mount(root,assetFilterHost);
     else window.YizhiLibrary.unmount();
     if(activeTab === 'personal-assets') renderAssetManager();
     else if(activeTab === 'prompts') renderPromptManager();
@@ -1231,6 +1220,40 @@ function render(){
         });
     }
 }
+
+function mountManagerFilters(tab, query, setQuery, reset, facets){
+    let config = managerFilters.get(tab);
+    if(!config){
+        const change = () => {
+            setQuery(config.filters.input.value);
+            render();
+            requestAnimationFrame(() => {
+                const scroll = root.querySelector('.content-scroll');
+                if(scroll) scroll.scrollTop = 0;
+            });
+        };
+        const filters = window.AssetFilters.create({change,reset:() => {reset();change();}});
+        const fields = facets.map(([label]) => [label,document.createElement('select')]);
+        filters.setFields(fields);
+        config = {filters,fields,change};
+        managerFilters.set(tab,config);
+    }
+    config.filters.input.value = query;
+    facets.forEach(([,entries,selected,onChange],index) => {
+        const select = config.fields[index][1];
+        window.AssetFilters.options(select,entries,selected);
+        select.onchange = () => {
+            onChange(select.value);
+            config.change();
+        };
+    });
+    if(!assetFilterHost.contains(config.filters.element)) assetFilterHost.replaceChildren(config.filters.element);
+}
+
+function filterManagerItems(tab, items){
+    return managerFilters.get(tab)?.filters.filter(items) || items;
+}
+
 function updateSearchQueryFromInput(id, value){
     if(id === 'assetSearch') assetQuery = value || '';
     else if(id === 'workflowSearch') workflowQuery = value || '';
@@ -1399,6 +1422,19 @@ function deleteReferenceSlotType(id){
 
 function renderCanvasAssetsManager(){
     normalizeCanvasAssetState();
+    mountManagerFilters('canvas-assets',canvasAssetQuery,value => {canvasAssetQuery = value;},() => {
+        activeCanvasAssetCategory = 'all';
+        activeCanvasAssetCanvasId = '';
+        canvasAssetMediaType = 'all';
+        writeCanvasAssetViewSettings();
+    },[
+        ['来源',[{id:'',name:'全部画布'}, ...(canvasAssetsData.canvases || []).map(canvas => ({id:canvas.id,name:canvas.title || canvas.name || canvas.id}))],
+            activeCanvasAssetCanvasId,value => {activeCanvasAssetCanvasId = value;activeCanvasAssetCategory = 'all';}],
+        ['分类',[{id:'all',name:'全部'},{id:'image',name:'图片'},{id:'video',name:'视频'}],canvasAssetMediaType,value => {
+            canvasAssetMediaType = value;
+            writeCanvasAssetViewSettings();
+        }],
+    ]);
     const items = currentCanvasAssetItems();
     const groups = groupCanvasAssetItems(items);
     const total = uniqueCanvasAssets(canvasAssetsData.items || []).length;
@@ -1421,14 +1457,12 @@ function renderCanvasAssetsManager(){
                 </div>
                 <div class="asset-tools">
                     <button class="asset-btn" type="button" data-canvas-asset-refresh title="重新读取画布中的图片、视频、音频资源"><i data-lucide="refresh-cw"></i><span>刷新资源</span></button>
-                    <label class="asset-search-wrap"><i data-lucide="search"></i><input id="canvasAssetSearch" class="asset-search" type="search" value="${escapeAttr(canvasAssetQuery)}" placeholder="搜索画布资产"></label>
                     <select id="canvasAssetSort" class="manage-select canvas-sort-select" title="排序字段">
                         <option value="updated" ${canvasAssetSort === 'updated' ? 'selected' : ''}>最近更新</option>
                         <option value="canvas" ${canvasAssetSort === 'canvas' ? 'selected' : ''}>画布名称</option>
                         <option value="name" ${canvasAssetSort === 'name' ? 'selected' : ''}>资产名称</option>
                         <option value="kind" ${canvasAssetSort === 'kind' ? 'selected' : ''}>类型</option>
                     </select>
-                    <div id="canvasAssetMediaFilter" class="asset-segmented" role="group" aria-label="媒体类型"><button class="${canvasAssetMediaType === 'all' ? 'active' : ''}" type="button" data-canvas-media-type="all">全部</button><button class="${canvasAssetMediaType === 'image' ? 'active' : ''}" type="button" data-canvas-media-type="image">图片</button><button class="${canvasAssetMediaType === 'video' ? 'active' : ''}" type="button" data-canvas-media-type="video">视频</button></div>
                     <div id="canvasAssetSortOrder" class="asset-segmented" role="group" aria-label="排序顺序"><button class="${canvasAssetSortOrder === 'asc' ? 'active' : ''}" type="button" data-canvas-sort-order="asc">最早优先</button><button class="${canvasAssetSortOrder === 'desc' ? 'active' : ''}" type="button" data-canvas-sort-order="desc">最新优先</button></div>
                     <button class="asset-btn ${canvasAssetManageMode ? 'primary' : ''}" type="button" data-canvas-asset-manage ${total ? '' : 'disabled'}><i data-lucide="list-checks"></i><span>${canvasAssetManageMode ? '完成管理' : '批量管理'}</span></button>
                 </div>
@@ -1579,14 +1613,10 @@ function focusTreeEditInput(id){
     });
 }
 function localUploadItems(){
-    const q = String(localUploadQuery || '').trim().toLowerCase();
     let list = Array.isArray(localAssets) ? localAssets.slice() : [];
     if(activeLocalUploadClassFilter) list = localUploadItemsForClassFilter(activeLocalUploadClassFilter);
-    else if(activeLocalUploadFolder && !q) list = list.filter(it => String(it.folder || '') === activeLocalUploadFolder);
-    if(q) list = list.filter(it => {
-        return [it.name, it.file, assetKindLabel(it), assetClassificationSearchText(it)].join(' ').toLowerCase().includes(q);
-    });
-    return list;
+    else if(activeLocalUploadFolder) list = list.filter(it => String(it.folder || '') === activeLocalUploadFolder);
+    return filterManagerItems('local', list);
 }
 function findLocalUpload(id){
     return (localAssets || []).find(it => it.id === id) || null;
@@ -1690,6 +1720,19 @@ function selectedAssetImageItems(){
 }
 function renderLocalManager(){
     normalizeLocalCaptionSettings();
+    const folders = [{id:'',name:'全部文件夹'}];
+    function collectFolders(folder){
+        folders.push({id:folder.path,name:folder.path || folder.name,count:folder.count});
+        (folder.children || []).forEach(collectFolders);
+    }
+    (localUploadTree?.children || []).forEach(collectFolders);
+    mountManagerFilters('local',localUploadQuery,value => {localUploadQuery = value;},() => {
+        activeLocalUploadFolder = '';
+        activeLocalUploadClassFilter = '';
+    },[
+        ['来源',[{id:'local',name:'本地上传',count:localAssets.length}],'local',() => {}],
+        ['分类',folders,activeLocalUploadFolder,value => {activeLocalUploadFolder = value;activeLocalUploadClassFilter = '';}],
+    ]);
     const items = localUploadItems();
     // 只有当选中的素材"真的不存在了"(被删除)才清空；只是被分类/筛选挡住时仍保留预览，
     // 这样切换分类时中间预览不会跳回第一张，方便对照着找相似图片。
@@ -1723,7 +1766,6 @@ function renderLocalManager(){
                     <span>${localUploadViewSubtitle(items)}</span>
                 </div>
                 <div class="asset-tools">
-                    <label class="asset-search-wrap"><i data-lucide="search"></i><input id="localUploadSearch" class="asset-search" type="search" value="${escapeAttr(localUploadQuery)}" placeholder="搜索本地上传"></label>
                     <button class="asset-btn primary" type="button" data-localup-upload><i data-lucide="upload"></i><span>上传文件</span></button>
                     <button class="asset-btn ${localUploadManageMode ? 'primary' : ''}" type="button" data-localup-manage ${total ? '' : 'disabled'}><i data-lucide="list-checks"></i><span>${localUploadManageMode ? '完成管理' : '批量管理'}</span></button>
                 </div>
@@ -1908,6 +1950,20 @@ function renderAssetManager(){
     normalizeAssetState();
     const libs = assetLibraries();
     const cat = activeAssetCategory();
+    const categories = assetCategories();
+    const selectCategory = value => {
+        activeAssetCategoryId = value || categories[0]?.id || '';
+        assetTreeFocus = value ? 'category' : 'library';
+        activeAssetClassFilter = '';
+        selectedAssetId = '';
+        selectedAssetIds.clear();
+    };
+    mountManagerFilters('personal-assets',assetQuery,value => {assetQuery = value;},() => selectCategory(''),[
+        ['来源',libs.map(lib => ({id:lib.id,name:lib.name,count:(lib.categories || []).reduce((total,entry) => total + (entry.items || []).length,0)})),
+            activeAssetLibraryId,value => {activeAssetLibraryId = value;selectCategory('');}],
+        ['分类',[{id:'',name:'全部分组'}, ...categories.map(entry => ({id:entry.id,name:entry.name,count:(entry.items || []).length}))],
+            assetTreeFocus === 'library' ? '' : activeAssetCategoryId,selectCategory],
+    ]);
     const items = currentAssetItems();
     const detail = selectedAsset();
     const imageCount = selectedAssetImageItems().length;
@@ -1934,7 +1990,6 @@ function renderAssetManager(){
                     <span>${assetViewSubtitle(items)}</span>
                 </div>
                 <div class="asset-tools">
-                    <label class="asset-search-wrap"><i data-lucide="search"></i><input id="assetSearch" class="asset-search" type="search" value="${escapeAttr(assetQuery)}" placeholder="搜索 SKU / 款式 / 颜色 / 场景"></label>
                     <button class="asset-btn ${assetManageMode ? 'primary' : ''}" type="button" data-asset-manage><i data-lucide="list-checks"></i><span>${assetManageMode ? '完成管理' : '批量管理'}</span></button>
                 </div>
             </div>

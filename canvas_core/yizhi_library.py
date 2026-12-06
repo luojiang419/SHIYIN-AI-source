@@ -128,6 +128,9 @@ async def read_catalog(connection: CatalogConnection):
                     "category": str(item.get("分类") or item.get("category") or item.get("分区") or "").strip(),
                     "imageUrl": image_url,
                     "thumbnailUrl": image_address(base_url, item.get("thumbnailUrl") or image),
+                    "source": str(item.get("来源") or item.get("source") or "").strip(),
+                    "tags": item.get("标签") or item.get("tags") or [],
+                    "searchText": " ".join(str(item[key]) for key in ("检索", "关键词", "search", "promptZh", "promptEn") if item.get(key)),
                 })
             collections.append({
                 "id": str(collection["id"]),

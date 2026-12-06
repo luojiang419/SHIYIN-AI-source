@@ -381,8 +381,7 @@ html.studio-theme-dark .ec-dialog::backdrop { background:rgba(0,0,0,.56); }
 .ec-dialog-toolbar { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin:16px 0; }
 .ec-dialog-toolbar select { min-height:42px; padding:0 12px; border:1px solid var(--ec-border); border-radius:12px; background:var(--ec-control); color:var(--ec-text); }
 .ec-asset-dialog .ec-dialog-toolbar { grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr)); }
-.ec-asset-dialog .ec-dialog-toolbar > :is(select,input) { min-width:0; }
-.ec-asset-dialog .ec-dialog-toolbar input { min-height:42px; padding:0 12px; border:1px solid var(--ec-border); border-radius:12px; background:var(--ec-control); color:var(--ec-text); }
+.ec-asset-dialog .ec-dialog-toolbar > select { min-width:0; }
 .ec-asset-status { color:var(--ec-muted); font-size:12px; }
 .ec-asset-status:not(:empty) { margin-bottom:10px; }
 .ec-studio-dialog { width:min(780px,calc(100vw - 30px)); }

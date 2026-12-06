@@ -18,7 +18,7 @@ body.api-cards-page #providerList {display:grid!important;grid-template-columns:
 .api-category-tabs,.api-catalog-actions {display:flex;gap:10px;align-items:center;}
 .api-category-tabs {flex:none;}
 .api-catalog-actions {flex:1 0 auto;}
-.api-category-tabs button,.api-catalog-actions button,.api-backup-tabs button {display:inline-flex;flex-shrink:0;align-items:center;gap:8px;min-height:40px;padding:9px 15px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--muted);font-size:13px;white-space:nowrap;}
+.api-category-tabs button,.api-catalog-actions button,.api-backup-tabs button,.api-gallery-submit>button {display:inline-flex;flex-shrink:0;align-items:center;gap:8px;min-height:40px;padding:9px 15px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--muted);font-size:13px;white-space:nowrap;}
 .api-category-tabs button.active,.api-backup-tabs button.active {background:var(--soft);border-color:var(--text);color:var(--text);}
 body.api-cards-page.show-api-gallery :is(.api-catalog-actions,.layout) {display:none!important;}
 .api-gallery-settings {display:grid;gap:16px;}

@@ -32,7 +32,7 @@
     <link rel="stylesheet" href="/static/css/theme.css?v=20260922101959">
     <link rel="stylesheet" href="/static/css/api-settings.css?v=20260922101959">
     <link rel="stylesheet" href="/static/css/studio-unified.css?v=20260922101959">
-<link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20261206.responsive.1">
+    <link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20261206.gallery-button.1">
     <link rel="stylesheet" href="/static/css/settings-layout.css?v=20261206.responsive.1">
 
     <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
@@ -82,7 +82,10 @@
                         <label class="field"><span class="label">IP 地址</span><div class="field-frame"><input name="ip" required placeholder="192.168.1.20" spellcheck="false"></div></label>
                         <label class="field"><span class="label">端口</span><div class="field-frame"><input name="port" required type="number" inputmode="numeric" min="1" max="65535" placeholder="5173"></div></label>
                         <label class="field"><span class="label">六位连接码</span><div class="field-frame"><input name="code" required type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off"></div></label>
-                        <div class="api-gallery-submit"><button class="save-btn" type="submit">连接并保存</button><div id="apiGalleryStatus" role="status"></div></div>
+                        <div class="api-gallery-submit">
+                            <button type="submit"><i data-lucide="plug" class="w-4 h-4" aria-hidden="true"></i>连接并保存</button>
+                            <div id="apiGalleryStatus" role="status"></div>
+                        </div>
                     </form>
                 </div>
             </section>

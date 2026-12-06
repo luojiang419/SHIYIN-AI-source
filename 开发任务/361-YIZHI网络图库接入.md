@@ -32,3 +32,5 @@
 - YIZHI 服务端已关闭连接码的目录写入接口，外部客户端只能读取。主机统一保存新素材，目录随主机 revision 更新。
 - 协同会话在中断前已用双账号验证：两人都能读取同一共享目录；第二个账号无法读取第一个账号的个人素材或文件。
 - 本轮后续检查：JavaScript 语法通过；`tests/test_canvas_download_and_asset_sync.py`、`tests/test_canvas_unified_entry.py`、`tests/test_quick_save.py` 共 18 项通过。`tests/test_ecommerce.py -k asset` 因仓库原有缺失的 `static/gpt-chat.html` 在 setup 阶段未运行测试。仓库布局检查仍因原有两条「避坑指南」失效链接未通过。
+- 本机安装版定向同步：将 6 个本任务前端文件备份到 `D:\Program Files\SHIYIN AI\backup\shared-personal-library-20261206-191325\`，再复制至 `app/web` 并逐一比对 SHA-256。已登录的安装版 HTTP 会话请求 `static/asset-manager.html` 与新版 JS 均返回 200，页面包含「共享服装素材」与「个人素材库」，后端健康检查返回 200。桌面应用仍在运行；当前页面如未重新进入，需要刷新或重新打开素材库以载入新资源。
+- YIZHI 图库服务曾停止，本轮已重新启动在 `0.0.0.0:5173`；实际 GET 目录返回 200、9 个父图库和 1708 项，PUT 返回 404。

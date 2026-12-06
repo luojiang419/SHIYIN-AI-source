@@ -37,7 +37,7 @@
 body { margin:0; min-height:100vh; overflow:hidden; background:var(--page); color:var(--text); font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; }
 button,input,textarea,select { font:inherit; }
 button { border:0; cursor:pointer; }
-.asset-page { width:100%; max-width:1880px; height:100vh; margin:0 auto; padding:20px 28px; display:flex; flex-direction:column; gap:12px; }
+.asset-page { width:100%; height:100vh; padding:20px 28px; display:flex; flex-direction:column; gap:12px; }
 .asset-page-head { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:18px; }
 .asset-title { color:var(--text); font-size:21px; line-height:1.15; font-weight:900; letter-spacing:0; }
 .asset-sub { margin-top:5px; color:var(--muted); font-size:12px; font-weight:650; }
@@ -51,7 +51,7 @@ button { border:0; cursor:pointer; }
 .asset-tabs button:hover { color:var(--text); background:var(--soft); }
 .asset-tabs button.active { background:var(--strong); color:var(--strong-text); }
 .asset-tabs svg,.asset-btn svg,.asset-icon-btn svg,.asset-row-icon svg,.detail-empty svg { width:14px; height:14px; }
-.asset-manager-root { min-height:0; flex:1; display:grid; grid-template-columns:360px minmax(640px, 1fr) 360px; gap:14px; }
+.asset-manager-root { min-height:0; flex:1; display:grid; grid-template-columns:360px minmax(0, 1fr) 360px; gap:14px; }
 .asset-panel { min-height:0; border:1px solid rgba(148,163,184,.2); border-radius:16px; background:var(--panel); box-shadow:0 10px 28px var(--shadow); backdrop-filter:blur(18px); overflow:hidden; }
 .asset-content.external-drag-over { outline:2px solid var(--strong); outline-offset:-2px; background:var(--soft-2); }
 .asset-nav { display:flex; flex-direction:column; }
@@ -389,7 +389,7 @@ body.theme-dark .asset-card.active { border-color:rgba(248,250,252,.86); box-sha
 @media (max-width: 1280px) {
     body { overflow:auto; }
     .asset-page { min-height:100vh; height:auto; }
-    .asset-manager-root { grid-template-columns:300px minmax(0, 1fr); }
+    .asset-manager-root,
     .asset-manager-root.asset-library-root { grid-template-columns:300px minmax(0, 1fr); }
     .asset-detail { grid-column:1 / -1; min-height:420px; }
 }
@@ -397,8 +397,8 @@ body.theme-dark .asset-card.active { border-color:rgba(248,250,252,.86); box-sha
     .asset-page { padding:14px; }
     .asset-page-head { align-items:flex-start; flex-direction:column; }
     .asset-head-actions { width:100%; justify-content:space-between; }
-    .asset-manager-root { grid-template-columns:1fr; }
-    .asset-manager-root.asset-library-root { grid-template-columns:1fr; }
+    .asset-manager-root,
+    .asset-manager-root.asset-library-root { grid-template-columns:minmax(0, 1fr); }
     .content-toolbar { align-items:flex-start; flex-direction:column; }
     .asset-search-wrap { width:100%; }
     .local-caption-tools { width:100%; }

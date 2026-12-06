@@ -16,6 +16,12 @@
         return result;
     }
 
+    async function readCatalogs(signal){
+        const {sources} = await request('/sources', signal);
+        const replies = await Promise.allSettled(sources.map(source => request('/catalog/' + source.id, signal)));
+        return {sources, replies};
+    }
+
     function parentRows(){
         return sources.flatMap(source => (catalogs.get(source.id)?.collections || []).map(collection => {
             const categories = new Map(collection.categories.map(name => [name, 0]));
@@ -100,12 +106,11 @@
         pending = controller;
         if(!lastView) find('[data-yizhi-status]').textContent = '正在读取图库…';
         try {
-            const result = await request('/sources', controller.signal);
-            const replies = await Promise.allSettled(result.sources.map(source => request('/catalog/' + source.id, controller.signal)));
+            const {sources:nextSources, replies} = await readCatalogs(controller.signal);
             if(controller.signal.aborted) return;
             const errors = [];
             const next = new Map();
-            result.sources.forEach((source,index) => {
+            nextSources.forEach((source,index) => {
                 const reply = replies[index];
                 if(reply.status === 'fulfilled') next.set(source.id, reply.value);
                 else {
@@ -113,7 +118,7 @@
                     errors.push(source.name + '：' + reply.reason.message);
                 }
             });
-            sources = result.sources;
+            sources = nextSources;
             catalogs = next;
             const view = JSON.stringify([sources,[...catalogs]]);
             if(view !== lastView){
@@ -211,8 +216,9 @@
     const changes = new BroadcastChannel('studio-api');
     changes.onmessage = event => {
         if(event.data?.type !== 'yizhi-sources-changed') return;
+        window.dispatchEvent(new Event('yizhi-sources-changed'));
         pause();
         void refresh();
     };
-    window.YizhiLibrary = {mount, unmount, refresh, setRouteActive};
+    window.YizhiLibrary = {mount, unmount, refresh, setRouteActive, readCatalogs, refreshInterval:REFRESH_MS};
 })();

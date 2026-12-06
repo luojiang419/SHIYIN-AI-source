@@ -26,7 +26,9 @@ def test_asset_library_drop_can_fill_registered_image_upload_inputs():
     assert "input[type=\"file\"][accept*=\"image\"]" in JS
     assert "async function applyCanvasAssetToUploadTarget(input, asset)" in JS
     assert "input.dispatchEvent(new Event('change', {bubbles:true}));" in JS
-    assert "const uploadTarget = canvasAssetDropPayload(e.dataTransfer) && canvasImageUploadDropTarget(e.target);" in JS
+    assert "const asset = canvasAssetDropPayload(e.dataTransfer);" in JS
+    assert "const uploadTarget = asset && canvasImageUploadDropTarget(e.target);" in JS
+    assert "await applyCanvasAssetToUploadTarget(uploadTarget, await importCanvasSharedAsset(asset));" in JS
 
 
 def test_asset_drag_does_not_use_a_blurred_canvas_overlay():

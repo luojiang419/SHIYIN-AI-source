@@ -474,6 +474,9 @@ from canvas_core.kling_web_bridge import create_router as create_kling_web_route
 kling_web_router = create_kling_web_router(request_identity, lambda url: output_file_from_url(url))
 app.include_router(kling_web_router)
 
+from canvas_core.yizhi_library import router as yizhi_library_router
+app.include_router(yizhi_library_router)
+
 # Atlas 代码由 G:\app\A+\scripts\sync-to-shiyin-ai.ps1 同步；宿主只提供账户与 provider 上下文。
 from canvas_core.atlas.shiyin_bridge import create_router as create_atlas_router
 from canvas_core.atlas.assistant_analysis import create_assistant_analyzer

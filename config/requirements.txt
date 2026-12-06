@@ -6,6 +6,7 @@ pydantic
 python-multipart
 httpx
 httpx2
+psutil
 pillow
 numpy==2.4.4
 onnxruntime==1.27.0; sys_platform != "darwin" or platform_machine != "x86_64"

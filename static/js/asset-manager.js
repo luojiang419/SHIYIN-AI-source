@@ -1181,7 +1181,9 @@ async function loadAll(){
     setStatus('准备就绪');
 }
 async function ensureTabData(tab=activeTab){
-    if(tab === 'local' && !localAssetsLoaded){
+    if(tab === 'yizhi'){
+        void window.YizhiLibrary.refresh();
+    } else if(tab === 'local' && !localAssetsLoaded){
         setStatus('正在加载本地素材...');
         await Promise.all([loadSharedFolders(), loadLocalAssets()]);
         render();
@@ -1192,15 +1194,17 @@ async function ensureTabData(tab=activeTab){
 }
 function render(){
     assetPageSession?.schedule();
-    if(!['assets','prompts','reference-types','local','canvas-assets'].includes(activeTab)) activeTab = 'assets';
+    if(!['assets','prompts','reference-types','local','canvas-assets','yizhi'].includes(activeTab)) activeTab = 'assets';
     const scrollState = [...document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll')]
         .map((el, index) => ({index, top:el.scrollTop, left:el.scrollLeft}));
     document.querySelectorAll('[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === activeTab));
+    if(activeTab === 'yizhi') window.YizhiLibrary.mount(root);
+    else window.YizhiLibrary.unmount();
     if(activeTab === 'prompts') renderPromptManager();
     else if(activeTab === 'reference-types') renderReferenceTypesManager();
     else if(activeTab === 'local') renderLocalManager();
     else if(activeTab === 'canvas-assets') renderCanvasAssetsManager();
-    else renderAssetManager();
+    else if(activeTab !== 'yizhi') renderAssetManager();
     refreshIcons();
     if(scrollState.length){
         requestAnimationFrame(() => {
@@ -4730,13 +4734,20 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
         ensureTabData(activeTab).catch(err => setStatus(err.message || '加载失败'));
     });
 });
-refreshBtn?.addEventListener('click', () => loadAll().catch(err => setStatus(err.message || '加载失败')));
+refreshBtn?.addEventListener('click', () => {
+    const request = activeTab === 'yizhi' ? window.YizhiLibrary.refresh() : loadAll();
+    request.catch(err => setStatus(err.message || '加载失败'));
+});
 function handleCanvasAssetRealtimeMessage(data){
     if(!data) return;
     if(data.type === 'canvas_updated' || (data.type === 'entity.changed' && data.topic === 'canvas')) markCanvasAssetsDirty();
 }
 window.addEventListener('message', event => {
     if(event.data?.type === 'studio-theme') window.StudioTheme?.apply?.(event.data.theme);
+    if(event.data?.type === 'studio-route-active' && activeTab === 'yizhi'){
+        if(event.data.active) void window.YizhiLibrary.refresh();
+        else window.YizhiLibrary.pause();
+    }
     if(event.data?.type === 'studio-route-active' && event.data.active && activeTab === 'canvas-assets' && canvasAssetsLoadedToken !== canvasAssetsChangeToken) scheduleCanvasAssetsRefresh(0);
     handleCanvasAssetRealtimeMessage(event.data);
 });
@@ -4751,5 +4762,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         render();
         requestAnimationFrame(()=>document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll').forEach((el,index)=>{el.scrollTop=saved.scroll?.[index] || 0;}));
     });
+    if(activeTab === 'yizhi') void ensureTabData(activeTab);
     void loadAll().then(()=>ensureTabData(activeTab)).catch(err=>setStatus(err.message || '加载失败'));
 });

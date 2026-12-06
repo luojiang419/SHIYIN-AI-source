@@ -95,7 +95,7 @@
                 body:JSON.stringify({ip,port,code,name})
             });
             form.elements.code.value = '';
-            status.textContent = '已保存，可在「素材库 → 服装素材」查看';
+            status.textContent = '已保存，可在「素材库 → 共享服装素材」查看';
             broadcastStudioApiChange('yizhi-sources-changed');
             await loadSources();
         } catch(error){

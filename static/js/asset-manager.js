@@ -36,6 +36,7 @@ const savedLocalCaptionSettings = readLocalCaptionSettings();
 
 let activeTab = 'assets';
 let assetLibrary = {libraries:[], categories:[]};
+let personalAssetLoad = null;
 let promptLibrary = {libraries:[]};
 let referenceSlotTypes = [];
 let apiProviders = [];
@@ -238,7 +239,7 @@ function activeAssetCategory(){
 function assetViewTitle(){
     const entry = activeAssetClassEntry();
     if(entry) return entry.tag || '智能分类';
-    return activeAssetCategory()?.name || '服装素材';
+    return activeAssetCategory()?.name || '个人素材库';
 }
 function assetViewSubtitle(items){
     const libName = activeAssetLibrary()?.name || '素材库';
@@ -959,7 +960,7 @@ function findCanvasAssetItem(id){
 }
 function selectedAsset(){
     const items = currentAssetItems();
-    return items.find(item => item.id === selectedAssetId) || items[0] || null;
+    return items.find(item => item.id === selectedAssetId) || null;
 }
 function selectedWorkflow(){
     const items = currentWorkflowItems();
@@ -983,7 +984,7 @@ function toggleSelectionSet(set, id){
     return true;
 }
 function managedSelectionTarget(target){
-    if(activeTab === 'assets' && assetManageMode){
+    if(activeTab === 'personal-assets' && assetManageMode){
         const check = target.closest?.('[data-asset-check]');
         const card = target.closest?.('[data-asset-card]');
         const id = check?.dataset.assetCheck || card?.dataset.assetCard || '';
@@ -1061,7 +1062,6 @@ function normalizeAssetState(){
     if(activeAssetClassFilter && !activeAssetClassEntry()) activeAssetClassFilter = '';
     const items = currentAssetItems();
     if(selectedAssetId && !items.some(item => item.id === selectedAssetId)) selectedAssetId = '';
-    if(!selectedAssetId && items.length) selectedAssetId = items[0].id;
     selectedAssetIds = new Set([...selectedAssetIds].filter(id => findAssetItem(id)));
 }
 function normalizeWorkflowState(){
@@ -1157,32 +1157,44 @@ async function refreshCanvasAssets(options={}){
     }
 }
 function captureAssetPage(){ return {activeTab, assetLibrary, promptLibrary, referenceSlotTypes, apiProviders, activeAssetLibraryId, activeAssetCategoryId, activeAssetClassFilter, openAssetClassGroup, activeWorkflowLibraryId, activeWorkflowCategoryId, activePromptLibraryId, activePromptCategory, assetTreeFocus, promptTreeFocus, selectedAssetId, selectedWorkflowId, selectedPromptId, selectedReferenceTypeId, selectedAssetIds, selectedWorkflowIds, selectedPromptIds, assetQuery, workflowQuery, promptQuery, sharedFolders, activeSharedFolderId, activeSharedFolderName, localFolders, localFolderMap, localItemMap, activeLocalFolderId, selectedLocalId, selectedLocalIds, localQuery, localAssets, localAssetsLoaded, localUploadTree, activeLocalUploadFolder, activeLocalUploadClassFilter, selectedLocalUploadId, selectedLocalUploadIds, localUploadQuery, canvasAssetsData, canvasAssetsLoaded, activeCanvasAssetCategory, activeCanvasAssetCanvasId, selectedCanvasAssetId, selectedCanvasAssetIds, canvasAssetQuery, canvasAssetSort, canvasAssetSortOrder, canvasAssetMediaType, scroll:[...document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll')].map(el=>el.scrollTop)}; }
+function loadPersonalAssetLibrary(){
+    if(personalAssetLoad) return personalAssetLoad;
+    const previous = assetLibrary;
+    const valid = assetPageSession?.guard() || (()=>true);
+    personalAssetLoad = apiJson('/api/asset-library').then(data => {
+        if(!valid() || assetLibrary !== previous) return;
+        assetLibrary = data.library;
+        const libs = assetLibraries();
+        if(!libs.some(lib=>lib.id===activeAssetLibraryId)) activeAssetLibraryId=(libs.find(lib=>lib.id==='default') || libs[0])?.id || '';
+        if(!libs.some(lib=>lib.id===activeWorkflowLibraryId)) activeWorkflowLibraryId=activeAssetLibraryId;
+        if(activeTab === 'personal-assets' && JSON.stringify(previous) !== JSON.stringify(assetLibrary)) render();
+    }).finally(() => { personalAssetLoad = null; });
+    return personalAssetLoad;
+}
 async function loadAll(){
     const valid=assetPageSession?.guard() || (()=>true);
-    const before=JSON.stringify([assetLibrary,promptLibrary,referenceSlotTypes,apiProviders]);
+    const before=JSON.stringify([promptLibrary,referenceSlotTypes,apiProviders]);
     setStatus('加载中...');
-    const [assetData, promptData, referenceTypeData, providerData] = await Promise.all([
-        apiJson('/api/asset-library'),
+    const [, promptData, referenceTypeData, providerData] = await Promise.all([
+        loadPersonalAssetLibrary(),
         apiJson('/api/prompt-libraries'),
         apiJson('/api/reference-slot-types').catch(() => ({types:[]})),
         apiJson('/api/runtime/providers').catch(() => ({providers:[]}))
     ]);
     if(!valid()) return;
-    assetLibrary = assetData.library || {libraries:[], categories:[]};
     promptLibrary = promptData.library || {libraries:[]};
     referenceSlotTypes = normalizeReferenceSlotTypes(referenceTypeData.types);
     apiProviders = Array.isArray(providerData.providers) ? providerData.providers : [];
     canvasAssetsData = canvasAssetsLoaded ? canvasAssetsData : {categories:[], canvases:[], items:[]};
-    const libs = assetLibraries();
-    if(!libs.some(lib=>lib.id===activeAssetLibraryId)) activeAssetLibraryId=(libs.find(lib=>lib.id==='default') || libs[0])?.id || '';
-    if(!libs.some(lib=>lib.id===activeWorkflowLibraryId)) activeWorkflowLibraryId=activeAssetLibraryId;
-    if(before!==JSON.stringify([assetLibrary,promptLibrary,referenceSlotTypes,apiProviders])) render();
+    if(before!==JSON.stringify([promptLibrary,referenceSlotTypes,apiProviders])) render();
     assetPageSession?.checkpoint();
     setStatus('准备就绪');
 }
 async function ensureTabData(tab=activeTab){
     if(tab === 'assets'){
         void window.YizhiLibrary.refresh();
+    } else if(tab === 'personal-assets'){
+        await loadPersonalAssetLibrary();
     } else if(tab === 'local' && !localAssetsLoaded){
         setStatus('正在加载本地素材...');
         await Promise.all([loadSharedFolders(), loadLocalAssets()]);
@@ -1194,13 +1206,16 @@ async function ensureTabData(tab=activeTab){
 }
 function render(){
     assetPageSession?.schedule();
-    if(!['assets','prompts','reference-types','local','canvas-assets'].includes(activeTab)) activeTab = 'assets';
+    if(!['assets','personal-assets','prompts','reference-types','local','canvas-assets'].includes(activeTab)) activeTab = 'assets';
     const scrollState = [...document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll')]
         .map((el, index) => ({index, top:el.scrollTop, left:el.scrollLeft}));
     document.querySelectorAll('[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === activeTab));
+    root.classList.toggle('asset-library-root', activeTab === 'assets' || activeTab === 'personal-assets');
+    if(activeTab !== 'personal-assets') root.classList.remove('asset-library-with-detail');
     if(activeTab === 'assets') window.YizhiLibrary.mount(root);
     else window.YizhiLibrary.unmount();
-    if(activeTab === 'prompts') renderPromptManager();
+    if(activeTab === 'personal-assets') renderAssetManager();
+    else if(activeTab === 'prompts') renderPromptManager();
     else if(activeTab === 'reference-types') renderReferenceTypesManager();
     else if(activeTab === 'local') renderLocalManager();
     else if(activeTab === 'canvas-assets') renderCanvasAssetsManager();
@@ -1886,16 +1901,15 @@ function renderLocalDetail(item){
 function renderAssetManager(){
     normalizeAssetState();
     const libs = assetLibraries();
-    const cats = assetCategories();
-    const lib = activeAssetLibrary();
     const cat = activeAssetCategory();
     const items = currentAssetItems();
     const detail = selectedAsset();
     const imageCount = selectedAssetImageItems().length;
+    root.classList.toggle('asset-library-with-detail', Boolean(detail));
     root.innerHTML = `
         <aside class="asset-panel asset-nav">
             <div class="panel-head">
-                <div class="panel-title"><strong>服装素材层级</strong><span>按商品、拍摄类型、渠道组织</span></div>
+                <div class="panel-title"><strong>个人素材库层级</strong><span>按素材库与分组管理</span></div>
                 <div class="panel-actions compact-actions">
                     ${assetTreeEdit?.placement === 'head' ? '' : '<button class="asset-icon-btn" type="button" data-asset-lib-new title="新建素材库"><i data-lucide="plus"></i></button>'}
                     ${renderHeadTreeInlineEdit(assetTreeEdit, 'assetTreeEditInput', 'data-asset-tree-edit-save', 'data-asset-tree-edit-cancel')}
@@ -1943,13 +1957,13 @@ function renderAssetManager(){
                 <div class="asset-grid">
                     ${activeAssetClassFilter ? '' : renderUploadCard(cat)}
                     ${items.map(item => renderAssetCard(item)).join('')}
-                    ${items.length ? '' : '<div class="empty-state">当前分组还没有服装素材，可以上传商品图、模特图、平铺图或细节图。</div>'}
+                    ${items.length ? '' : '<div class="empty-state">当前分组还没有素材。</div>'}
                 </div>
             </div>
         </section>
-        <aside class="asset-panel asset-detail">
+        ${detail ? `<aside class="asset-panel asset-detail">
             ${renderAssetDetail(detail)}
-        </aside>
+        </aside>` : ''}
     `;
 }
 function renderWorkflowManager(){
@@ -2091,8 +2105,8 @@ function renderUploadCard(cat){
     return `<button id="assetDrop" class="upload-grid-card" type="button" data-asset-upload ${!cat ? 'disabled' : ''}>
         <span class="upload-thumb"><i data-lucide="upload-cloud"></i></span>
         <span class="upload-body">
-            <strong>上传服装素材</strong>
-            <small>商品图、模特图、平铺图、细节图</small>
+            <strong>上传素材</strong>
+            <small>图片、视频、音频</small>
         </span>
     </button>`;
 }
@@ -2294,6 +2308,7 @@ function renderAssetDetail(item){
                 <button class="asset-icon-btn" type="button" data-asset-download="${escapeAttr(item.id)}" title="下载素材"><i data-lucide="download"></i></button>
                 <button class="asset-icon-btn" type="button" data-asset-edit-start="${escapeAttr(item.id)}" title="编辑"><i data-lucide="pencil"></i></button>
                 <button class="asset-icon-btn danger ${pendingDeleteAssetId === item.id ? 'detail-confirm' : ''}" type="button" data-asset-delete="${escapeAttr(item.id)}" title="${pendingDeleteAssetId === item.id ? '再次点击确认删除' : '删除'}"><i data-lucide="trash-2"></i></button>
+                <button class="asset-icon-btn" type="button" data-asset-detail-close title="关闭详情" aria-label="关闭详情"><i data-lucide="x"></i></button>
             </div>
         </div>
         <div class="detail-scroll">
@@ -3109,7 +3124,7 @@ async function handleClick(event){
         event.stopPropagation();
         return;
     }
-    if(activeTab === 'assets' && assetManageMode){
+    if(activeTab === 'personal-assets' && assetManageMode){
         const assetCheck = target.closest?.('[data-asset-check]');
         const assetCard = target.closest?.('[data-asset-card]');
         if(assetCheck || assetCard){
@@ -3227,7 +3242,7 @@ async function handleClick(event){
     const tabBtn = target.closest?.('[data-tab]');
     if(tabBtn){
         const nextTab = tabBtn.dataset.tab || 'assets';
-        activeTab = nextTab === 'workflows' ? 'assets' : nextTab;
+        activeTab = nextTab === 'workflows' ? 'personal-assets' : nextTab;
         selectedAssetIds.clear();
         selectedWorkflowIds.clear();
         selectedPromptIds.clear();
@@ -3519,6 +3534,7 @@ async function handleClick(event){
     const assetEditSave = target.closest?.('[data-asset-edit-save]');
     if(assetEditSave){ await saveAssetEdit(assetEditSave.dataset.assetEditSave || ''); return; }
     if(target.closest?.('[data-asset-edit-cancel]')){ assetEditMode = false; render(); return; }
+    if(target.closest?.('[data-asset-detail-close]')){ selectedAssetId = ''; pendingDeleteAssetId = ''; render(); return; }
     const assetEditStart = target.closest?.('[data-asset-edit-start]');
     if(assetEditStart){ selectedAssetId = assetEditStart.dataset.assetEditStart || selectedAssetId; assetEditMode = true; pendingDeleteAssetId = ''; render(); return; }
     if(target.closest?.('[data-asset-manage]')){
@@ -3846,7 +3862,7 @@ function rectsIntersect(a, b){
     return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 function marqueeTargetSelector(){
-    if(activeTab === 'assets' && assetManageMode) return '[data-asset-card]';
+    if(activeTab === 'personal-assets' && assetManageMode) return '[data-asset-card]';
     if(activeTab === 'prompts' && promptManageMode) return '[data-prompt-row]';
     if(activeTab === 'local' && localUploadManageMode) return '[data-localup-card]';
     if(activeTab === 'canvas-assets' && canvasAssetManageMode) return '[data-canvas-asset-card]';
@@ -3892,7 +3908,7 @@ function updateMarqueeSelection(event){
         height:`${Math.max(1, bottom - top)}px`
     });
     const rect = {left, top, right, bottom};
-    if(activeTab === 'assets'){
+    if(activeTab === 'personal-assets'){
         selectedAssetIds = new Set(marqueeState.baseAsset);
         document.querySelectorAll(marqueeState.selector).forEach(el => {
             if(rectsIntersect(rect, el.getBoundingClientRect())) selectedAssetIds.add(el.dataset.assetCard);
@@ -4680,20 +4696,34 @@ root.addEventListener('change', event => {
     }
 });
 root.addEventListener('dragover', event => {
-    const drop = event.target.closest?.('#assetDrop, #localUploadDrop');
+    if(!event.dataTransfer?.types.includes('Files')) return;
+    if(activeTab === 'assets'){
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'none';
+        return;
+    }
+    const drop = event.target.closest?.('#localUploadDrop')
+        || (activeTab === 'personal-assets' && event.target.closest?.('.asset-content'));
     if(!drop) return;
     event.preventDefault();
-    drop.classList.add('drag-over');
+    event.dataTransfer.dropEffect = 'copy';
+    drop.classList.add(drop.id === 'localUploadDrop' ? 'drag-over' : 'external-drag-over');
 });
 root.addEventListener('dragleave', event => {
     event.target.closest?.('.asset-content')?.classList.remove('external-drag-over');
     event.target.closest?.('#assetDrop, #localUploadDrop')?.classList.remove('drag-over');
 });
 root.addEventListener('drop', event => {
-    const drop = event.target.closest?.('#assetDrop, #localUploadDrop');
+    if(!event.dataTransfer?.files.length) return;
+    if(activeTab === 'assets'){
+        event.preventDefault();
+        return;
+    }
+    const drop = event.target.closest?.('#localUploadDrop')
+        || (activeTab === 'personal-assets' && event.target.closest?.('.asset-content'));
     if(!drop) return;
     event.preventDefault();
-    drop.classList.remove('drag-over');
+    drop.classList.remove('drag-over', 'external-drag-over');
     if(drop.id === 'localUploadDrop') uploadLocalAssets(event.dataTransfer.files);
     else uploadFiles(event.dataTransfer.files).catch(err => setStatus(err.message || '上传失败'));
 });
@@ -4701,14 +4731,14 @@ uploadInput?.addEventListener('change', event => {
     const files = event.target.files;
     if(files?.length){
         if(activeTab === 'local') uploadLocalAssets(files);
-        else uploadFiles(files).catch(err => setStatus(err.message || '上传失败'));
+        else if(activeTab === 'personal-assets') uploadFiles(files).catch(err => setStatus(err.message || '上传失败'));
     }
     event.target.value = '';
 });
 document.querySelectorAll('[data-tab]').forEach(btn => {
     btn.addEventListener('click', () => {
         const nextTab = btn.dataset.tab || 'assets';
-        activeTab = nextTab === 'workflows' ? 'assets' : nextTab;
+        activeTab = nextTab === 'workflows' ? 'personal-assets' : nextTab;
         selectedAssetIds.clear();
         selectedWorkflowIds.clear();
         selectedPromptIds.clear();
@@ -4720,7 +4750,7 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
     });
 });
 refreshBtn?.addEventListener('click', () => {
-    const request = activeTab === 'assets' ? window.YizhiLibrary.refresh() : loadAll();
+    const request = activeTab === 'assets' || activeTab === 'personal-assets' ? ensureTabData() : loadAll();
     request.catch(err => setStatus(err.message || '加载失败'));
 });
 function handleCanvasAssetRealtimeMessage(data){

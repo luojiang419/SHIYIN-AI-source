@@ -74,7 +74,7 @@
         const items = (current?.items || []).filter(item =>
             (!activeCategory || (item.category || '未分类') === activeCategory) && item.name.toLowerCase().includes(query)
         );
-        find('[data-yizhi-heading]').textContent = activeCategory || current?.name || '服装素材';
+        find('[data-yizhi-heading]').textContent = activeCategory || current?.name || '共享服装素材';
         find('[data-yizhi-count]').textContent = current ? `${items.length} 张图片` : '';
         const message = current ? (query ? '没有符合条件的图片' : '当前分组没有图片')
             : (sources.length ? '暂无可浏览的图库' : '在「设置 → API 设置 → 图库」添加 YIZHI 连接后即可浏览。');
@@ -137,12 +137,12 @@
         root.classList.add('yizhi-library-root');
         root.innerHTML = `
             <aside class="asset-panel asset-nav">
-                <div class="panel-head"><div class="panel-title"><strong>服装素材层级</strong><span>从 YIZHI 同步图库与分类</span></div></div>
+                <div class="panel-head"><div class="panel-title"><strong>共享服装素材层级</strong><span>从 YIZHI 同步图库与分类</span></div></div>
                 <div class="nav-scroll"><div class="nav-tree" data-yizhi-tree></div></div>
             </aside>
             <section class="asset-panel asset-content">
                 <div class="content-toolbar">
-                    <div class="content-heading"><strong data-yizhi-heading>服装素材</strong><span data-yizhi-count></span></div>
+                    <div class="content-heading"><strong data-yizhi-heading>共享服装素材</strong><span data-yizhi-count></span></div>
                     <div class="asset-tools">
                         <span class="yizhi-status" data-yizhi-status role="status"></span>
                         <label class="asset-search-wrap"><i data-lucide="search"></i><input class="asset-search" data-yizhi-search type="search" aria-label="搜索图片" placeholder="搜索图片"></label>

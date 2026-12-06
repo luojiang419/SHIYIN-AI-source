@@ -1,17 +1,16 @@
 :root {
     --settings-max-width: 1480px;
-    --settings-gutter: 36px;
     --settings-content-top: 20px;
 }
 
 .studio-settings-toolbar,
 .studio-language-panel,
 .settings-embedded .settings-content-column {
-    --settings-column-width: min(var(--settings-max-width), calc(var(--settings-area-width) - 2 * var(--settings-gutter)));
-    --settings-column-start: max(var(--settings-gutter), calc((var(--settings-area-width) - var(--settings-max-width)) / 2));
+    --settings-gutter: clamp(12px, calc(var(--settings-area-width) * .02), 48px);
+    --settings-column-width: calc(var(--settings-area-width) - 2 * var(--settings-gutter));
     box-sizing: border-box;
     width: calc(var(--settings-column-width) / var(--settings-content-scale));
-    margin-inline: calc(var(--settings-column-start) / var(--settings-content-scale)) 0;
+    margin-inline: calc(var(--settings-gutter) / var(--settings-content-scale));
 }
 
 .studio-settings-toolbar,
@@ -43,17 +42,43 @@
     margin-block-start: 0;
 }
 
+.settings-embedded #preferencesFields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+    align-items: start;
+    gap: 16px;
+}
+
+.settings-embedded #preferencesFields > .app-settings-card { margin: 0; }
+.settings-embedded .preferences-footer { grid-column: 1 / -1; margin-block-start: 0; }
+
 /* 缩放主题给账号页容器设置固定尺寸，嵌入时沿用设置页的列宽和文档滚动。 */
 html.settings-embedded.studio-ui-scaled body > .shell.settings-content-column {
     width: calc(var(--settings-column-width) / var(--settings-content-scale)) !important;
     height: auto !important;
 }
 
-@container (max-width: 760px) {
-    .studio-settings-toolbar,
-    .studio-language-panel { --settings-gutter: 16px; }
+@media (max-height: 560px) {
+    :root.settings-embedded { --settings-content-top: 10px; }
 }
 
-@media (max-width: 760px) {
-    :root.settings-embedded { --settings-gutter: 16px; }
+@media (max-width: 640px) {
+    .app-shell:has(.stage.settings-open) .sidebar {
+        width: 58px;
+        min-width: 58px;
+    }
+    .app-shell:has(.stage.settings-open) .sidebar .product-brand { padding-inline: 0; justify-content: center; }
+    .app-shell:has(.stage.settings-open) .sidebar .product-identity { display: none; }
+    .app-shell:has(.stage.settings-open) .sidebar :is(.nav-text,.side-pill-text) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        clip-path: inset(50%);
+    }
+    .app-shell:has(.stage.settings-open) .sidebar :is(.nav-item,.side-pill) {
+        width: 44px;
+        padding-inline: 0;
+        justify-content: center;
+    }
+    .app-shell .stage.settings-open { margin-inline: 6px; }
 }

@@ -36,6 +36,9 @@ html.studio-theme-dark .app-settings-navigation { --as-nav-shadow:0 2px 4px rgba
 #checkDesktopUpdate { flex-shrink:0; min-height:34px; padding:7px 13px; border:1px solid var(--as-accent); border-radius:8px; background:var(--as-accent); color:var(--as-bg); font-size:12px; cursor:pointer; }
 #checkDesktopUpdate:disabled { opacity:.5; cursor:wait; }
 #settingsCards { display:flex; flex-direction:column; gap:14px; }
+.settings-embedded #settingsCards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 540px),1fr)); align-items:start; }
+.settings-embedded #settingsCards > :not(.app-settings-card),
+.settings-embedded #settingsCards > :is(.app-settings-shortcuts-card,[data-category="storage"]) { grid-column:1/-1; }
 .app-settings-page .app-settings-card { min-width:0; margin:0; padding:17px 18px; border-radius:12px; box-shadow:none !important; }
 .app-settings-card-heading { gap:12px; padding-bottom:12px; }
 .app-settings-card-heading > div > span,.app-settings-card-heading .eyebrow { display:none; }
@@ -221,7 +224,6 @@ html.studio-theme-dark .app-settings-content {
     .app-settings-shortcut-binding,.app-settings-shortcut-icon-btn { grid-row:auto; grid-column:auto; }
 }
 @media(max-width:480px) {
-    .app-settings-navigation { grid-template-columns:1fr 1fr; }
     .app-settings-search kbd { display:none; }
     .app-settings-view-heading h2 { font-size:18px; }
     #checkDesktopUpdate { font-size:11px; padding:7px 9px; }
@@ -237,4 +239,19 @@ html.studio-theme-dark .app-settings-content {
     .app-settings-shortcut-toolbar { grid-template-columns:1fr; }
     .app-settings-shortcut-toolbar > button { justify-self:start; }
     .app-settings-view-heading p { line-height:1.7; }
+}
+
+@media(max-height:560px) {
+    .app-settings-header { padding-bottom:10px; }
+    .app-settings-search { margin-top:10px; }
+    .app-settings-search input { height:36px; }
+    .app-settings-view-heading { margin-bottom:10px; }
+}
+@media (max-width:480px), (max-height:560px) and (max-width:740px) {
+    .app-settings-navigation { display:flex; flex-direction:row; overflow:auto; max-height:none; padding:0 0 6px; }
+    .app-settings-navigation button { flex:0 0 auto; width:auto; white-space:nowrap; }
+    html.settings-embedded { height:auto; overflow:auto; }
+    html.settings-embedded body { overflow:visible; }
+    .settings-embedded .app-settings-page { height:auto; min-height:calc(100dvh / var(--studio-ui-scale,1)); }
+    .settings-embedded .app-settings-scroll { overflow:visible; }
 }

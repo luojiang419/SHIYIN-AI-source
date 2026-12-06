@@ -105,3 +105,4 @@ body.api-cards-page :is(button,input,select):focus-visible {outline:2px solid va
 body.api-cards-page .picker-cat-tab.active,body.api-cards-page .picker-checkbox.checked {background:var(--text)!important;color:var(--bg)!important;border-color:var(--text)!important;box-shadow:none!important;}
 @media(max-width:1050px){body.api-cards-page #providerList{grid-template-columns:repeat(2,minmax(0,1fr));}.api-card-actions{opacity:1;pointer-events:auto;position:static;align-self:flex-end;}.api-card-head{flex-wrap:wrap;}}
 @media(max-width:600px){body.api-cards-page .page{padding:22px 16px!important;}body.api-cards-page #providerList{grid-template-columns:1fr;}.api-backup-tabs{flex-wrap:wrap;}.api-editor-footer{flex-wrap:wrap;}}
+.api-settings-embedded body.api-cards-page #providerList {grid-template-columns:repeat(auto-fill,minmax(min(100%, 280px),1fr));}

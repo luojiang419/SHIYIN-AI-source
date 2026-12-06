@@ -20,6 +20,17 @@ body.api-cards-page #providerList {display:grid!important;grid-template-columns:
 .api-catalog-actions {flex:1 0 auto;}
 .api-category-tabs button,.api-catalog-actions button,.api-backup-tabs button {display:inline-flex;flex-shrink:0;align-items:center;gap:8px;min-height:40px;padding:9px 15px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--muted);font-size:13px;white-space:nowrap;}
 .api-category-tabs button.active,.api-backup-tabs button.active {background:var(--soft);border-color:var(--text);color:var(--text);}
+body.api-cards-page.show-api-gallery :is(.api-catalog-actions,.layout) {display:none!important;}
+.api-gallery-settings {display:grid;gap:16px;}
+.api-gallery-settings[hidden] {display:none;}
+.api-gallery-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;color:var(--muted);font-size:13px;}
+.api-gallery-cards:empty {display:none;}
+.api-gallery-card {display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);text-align:left;}
+.api-gallery-card strong,.api-gallery-card small {display:block;overflow-wrap:anywhere;}
+.api-gallery-card small {margin-top:3px;color:var(--muted);}
+.api-gallery-form {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px;}
+.api-gallery-submit {display:flex;flex-wrap:wrap;gap:10px;align-items:center;grid-column:1/-1;color:var(--muted);font-size:13px;}
+@media (max-width:680px){.api-gallery-form{grid-template-columns:1fr;}}
 .api-catalog-actions input {margin-right:auto;min-width:160px;max-width:400px;flex:1 1 160px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);}
 .api-config-card {position:relative;display:flex;flex-direction:column;gap:16px;min-height:205px;padding:22px;border:1px solid var(--line);border-radius:15px;background:var(--panel);color:var(--text);min-width:0;cursor:pointer;text-align:left;}
 .api-config-card:hover,.api-config-card:focus-within,.api-config-card:focus-visible {border-color:var(--text);outline:none;}

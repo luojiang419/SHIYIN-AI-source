@@ -32,7 +32,7 @@
     <link rel="stylesheet" href="/static/css/theme.css?v=20260922101959">
     <link rel="stylesheet" href="/static/css/api-settings.css?v=20260922101959">
     <link rel="stylesheet" href="/static/css/studio-unified.css?v=20260922101959">
-<link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20261128.settings-layout.1">
+<link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20261206.gallery.1">
     <link rel="stylesheet" href="/static/css/settings-layout.css?v=20261128.1">
 
     <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
@@ -54,6 +54,7 @@
                     <button type="button" data-api-category="image" role="tab">图片生成</button>
                     <button type="button" data-api-category="video" role="tab">视频生成</button>
                     <button type="button" data-api-category="chat" role="tab">AI 助手</button>
+                    <button type="button" data-api-category="gallery" role="tab" aria-controls="apiGallerySettings">图库</button>
                     <button type="button" data-api-category="all" role="tab">全部配置 <span id="apiAllCount"></span></button>
                 </div>
                 <div class="api-catalog-actions">
@@ -64,6 +65,26 @@
                     <button type="button" onclick="openApiBackup('export')"><i data-lucide="upload" class="w-4 h-4"></i>导出配置</button>
                 </div>
             </div>
+
+            <section id="apiGallerySettings" class="api-gallery-settings" aria-label="图库配置" hidden>
+                <div class="block">
+                    <div class="block-head"><div class="block-title">已添加的图库</div></div>
+                    <div id="apiGallerySources" class="api-gallery-cards"></div>
+                </div>
+                <div class="block">
+                    <div class="block-head">
+                        <div class="block-title">添加 YIZHI 图库</div>
+                        <button id="apiGalleryScan" type="button" class="ghost-btn">发现设备</button>
+                    </div>
+                    <div id="apiGalleryDevices" class="api-gallery-cards" role="status"></div>
+                    <form id="apiGalleryForm" class="form api-gallery-form">
+                        <label class="field"><span class="label">IP 地址</span><div class="field-frame"><input name="ip" required placeholder="192.168.1.20" spellcheck="false"></div></label>
+                        <label class="field"><span class="label">端口</span><div class="field-frame"><input name="port" required type="number" inputmode="numeric" min="1" max="65535" placeholder="5173"></div></label>
+                        <label class="field"><span class="label">六位连接码</span><div class="field-frame"><input name="code" required type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off"></div></label>
+                        <div class="api-gallery-submit"><button class="save-btn" type="submit">连接并保存</button><div id="apiGalleryStatus" role="status"></div></div>
+                    </form>
+                </div>
+            </section>
 
             <div class="layout">
                 <aside class="sidebar">
@@ -628,6 +649,7 @@
     </div>
 
     <script src="/static/js/api-settings.js?v=20261105-connection-mode&state=2026.09.10.1"></script>
-<script src="/static/js/api-settings-cards.js?v=20261128.minimax-assistant.1"></script>
+<script src="/static/js/api-yizhi-settings.js?v=20261206.gallery.1"></script>
+<script src="/static/js/api-settings-cards.js?v=20261206.gallery.1"></script>
 </body>
 </html>

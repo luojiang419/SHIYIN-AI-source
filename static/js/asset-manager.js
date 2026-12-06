@@ -1181,7 +1181,7 @@ async function loadAll(){
     setStatus('准备就绪');
 }
 async function ensureTabData(tab=activeTab){
-    if(tab === 'yizhi'){
+    if(tab === 'assets'){
         void window.YizhiLibrary.refresh();
     } else if(tab === 'local' && !localAssetsLoaded){
         setStatus('正在加载本地素材...');
@@ -1194,17 +1194,16 @@ async function ensureTabData(tab=activeTab){
 }
 function render(){
     assetPageSession?.schedule();
-    if(!['assets','prompts','reference-types','local','canvas-assets','yizhi'].includes(activeTab)) activeTab = 'assets';
+    if(!['assets','prompts','reference-types','local','canvas-assets'].includes(activeTab)) activeTab = 'assets';
     const scrollState = [...document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll')]
         .map((el, index) => ({index, top:el.scrollTop, left:el.scrollLeft}));
     document.querySelectorAll('[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === activeTab));
-    if(activeTab === 'yizhi') window.YizhiLibrary.mount(root);
+    if(activeTab === 'assets') window.YizhiLibrary.mount(root);
     else window.YizhiLibrary.unmount();
     if(activeTab === 'prompts') renderPromptManager();
     else if(activeTab === 'reference-types') renderReferenceTypesManager();
     else if(activeTab === 'local') renderLocalManager();
     else if(activeTab === 'canvas-assets') renderCanvasAssetsManager();
-    else if(activeTab !== 'yizhi') renderAssetManager();
     refreshIcons();
     if(scrollState.length){
         requestAnimationFrame(() => {
@@ -4682,13 +4681,6 @@ root.addEventListener('change', event => {
 });
 root.addEventListener('dragover', event => {
     const drop = event.target.closest?.('#assetDrop, #localUploadDrop');
-    const assetSurface = activeTab === 'assets' && event.target.closest?.('.asset-content');
-    if(assetSurface && event.dataTransfer?.files?.length){
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'copy';
-        assetSurface.classList.add('external-drag-over');
-        return;
-    }
     if(!drop) return;
     event.preventDefault();
     drop.classList.add('drag-over');
@@ -4699,13 +4691,6 @@ root.addEventListener('dragleave', event => {
 });
 root.addEventListener('drop', event => {
     const drop = event.target.closest?.('#assetDrop, #localUploadDrop');
-    const assetSurface = activeTab === 'assets' && event.target.closest?.('.asset-content');
-    if(assetSurface && !drop && event.dataTransfer?.files?.length){
-        event.preventDefault();
-        assetSurface.classList.remove('external-drag-over');
-        uploadFiles(event.dataTransfer.files).catch(err => setStatus(err.message || '上传失败'));
-        return;
-    }
     if(!drop) return;
     event.preventDefault();
     drop.classList.remove('drag-over');
@@ -4735,7 +4720,7 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
     });
 });
 refreshBtn?.addEventListener('click', () => {
-    const request = activeTab === 'yizhi' ? window.YizhiLibrary.refresh() : loadAll();
+    const request = activeTab === 'assets' ? window.YizhiLibrary.refresh() : loadAll();
     request.catch(err => setStatus(err.message || '加载失败'));
 });
 function handleCanvasAssetRealtimeMessage(data){
@@ -4744,10 +4729,7 @@ function handleCanvasAssetRealtimeMessage(data){
 }
 window.addEventListener('message', event => {
     if(event.data?.type === 'studio-theme') window.StudioTheme?.apply?.(event.data.theme);
-    if(event.data?.type === 'studio-route-active' && activeTab === 'yizhi'){
-        if(event.data.active) void window.YizhiLibrary.refresh();
-        else window.YizhiLibrary.pause();
-    }
+    if(event.data?.type === 'studio-route-active') window.YizhiLibrary.setRouteActive(event.data.active);
     if(event.data?.type === 'studio-route-active' && event.data.active && activeTab === 'canvas-assets' && canvasAssetsLoadedToken !== canvasAssetsChangeToken) scheduleCanvasAssetsRefresh(0);
     handleCanvasAssetRealtimeMessage(event.data);
 });
@@ -4762,6 +4744,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         render();
         requestAnimationFrame(()=>document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll').forEach((el,index)=>{el.scrollTop=saved.scroll?.[index] || 0;}));
     });
-    if(activeTab === 'yizhi') void ensureTabData(activeTab);
-    void loadAll().then(()=>ensureTabData(activeTab)).catch(err=>setStatus(err.message || '加载失败'));
+    if(activeTab === 'assets'){
+        render();
+        void ensureTabData(activeTab);
+    }
+    void loadAll().then(()=>{
+        if(activeTab !== 'assets') return ensureTabData(activeTab);
+    }).catch(err=>setStatus(err.message || '加载失败'));
 });

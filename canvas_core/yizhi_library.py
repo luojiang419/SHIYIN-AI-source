@@ -1,27 +1,92 @@
 """YIZHI 目录读取与局域网设备发现。"""
 
+import base64
 import json
 from ipaddress import IPv4Interface
 from select import select
 import socket
+from threading import Lock
 from time import monotonic
 from urllib.parse import urljoin, urlsplit
+from uuid import uuid4
 
 import httpx
 import psutil
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, IPvAnyAddress
+
+from .data_layout import atomic_write_json
+from .paths import APP_PATHS
+from .secrets import default_secret_protector
 
 
 router = APIRouter(prefix="/api/yizhi-library")
 DISCOVERY_PORT = 41234
 DISCOVERY_REQUEST = b"YIZHI_DISCOVER_V1"
+SOURCES_PATH = APP_PATHS.data_root / "config" / "yizhi-library.json"
+SOURCES_LOCK = Lock()
 
 
 class CatalogConnection(BaseModel):
     ip: IPvAnyAddress
     port: int = Field(ge=1, le=65535)
     code: str = Field(pattern=r"^[0-9]{6}$")
+    name: str = Field(default="", max_length=120)
+
+
+def require_configuration_access(request: Request):
+    if not request.state.account_identity.is_admin:
+        raise HTTPException(403, "仅管理员可配置图库连接")
+
+
+def load_sources():
+    try:
+        return json.loads(SOURCES_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+
+
+def public_source(source):
+    return {key: source[key] for key in ("id", "name", "ip", "port")}
+
+
+@router.get("/sources")
+def list_sources():
+    return {"sources": [public_source(source) for source in load_sources()]}
+
+
+@router.post("/sources", dependencies=[Depends(require_configuration_access)])
+async def save_source(connection: CatalogConnection):
+    catalog = await read_catalog(connection)
+    code = base64.b64encode(default_secret_protector().protect(connection.code)).decode("ascii")
+    ip = str(connection.ip)
+    with SOURCES_LOCK:
+        sources = load_sources()
+        source = next((item for item in sources if (item["ip"], item["port"]) == (ip, connection.port)), None)
+        if source is None:
+            source = {"id": uuid4().hex, "ip": ip, "port": connection.port}
+            sources.append(source)
+        name = connection.name.strip() or catalog["name"] or source.get("name") or "YIZHI"
+        source.update(name=name, code=code)
+        atomic_write_json(SOURCES_PATH, sources)
+    return {"source": public_source(source)}
+
+
+@router.delete("/sources/{source_id}", dependencies=[Depends(require_configuration_access)])
+def delete_source(source_id: str):
+    with SOURCES_LOCK:
+        sources = [source for source in load_sources() if source["id"] != source_id]
+        atomic_write_json(SOURCES_PATH, sources)
+    return {"sources": [public_source(source) for source in sources]}
+
+
+@router.get("/catalog/{source_id}")
+async def read_saved_catalog(source_id: str):
+    source = next((item for item in load_sources() if item["id"] == source_id), None)
+    if source is None:
+        raise HTTPException(404, "图库连接已移除")
+    code = default_secret_protector().unprotect(base64.b64decode(source["code"]))
+    return await read_catalog(CatalogConnection(ip=source["ip"], port=source["port"], code=code))
 
 
 def image_address(base_url: str, value: str) -> str:
@@ -32,7 +97,6 @@ def image_address(base_url: str, value: str) -> str:
     return address
 
 
-@router.post("/catalog")
 async def read_catalog(connection: CatalogConnection):
     base_url = str(httpx.URL(scheme="http", host=str(connection.ip), port=connection.port))
     try:
@@ -61,12 +125,14 @@ async def read_catalog(connection: CatalogConnection):
                 items.append({
                     "id": str(item["id"]),
                     "name": str(item["name"]),
+                    "category": str(item.get("分类") or item.get("category") or item.get("分区") or "").strip(),
                     "imageUrl": image_url,
                     "thumbnailUrl": image_address(base_url, item.get("thumbnailUrl") or image),
                 })
             collections.append({
                 "id": str(collection["id"]),
                 "name": str(collection["name"]),
+                "categories": [str(name).strip() for name in collection.get("categories", []) if str(name).strip()],
                 "items": items,
             })
         return {
@@ -78,7 +144,7 @@ async def read_catalog(connection: CatalogConnection):
         raise HTTPException(502, "YIZHI 返回的目录或图片地址格式无效") from None
 
 
-@router.get("/discovery")
+@router.get("/discovery", dependencies=[Depends(require_configuration_access)])
 def discover_devices():
     devices = {}
     sockets = []

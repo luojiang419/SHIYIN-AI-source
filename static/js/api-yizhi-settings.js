@@ -1,0 +1,116 @@
+(() => {
+    const ROOT = '/api/yizhi-library';
+    const panel = document.getElementById('apiGallerySettings');
+    const list = document.getElementById('apiGallerySources');
+    const devicesList = document.getElementById('apiGalleryDevices');
+    const form = document.getElementById('apiGalleryForm');
+    const status = document.getElementById('apiGalleryStatus');
+    const scan = document.getElementById('apiGalleryScan');
+    let sources = [], devices = [], selected = null;
+    const address = ({ip, port}) => `${ip.includes(':') ? '[' + ip + ']' : ip}:${port}`;
+
+    function paintSources(){
+        list.innerHTML = sources.map(source => `<div class="api-gallery-card">
+            <div><strong>${escapeHtml(source.name)}</strong><small>${escapeHtml(address(source))}</small></div>
+            <div class="content-actions">
+                <button type="button" class="ghost-btn" data-gallery-edit="${source.id}" aria-label="更新 ${escapeAttr(source.name)} 的连接码">更新连接码</button>
+                <button type="button" class="ghost-btn" data-gallery-remove="${source.id}" aria-label="移除 ${escapeAttr(source.name)}">移除</button>
+            </div>
+        </div>`).join('') || '尚未添加图库';
+    }
+
+    async function loadSources(){
+        try {
+            const result = await apiRequest(ROOT + '/sources');
+            sources = result.sources;
+            paintSources();
+        } catch(error){
+            status.textContent = error.message;
+        }
+    }
+
+    function select(entry){
+        selected = entry;
+        form.elements.ip.value = entry.ip;
+        form.elements.port.value = entry.port;
+        form.elements.code.value = '';
+        form.elements.code.focus();
+        status.textContent = '';
+    }
+
+    scan.onclick = async () => {
+        scan.disabled = true;
+        devicesList.textContent = '正在发现局域网设备…';
+        try {
+            const result = await apiRequest(ROOT + '/discovery');
+            devices = result.devices;
+            devicesList.innerHTML = devices.map((device,index) => `<button type="button" class="api-gallery-card" data-gallery-device="${index}">
+                <span><strong>${escapeHtml(device.name)}</strong><small>${escapeHtml(address(device))}</small></span>
+                <span>使用此设备</span>
+            </button>`).join('') || '未发现设备，可填写 IP 和端口。';
+        } catch(error){
+            devicesList.textContent = error.message;
+        } finally {
+            scan.disabled = false;
+        }
+    };
+
+    devicesList.onclick = event => {
+        const card = event.target.closest('[data-gallery-device]');
+        if(card) select(devices[Number(card.dataset.galleryDevice)]);
+    };
+
+    list.onclick = async event => {
+        const edit = event.target.closest('[data-gallery-edit]');
+        const remove = event.target.closest('[data-gallery-remove]');
+        if(edit) select(sources.find(source => source.id === edit.dataset.galleryEdit));
+        if(!remove) return;
+        remove.disabled = true;
+        try {
+            const result = await apiRequest(ROOT + '/sources/' + remove.dataset.galleryRemove, {method:'DELETE'});
+            sources = result.sources;
+            paintSources();
+            status.textContent = '已移除图库连接';
+            broadcastStudioApiChange('yizhi-sources-changed');
+        } catch(error){
+            status.textContent = error.message;
+        } finally {
+            remove.disabled = false;
+        }
+    };
+
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const ip = form.elements.ip.value.trim().replace(/^\[|\]$/g, '');
+        const port = Number(form.elements.port.value);
+        const code = form.elements.code.value;
+        const name = selected && selected.ip === ip && selected.port === port ? selected.name : '';
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+        status.textContent = '正在验证图库连接…';
+        try {
+            await apiRequest(ROOT + '/sources', {
+                method:'POST',
+                headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({ip,port,code,name})
+            });
+            form.elements.code.value = '';
+            status.textContent = '已保存，可在「素材库 → 服装素材」查看';
+            broadcastStudioApiChange('yizhi-sources-changed');
+            await loadSources();
+        } catch(error){
+            status.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    };
+
+    window.ApiGallerySettings = {
+        setVisible(visible){
+            document.body.classList.toggle('show-api-gallery',visible);
+            if(panel.hidden === !visible) return;
+            panel.hidden = !visible;
+            if(visible) void loadSources();
+        }
+    };
+})();

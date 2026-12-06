@@ -1034,6 +1034,9 @@ let canvasYizhiGroups = [];
 let canvasYizhiMessage = '正在读取共享服装素材…';
 let canvasYizhiRefreshTimer;
 let canvasYizhiRequest;
+const canvasAssetSelection = new Map();
+let canvasAssetGrouping = false;
+let canvasAssetThumbSize = 134;
 let assetManagerTab = 'assets';
 let managerSelectedAssetIds = new Set();
 let managerSelectedWorkflowIds = new Set();
@@ -14487,6 +14490,58 @@ async function addCanvasLibraryAsset(asset, point){
     if(resolved.kind === 'workflow') await importWorkflowAssetUrl(resolved.url,resolved.name || 'workflow');
     else createImageCardFromUrl(resolved.url,point,resolved.name || 'asset');
 }
+function updateCanvasAssetSelection(){
+    const count = canvasAssetSelection.size;
+    const status = document.getElementById('canvasAssetSelectionStatus');
+    const add = document.getElementById('canvasAssetAddGroup');
+    const clear = document.getElementById('canvasAssetClearSelection');
+    status.textContent = count ? `已选 ${count} 张` : 'Ctrl + 点击多选 · Ctrl + 滚轮缩放';
+    add.hidden = clear.hidden = !count && !canvasAssetGrouping;
+    add.disabled = count < 2 || canvasAssetGrouping;
+    add.textContent = canvasAssetGrouping ? '正在添加…' : '添加为组';
+    canvasAssetGrid.querySelectorAll('[data-selection-key]').forEach(thumb => {
+        const selected = canvasAssetSelection.has(thumb.dataset.selectionKey);
+        thumb.setAttribute('aria-pressed',String(selected));
+        thumb.parentElement.classList.toggle('is-selected',selected);
+    });
+}
+async function addCanvasAssetSelectionAsGroup(){
+    if(canvasAssetGrouping || canvasAssetSelection.size < 2 || !ensureCanvas()) return;
+    const entries = [...canvasAssetSelection.entries()];
+    const point = defaultPoint(0,0);
+    canvasAssetGrouping = true;
+    updateCanvasAssetSelection();
+    try {
+        const assets = await Promise.all(entries.map(async ([,asset]) => asset.yizhi
+            ? {blob:await assetFileForCanvasUpload(asset), name:asset.name}
+            : importCanvasSharedAsset(asset)));
+        const files = assets.filter(asset => asset.blob);
+        const uploaded = files.length ? await uploadImageBlobs(files) : [];
+        if(uploaded.length !== files.length) throw new Error('部分共享图片上传失败，请重试');
+        let uploadIndex = 0;
+        const created = assets.map(asset => {
+            const image = asset.blob ? uploaded[uploadIndex++] : asset;
+            return {
+                id:uid('img'), type:'image', mediaKind:'image', x:point.x, y:point.y, url:image.url,
+                name:image.name || asset.name, previewUrl:image.preview_url || '',
+                natural_w:Number(image.natural_w || image.width || 0), natural_h:Number(image.natural_h || image.height || 0)
+            };
+        });
+        pushUndo();
+        nodes.push(...created);
+        layoutUploadedMediaNodes(created,point);
+        createGroupForUploadedNodes(created,point);
+        render();
+        scheduleSave();
+        entries.forEach(([key]) => canvasAssetSelection.delete(key));
+        setStatus(`已添加 ${created.length} 张图片到素材组`);
+    } catch(error) {
+        showErrorModal(error.message || '素材组添加失败','素材组添加失败');
+    } finally {
+        canvasAssetGrouping = false;
+        updateCanvasAssetSelection();
+    }
+}
 function activeCanvasAssetLibrary(){
     if(canvasAssetLibraryIsLocal()) return canvasAssetSourceLibraries().find(lib => lib.id === activeCanvasAssetLibraryId);
     const libs = canvasAssetLibraries();
@@ -14833,6 +14888,7 @@ function renderCanvasAssetLibrary(){
         canvasAssetDropZone.textContent = '拖入外部图片、视频或音频保存到当前分组';
     }
     const items = cat?.items || [];
+    const selectionScope = canvasYizhiSelected && cat ? JSON.parse(cat.id).slice(0,2) : activeCanvasAssetLibraryId;
     canvasAssetGrid.innerHTML = items.length ? items.map(item => `
         <div class="canvas-asset-item" draggable="true" data-asset-id="${escapeAttr(item.id || '')}" data-shared-work-id="${escapeAttr(item.sharedWorkId || '')}" data-url="${escapeAttr(item.url)}" data-name="${escapeAttr(item.name || 'asset')}" data-kind="${escapeAttr(canvasAssetItemKind(item))}">
             ${canvasAssetThumbHtml(item)}
@@ -14858,17 +14914,28 @@ function renderCanvasAssetLibrary(){
         });
         const thumb = card.querySelector('.canvas-asset-thumb-wrap');
         if(asset.kind === 'image'){
+            const selectionKey = JSON.stringify([selectionScope,item.id]);
+            thumb.dataset.selectionKey = selectionKey;
+            if(canvasAssetSelection.has(selectionKey)) canvasAssetSelection.set(selectionKey,asset);
+            const toggleSelection = () => {
+                if(canvasAssetSelection.has(selectionKey)) canvasAssetSelection.delete(selectionKey);
+                else canvasAssetSelection.set(selectionKey,asset);
+                hideCanvasAssetHoverPreview();
+                updateCanvasAssetSelection();
+            };
             thumb.setAttribute('role','button');
             thumb.setAttribute('aria-label',`添加${item.name || '图片'}到画布`);
             thumb.tabIndex = 0;
             thumb.addEventListener('click',event => {
-                if(event.detail < 2) void addToBoard();
+                if(event.ctrlKey || event.metaKey) toggleSelection();
+                else if(event.detail < 2) void addToBoard();
             });
             thumb.addEventListener('keydown',event => {
                 if(!['Enter',' '].includes(event.key)) return;
                 event.preventDefault();
                 event.stopPropagation();
-                void addToBoard();
+                if(event.ctrlKey || event.metaKey) toggleSelection();
+                else void addToBoard();
             });
         } else {
             card.addEventListener('dblclick',event => {
@@ -14899,6 +14966,7 @@ function renderCanvasAssetLibrary(){
             await deleteCanvasAssetItem(event.currentTarget.dataset.canvasAssetDelete || '');
         });
     });
+    updateCanvasAssetSelection();
     refreshIcons();
 }
 function toggleCanvasAssetLibrary(open=!canvasAssetLibraryOpen){
@@ -21936,6 +22004,34 @@ workflowImportDropZone?.addEventListener('drop', event => {
     else setStatus('请拖入 JSON 或 ZIP 工作流文件');
 });
 canvasAssetCloseBtn?.addEventListener('click', () => toggleCanvasAssetLibrary(false));
+document.getElementById('canvasAssetAddGroup').addEventListener('click',addCanvasAssetSelectionAsGroup);
+document.getElementById('canvasAssetClearSelection').addEventListener('click',() => {
+    canvasAssetSelection.clear();
+    updateCanvasAssetSelection();
+});
+const canvasAssetResize = document.getElementById('canvasAssetResize');
+let canvasAssetResizeStart;
+function setCanvasAssetPanelWidth(width){
+    canvasAssetPanel.style.width = `${Math.max(240,Math.min(window.innerWidth - 48,width))}px`;
+}
+canvasAssetResize.addEventListener('pointerdown', event => {
+    if(event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    hideCanvasAssetHoverPreview();
+    canvasAssetResizeStart = {x:event.clientX, width:canvasAssetPanel.offsetWidth};
+    canvasAssetResize.setPointerCapture(event.pointerId);
+});
+canvasAssetResize.addEventListener('pointermove', event => {
+    if(!canvasAssetResize.hasPointerCapture(event.pointerId)) return;
+    setCanvasAssetPanelWidth(canvasAssetResizeStart.width + canvasAssetResizeStart.x - event.clientX);
+});
+canvasAssetResize.addEventListener('keydown', event => {
+    if(!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setCanvasAssetPanelWidth(canvasAssetPanel.offsetWidth + (event.key === 'ArrowLeft' ? 24 : -24));
+});
 canvasAssetLibrarySelect?.addEventListener('change', () => {
     canvasYizhiSelected = canvasAssetLibrarySelect.value === YIZHI_CANVAS_ASSET_LIBRARY_ID;
     if(!canvasYizhiSelected){
@@ -22003,6 +22099,14 @@ canvasAssetPanel?.addEventListener('wheel', event => {
     event.stopPropagation();
     const scroller = event.target.closest?.('.canvas-asset-grid') || canvasAssetGrid;
     if(!scroller || getComputedStyle(scroller).display === 'none') return;
+    if(event.ctrlKey){
+        event.preventDefault();
+        hideCanvasAssetHoverPreview();
+        const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+        canvasAssetThumbSize = Math.max(72,Math.min(320,Math.round(canvasAssetThumbSize * factor)));
+        scroller.style.setProperty('--canvas-asset-thumb-size',`${canvasAssetThumbSize}px`);
+        return;
+    }
     const canScroll = scroller.scrollHeight > scroller.clientHeight || scroller.scrollWidth > scroller.clientWidth;
     if(!canScroll) return;
     event.preventDefault();

@@ -556,10 +556,7 @@ fn read_config(data_root: &Path) -> Result<AppConfig, String> {
     let raw = fs::read_to_string(&path).map_err(|e| format!("无法读取 app.json：{e}"))?;
     let mut config: AppConfig =
         serde_json::from_str(&raw).map_err(|e| format!("app.json 格式错误：{e}"))?;
-    // 旧版 app.json 始终写入当时的默认值。新版已标记的显式端口照常使用。
-    if config.port == 3000 && config.port_defaults_revision == 0 {
-        config.port = default_port();
-    }
+    // 覆盖安装沿用已配置的端口，以便 WebView 继续读取原地址的本地会话。
     config.close_behavior = normalize_close_behavior(&config.close_behavior);
     Ok(config)
 }
@@ -1681,12 +1678,12 @@ mod tests {
     }
 
     #[test]
-    fn reads_new_default_and_migrates_legacy_port() {
+    fn reads_new_default_and_preserves_existing_port() {
         let root = std::env::temp_dir().join(format!("shiyin-port-test-{}", uuid::Uuid::new_v4()));
         assert_eq!(super::read_config(&root).unwrap().port, 7777);
         let path = root.join("config/app.json");
         for (config, expected) in [
-            (r#"{"port":3000}"#, 7777),
+            (r#"{"port":3000}"#, 3000),
             (r#"{"port":3000,"port_defaults_revision":1}"#, 3000),
             (r#"{"port":8088}"#, 8088),
         ] {

@@ -83,6 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(self.server.capability_delay)
             return self.send({'generation_enabled':True,'resolutions':[],'defaults':{}})
         if path=='/api/canvas-assets/check': return self.send({'missing':[]})
+        if path=='/api/yizhi-library/sources': return self.send({'sources':[]})
         if path.startswith('/api/'): return self.send({'tasks':[],'items':[],'canvases':[],'bindings':{},'libraries':[]})
         return self.send({},404)
     def do_POST(self):

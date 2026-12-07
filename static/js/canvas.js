@@ -14950,10 +14950,13 @@ function renderCanvasAssetLibrary(){
     refreshIcons();
 }
 function toggleCanvasAssetLibrary(open=!canvasAssetLibraryOpen){
+    const activeElement = document.activeElement;
     canvasAssetLibraryOpen = !!open;
     if(canvasAssetLibraryOpen && workflowTransferModal?.classList.contains('open')) closeWorkflowTransferModal();
     canvasAssetPanel?.classList.toggle('open', canvasAssetLibraryOpen);
     canvasAssetToggle?.setAttribute('aria-expanded', String(canvasAssetLibraryOpen));
+    if(canvasAssetLibraryOpen && activeElement === canvasAssetToggle) canvasAssetCloseBtn.focus();
+    if(!canvasAssetLibraryOpen && canvasAssetPanel.contains(activeElement)) canvasAssetToggle.focus();
     updateCanvasYizhiRefresh();
     if(canvasAssetLibraryOpen){
         renderCanvasAssetLibrary();
@@ -22048,7 +22051,7 @@ document.getElementById('canvasAssetClearSelection').addEventListener('click',()
 const canvasAssetResize = document.getElementById('canvasAssetResize');
 let canvasAssetResizeStart;
 function setCanvasAssetPanelWidth(width){
-    canvasAssetPanel.style.width = `${Math.max(240,Math.min(window.innerWidth - 48,width))}px`;
+    canvasAssetPanel.style.width = `${Math.min(canvasAssetPanel.offsetParent.clientWidth, Math.max(240, width))}px`;
 }
 canvasAssetResize.addEventListener('pointerdown', event => {
     if(event.button !== 0) return;

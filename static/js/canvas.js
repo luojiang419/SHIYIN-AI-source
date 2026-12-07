@@ -14844,6 +14844,9 @@ let canvasAssetSearchMatches = [];
 let canvasAssetSearchLoads = 0;
 let canvasAssetSearchLoadFailed = false;
 let canvasAssetSearchScope = 'assets';
+const CANVAS_SEARCH_VIEW_KEY = 'canvasAssetSearchView';
+let canvasAssetSearchView = localStorage.getItem(CANVAS_SEARCH_VIEW_KEY) === 'grid' ? 'grid' : 'list';
+let canvasGalleryVideoPreviews;
 let canvasGallerySearch = {entries:[], cursor:null, status:''};
 let canvasGallerySearchTimer;
 let canvasGallerySearchRequest;
@@ -14905,10 +14908,20 @@ function updateCanvasAssetSearchEntries(){
     });
     renderCanvasAssetSearch();
 }
+function gallerySearchThumbnail(item){
+    if(item.kind !== 'video'){
+        return `<div class="canvas-asset-thumb-wrap"><img class="canvas-asset-thumb" src="${escapeAttr(item.thumbnail)}" loading="lazy" decoding="async" alt=""></div>`;
+    }
+    const preview = canvasAssetSearchView === 'grid'
+        ? `<video class="canvas-asset-search-video-frame" data-preview-video="${escapeAttr(item.url)}" muted playsinline preload="metadata" aria-hidden="true"></video>` : '';
+    return `<div class="canvas-asset-thumb-wrap canvas-asset-file-thumb">${preview}<i data-lucide="film" aria-label="${langIsEn() ? 'Video' : '视频'}"></i></div>`;
+}
+
 function renderCanvasAssetSearch(){
     const query = canvasAssetSearch.querySelector('input').value.trim().toLocaleLowerCase();
     const results = canvasAssetSearch.querySelector('.canvas-asset-search-results');
     const status = canvasAssetSearch.querySelector('.canvas-asset-search-status');
+    canvasGalleryVideoPreviews?.disconnect();
     if(!query){
         canvasAssetSearchMatches = [];
         results.replaceChildren();
@@ -14922,10 +14935,7 @@ function renderCanvasAssetSearch(){
     const matches = canvasAssetSearchMatches;
     results.innerHTML = matches.map(({item,source}, index) => `
         <button type="button" class="canvas-asset-search-result" data-search-result="${index}">
-            ${gallery ? (item.kind === 'video'
-                ? '<div class="canvas-asset-thumb-wrap canvas-asset-file-thumb"><i data-lucide="film" aria-label="视频"></i></div>'
-                : `<div class="canvas-asset-thumb-wrap"><img class="canvas-asset-thumb" src="${escapeAttr(item.thumbnail)}" loading="lazy" decoding="async" alt=""></div>`)
-                : canvasAssetThumbHtml(item)}
+            ${gallery ? gallerySearchThumbnail(item) : canvasAssetThumbHtml(item)}
             <span class="canvas-asset-search-label"><strong title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</strong><small>${escapeHtml(source)}</small></span>
         </button>`).join('') + (gallery && canvasGallerySearch.cursor
             ? `<button class="canvas-asset-search-more" type="button" ${canvasGallerySearch.loading ? 'disabled' : ''}>${langIsEn() ? 'Load more' : '加载更多'}</button>` : '');
@@ -14935,10 +14945,23 @@ function renderCanvasAssetSearch(){
         : (langIsEn() ? 'No matching assets' : '没有匹配的素材');
     bindCanvasPreviewImageFallbacks(results);
     refreshIcons(results);
+    const previews = results.querySelectorAll('video[data-preview-video]');
+    if(previews.length){
+        canvasGalleryVideoPreviews = new IntersectionObserver((entries, observer) => {
+            for(const {isIntersecting,target} of entries){
+                if(!isIntersecting) continue;
+                observer.unobserve(target);
+                target.addEventListener('loadeddata',() => target.classList.add('is-ready'),{once:true});
+                target.src = target.dataset.previewVideo + '#t=0.01';
+            }
+        },{root:results});
+        previews.forEach(preview => canvasGalleryVideoPreviews.observe(preview));
+    }
 }
 function closeCanvasAssetSearch(){
     if(!canvasAssetSearch?.classList.contains('open')) return;
     cancelCanvasGallerySearch();
+    canvasGalleryVideoPreviews?.disconnect();
     if(canvasAssetSearch.contains(document.activeElement)) document.activeElement.blur();
     canvasAssetSearch.inert = true;
     canvasAssetSearch.classList.remove('open');
@@ -14968,6 +14991,16 @@ function selectCanvasAssetSearchScope(scope){
     scheduleCanvasAssetSearch();
 }
 
+function selectCanvasAssetSearchView(view){
+    canvasAssetSearchView = view;
+    localStorage.setItem(CANVAS_SEARCH_VIEW_KEY,view);
+    canvasAssetSearch.dataset.searchView = view;
+    canvasAssetSearch.querySelectorAll('[data-search-view-option]').forEach(button => {
+        button.setAttribute('aria-pressed',String(button.dataset.searchViewOption === view));
+    });
+    renderCanvasAssetSearch();
+}
+
 window.addEventListener('lr-gallery-sources-changed',() => {
     if(canvasAssetSearch?.classList.contains('open') && canvasAssetSearchScope === 'gallery') scheduleCanvasAssetSearch();
 });
@@ -14979,12 +15012,18 @@ function openCanvasAssetSearch(clientX, clientY){
         canvasAssetSearch.className = 'canvas-asset-search';
         canvasAssetSearch.inert = true;
         canvasAssetSearch.setAttribute('role','search');
+        const gridLabel = langIsEn() ? 'Thumbnails' : '缩略图';
+        const listLabel = langIsEn() ? 'List' : '列表';
         canvasAssetSearch.innerHTML = `
             <label class="canvas-asset-search-field"><i data-lucide="search"></i><input id="canvasAssetSearchInput" type="search" autocomplete="off" aria-label="${label}" placeholder="${label}"></label>
             <div class="canvas-asset-search-expansion">
                 <div class="canvas-asset-search-scopes" role="group" aria-label="${langIsEn() ? 'Search source' : '搜索来源'}">
                     <button type="button" data-search-scope="assets">${langIsEn() ? 'Assets' : '资产'}</button>
                     <button type="button" data-search-scope="gallery">${langIsEn() ? 'Library' : '图库'}</button>
+                    <div class="canvas-asset-search-views" role="group" aria-label="${langIsEn() ? 'Result view' : '结果视图'}">
+                        <button type="button" data-search-view-option="grid" aria-label="${gridLabel}" title="${gridLabel}"><i data-lucide="layout-grid" aria-hidden="true"></i></button>
+                        <button type="button" data-search-view-option="list" aria-label="${listLabel}" title="${listLabel}"><i data-lucide="list" aria-hidden="true"></i></button>
+                    </div>
                 </div>
                 <div class="canvas-asset-search-results"></div>
                 <div class="canvas-asset-search-status" role="status"></div>
@@ -14994,6 +15033,7 @@ function openCanvasAssetSearch(clientX, clientY){
         scrim.className = 'canvas-asset-search-scrim';
         scrim.setAttribute('aria-hidden','true');
         document.body.append(canvasAssetSearch,scrim);
+        selectCanvasAssetSearchView(canvasAssetSearchView);
         refreshIcons(canvasAssetSearch);
         canvasAssetSearch.addEventListener('input',scheduleCanvasAssetSearch);
         canvasAssetSearch.addEventListener('click',event => {
@@ -15004,6 +15044,8 @@ function openCanvasAssetSearch(clientX, clientY){
                 selectCanvasAssetSearchScope(scope.dataset.searchScope);
                 canvasAssetSearch.querySelector('input').focus({preventScroll:true});
             }
+            const view = event.target.closest('[data-search-view-option]');
+            if(view && view.dataset.searchViewOption !== canvasAssetSearchView) selectCanvasAssetSearchView(view.dataset.searchViewOption);
             if(event.target.closest('.canvas-asset-search-more') && !canvasGallerySearch.loading) void loadCanvasGallerySearch();
         });
         canvasAssetSearch.addEventListener('keydown',event => {

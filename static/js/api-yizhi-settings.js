@@ -10,6 +10,32 @@
     let sources = [], devices = [], selected = null;
     const address = ({ip, port}) => `${ip.includes(':') ? '[' + ip + ']' : ip}:${port}`;
 
+    function groupDevices(endpoints){
+        const groups = new Map();
+        const saved = new Set(sources.map(address));
+        for(const endpoint of endpoints){
+            const name = endpoint.name.trim().toLowerCase();
+            // 旧版 YIZHI 广播没有设备标识，默认名称来自主机名。
+            const key = JSON.stringify([name && name !== 'yizhi' ? name : endpoint.ip, endpoint.port]);
+            if(!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(endpoint);
+        }
+        return Array.from(groups.values(), entries =>
+            entries.sort((a, b) => Number(saved.has(address(b))) - Number(saved.has(address(a))))
+        );
+    }
+
+    function paintDevices(){
+        devicesList.innerHTML = devices.map((entries,index) => `<div class="api-gallery-card">
+            <div><strong>${escapeHtml(entries[0].name)}</strong>${entries.length === 1
+                ? `<small>${escapeHtml(address(entries[0]))}</small>`
+                : `<select class="api-gallery-address" aria-label="选择 ${escapeAttr(entries[0].name)} 的连接地址">${entries.map((entry, i) =>
+                    `<option value="${i}">${escapeHtml(address(entry))}</option>`).join('')}</select>`
+            }</div>
+            <button type="button" class="api-gallery-button" data-gallery-device="${index}">使用此设备</button>
+        </div>`).join('') || '未发现设备，可填写 IP 和端口。';
+    }
+
     function paintSources(){
         list.innerHTML = sources.map(source => `<div class="api-gallery-card">
             <div><strong>${escapeHtml(source.name)}</strong><small>${escapeHtml(address(source))}</small></div>
@@ -45,11 +71,8 @@
         devicesList.textContent = '正在发现局域网设备…';
         try {
             const result = await apiRequest(ROOT + '/discovery');
-            devices = result.devices;
-            devicesList.innerHTML = devices.map((device,index) => `<button type="button" class="api-gallery-card" data-gallery-device="${index}">
-                <span><strong>${escapeHtml(device.name)}</strong><small>${escapeHtml(address(device))}</small></span>
-                <span>使用此设备</span>
-            </button>`).join('') || '未发现设备，可填写 IP 和端口。';
+            devices = groupDevices(result.devices);
+            paintDevices();
         } catch(error){
             devicesList.textContent = error.message;
         } finally {
@@ -58,8 +81,10 @@
     };
 
     devicesList.onclick = event => {
-        const card = event.target.closest('[data-gallery-device]');
-        if(card) select(devices[Number(card.dataset.galleryDevice)]);
+        const button = event.target.closest('[data-gallery-device]');
+        if(!button) return;
+        const endpointIndex = Number(button.closest('.api-gallery-card').querySelector('.api-gallery-address')?.value ?? 0);
+        select(devices[Number(button.dataset.galleryDevice)][endpointIndex]);
     };
 
     list.onclick = async event => {

@@ -14471,6 +14471,7 @@ async function refreshCanvasYizhiLibrary(){
     canvasYizhiGroups = groups;
     canvasYizhiMessage = message;
     if(changed && canvasAssetLibraryOpen && canvasYizhiSelected) renderCanvasAssetLibrary();
+    if(changed && canvasAssetSearch?.classList.contains('open')) updateCanvasAssetSearchEntries();
 }
 function updateCanvasYizhiRefresh(){
     clearInterval(canvasYizhiRefreshTimer);
@@ -14836,6 +14837,131 @@ async function loadCanvasAssetLibrary({renderPanel=true}={}){
     }
 }
 let canvasBrowseFilters;
+let canvasAssetSearch;
+let canvasAssetSearchPoint;
+let canvasAssetSearchEntries = [];
+let canvasAssetSearchMatches = [];
+let canvasAssetSearchLoads = 0;
+let canvasAssetSearchLoadFailed = false;
+
+function updateCanvasAssetSearchEntries(){
+    const libraries = [
+        ...canvasAssetSourceLibraries(),
+        ...canvasYizhiGroups.map(group => ({name:group.name, categories:group.categories.slice(0,1)}))
+    ];
+    canvasAssetSearchEntries = libraries.flatMap(library => {
+        const seen = new Set();
+        return (library.categories || []).flatMap(category => (category.items || []).flatMap(item => {
+            const key = JSON.stringify([item.url,item.name]);
+            if(!item.url || !item.name || seen.has(key)) return [];
+            seen.add(key);
+            return [{item, name:item.name.toLocaleLowerCase(), source:[library.name,item.category || category.name].filter(Boolean).join(' / ')}];
+        }));
+    });
+    renderCanvasAssetSearch();
+}
+function renderCanvasAssetSearch(){
+    const query = canvasAssetSearch.querySelector('input').value.trim().toLocaleLowerCase();
+    const results = canvasAssetSearch.querySelector('.canvas-asset-search-results');
+    const status = canvasAssetSearch.querySelector('.canvas-asset-search-status');
+    if(!query){
+        canvasAssetSearchMatches = [];
+        results.replaceChildren();
+        status.textContent = '';
+        return;
+    }
+    const words = query.split(/\s+/);
+    canvasAssetSearchMatches = canvasAssetSearchEntries.filter(entry => words.every(word => entry.name.includes(word)));
+    const matches = canvasAssetSearchMatches;
+    results.innerHTML = matches.map(({item,source}, index) => `
+        <button type="button" class="canvas-asset-search-result" data-search-result="${index}">
+            ${canvasAssetThumbHtml(item)}
+            <span class="canvas-asset-search-label"><strong title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</strong><small>${escapeHtml(source)}</small></span>
+        </button>`).join('');
+    status.textContent = matches.length ? '' : canvasAssetSearchLoads ? (langIsEn() ? 'Loading assets…' : '正在加载素材…')
+        : canvasAssetSearchLoadFailed ? (langIsEn() ? 'Could not load the asset library' : '素材库加载失败')
+        : (langIsEn() ? 'No matching assets' : '没有匹配的素材');
+    bindCanvasPreviewImageFallbacks(results);
+    refreshIcons(results);
+}
+function closeCanvasAssetSearch(){
+    if(!canvasAssetSearch?.classList.contains('open')) return;
+    if(canvasAssetSearch.contains(document.activeElement)) document.activeElement.blur();
+    canvasAssetSearch.inert = true;
+    canvasAssetSearch.classList.remove('open');
+}
+function selectCanvasAssetSearchResult(index){
+    const match = canvasAssetSearchMatches[index];
+    if(!match) return;
+    closeCanvasAssetSearch();
+    void addCanvasLibraryAsset(match.item,canvasAssetSearchPoint).catch(error => setStatus(error.message || '素材导入失败'));
+}
+function openCanvasAssetSearch(clientX, clientY){
+    if(!canvasAssetSearch){
+        const label = langIsEn() ? 'Search assets by name' : '按名称搜索素材';
+        canvasAssetSearch = document.createElement('section');
+        canvasAssetSearch.className = 'canvas-asset-search';
+        canvasAssetSearch.inert = true;
+        canvasAssetSearch.setAttribute('role','search');
+        canvasAssetSearch.innerHTML = `
+            <label class="canvas-asset-search-field"><i data-lucide="search"></i><input type="search" autocomplete="off" aria-label="${label}" placeholder="${label}"></label>
+            <div class="canvas-asset-search-results"></div><div class="canvas-asset-search-status" role="status"></div>`;
+        document.body.append(canvasAssetSearch);
+        refreshIcons(canvasAssetSearch);
+        canvasAssetSearch.addEventListener('input',renderCanvasAssetSearch);
+        canvasAssetSearch.addEventListener('click',event => {
+            const result = event.target.closest('[data-search-result]');
+            if(result) selectCanvasAssetSearchResult(Number(result.dataset.searchResult));
+        });
+        canvasAssetSearch.addEventListener('keydown',event => {
+            event.stopPropagation();
+            if(event.isComposing) return;
+            if(event.key === 'Escape'){
+                event.preventDefault();
+                closeCanvasAssetSearch();
+            } else if(event.key === 'Enter' && event.target.matches('input')){
+                event.preventDefault();
+                selectCanvasAssetSearchResult(0);
+            }
+        });
+        document.addEventListener('pointerdown',event => {
+            if(!canvasAssetSearch.contains(event.target)) closeCanvasAssetSearch();
+        },true);
+        window.addEventListener('resize',closeCanvasAssetSearch);
+    }
+    canvasAssetSearchPoint = screenToWorld(clientX,clientY);
+    const gap = 10;
+    const roomAbove = clientY - gap * 2;
+    const roomBelow = window.innerHeight - clientY - gap * 2;
+    const above = roomBelow < 280 && roomAbove > roomBelow;
+    const left = Math.max(gap,Math.min(clientX,window.innerWidth - canvasAssetSearch.offsetWidth - gap));
+    canvasAssetSearch.classList.toggle('above',above);
+    Object.assign(canvasAssetSearch.style,{
+        left:`${left}px`, top:above ? 'auto' : `${clientY + gap}px`,
+        bottom:above ? `${window.innerHeight - clientY + gap}px` : 'auto',
+        maxHeight:`${Math.min(340,above ? roomAbove : roomBelow)}px`,
+        transformOrigin:`${Math.max(gap,clientX - left)}px ${above ? 'bottom' : 'top'}`
+    });
+    const input = canvasAssetSearch.querySelector('input');
+    input.value = '';
+    canvasAssetSearch.inert = false;
+    canvasAssetSearch.classList.add('open');
+    input.focus({preventScroll:true});
+    if(!canvasAssetSearchLoads){
+        canvasAssetSearchLoads = 2;
+        canvasAssetSearchLoadFailed = false;
+        const settled = () => {
+            canvasAssetSearchLoads--;
+            if(canvasAssetSearch.classList.contains('open')) updateCanvasAssetSearchEntries();
+        };
+        void loadCanvasAssetLibrary({renderPanel:canvasAssetLibraryOpen}).then(data => {
+            canvasAssetSearchLoadFailed = !data;
+            settled();
+        });
+        void refreshCanvasYizhiLibrary().then(settled);
+    }
+    updateCanvasAssetSearchEntries();
+}
 function renderCanvasAssetLibrary(){
     if(!canvasAssetPanel || !canvasAssetGrid) return;
     if(!canvasBrowseFilters){
@@ -26614,6 +26740,10 @@ function startBoardPan(e, opts={}){
     return true;
 }
 
+function isCanvasBoardBackground(target){
+    return target === board || target === world || target === nodesEl || target === linksEl
+        || (window.CanvasEngine?.active && target.closest?.('#canvasEngineRoot') && !target.closest?.('.node, .link-hit, .link-delete'));
+}
 board.onmousedown = e => {
     if(!canvas) return;
     if(window.CanvasEngine?.active && (e.button === 1 || activeCanvasTool(e) === 'pan')) return;
@@ -26625,8 +26755,7 @@ board.onmousedown = e => {
     if(startKnifeDrag(e)) return;
     // Dismiss any open native select dropdown
     if(document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-    const engineBackground = window.CanvasEngine?.active && e.target.closest?.('#canvasEngineRoot') && !e.target.closest?.('.node, .link-hit, .link-delete');
-    if(e.target !== board && e.target !== world && e.target !== nodesEl && e.target !== linksEl && !engineBackground) return;
+    if(!isCanvasBoardBackground(e.target)) return;
     closeCreateMenu();
     if(isRKeyDown){
         e.preventDefault();
@@ -26652,7 +26781,13 @@ board.addEventListener('mousemove', e => {
     }
 });
 board.addEventListener('mouseleave', () => setHoveredConnection(''));
-board.ondblclick = null;
+board.addEventListener('dblclick', e => {
+    if(!canvas || e.button !== 0 || knifeActive || isSpaceKeyDown || isRKeyDown || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if(!isCanvasBoardBackground(e.target)) return;
+    e.preventDefault();
+    closeCreateMenu();
+    openCanvasAssetSearch(e.clientX,e.clientY);
+});
 board.oncontextmenu = e => {
     if(!canvas) return;
     if(isControlKeyDown || isSpaceKeyDown || isRKeyDown){
@@ -26674,8 +26809,7 @@ board.oncontextmenu = e => {
         openCreateMenu(e.clientX, e.clientY);
         return;
     }
-    const engineBackground = window.CanvasEngine?.active && e.target.closest?.('#canvasEngineRoot') && !e.target.closest?.('.node, .link-hit, .link-delete');
-    if(e.target !== board && e.target !== world && e.target !== nodesEl && e.target !== linksEl && !engineBackground) return;
+    if(!isCanvasBoardBackground(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
     openCreateMenu(e.clientX, e.clientY);

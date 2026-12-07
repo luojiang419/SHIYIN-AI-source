@@ -14950,13 +14950,10 @@ function renderCanvasAssetLibrary(){
     refreshIcons();
 }
 function toggleCanvasAssetLibrary(open=!canvasAssetLibraryOpen){
-    const activeElement = document.activeElement;
     canvasAssetLibraryOpen = !!open;
     if(canvasAssetLibraryOpen && workflowTransferModal?.classList.contains('open')) closeWorkflowTransferModal();
     canvasAssetPanel?.classList.toggle('open', canvasAssetLibraryOpen);
-    canvasAssetToggle?.setAttribute('aria-expanded', String(canvasAssetLibraryOpen));
-    if(canvasAssetLibraryOpen && activeElement === canvasAssetToggle) canvasAssetCloseBtn.focus();
-    if(!canvasAssetLibraryOpen && canvasAssetPanel.contains(activeElement)) canvasAssetToggle.focus();
+    canvasAssetToggle?.classList.toggle('active', canvasAssetLibraryOpen);
     updateCanvasYizhiRefresh();
     if(canvasAssetLibraryOpen){
         renderCanvasAssetLibrary();
@@ -21972,38 +21969,7 @@ promptTemplatePanel?.addEventListener('click', event => {
         return;
     }
 });
-const canvasAssetDockKey = 'canvasAssetDockY';
-const canvasAssetDockY = localStorage.getItem(canvasAssetDockKey);
-if(canvasAssetDockY) canvasAssetToggle.style.setProperty('--canvas-asset-dock-y', canvasAssetDockY);
-let canvasAssetDockDrag;
-let canvasAssetDockMoved = false;
-canvasAssetToggle.addEventListener('pointerdown', event => {
-    if(!event.isPrimary || event.button !== 0) return;
-    event.stopPropagation();
-    const rect = canvasAssetToggle.getBoundingClientRect();
-    canvasAssetDockDrag = {startY:event.clientY, offsetY:event.clientY - rect.top - rect.height / 2};
-    canvasAssetDockMoved = false;
-    canvasAssetToggle.setPointerCapture(event.pointerId);
-});
-canvasAssetToggle.addEventListener('pointermove', event => {
-    if(!canvasAssetToggle.hasPointerCapture(event.pointerId)) return;
-    if(!canvasAssetDockMoved && Math.abs(event.clientY - canvasAssetDockDrag.startY) < 5) return;
-    canvasAssetDockMoved = true;
-    canvasAssetToggle.classList.add('dragging');
-    const bounds = canvasAssetToggle.offsetParent.getBoundingClientRect();
-    const center = event.clientY - bounds.top - canvasAssetDockDrag.offsetY;
-    const percent = Math.max(0, Math.min(100, center / bounds.height * 100));
-    canvasAssetToggle.style.setProperty('--canvas-asset-dock-y', `${percent}%`);
-});
-canvasAssetToggle.addEventListener('pointerup', event => {
-    if(canvasAssetDockMoved && canvasAssetToggle.hasPointerCapture(event.pointerId)){
-        localStorage.setItem(canvasAssetDockKey, canvasAssetToggle.style.getPropertyValue('--canvas-asset-dock-y'));
-    }
-});
-canvasAssetToggle.addEventListener('lostpointercapture', () => canvasAssetToggle.classList.remove('dragging'));
-canvasAssetToggle.addEventListener('click', event => {
-    if(!canvasAssetDockMoved || event.detail === 0) toggleCanvasAssetLibrary();
-});
+canvasAssetToggle?.addEventListener('click', () => toggleCanvasAssetLibrary());
 workflowTransferToggle?.addEventListener('click', () => {
     if(workflowTransferModal?.classList.contains('open')) closeWorkflowTransferModal();
     else openWorkflowTransferModal();
@@ -22051,7 +22017,7 @@ document.getElementById('canvasAssetClearSelection').addEventListener('click',()
 const canvasAssetResize = document.getElementById('canvasAssetResize');
 let canvasAssetResizeStart;
 function setCanvasAssetPanelWidth(width){
-    canvasAssetPanel.style.width = `${Math.min(canvasAssetPanel.offsetParent.clientWidth, Math.max(240, width))}px`;
+    canvasAssetPanel.style.width = `${Math.max(240,Math.min(window.innerWidth - 48,width))}px`;
 }
 canvasAssetResize.addEventListener('pointerdown', event => {
     if(event.button !== 0) return;

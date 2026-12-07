@@ -7,6 +7,12 @@
     const status = document.getElementById('apiGalleryStatus');
     const scan = document.getElementById('apiGalleryScan');
     const submit = document.getElementById('apiGallerySubmit');
+    const dialog = document.getElementById('apiGalleryDialog');
+    const dialogForm = document.getElementById('apiGalleryDialogForm');
+    const dialogAddress = document.getElementById('apiGalleryDialogAddress');
+    const dialogStatus = document.getElementById('apiGalleryDialogStatus');
+    const dialogCancel = document.getElementById('apiGalleryDialogCancel');
+    const dialogConfirm = document.getElementById('apiGalleryDialogConfirm');
     let sources = [], devices = [], selected = null;
     const address = ({ip, port}) => `${ip.includes(':') ? '[' + ip + ']' : ip}:${port}`;
 
@@ -57,14 +63,19 @@
         }
     }
 
-    function select(entry){
+    function openConnection(entry){
         selected = entry;
-        form.elements.ip.value = entry.ip;
-        form.elements.port.value = entry.port;
-        form.elements.code.value = '';
-        form.elements.code.focus();
-        status.textContent = '';
+        dialogAddress.textContent = `${entry.name} · ${address(entry)}`;
+        dialogForm.reset();
+        dialogStatus.textContent = '';
+        dialog.showModal();
     }
+
+    dialogCancel.onclick = () => dialog.close();
+    dialog.oncancel = event => {
+        if(dialogConfirm.disabled) event.preventDefault();
+    };
+    dialog.onclose = () => dialogForm.reset();
 
     scan.onclick = async () => {
         scan.disabled = true;
@@ -84,13 +95,13 @@
         const button = event.target.closest('[data-gallery-device]');
         if(!button) return;
         const endpointIndex = Number(button.closest('.api-gallery-card').querySelector('.api-gallery-address')?.value ?? 0);
-        select(devices[Number(button.dataset.galleryDevice)][endpointIndex]);
+        openConnection(devices[Number(button.dataset.galleryDevice)][endpointIndex]);
     };
 
     list.onclick = async event => {
         const edit = event.target.closest('[data-gallery-edit]');
         const remove = event.target.closest('[data-gallery-remove]');
-        if(edit) select(sources.find(source => source.id === edit.dataset.galleryEdit));
+        if(edit) openConnection(sources.find(source => source.id === edit.dataset.galleryEdit));
         if(!remove) return;
         remove.disabled = true;
         try {
@@ -106,26 +117,43 @@
         }
     };
 
-    form.onsubmit = async event => {
-        event.preventDefault();
-        const ip = form.elements.ip.value.trim().replace(/^\[|\]$/g, '');
-        const port = Number(form.elements.port.value);
-        const code = form.elements.code.value;
-        const name = selected && selected.ip === ip && selected.port === port ? selected.name : '';
-        submit.disabled = true;
-        status.textContent = '正在验证图库连接…';
+    async function saveConnection({ip,port,name = ''}, code, feedback){
+        feedback.textContent = '正在验证图库连接…';
         try {
             await apiRequest(ROOT + '/sources', {
                 method:'POST',
                 headers:{'Content-Type':'application/json'},
                 body:JSON.stringify({ip,port,code,name})
             });
-            form.elements.code.value = '';
             status.textContent = '已保存，可在「素材库 → 共享服装素材」查看';
             broadcastStudioApiChange('yizhi-sources-changed');
             await loadSources();
+            return true;
         } catch(error){
-            status.textContent = error.message;
+            feedback.textContent = error.message;
+            return false;
+        }
+    }
+
+    dialogForm.onsubmit = async event => {
+        event.preventDefault();
+        if(dialogConfirm.disabled) return;
+        dialogConfirm.disabled = dialogCancel.disabled = true;
+        try {
+            if(await saveConnection(selected, dialogForm.elements.code.value, dialogStatus)) dialog.close();
+        } finally {
+            dialogConfirm.disabled = dialogCancel.disabled = false;
+        }
+    };
+
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if(submit.disabled) return;
+        const ip = form.elements.ip.value.trim().replace(/^\[|\]$/g, '');
+        const port = Number(form.elements.port.value);
+        submit.disabled = true;
+        try {
+            if(await saveConnection({ip,port}, form.elements.code.value, status)) form.elements.code.value = '';
         } finally {
             submit.disabled = false;
         }

@@ -32,7 +32,7 @@
     <link rel="stylesheet" href="/static/css/theme.css?v=20260922101959">
     <link rel="stylesheet" href="/static/css/api-settings.css?v=20260922101959">
     <link rel="stylesheet" href="/static/css/studio-unified.css?v=20260922101959">
-    <link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20261207.gallery-device.1">
+    <link rel="stylesheet" href="/static/css/api-settings-cards.css?v=20261207.gallery-dialog.1">
     <link rel="stylesheet" href="/static/css/settings-layout.css?v=20261206.responsive.1">
 
     <link rel="stylesheet" href="/static/css/text-focus-editor.css?v=20261025.3">
@@ -88,6 +88,20 @@
                         <div id="apiGalleryStatus" class="api-gallery-status" role="status"></div>
                     </form>
                 </div>
+                <dialog id="apiGalleryDialog" class="api-gallery-dialog" aria-labelledby="apiGalleryDialogTitle" aria-describedby="apiGalleryDialogAddress">
+                    <form id="apiGalleryDialogForm" class="api-gallery-dialog-form">
+                        <header>
+                            <h2 id="apiGalleryDialogTitle">连接 YIZHI 图库</h2>
+                            <p id="apiGalleryDialogAddress"></p>
+                        </header>
+                        <label class="field"><span class="label">六位连接码</span><div class="field-frame"><input name="code" required type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" autofocus></div></label>
+                        <div id="apiGalleryDialogStatus" class="api-gallery-status" role="status"></div>
+                        <footer class="api-gallery-actions">
+                            <button id="apiGalleryDialogCancel" class="api-gallery-button" type="button">取消</button>
+                            <button id="apiGalleryDialogConfirm" class="api-gallery-button api-gallery-confirm" type="submit">确认连接</button>
+                        </footer>
+                    </form>
+                </dialog>
             </section>
 
             <div class="layout">
@@ -653,7 +667,7 @@
     </div>
 
     <script src="/static/js/api-settings.js?v=20261105-connection-mode&state=2026.09.10.1"></script>
-    <script src="/static/js/api-yizhi-settings.js?v=20261207.gallery-device.1"></script>
+    <script src="/static/js/api-yizhi-settings.js?v=20261207.gallery-dialog.1"></script>
 <script src="/static/js/api-settings-cards.js?v=20261206.gallery.1"></script>
 </body>
 </html>

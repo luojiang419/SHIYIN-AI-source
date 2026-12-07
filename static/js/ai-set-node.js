@@ -31,7 +31,12 @@
     function close(){if(closed)return;if(saving||iframe.contentWindow?.AISet?.busy){options.toast?.('请等待片场操作完成或取消');return;}if(iframe.contentWindow?.AISet?.hasDraft){options.toast?.('请先应用或放弃AI方案');return;}captureFinal();cleanup();options.onChange?.(node,{render:true});}
     async function receive(event){
       if(event.origin!==location.origin||event.source!==iframe.contentWindow||!alive())return;const {type,payload,requestId}=event.data||{};
-      if(type==='storyai:ai-set-ready'){ready=true;post('storyai:ai-set-session',{accountId:window.StudioPageState?.accountId||'',instanceId:node.id,project:node.aiSetProject||null,references:options.getDirectorInputs?.(node)||[],...themeState()});return;}
+      if(type==='storyai:ai-set-ready'){
+        const state=window.StudioPageState;
+        const accountId=state?.accountId||await state?.ready?.()||'';
+        if(!alive())return;
+        ready=true;
+        post('storyai:ai-set-session',{accountId,instanceId:node.id,project:node.aiSetProject||null,references:options.getDirectorInputs?.(node)||[],...themeState()});return;}
       if(type==='storyai:ai-set-close'){close();return;}
       if(type==='storyai:ai-set-project'){const p=payload?.project;if(payload.instanceId===node.id&&p?.version===1&&Array.isArray(p.objects)&&Array.isArray(p.shots)&&JSON.stringify(p).length<=8_000_000){node.aiSetProject=p;options.onChange?.(node,{render:false});}return;}
       if(type!=='storyai:ai-set-media')return;saving++;

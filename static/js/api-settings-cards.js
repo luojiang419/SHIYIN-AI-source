@@ -1,6 +1,6 @@
 // 分类默认独立保存，卡片显示顺序不参与默认选择。
 const requestedApiCategory = new URLSearchParams(location.search).get('category');
-let apiCategory = ['video','chat','all','gallery'].includes(requestedApiCategory) ? requestedApiCategory : 'image';
+let apiCategory = ['video','chat','all','gallery','database'].includes(requestedApiCategory) ? requestedApiCategory : 'image';
 let apiCardClickTimer = null;
 let apiEditorCategory = 'all';
 let apiDefaultSaveChain = Promise.resolve();
@@ -156,8 +156,7 @@ renderProviderList = function(){
         button.classList.toggle('active',button.dataset.apiCategory === apiCategory);
         button.setAttribute('aria-selected',String(button.dataset.apiCategory === apiCategory));
     });
-    window.ApiGallerySettings.setVisible(apiCategory === 'gallery');
-    if(apiCategory === 'gallery') return;
+    if(window.ApiGallerySettings.select(apiCategory)) return;
     providerList.innerHTML = items.map(item => {
         const defaultLabels = apiCapabilities(item).filter(([kind])=>apiDefaultProviderIds[kind]===item.id && (apiCategory==='all'||apiCategory===kind)).map(([,label])=>label);
         const models = apiCategory === 'all' ? unique([...(item.image_models||[]),...(item.video_models||[]),...(item.chat_models||[])]) : (item[`${apiCategory}_models`] || []);

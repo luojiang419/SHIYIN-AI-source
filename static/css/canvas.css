@@ -1132,6 +1132,16 @@ input[type=range].canvas-range::-webkit-slider-runnable-track { height:3px; bord
     background:transparent !important; box-shadow:none !important;
 }
 .canvas-asset-search-field input::placeholder { color:var(--muted); }
+.canvas-asset-search-expansion { display:flex; flex-direction:inherit; min-height:0; }
+.canvas-asset-search-scopes { display:flex; flex:none; gap:6px; padding:4px 9px 0; }
+.canvas-asset-search.above .canvas-asset-search-scopes { padding-block:0 4px; }
+.canvas-asset-search-scopes button,.canvas-asset-search-more {
+    padding:5px 10px; border:1px solid transparent; border-radius:7px; color:var(--muted); font-size:12px;
+}
+.canvas-asset-search-scopes button[aria-pressed=true],.canvas-asset-search-scopes button:hover,.canvas-asset-search-more:hover {
+    border-color:var(--line-2); color:var(--text); background:color-mix(in srgb,var(--search-light) 12%,transparent);
+}
+.canvas-asset-search-more { display:block; margin:4px auto; }
 .canvas-asset-search-results { min-height:0; overflow:auto; overscroll-behavior:contain; }
 .canvas-asset-search-results:not(:empty) { padding-block:4px; }
 .canvas-asset-search-status { padding:12px 14px; color:var(--muted); font-size:13px; }

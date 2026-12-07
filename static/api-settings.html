@@ -56,6 +56,7 @@
                     <button type="button" data-api-category="video" role="tab">视频生成</button>
                     <button type="button" data-api-category="chat" role="tab">AI 助手</button>
                     <button type="button" data-api-category="gallery" role="tab" aria-controls="apiGallerySettings">图库</button>
+                    <button type="button" data-api-category="database" role="tab" aria-controls="apiDatabaseSettings">数据库</button>
                     <button type="button" data-api-category="all" role="tab">全部配置 <span id="apiAllCount"></span></button>
                 </div>
                 <div class="api-catalog-actions">
@@ -99,6 +100,43 @@
                         <footer class="api-gallery-actions">
                             <button id="apiGalleryDialogCancel" class="api-gallery-button" type="button">取消</button>
                             <button id="apiGalleryDialogConfirm" class="api-gallery-button api-gallery-confirm" type="submit">确认连接</button>
+                        </footer>
+                    </form>
+                </dialog>
+            </section>
+
+            <section id="apiDatabaseSettings" class="api-gallery-settings" aria-label="数据库配置" hidden>
+                <div class="block">
+                    <div class="block-head"><div class="block-title">已连接的数据库</div></div>
+                    <div id="apiDatabaseSources" class="api-gallery-cards"></div>
+                </div>
+                <div class="block">
+                    <div class="block-head">
+                        <div class="block-title">添加 LR 数据库</div>
+                        <div class="api-gallery-actions">
+                            <button id="apiDatabaseScan" class="api-gallery-button" type="button"><i data-lucide="radar" class="w-4 h-4" aria-hidden="true"></i>发现设备</button>
+                            <button id="apiDatabaseSubmit" class="api-gallery-button" type="submit" form="apiDatabaseForm"><i data-lucide="plug" class="w-4 h-4" aria-hidden="true"></i>连接并保存</button>
+                        </div>
+                    </div>
+                    <div id="apiDatabaseDevices" class="api-gallery-cards" role="status"></div>
+                    <form id="apiDatabaseForm" class="form api-gallery-form">
+                        <label class="field"><span class="label">IP 地址</span><div class="field-frame"><input name="ip" required placeholder="192.168.1.20" spellcheck="false"></div></label>
+                        <label class="field"><span class="label">端口</span><div class="field-frame"><input name="port" required type="number" inputmode="numeric" min="1" max="65535" placeholder="8766"></div></label>
+                        <label class="field"><span class="label">局域网连接码</span><div class="field-frame"><input name="code" required type="password" maxlength="256" autocomplete="off"></div></label>
+                        <div id="apiDatabaseStatus" class="api-gallery-status" role="status"></div>
+                    </form>
+                </div>
+                <dialog id="apiDatabaseDialog" class="api-gallery-dialog" aria-labelledby="apiDatabaseDialogTitle" aria-describedby="apiDatabaseDialogAddress">
+                    <form id="apiDatabaseDialogForm" class="api-gallery-dialog-form">
+                        <header>
+                            <h2 id="apiDatabaseDialogTitle">连接 LR 数据库</h2>
+                            <p id="apiDatabaseDialogAddress"></p>
+                        </header>
+                        <label class="field"><span class="label">局域网连接码</span><div class="field-frame"><input name="code" required type="password" maxlength="256" autocomplete="off" autofocus></div></label>
+                        <div id="apiDatabaseDialogStatus" class="api-gallery-status" role="status"></div>
+                        <footer class="api-gallery-actions">
+                            <button id="apiDatabaseDialogCancel" class="api-gallery-button" type="button">取消</button>
+                            <button id="apiDatabaseDialogConfirm" class="api-gallery-button api-gallery-confirm" type="submit">确认连接</button>
                         </footer>
                     </form>
                 </dialog>
@@ -667,7 +705,7 @@
     </div>
 
     <script src="/static/js/api-settings.js?v=20261105-connection-mode&state=2026.09.10.1"></script>
-    <script src="/static/js/api-yizhi-settings.js?v=20261207.gallery-dialog.1"></script>
-<script src="/static/js/api-settings-cards.js?v=20261206.gallery.1"></script>
+    <script src="/static/js/api-yizhi-settings.js?v=20261207.database.1"></script>
+<script src="/static/js/api-settings-cards.js?v=20261207.database.1"></script>
 </body>
 </html>

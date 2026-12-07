@@ -54,6 +54,14 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         await page.waitForFunction(() => getComputedStyle(document.querySelector('.canvas-asset-search-scrim')).opacity === '1');
         await input.fill('风衣');
         await page.waitForFunction(() => document.querySelectorAll('.canvas-asset-search-result').length === 4);
+        const layout = () => popup.evaluate(element => {
+            const field = element.querySelector('label').getBoundingClientRect();
+            const buttons = element.querySelector('.canvas-asset-search-scopes').getBoundingClientRect();
+            const results = element.querySelector('.canvas-asset-search-results').getBoundingClientRect();
+            return {field:field.y,buttons:buttons.y,results:results.y};
+        });
+        const down = await layout();
+        assert(down.field < down.buttons && down.buttons < down.results);
         assert.equal(await results.getByText('风衣 本地',{exact:true}).count(),1);
         await input.fill('蓝色外套');
         assert.equal(await results.count(),1,'a second name for the same URL remains searchable');
@@ -67,6 +75,10 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         }),point);
 
         await page.mouse.dblclick(1258,644);
+        await input.fill('风衣');
+        await results.first().waitFor();
+        const up = await layout();
+        assert(up.results < up.buttons && up.buttons < up.field);
         await input.fill('没有结果的关键字');
         await popup.getByRole('status').getByText('没有匹配的素材').waitFor();
         assert.equal(await popup.evaluate(element => element.classList.contains('above')),true);

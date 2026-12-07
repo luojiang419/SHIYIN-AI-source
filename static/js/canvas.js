@@ -7833,10 +7833,10 @@ async function importFilmBridgePackage(){
     };
     input.click();
 }
-function createImageCardFromUrl(url, point, name='image'){
+function createImageCardFromUrl(url, point, name='image', kind=''){
     if(!ensureCanvas() || !url) return;
     const p = point || defaultPoint(0, 0);
-    const mediaKind = isVideoUrl(url) ? 'video' : isAudioUrl(url) ? 'audio' : 'image';
+    const mediaKind = kind || (isVideoUrl(url) ? 'video' : isAudioUrl(url) ? 'audio' : 'image');
     nodes.push({id:uid('img'), type:'image', x:p.x, y:p.y, url, name:name || outputImageName(url), mediaKind});
     render();
     scheduleSave();
@@ -14843,6 +14843,51 @@ let canvasAssetSearchEntries = [];
 let canvasAssetSearchMatches = [];
 let canvasAssetSearchLoads = 0;
 let canvasAssetSearchLoadFailed = false;
+let canvasAssetSearchScope = 'assets';
+let canvasGallerySearch = {entries:[], cursor:null, status:''};
+let canvasGallerySearchTimer;
+let canvasGallerySearchRequest;
+
+function cancelCanvasGallerySearch(){
+    clearTimeout(canvasGallerySearchTimer);
+    canvasGallerySearchRequest?.abort();
+}
+
+function scheduleCanvasAssetSearch(){
+    cancelCanvasGallerySearch();
+    canvasGallerySearch = {entries:[], cursor:null, status:''};
+    const query = canvasAssetSearch.querySelector('input').value.trim();
+    if(canvasAssetSearchScope === 'gallery' && query){
+        canvasGallerySearch.status = langIsEn() ? 'Searching library…' : '正在搜索图库…';
+        canvasGallerySearchTimer = setTimeout(loadCanvasGallerySearch,250);
+    }
+    renderCanvasAssetSearch();
+}
+
+async function loadCanvasGallerySearch(){
+    const request = new AbortController();
+    canvasGallerySearchRequest = request;
+    const params = new URLSearchParams({q:canvasAssetSearch.querySelector('input').value.trim()});
+    if(canvasGallerySearch.cursor) params.set('cursor',canvasGallerySearch.cursor);
+    canvasGallerySearch.loading = true;
+    renderCanvasAssetSearch();
+    try {
+        const response = await fetch('/api/lr-gallery/search?' + params,{signal:request.signal});
+        if(!response.ok) throw new Error();
+        const data = await response.json();
+        if(request.signal.aborted) return;
+        canvasGallerySearch.entries.push(...data.rows.map(item => ({item,source:item.source})));
+        canvasGallerySearch.cursor = data.next_cursor;
+        canvasGallerySearch.status = data.errors.join('；') || (!data.configured
+            ? (langIsEn() ? 'Add an LR connection in API settings → Database' : '请先到「API 设置 → 数据库」连接 LR')
+            : canvasGallerySearch.entries.length ? '' : (langIsEn() ? 'No matching media' : '图库中没有匹配的图片或视频'));
+    } catch(error) {
+        if(request.signal.aborted) return;
+        canvasGallerySearch.status = langIsEn() ? 'Could not search the library' : '图库搜索失败';
+    }
+    canvasGallerySearch.loading = false;
+    renderCanvasAssetSearch();
+}
 
 function updateCanvasAssetSearchEntries(){
     const libraries = [
@@ -14870,15 +14915,22 @@ function renderCanvasAssetSearch(){
         status.textContent = '';
         return;
     }
+    const gallery = canvasAssetSearchScope === 'gallery';
     const words = query.split(/\s+/);
-    canvasAssetSearchMatches = canvasAssetSearchEntries.filter(entry => words.every(word => entry.name.includes(word)));
+    canvasAssetSearchMatches = gallery ? canvasGallerySearch.entries
+        : canvasAssetSearchEntries.filter(entry => words.every(word => entry.name.includes(word)));
     const matches = canvasAssetSearchMatches;
     results.innerHTML = matches.map(({item,source}, index) => `
         <button type="button" class="canvas-asset-search-result" data-search-result="${index}">
-            ${canvasAssetThumbHtml(item)}
+            ${gallery ? (item.kind === 'video'
+                ? '<div class="canvas-asset-thumb-wrap canvas-asset-file-thumb"><i data-lucide="film" aria-label="视频"></i></div>'
+                : `<div class="canvas-asset-thumb-wrap"><img class="canvas-asset-thumb" src="${escapeAttr(item.thumbnail)}" loading="lazy" decoding="async" alt=""></div>`)
+                : canvasAssetThumbHtml(item)}
             <span class="canvas-asset-search-label"><strong title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</strong><small>${escapeHtml(source)}</small></span>
-        </button>`).join('');
-    status.textContent = matches.length ? '' : canvasAssetSearchLoads ? (langIsEn() ? 'Loading assets…' : '正在加载素材…')
+        </button>`).join('') + (gallery && canvasGallerySearch.cursor
+            ? `<button class="canvas-asset-search-more" type="button" ${canvasGallerySearch.loading ? 'disabled' : ''}>${langIsEn() ? 'Load more' : '加载更多'}</button>` : '');
+    status.textContent = gallery ? canvasGallerySearch.status
+        : matches.length ? '' : canvasAssetSearchLoads ? (langIsEn() ? 'Loading assets…' : '正在加载素材…')
         : canvasAssetSearchLoadFailed ? (langIsEn() ? 'Could not load the asset library' : '素材库加载失败')
         : (langIsEn() ? 'No matching assets' : '没有匹配的素材');
     bindCanvasPreviewImageFallbacks(results);
@@ -14886,6 +14938,7 @@ function renderCanvasAssetSearch(){
 }
 function closeCanvasAssetSearch(){
     if(!canvasAssetSearch?.classList.contains('open')) return;
+    cancelCanvasGallerySearch();
     if(canvasAssetSearch.contains(document.activeElement)) document.activeElement.blur();
     canvasAssetSearch.inert = true;
     canvasAssetSearch.classList.remove('open');
@@ -14894,8 +14947,31 @@ function selectCanvasAssetSearchResult(index){
     const match = canvasAssetSearchMatches[index];
     if(!match) return;
     closeCanvasAssetSearch();
-    void addCanvasLibraryAsset(match.item,canvasAssetSearchPoint).catch(error => setStatus(error.message || '素材导入失败'));
+    if(canvasAssetSearchScope === 'gallery'){
+        const {url,name,kind} = match.item;
+        createImageCardFromUrl(url,canvasAssetSearchPoint,name,kind);
+    } else {
+        void addCanvasLibraryAsset(match.item,canvasAssetSearchPoint).catch(error => setStatus(error.message || '素材导入失败'));
+    }
 }
+function selectCanvasAssetSearchScope(scope){
+    canvasAssetSearchScope = scope;
+    const input = canvasAssetSearch.querySelector('input');
+    const label = scope === 'gallery'
+        ? (langIsEn() ? 'Search library by name, SKU or description' : '搜索图库文件名、款号或画面')
+        : (langIsEn() ? 'Search assets by name' : '按名称搜索素材');
+    input.placeholder = label;
+    input.setAttribute('aria-label',label);
+    canvasAssetSearch.querySelectorAll('[data-search-scope]').forEach(button => {
+        button.setAttribute('aria-pressed',String(button.dataset.searchScope === scope));
+    });
+    scheduleCanvasAssetSearch();
+}
+
+window.addEventListener('lr-gallery-sources-changed',() => {
+    if(canvasAssetSearch?.classList.contains('open') && canvasAssetSearchScope === 'gallery') scheduleCanvasAssetSearch();
+});
+
 function openCanvasAssetSearch(clientX, clientY){
     if(!canvasAssetSearch){
         const label = langIsEn() ? 'Search assets by name' : '按名称搜索素材';
@@ -14905,16 +14981,30 @@ function openCanvasAssetSearch(clientX, clientY){
         canvasAssetSearch.setAttribute('role','search');
         canvasAssetSearch.innerHTML = `
             <label class="canvas-asset-search-field"><i data-lucide="search"></i><input id="canvasAssetSearchInput" type="search" autocomplete="off" aria-label="${label}" placeholder="${label}"></label>
-            <div class="canvas-asset-search-results"></div><div class="canvas-asset-search-status" role="status"></div>`;
+            <div class="canvas-asset-search-expansion">
+                <div class="canvas-asset-search-scopes" role="group" aria-label="${langIsEn() ? 'Search source' : '搜索来源'}">
+                    <button type="button" data-search-scope="assets">${langIsEn() ? 'Assets' : '资产'}</button>
+                    <button type="button" data-search-scope="gallery">${langIsEn() ? 'Library' : '图库'}</button>
+                </div>
+                <div class="canvas-asset-search-results"></div>
+                <div class="canvas-asset-search-status" role="status"></div>
+            </div>
+        `;
         const scrim = document.createElement('div');
         scrim.className = 'canvas-asset-search-scrim';
         scrim.setAttribute('aria-hidden','true');
         document.body.append(canvasAssetSearch,scrim);
         refreshIcons(canvasAssetSearch);
-        canvasAssetSearch.addEventListener('input',renderCanvasAssetSearch);
+        canvasAssetSearch.addEventListener('input',scheduleCanvasAssetSearch);
         canvasAssetSearch.addEventListener('click',event => {
             const result = event.target.closest('[data-search-result]');
             if(result) selectCanvasAssetSearchResult(Number(result.dataset.searchResult));
+            const scope = event.target.closest('[data-search-scope]');
+            if(scope){
+                selectCanvasAssetSearchScope(scope.dataset.searchScope);
+                canvasAssetSearch.querySelector('input').focus({preventScroll:true});
+            }
+            if(event.target.closest('.canvas-asset-search-more') && !canvasGallerySearch.loading) void loadCanvasGallerySearch();
         });
         canvasAssetSearch.addEventListener('keydown',event => {
             event.stopPropagation();
@@ -14936,17 +15026,19 @@ function openCanvasAssetSearch(clientX, clientY){
     const gap = 12;
     const roomAbove = clientY - gap * 2;
     const roomBelow = window.innerHeight - clientY - gap * 2;
-    const above = roomBelow < 340 && roomAbove > roomBelow;
+    const maxHeight = 440;
+    const above = roomBelow < maxHeight && roomAbove > roomBelow;
     const left = Math.max(gap,Math.min(clientX,window.innerWidth - canvasAssetSearch.offsetWidth - gap));
     canvasAssetSearch.classList.toggle('above',above);
     Object.assign(canvasAssetSearch.style,{
         left:`${left}px`, top:above ? 'auto' : `${clientY + gap}px`,
         bottom:above ? `${window.innerHeight - clientY + gap}px` : 'auto',
-        maxHeight:`${Math.min(440,above ? roomAbove : roomBelow)}px`,
+        maxHeight:`${Math.min(maxHeight,above ? roomAbove : roomBelow)}px`,
         transformOrigin:`${Math.max(gap,clientX - left)}px ${above ? 'bottom' : 'top'}`
     });
     const input = canvasAssetSearch.querySelector('input');
     input.value = '';
+    selectCanvasAssetSearchScope(canvasAssetSearchScope);
     canvasAssetSearch.inert = false;
     canvasAssetSearch.classList.add('open');
     input.focus({preventScroll:true});

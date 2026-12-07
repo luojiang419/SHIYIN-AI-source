@@ -14904,9 +14904,12 @@ function openCanvasAssetSearch(clientX, clientY){
         canvasAssetSearch.inert = true;
         canvasAssetSearch.setAttribute('role','search');
         canvasAssetSearch.innerHTML = `
-            <label class="canvas-asset-search-field"><i data-lucide="search"></i><input type="search" autocomplete="off" aria-label="${label}" placeholder="${label}"></label>
+            <label class="canvas-asset-search-field"><i data-lucide="search"></i><input id="canvasAssetSearchInput" type="search" autocomplete="off" aria-label="${label}" placeholder="${label}"></label>
             <div class="canvas-asset-search-results"></div><div class="canvas-asset-search-status" role="status"></div>`;
-        document.body.append(canvasAssetSearch);
+        const scrim = document.createElement('div');
+        scrim.className = 'canvas-asset-search-scrim';
+        scrim.setAttribute('aria-hidden','true');
+        document.body.append(canvasAssetSearch,scrim);
         refreshIcons(canvasAssetSearch);
         canvasAssetSearch.addEventListener('input',renderCanvasAssetSearch);
         canvasAssetSearch.addEventListener('click',event => {
@@ -14930,16 +14933,16 @@ function openCanvasAssetSearch(clientX, clientY){
         window.addEventListener('resize',closeCanvasAssetSearch);
     }
     canvasAssetSearchPoint = screenToWorld(clientX,clientY);
-    const gap = 10;
+    const gap = 12;
     const roomAbove = clientY - gap * 2;
     const roomBelow = window.innerHeight - clientY - gap * 2;
-    const above = roomBelow < 280 && roomAbove > roomBelow;
+    const above = roomBelow < 340 && roomAbove > roomBelow;
     const left = Math.max(gap,Math.min(clientX,window.innerWidth - canvasAssetSearch.offsetWidth - gap));
     canvasAssetSearch.classList.toggle('above',above);
     Object.assign(canvasAssetSearch.style,{
         left:`${left}px`, top:above ? 'auto' : `${clientY + gap}px`,
         bottom:above ? `${window.innerHeight - clientY + gap}px` : 'auto',
-        maxHeight:`${Math.min(340,above ? roomAbove : roomBelow)}px`,
+        maxHeight:`${Math.min(440,above ? roomAbove : roomBelow)}px`,
         transformOrigin:`${Math.max(gap,clientX - left)}px ${above ? 'bottom' : 'top'}`
     });
     const input = canvasAssetSearch.querySelector('input');

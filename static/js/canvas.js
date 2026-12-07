@@ -550,7 +550,6 @@ const canvasAssetCategorySelect = document.getElementById('canvasAssetCategorySe
 const canvasAssetAddCategoryBtn = document.getElementById('canvasAssetAddCategoryBtn');
 const canvasAssetDropZone = document.getElementById('canvasAssetDropZone');
 const canvasAssetGrid = document.getElementById('canvasAssetGrid');
-const canvasAssetHoverPreview = document.getElementById('canvasAssetHoverPreview');
 const canvasAssetSaveModal = document.getElementById('canvasAssetSaveModal');
 const canvasAssetSaveClose = document.getElementById('canvasAssetSaveClose');
 const canvasAssetSaveCancel = document.getElementById('canvasAssetSaveCancel');
@@ -14634,57 +14633,6 @@ function canvasAssetThumbHtml(item){
     }
     return `<div class="canvas-asset-thumb-wrap">${canvasPreviewImgHtml(thumbUrl, 512, 'class="canvas-asset-thumb" alt=""')}</div>`;
 }
-function positionCanvasAssetHoverPreview(event){
-    if(!canvasAssetHoverPreview || canvasAssetHoverPreview.hidden || canvasAssetHoverPreview.style.display === 'none') return;
-    const pad = 14;
-    const w = canvasAssetHoverPreview.offsetWidth || 280;
-    const h = canvasAssetHoverPreview.offsetHeight || 330;
-    let left = event.clientX - w - 16;
-    if(left < pad) left = event.clientX + 16;
-    left = Math.max(pad, Math.min(window.innerWidth - w - pad, left));
-    const top = Math.max(pad, Math.min(window.innerHeight - h - pad, event.clientY + 12));
-    canvasAssetHoverPreview.style.left = `${left}px`;
-    canvasAssetHoverPreview.style.top = `${top}px`;
-}
-function showCanvasAssetHoverPreview(event, item){
-    if(!canvasAssetHoverPreview || !item?.url) return;
-    if(canvasAssetItemKind(item) === 'workflow') return;
-    const img = canvasAssetHoverPreview.querySelector('img');
-    const video = canvasAssetHoverPreview.querySelector('video');
-    const isVideo = canvasAssetItemKind(item) === 'video';
-    const name = canvasAssetHoverPreview.querySelector('.canvas-asset-hover-name');
-    if(img){
-        img.style.display = 'block';
-        img.src = canvasMediaPreviewUrl(isVideo ? item.url : (item.thumbnail || item.url || ''), 768);
-        img.dataset.previewSrc = img.src || '';
-        img.dataset.originalSrc = item.url || item.thumbnail || '';
-        img.dataset.url = item.url || item.thumbnail || '';
-        img.dataset.previewKind = isVideo ? 'video' : '';
-        img.dataset.videoFallbackAttrs = '';
-        img.alt = item.name || 'asset preview';
-    }
-    if(video){
-        video.style.display = 'none';
-        video.removeAttribute('src');
-    }
-    bindCanvasPreviewImageFallbacks(canvasAssetHoverPreview);
-    if(name) name.textContent = item.name || 'asset';
-    canvasAssetHoverPreview.hidden = false;
-    canvasAssetHoverPreview.style.display = 'block';
-    positionCanvasAssetHoverPreview(event);
-}
-function hideCanvasAssetHoverPreview(){
-    if(!canvasAssetHoverPreview) return;
-    canvasAssetHoverPreview.style.display = 'none';
-    canvasAssetHoverPreview.hidden = true;
-    const img = canvasAssetHoverPreview.querySelector('img');
-    if(img) img.removeAttribute('src');
-    const video = canvasAssetHoverPreview.querySelector('video');
-    if(video) {
-        video.pause?.();
-        video.removeAttribute('src');
-    }
-}
 function canvasWritableAssetLibraries(){
     return canvasAssetLibraries().filter(library => (library.categories || []).some(category => String(category.type || 'image').toLowerCase() === 'image'));
 }
@@ -14786,7 +14734,6 @@ function beginCanvasAssetInlineRename(itemId){
     const card = [...(canvasAssetGrid?.querySelectorAll('.canvas-asset-item') || [])].find(element => element.dataset.assetId === itemId);
     const nameElement = card?.querySelector('.canvas-asset-name');
     if(!item || !card || !nameElement || card.querySelector('.canvas-asset-name-input')) return;
-    hideCanvasAssetHoverPreview();
     const previousName = item.name || 'asset';
     const previousDraggable = card.draggable;
     const input = document.createElement('input');
@@ -14862,7 +14809,6 @@ async function deleteCanvasAssetItem(itemId){
     canvasAssetLibrary = data.library || canvasAssetLibrary;
     managerSelectedAssetIds.delete(item.id);
     managerSelectedWorkflowIds.delete(item.id);
-    hideCanvasAssetHoverPreview();
     renderCanvasAssetLibrary();
     if(assetManagerModal?.classList.contains('open')) renderAssetManager();
 }
@@ -14901,7 +14847,6 @@ function renderCanvasAssetLibrary(){
         canvasBrowseFilters.setFields([['来源',canvasAssetLibrarySelect],['分类',canvasAssetCategorySelect]]);
         document.getElementById('canvasAssetFiltersMount').append(canvasBrowseFilters.element);
     }
-    hideCanvasAssetHoverPreview();
     const libs = canvasAssetSourceLibraries();
     if(canvasAssetLibrary.id || Array.isArray(canvasAssetLibrary.libraries)){
         if(window.CanvasPromptReferences?.setLibrary(canvasAssetLibrary)) syncCanvasVideoPromptReferences();
@@ -14960,7 +14905,6 @@ function renderCanvasAssetLibrary(){
             const toggleSelection = () => {
                 if(canvasAssetSelection.has(selectionKey)) canvasAssetSelection.delete(selectionKey);
                 else canvasAssetSelection.set(selectionKey,asset);
-                hideCanvasAssetHoverPreview();
                 updateCanvasAssetSelection();
             };
             thumb.setAttribute('role','button');
@@ -14982,9 +14926,6 @@ function renderCanvasAssetLibrary(){
                 if(!event.target.closest('.canvas-asset-name,.canvas-asset-name-input,.canvas-asset-action')) void addToBoard();
             });
         }
-        card.addEventListener('mouseenter', event => showCanvasAssetHoverPreview(event, item));
-        card.addEventListener('mousemove', positionCanvasAssetHoverPreview);
-        card.addEventListener('mouseleave', hideCanvasAssetHoverPreview);
         card.querySelectorAll('.canvas-asset-action').forEach(btn => {
             btn.addEventListener('pointerdown', event => event.stopPropagation());
             btn.addEventListener('dblclick', event => event.stopPropagation());
@@ -14997,7 +14938,6 @@ function renderCanvasAssetLibrary(){
         card.querySelector('[data-canvas-asset-rename]')?.addEventListener('click', async event => {
             event.preventDefault();
             event.stopPropagation();
-            hideCanvasAssetHoverPreview();
             renameCanvasAssetItem(event.currentTarget.dataset.canvasAssetRename || '');
         });
         card.querySelector('[data-canvas-asset-delete]')?.addEventListener('click', async event => {
@@ -15014,7 +14954,6 @@ function toggleCanvasAssetLibrary(open=!canvasAssetLibraryOpen){
     if(canvasAssetLibraryOpen && workflowTransferModal?.classList.contains('open')) closeWorkflowTransferModal();
     canvasAssetPanel?.classList.toggle('open', canvasAssetLibraryOpen);
     canvasAssetToggle?.classList.toggle('active', canvasAssetLibraryOpen);
-    if(!canvasAssetLibraryOpen) hideCanvasAssetHoverPreview();
     updateCanvasYizhiRefresh();
     if(canvasAssetLibraryOpen){
         renderCanvasAssetLibrary();
@@ -22084,7 +22023,6 @@ canvasAssetResize.addEventListener('pointerdown', event => {
     if(event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    hideCanvasAssetHoverPreview();
     canvasAssetResizeStart = {x:event.clientX, width:canvasAssetPanel.offsetWidth};
     canvasAssetResize.setPointerCapture(event.pointerId);
 });
@@ -22167,7 +22105,6 @@ canvasAssetPanel?.addEventListener('wheel', event => {
     if(!scroller || getComputedStyle(scroller).display === 'none') return;
     if(event.ctrlKey){
         event.preventDefault();
-        hideCanvasAssetHoverPreview();
         const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
         canvasAssetThumbSize = Math.max(72,Math.min(320,Math.round(canvasAssetThumbSize * factor)));
         scroller.style.setProperty('--canvas-asset-thumb-size',`${canvasAssetThumbSize}px`);

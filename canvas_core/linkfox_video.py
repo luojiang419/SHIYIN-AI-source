@@ -53,6 +53,23 @@ API_MODEL_TYPES = {
     "可灵2.6": "KLING", "HappyHorse": "HAPPY_HORSE", "海螺2.3": "HAILUO", "wan2.6": "WAN",
 }
 
+LINKFOX_DEFAULT_TOOL_GATEWAY = "https://tool-gateway.linkfox.com"
+LINKFOX_V3_API_BASE = "https://ai-api.linkfox.com"
+V3_MODEL_TYPES = {
+    "seedance2.0": "doubao-seedance-2-0",
+    "seedance2.0fast": "doubao-seedance-2-0-fast",
+    "seedance2.0mini": "doubao-seedance-2-0-mini",
+    "可灵Omni": "kling-v3-omni",
+    "可灵2.6": "kling-v2-6",
+    "HappyHorse": "happyhorse-v2",
+}
+
+
+def uses_v3(model: str, gateway: str) -> bool:
+    return model == "seedance2.0mini" or (
+        gateway.rstrip("/") == LINKFOX_DEFAULT_TOOL_GATEWAY and model in V3_MODEL_TYPES
+    )
+
 MODEL_SPECS: dict[str, dict[str, Any]] = {
     "seedance2.0": {
         "durations": (5, 10, 15), "resolutions": ("480p", "720p", "1080p"),
@@ -238,7 +255,7 @@ def normalize_request(raw: Mapping[str, Any]) -> tuple[dict[str, Any], str]:
 
 async def prepare_image_inputs(raw: Mapping[str, Any], *, client, api_key: str,
                                gateway: str, resolve_path, public_url) -> dict[str, Any]:
-    """按官方 OSS 预签名协议上传画布素材；同一请求只上传一次相同图片。"""
+    """按生成接口对应的协议上传画布素材；同一请求中复用重复图片。"""
     data = dict(raw)
     # 参数校验先于上传，不对无效请求产生外部副作用。
     probe = dict(data)
@@ -251,7 +268,8 @@ async def prepare_image_inputs(raw: Mapping[str, Any], *, client, api_key: str,
     probe["imageList"] = [probe_url(value) for value in data.get("imageList") or []]
     for field in ("imageUrl", "lastFrameImageUrl"):
         probe[field] = probe_url(data.get(field))
-    normalize_request(probe)
+    normalized, _ = normalize_request(probe)
+    v3 = uses_v3(normalized["videoType"], gateway)
     if not api_key:
         raise LinkFoxVideoError("未配置 LinkFox API Key，请先在 API 设置中填写")
     uploaded = {}
@@ -286,6 +304,18 @@ async def prepare_image_inputs(raw: Mapping[str, Any], *, client, api_key: str,
             return _http_url(value, "参考图")
         if not content or not content_type.startswith("image/") or not extension:
             raise LinkFoxVideoError("连接的素材不是有效图片，请重新导入图片")
+        if v3:
+            try:
+                body = await _v3_post(client, api_key, "/image/v2/uploadByBase64", {
+                    "fileName": f"reference.{extension}",
+                    "base64": base64.b64encode(content).decode("ascii"),
+                })
+            except LinkFoxVideoError as exc:
+                raise LinkFoxVideoError(f"LinkFox 图片上传失败：{exc}") from exc
+            except httpx.HTTPError as exc:
+                raise LinkFoxVideoError("LinkFox 图片上传网络异常，请检查网络后重试") from exc
+            uploaded[value] = _http_url((body.get("data") or {}).get("viewUrl"), "LinkFox 图片上传结果")
+            return uploaded[value]
         try:
             response = await client.post(
                 f"{gateway.rstrip('/')}/oss/file/presignedPut",
@@ -349,9 +379,6 @@ async def _gateway_post(client, gateway: str, api_key: str, path: str, payload: 
     return body
 
 
-LINKFOX_V3_API_BASE = 'https://ai-api.linkfox.com'
-
-
 async def _v3_post(client, api_key: str, path: str, payload: dict) -> dict:
     if not api_key:
         raise LinkFoxVideoError('请先在 API 设置中配置 LinkFox API Key')
@@ -374,17 +401,21 @@ async def submit_task(raw, *, client, api_key: str, gateway: str) -> dict:
     """只提交一次；网络结果不明时由调用方保留本地记录，禁止自动重提。"""
     payload, kind = normalize_request(raw)
     api_payload = {k: v for k, v in payload.items() if k not in {'entry', 'mode'}}
-    api_payload['videoType'] = API_MODEL_TYPES[payload['videoType']]
-    if payload['videoType'] == 'seedance2.0mini':
-        # V3 使用 data.id 和统一结果查询；旧技能网关没有 Mini 模型。
-        api_payload.pop('isPro', None)
+    model = payload['videoType']
+    if uses_v3(model, gateway):
+        api_payload['videoType'] = V3_MODEL_TYPES[model]
         api_payload.pop('camera', None)
+        if model == 'seedance2.0mini' or not api_payload['isPro']:
+            api_payload.pop('isPro')
+        if model in {'可灵Omni', 'HappyHorse'}:
+            api_payload.pop('voice')
         body = await _v3_post(client, api_key, '/image/v3/make/imageToVideo', api_payload)
         task_id = str((body.get('data') or {}).get('id') or '').strip()
         if not task_id:
             raise LinkFoxVideoError('LinkFox V3 未返回 data.id，提交结果无法确认；请核对平台记录后再试')
         return {'upstream_task_id': task_id, 'base_url': LINKFOX_V3_API_BASE,
                 'status': 'PROCESSING', 'credits_consumed': None, 'request': payload, 'raw': body}
+    api_payload['videoType'] = API_MODEL_TYPES[model]
     path = '/aigc/multiImageVideoGenAsync' if kind == 'multi' else '/aigc/videoGenAsync'
     body = await _gateway_post(client, gateway, api_key, path, api_payload)
     task_id = str(body.get('taskId') or '').strip()

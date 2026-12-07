@@ -38,7 +38,15 @@ def test_native_submit_query_uses_verified_protocol(mode, path):
     assert calls == [path, '/aigc/taskQuery']
 
 
-def test_mini_uses_official_v3_response_and_preserves_large_task_id():
+@pytest.mark.parametrize("model,api_model,mode", [
+    ("seedance2.0", "doubao-seedance-2-0", "first_last_frame"),
+    ("seedance2.0fast", "doubao-seedance-2-0-fast", "reference"),
+    ("seedance2.0mini", "doubao-seedance-2-0-mini", "reference"),
+    ("可灵Omni", "kling-v3-omni", "reference"),
+    ("可灵2.6", "kling-v2-6", "first_last_frame"),
+    ("HappyHorse", "happyhorse-v2", "reference"),
+])
+def test_default_gateway_models_use_official_v3_and_preserve_large_task_id(model, api_model, mode):
     task_id = '2103060316882571264'
     calls = []
     def handler(request):
@@ -46,8 +54,14 @@ def test_mini_uses_official_v3_response_and_preserves_large_task_id():
         calls.append(request.url.path)
         assert request.headers['Authorization'] == 'Bearer test-only'
         if request.url.path == '/image/v3/make/imageToVideo':
-            assert body['videoType'] == 'doubao-seedance-2-0-mini'
-            assert body['imageList'] == ['https://example.com/input.png']
+            assert body['videoType'] == api_model
+            if mode == 'first_last_frame':
+                assert body['imageUrl'] == 'https://example.com/input.png'
+                assert 'imageList' not in body
+            else:
+                assert body['imageList'] == ['https://example.com/input.png']
+                assert 'imageUrl' not in body
+            assert ('voice' in body) == (model not in {'可灵Omni', 'HappyHorse'})
             assert 'isPro' not in body and 'camera' not in body
             return httpx.Response(200, json={'code': 200, 'data': {'id': task_id}})
         assert body == {'id': task_id}
@@ -55,9 +69,10 @@ def test_mini_uses_official_v3_response_and_preserves_large_task_id():
             'count': 35, 'resultList': [{'url': 'https://example.com/result.mp4'}]}})
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            submitted = await lf.submit_task({'entry': 'img2video', 'mode': 'reference',
-                'imageList': ['https://example.com/input.png'], 'videoType': 'seedance2.0mini',
-                'videoTime': 5, 'resolution': '480p', 'aspectRatio': '16:9'},
+            submitted = await lf.submit_task({'entry': 'img2video', 'mode': mode,
+                'imageList': ['https://example.com/input.png'], 'videoType': model,
+                'videoTime': 5, 'resolution': '720p', 'prompt': 'A static blue box.',
+                'aspectRatio': 'adaptive' if model == '可灵2.6' else '16:9'},
                 client=client, api_key='test-only', gateway='https://tool-gateway.linkfox.com')
             assert submitted['upstream_task_id'] == task_id
             queried = await lf.query_task(task_id, client=client, api_key='test-only', gateway=submitted['base_url'])
@@ -66,6 +81,34 @@ def test_mini_uses_official_v3_response_and_preserves_large_task_id():
             assert queried['url'] == 'https://example.com/result.mp4'
     asyncio.run(exercise())
     assert calls == ['/image/v3/make/imageToVideo', '/image/v2/make/info']
+
+
+def test_synchronous_route_uses_v3_and_returns_local_video(monkeypatch):
+    image = 'https://example.com/input.png'
+    monkeypatch.setattr(main, 'linkfox_configured_key', lambda: 'test-only')
+    monkeypatch.setattr(main, 'linkfox_tool_gateway', lambda: lf.LINKFOX_DEFAULT_TOOL_GATEWAY)
+    monkeypatch.setattr(main.asyncio, 'sleep', AsyncMock())
+    submit = AsyncMock(return_value={'upstream_task_id': 'task-1', 'base_url': lf.LINKFOX_V3_API_BASE})
+    query = AsyncMock(side_effect=[
+        {'status': 'running'},
+        {'status': 'succeeded', 'url': 'https://example.com/result.mp4', 'credits_consumed': 105},
+    ])
+    monkeypatch.setattr(main, 'submit_linkfox_task', submit)
+    monkeypatch.setattr(main, 'query_linkfox_task', query)
+    monkeypatch.setattr(main, 'save_remote_video_to_output', AsyncMock(return_value='/assets/output/test.mp4'))
+    monkeypatch.setattr(main, 'run_linkfox_video_skill', lambda *args, **kwargs: pytest.fail('legacy skill'))
+
+    result = asyncio.run(main.linkfox_video(main.LinkFoxVideoRequest(
+        entry='img2video', mode='reference', videoType='seedance2.0fast',
+        imageList=[image], prompt='A blue box.', videoTime=5, resolution='480p', aspectRatio='16:9',
+    )))
+
+    assert result['videos'] == ['/assets/output/test.mp4']
+    assert result['task_id'] == 'task-1'
+    assert result['credits_consumed'] == 105
+    submit.assert_awaited_once()
+    assert query.await_count == 2
+    assert all(call.args == ('task-1',) for call in query.await_args_list)
 
 
 @pytest.mark.parametrize('body,expected', [

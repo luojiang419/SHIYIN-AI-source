@@ -198,7 +198,10 @@ from canvas_core.kling_cli import (
     validate_kling_references,
 )
 from canvas_core.linkfox_video import (
+    LINKFOX_DEFAULT_TOOL_GATEWAY,
+    LINKFOX_V3_API_BASE,
     MODEL_SPECS as LINKFOX_MODEL_SPECS, unified_request as linkfox_unified_request,
+    normalize_request as normalize_linkfox_request, uses_v3 as linkfox_uses_v3,
     prepare_image_inputs as prepare_linkfox_image_inputs,
     LinkFoxVideoError,
     available_models as linkfox_video_models,
@@ -26801,6 +26804,7 @@ async def query_canvas_video_upstream(task: Dict[str, Any], *, kling_service: Op
 async def run_canvas_video_task(task_id: str):
     retry_delay = max(2.0, IMAGE_POLL_INTERVAL)
     kling_service: Optional[KlingCliService] = None
+    first_query = True
     while True:
         with CANVAS_VIDEO_TASK_LOCK:
             task = dict(current_account_task(CANVAS_VIDEO_TASKS, task_id))
@@ -26814,6 +26818,10 @@ async def run_canvas_video_task(task_id: str):
             update_canvas_video_task(task_id, {'status': 'interrupted', 'message': '',
                 'error': f'LinkFox 查询超时，请凭 taskId {upstream_task_id} 核对平台结果；不要重复提交。'})
             return
+        v3_linkfox = task.get('provider_id') == 'linkfox' and task.get('upstream_base_url') == LINKFOX_V3_API_BASE
+        if first_query and v3_linkfox:
+            await asyncio.sleep(10)
+        first_query = False
         try:
             queried = await query_canvas_video_upstream(task, kling_service=kling_service)
             kling_service = queried.pop("_kling_service", kling_service)
@@ -26854,7 +26862,7 @@ async def run_canvas_video_task(task_id: str):
         except Exception as exc:
             update_canvas_video_task(task_id, {"status": "recovery_pending", "message": "查询暂时失败，稍后自动重试", "last_query_error": str(exc), "error": ""})
             retry_delay = min(max(3.0, retry_delay * 1.5), 30.0)
-        await asyncio.sleep(retry_delay)
+        await asyncio.sleep(max(10.0, retry_delay) if v3_linkfox else retry_delay)
 
 
 def start_canvas_video_task_runner(task_id: str, submission=None):
@@ -27323,9 +27331,6 @@ async def linkfox_video_capabilities():
     }
 
 
-LINKFOX_DEFAULT_TOOL_GATEWAY = "https://tool-gateway.linkfox.com"
-
-
 def linkfox_configured_key() -> str:
     return (
         os.getenv("LINKFOX_AGENT_API_KEY", "")
@@ -27415,7 +27420,7 @@ def check_linkfox_config():
 
 @app.post("/api/linkfox-video")
 async def linkfox_video(payload: LinkFoxVideoRequest):
-    """调用已安装的 LinkFox 编排技能并返回画布可用的本地视频 URL。"""
+    """提交 LinkFox 视频并返回画布可用的本地视频 URL。"""
     try:
         request_data = payload.model_dump()
         api_key = linkfox_configured_key()
@@ -27426,6 +27431,23 @@ async def linkfox_video(payload: LinkFoxVideoRequest):
                 gateway=gateway, resolve_path=output_file_from_url,
                 public_url=local_asset_public_url,
             )
+            normalized, kind = normalize_linkfox_request(request_data)
+            if linkfox_uses_v3(normalized["videoType"], gateway):
+                submitted = await submit_linkfox_task(request_data, client=client, api_key=api_key, gateway=gateway)
+                task_id = submitted["upstream_task_id"]
+                deadline = time.monotonic() + VIDEO_POLL_TIMEOUT
+                while time.monotonic() < deadline:
+                    await asyncio.sleep(10)
+                    query = await query_linkfox_task(task_id, client=client, api_key=api_key, gateway=submitted["base_url"])
+                    if query["status"] == "failed":
+                        raise LinkFoxVideoError(f'{query["error"]}（LinkFox taskId: {task_id}）')
+                    if query["status"] == "succeeded":
+                        url = await save_remote_video_to_output(query["url"], prefix="linkfox_")
+                        if not url or url.startswith(("http://", "https://")):
+                            raise LinkFoxVideoError(f"LinkFox 视频已生成，但未能保存到本地（LinkFox taskId: {task_id}）")
+                        return {"videos": [url], "request": normalized, "skill": kind,
+                                "task_id": task_id, "credits_consumed": query["credits_consumed"]}
+                raise LinkFoxVideoError(f"LinkFox 查询超时，请凭任务 ID 续查（LinkFox taskId: {task_id}）")
         result = await asyncio.to_thread(
             run_linkfox_video_skill,
             request_data,

@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 from pathlib import Path
 
@@ -13,13 +14,21 @@ def request(**extra):
                 videoTime=10, imageList=["/assets/input/a.png"], **extra)
 
 
-def prepare(tmp_path, data=None, *, failure="", published=""):
+def prepare(tmp_path, data=None, *, failure="", published="", v3=False):
     image = tmp_path / "a.png"
     image.write_bytes(b"image fixture")
     calls = []
 
     def handler(req):
         calls.append(req)
+        if v3:
+            assert req.method == "POST"
+            assert str(req.url) == "https://ai-api.linkfox.com/image/v2/uploadByBase64"
+            assert req.headers["Authorization"] == "Bearer fixture-key"
+            body = json.loads(req.content)
+            assert body["fileName"] == "reference.png"
+            assert base64.b64decode(body["base64"]) == b"image fixture"
+            return httpx.Response(200, json={"code": 200, "data": {"viewUrl": "https://oss.example.com/a.png"}})
         if req.method == "POST":
             assert req.url.path == "/oss/file/presignedPut"
             assert req.headers["Authorization"] == "fixture-key"
@@ -42,16 +51,18 @@ def prepare(tmp_path, data=None, *, failure="", published=""):
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             result = await prepare_image_inputs(data or request(), client=client, api_key="fixture-key",
-                gateway="https://tool-gateway.linkfox.com", resolve_path=lambda url: image if url == "/assets/input/a.png" else None,
+                gateway="https://tool-gateway.linkfox.com" if v3 else "https://gateway.invalid",
+                resolve_path=lambda url: image if url == "/assets/input/a.png" else None,
                 public_url=lambda _: published)
             return result, calls
     return asyncio.run(run())
 
 
-def test_local_image_upload_and_duplicate_fields_share_public_url(tmp_path):
+@pytest.mark.parametrize("v3", [False, True])
+def test_local_image_upload_and_duplicate_fields_share_public_url(tmp_path, v3):
     data = request(imageUrl="/assets/input/a.png")
-    result, calls = prepare(tmp_path, data)
-    assert len(calls) == 2
+    result, calls = prepare(tmp_path, data, v3=v3)
+    assert len(calls) == (1 if v3 else 2)
     assert result["imageList"] == ["https://oss.example.com/a.png"]
     assert result["imageUrl"] == result["imageList"][0]
     assert normalize_request(result)[1] == "multi"

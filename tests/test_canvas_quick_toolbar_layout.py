@@ -87,7 +87,8 @@ class CanvasQuickToolbarLayoutTests(unittest.TestCase):
         fixed = re.search(r'<div class="toolbar-fixed">(?P<body>.*?)</div>', self.html, re.DOTALL)
         self.assertIsNotNone(fixed)
         body = fixed.group("body")
-        self.assertLess(body.index('id="canvasAssetToggle"'), body.index('id="canvasLogToggle"'))
+        self.assertNotIn('id="canvasAssetToggle"', body)
+        self.assertIn('aria-controls="canvasAssetPanel" aria-expanded="false"', self.html)
         self.assertLess(body.index('id="canvasLogToggle"'), body.index('class="tool-btn toolbar-toggle"'))
         self.assertLess(body.index('class="tool-btn toolbar-toggle"'), body.index('id="canvasToolbarSettingsBtn"'))
 

@@ -18,19 +18,28 @@
 
     function showModal(info) {
         closeModal();
-        const version = `v${String(info.latestVersion || '').replace(/^v/i, '')}`;
+        const hot = info.kind === 'hot';
+        const id = String(info.latestVersion || '').replace(/^v/i, '');
+        const version = hot ? id : 'v' + id;
+        const label = hot ? '热更新' : '全量安装包';
+        const source = info.source ? info.source + ' · ' : '';
+        const size = (Number(info.assetSize || 0) / 1048576).toFixed(1);
         const notes = String(info.releaseNotes || '').trim() || '本次 Release 未提供更新说明。';
         const modal = document.createElement('div');
         modal.className = 'studio-modal';
         modal.innerHTML = `
-            <div class="studio-modal-panel" role="dialog" aria-modal="true" aria-label="更新已下载完成">
-                <div class="studio-modal-head"><div><div class="studio-modal-kicker">SHIYIN AI</div><h2 class="studio-modal-title">发现新更新</h2></div><button class="studio-modal-close" type="button" aria-label="关闭">×</button></div>
-                <div class="studio-modal-body"><p class="studio-modal-copy">新版本 ${version} 已准备好。现在更新会关闭并重启软件；也可以安排到下次启动时更新。</p><div class="update-notes-box"><div class="update-notes-head"><strong>更新说明</strong><span class="update-notes-version">${version}</span></div><p class="update-notes-empty"></p></div></div>
+            <div class="studio-modal-panel" role="dialog" aria-modal="true" aria-labelledby="desktop-update-title">
+                <div class="studio-modal-head"><div><div class="studio-modal-kicker">SHIYIN AI</div><h2 class="studio-modal-title" id="desktop-update-title"></h2></div><button class="studio-modal-close" type="button" aria-label="关闭">×</button></div>
+                <div class="studio-modal-body"><p class="studio-modal-copy"></p><div class="update-notes-box"><div class="update-notes-head"><strong>更新说明</strong><span class="update-notes-version"></span></div><p class="update-notes-empty"></p></div></div>
                 <div class="studio-modal-actions"><button class="studio-modal-btn" type="button" data-action="defer">下次启动更新</button><button class="studio-modal-btn primary" type="button" data-action="apply">立即更新</button></div>
             </div>`;
         modal.querySelector('.update-notes-empty').textContent = notes;
-        modal.querySelector('.studio-modal-title').textContent = info.downloaded ? '更新已下载完成' : info.kind === 'hot' ? '发现局域网热更新' : '发现软件更新';
-        modal.querySelector('.studio-modal-copy').textContent = `${info.kind === 'hot' ? '热更新' : '新版本'} ${version} · ${(Number(info.assetSize || 0) / 1048576).toFixed(1)} MB。点击立即更新后下载并验证，完成后自动退出、安装并重新启动。请先保存正在编辑的内容。`;
+        modal.querySelector('.update-notes-version').textContent = version;
+        modal.querySelector('.studio-modal-title').textContent = info.downloaded
+            ? label + '已下载' : hot ? '发现热更新' : '发现新版本 ' + version;
+        const action = info.downloaded ? '已完成校验。' : '点击立即更新后将下载并校验。';
+        modal.querySelector('.studio-modal-copy').textContent =
+            source + label + ' · ' + size + ' MiB。' + action + '安装时软件会自动退出并重启，请先保存工作。';
         modal.querySelector('[data-action="defer"]').textContent = info.downloaded ? '下次启动更新' : '稍后提醒';
         modal.querySelector('.studio-modal-close').addEventListener('click', closeModal);
         modal.querySelector('[data-action="defer"]').addEventListener('click', async () => {
@@ -54,8 +63,15 @@
                     const renderActivity = () => { button.textContent = `正在处理… ${Math.floor((Date.now() - started) / 1000)}秒`; };
                     renderActivity();
                     activityTimer = setInterval(renderActivity, 1000);
-                    modal.querySelector('.studio-modal-copy').textContent = '正在下载单个增量包，并在本机解包、校验变化文件。较慢磁盘可能需要一些时间，中断后可重试并续传。';
-                    await invoke('download_update');
+                    modal.querySelector('.studio-modal-copy').textContent = hot
+                        ? '正在下载热更新并校验文件…' : '正在下载并校验全量安装包 ' + version + '…';
+                    const result = await invoke('download_update');
+                    if (!result?.downloaded || result.kind !== info.kind || result.latestVersion !== info.latestVersion) {
+                        closeModal();
+                        if (result?.available) presentUpdate(result);
+                        else alert('更新已变更，请重新检查更新。');
+                        return;
+                    }
                     info.downloaded = true;
                 }
                 clearInterval(activityTimer);
@@ -300,7 +316,13 @@
             // 即使当前清单暂时不可用，也要保留续跑状态并交给后台重试。
             if (result.continuation) {
                 if (!result.available) return result;
-                if (!result.downloaded) await invoke('download_update');
+                if (!result.downloaded) {
+                    const next = await invoke('download_update');
+                    if (!next?.downloaded || next.kind !== result.kind || next.latestVersion !== result.latestVersion) {
+                        if (next?.available) presentUpdate(next);
+                        return next;
+                    }
+                }
                 await window.ShiyinFlushPendingSaves?.(5000);
                 await invoke('apply_downloaded_update');
                 return result;

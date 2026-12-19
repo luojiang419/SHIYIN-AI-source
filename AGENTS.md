@@ -1,7 +1,7 @@
 # 项目发布约定
 
-- 自 2026-12-20 起，魔搭和局域网全量安装基准为 2.0.36（150,387,426 字节，SHA256 `d025390567622431e2ca4b52c51282bf3b2602c61e12016a3e44e034271d83e7`）。完整兼容热更新为 `20261220004740`。安装器已内置新更新源，旧版公网用户可原目录覆盖安装，详见任务365。
-- 两软件更新源独立：本项目使用`wanglili157/shiyingai-updates/public/latest.json`及本项目局域网分发中心；MiniMax使用`jiangjiang419/minimaxh3/updates/latest.json`，不得交叉配置或混合发布。
+- 自 2026-12-20 起，局域网和魔搭唯一在发软件包为 2.0.37 全量安装基准（150,390,621 字节，SHA256 `58e8a1e61b54fee1c5a39b11bd6f6a68ee59344ba9d3fa4831f38c1ba0b87a96`）。历史软件包及热更新索引已清理，当前只发布 public/full.json，不要为同一全量基线自动追加热更新。详见任务366。
+- 两软件更新源独立：本项目使用`wanglili157/shiyingai-updates`及本项目局域网分发中心；MiniMax使用`jiangjiang419/minimaxh3/updates/latest.json`，不得交叉配置或混合发布。
 - 局域网和魔搭供新安装或覆盖升级的正式安装器称为“全量安装基准包”；仅含`app/web`的发布称为“纯前端热更新”。完整兼容检查点属于热更新。
 - 旧客户端可在原目录覆盖安装当前基准并保留 `data`。正式用户发布需同步对应的魔搭索引：全量使用 `python tools/publish-modelscope-hot-update.py --full-installer <安装器>` 发布签名 `public/full.json`；热更新发布 `public/latest.json`，并保留旧宿主使用的 `public/catalog.json` 完整兼容检查点。普通热更新默认最低宿主 2.0.7，纯前端发布保留兼容入口。
 

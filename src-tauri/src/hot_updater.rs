@@ -196,8 +196,8 @@ pub(super) fn check(data: &Path, settings: &UpdateSettings) -> Result<Option<(Ma
     Ok(None)
 }
 
-pub(super) fn information(m: &Manifest, downloaded: bool, continuation: bool) -> UpdateInfo {
-    UpdateInfo { current_version: env!("CARGO_PKG_VERSION").into(), latest_version: m.version.clone(),
+pub(super) fn information(m: &Manifest, base: &str, downloaded: bool, continuation: bool) -> UpdateInfo {
+    UpdateInfo { source: if base == MODELSCOPE_SOURCE { "魔搭" } else { "局域网" }.into(), current_version: env!("CARGO_PKG_VERSION").into(), latest_version: m.version.clone(),
         available: true, downloaded, asset_name: format!("热更新 {}", m.version),
         asset_size: m.package.as_ref().map(|p| p.size).unwrap_or_else(|| m.files.iter().map(|f| f.size).sum()), release_notes: m.notes.clone(),
         message: "已签名增量包，安装后自动重启".into(), kind: "hot".into(),

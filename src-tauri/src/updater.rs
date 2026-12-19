@@ -140,6 +140,7 @@ struct ModelScopeFullRelease {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfo {
+    pub source: String,
     pub kind: String,
     pub current_version: String,
     pub latest_version: String,
@@ -683,6 +684,13 @@ fn pending_valid(data: &Path, pending: &PendingUpdate) -> bool {
 
 fn info(release: &ResolvedRelease, downloaded: bool) -> UpdateInfo {
     UpdateInfo {
+        source: if release.asset.browser_download_url.starts_with("https://modelscope.cn/") {
+            "魔搭"
+        } else if release.asset.browser_download_url.starts_with("https://github.com/") {
+            "GitHub"
+        } else {
+            "局域网"
+        }.into(),
         kind: "full".into(),
         current_version: env!("CARGO_PKG_VERSION").into(),
         latest_version: release.version.clone(),
@@ -701,6 +709,7 @@ fn no_full_update(data: &Path) -> UpdateInfo {
     let current = env!("CARGO_PKG_VERSION");
     let target = active_catchup_target(data);
     UpdateInfo {
+        source: String::new(),
         kind: "full".into(),
         current_version: current.into(),
         latest_version: current.into(),
@@ -791,6 +800,33 @@ pub fn save_update_settings(
     Ok(settings)
 }
 
+// 检查和下载共享选择顺序。发现新版安装器时不再访问热更新目录。
+fn select_update<F, H>(
+    full: Result<Option<F>, String>,
+    newer: impl FnOnce(&F) -> bool,
+    hot: impl FnOnce() -> Result<Option<H>, String>,
+) -> Result<(Option<F>, Option<H>), String> {
+    if let Ok(Some(release)) = &full {
+        if newer(release) {
+            return Ok((full?, None));
+        }
+    }
+    if let Some(update) = hot()? {
+        return Ok((None, Some(update)));
+    }
+    Ok((full?, None))
+}
+
+fn resolve_update(data: &Path, settings: &UpdateSettings)
+    -> Result<(Option<ResolvedRelease>, Option<(hot::Manifest, String, String)>), String>
+{
+    select_update(
+        resolve_release(data, settings),
+        |release| version_is_newer(&release.version, env!("CARGO_PKG_VERSION")),
+        || hot::check(data, settings),
+    )
+}
+
 #[tauri::command]
 pub async fn check_for_update(state: State<'_, DesktopState>) -> Result<UpdateInfo, String> {
     let data_root = state.data_root.clone();
@@ -803,11 +839,12 @@ pub async fn check_for_update(state: State<'_, DesktopState>) -> Result<UpdateIn
                 return Err("自动更新已在设置中关闭。".into());
             }
             let continuation = active_catchup_target(&data_root).is_some();
-            if let Some((manifest, _, _)) = hot::check(&data_root, &settings)? {
+            let (full, hot_update) = resolve_update(&data_root, &settings)?;
+            if let Some((manifest, _, base)) = hot_update {
                 let downloaded = load_pending(&data_root).is_some_and(|p| p.kind == "hot" && p.version == manifest.version && hot::pending_valid(&data_root, &p));
-                return Ok(hot::information(&manifest, downloaded, continuation));
+                return Ok(hot::information(&manifest, &base, downloaded, continuation));
             }
-            let Some(release) = resolve_release(&data_root, &settings)? else {
+            let Some(release) = full else {
                 return Ok(no_full_update(&data_root));
             };
             let downloaded = load_pending(&data_root).is_some_and(|pending| {
@@ -841,12 +878,13 @@ pub async fn download_update(state: State<'_, DesktopState>) -> Result<UpdateInf
             if settings.update_policy == DISABLED {
                 return Err("自动更新已在设置中关闭。".into());
             }
-            if let Some((manifest, raw, base)) = hot::check(&data_root, &settings)? {
+            let (full, hot_update) = resolve_update(&data_root, &settings)?;
+            if let Some((manifest, raw, base)) = hot_update {
                 activate_catchup(&data_root, &manifest.plan_target, &manifest.version)?;
                 hot::download(&install_root, &data_root, &manifest, &raw, &base)?;
-                return Ok(hot::information(&manifest, true, true));
+                return Ok(hot::information(&manifest, &base, true, true));
             }
-            let Some(release) = resolve_release(&data_root, &settings)? else {
+            let Some(release) = full else {
                 return Ok(no_full_update(&data_root));
             };
             let available = version_is_newer(&release.version, env!("CARGO_PKG_VERSION"));
@@ -1522,6 +1560,16 @@ mod tests {
         assert_eq!(format!("sha256:{}", pending.sha256), release.asset.digest);
         fs::remove_dir_all(data).unwrap();
     }
+    #[test]
+    fn full_baseline_precedes_hot_and_allows_fallback() {
+        let select = |full, hot| select_update(full, |v| *v > 36, || Ok(hot));
+        assert_eq!(select(Ok(Some(37)), Some(1)).unwrap(), (Some(37), None));
+        assert_eq!(select(Ok(Some(36)), Some(1)).unwrap(), (None, Some(1)));
+        assert_eq!(select(Ok(None), None).unwrap(), (None, None));
+        assert_eq!(select(Err("offline".into()), Some(1)).unwrap(), (None, Some(1)));
+        assert!(select(Err("offline".into()), None).is_err());
+    }
+
     #[test]
     fn version_comparison_handles_release_boundaries() {
         assert!(version_is_newer("1.0.74", "1.0.73"));

@@ -23,7 +23,7 @@ def hashes(value):
     return result
 
 
-def reset(data, backup, apply=False):
+def reset(data, backup, apply=False, keep_full=None):
     data = Path(data).resolve(strict=True)
     database = data / 'index.db'
     if not database.is_file():
@@ -31,10 +31,16 @@ def reset(data, backup, apply=False):
     with sqlite3.connect(database) as db:
         db.execute('BEGIN IMMEDIATE')
         rows = db.execute('SELECT id,kind,manifest FROM releases').fetchall()
+        retained_id = None
+        if keep_full is not None:
+            retained_id = 'full-' + keep_full
+            published = db.execute("SELECT id FROM releases WHERE kind='full' AND state='published'").fetchall()
+            if published != [(retained_id,)]:
+                raise ValueError('指定基线必须是唯一正在发布的全量包')
         removed, kept, ids = set(), set(), []
         for release_id, kind, raw in rows:
             refs = hashes(json.loads(json.loads(raw)['payload']))
-            if kind in SOFTWARE_KINDS:
+            if kind in SOFTWARE_KINDS and release_id != retained_id:
                 removed.update(refs)
                 ids.append(release_id)
             else:
@@ -56,7 +62,7 @@ def reset(data, backup, apply=False):
             paths.append(bootstrap)
         report = {'release_ids': ids, 'delete_files': len(paths),
                   'delete_bytes': sum(p.stat().st_size for p in paths),
-                  'preserved_releases': [r[0] for r in rows if r[1] not in SOFTWARE_KINDS],
+                  'preserved_releases': [r[0] for r in rows if r[0] not in ids],
                   'shared_blobs_preserved': len(removed & kept), 'applied': apply}
         fixed = data / 'fixed-models.json'
         before = hashlib.sha256(fixed.read_bytes()).hexdigest() if fixed.exists() else None
@@ -83,6 +89,7 @@ if __name__ == '__main__':
     parser.add_argument('--data', default='D:/SHIYIN-Distribution')
     parser.add_argument('--backup', required=True)
     parser.add_argument('--admin-port', type=int, default=3013)
+    parser.add_argument('--keep-full', help='保留指定的已发布全量版本及其引用的文件，例如 2.0.37')
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     if args.apply:
@@ -92,4 +99,4 @@ if __name__ == '__main__':
             status = json.load(response)
         if status['running'] or status['job']['running'] or status.get('traffic', {}).get('active_count', 0):
             raise SystemExit('请先暂停公开分发，并等待导入和下载结束')
-    print(json.dumps(reset(args.data, args.backup, args.apply), ensure_ascii=False, indent=2))
+    print(json.dumps(reset(args.data, args.backup, args.apply, args.keep_full), ensure_ascii=False, indent=2))

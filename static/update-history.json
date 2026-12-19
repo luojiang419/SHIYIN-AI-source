@@ -1,6 +1,29 @@
 {
   "history": [
     {
+      "id": "baseline:2.0.37:20261220011026",
+      "version": "2.0.37",
+      "kind": "baseline",
+      "updated_at": "2026-12-20T01:10:26+08:00",
+      "record_status": "built",
+      "baseline": "20261220011026",
+      "min_desktop_version": "",
+      "items": [
+        {
+          "type": "baseline",
+          "text": "全量安装基线切换至 2.0.37，内置更新基线 20261220011026；历史更新日志持续保留。"
+        },
+        {
+          "type": "update",
+          "text": "优先安装新版全量基线，修复更新弹窗的版本、来源和下载状态提示。"
+        },
+        {
+          "type": "update",
+          "text": "保留视频剪辑、画布保存修复和素材库功能。"
+        }
+      ]
+    },
+    {
       "id": "baseline:2.0.36:20261220004740",
       "version": "2.0.36",
       "kind": "baseline",

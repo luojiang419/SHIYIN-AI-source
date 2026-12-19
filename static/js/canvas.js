@@ -905,6 +905,13 @@ const CANVAS_LIST_PROJECT_KEY = 'canvasListCurrentProjectId';
 const CANVAS_COLOR_OPTIONS = ['red','orange','amber','green','teal','blue','violet','pink','slate'];
 // 先绑定返回，避免编辑器后续初始化较慢时丢失来源项目。
 backToManagerBtn?.addEventListener('click', () => returnToCanvasManager());
+document.getElementById('canvasSaveAlert')?.addEventListener('click', () => {
+    if(!canvas) return;
+    saveRetryDelay = 0;
+    localCanvasDirty = true;
+    cancelScheduledCanvasSave();
+    void saveCanvas();
+});
 let localCanvasDirty = false;
 let savingCanvasNow = false;
 let saveCanvasAgain = false;
@@ -1178,7 +1185,7 @@ const QUICK_TOOLBAR_MAX_ITEMS = 18;
 const MEDIA_TOOLBAR_MAX_ITEMS = 8;
 const CANVAS_VIDEO_ONLY_NODE_TYPES = new Set([
     'film-character-sheet',
-    'video','linkfox-video','film-storyboard','film-line-art','film-video','storyboardMerge',
+    'video','linkfox-video','film-storyboard','film-line-art','film-video','storyboardMerge','videoEdit',
     'topazVideo','director3d','aiSet','dwpose','depthVideo','blenderDirector','film-bridge-import','h3-video','ecom-video'
 ]);
 const CLASSIC_QUICK_TOOLBAR_DEFS = [
@@ -1197,6 +1204,7 @@ const CLASSIC_QUICK_TOOLBAR_DEFS = [
     {id:'storyboardMerge', label:'拼图', icon:'columns-3', action:() => addStoryboardMergeNode()},
     {id:'film-video', label:'影视视频', icon:'clapperboard', action:() => addFilmNode('film-video')},
     {id:'topazVideo', label:'Topaz 视频超分', icon:'scan-line', action:() => addTopazVideoNode()},
+    {id:'videoEdit', label:'视频剪辑', icon:'scissors', action:() => addVideoEditNode()},
     {id:'panorama', label:'720°取景器', icon:'scan-line', action:() => addPanoramaNode()},
     {id:'aiSet', label:'AI片场', icon:'clapperboard', action:() => addAISetNode()},
     {id:'director3d', label:'3D导演台', icon:'clapperboard', action:() => addDirector3dNode()},
@@ -3405,98 +3413,152 @@ function sendCanvasKeepaliveSave(){
         return false;
     }
 }
+const CANVAS_SAVE_TIMEOUT_MS = 20000;
+const CANVAS_SAVE_CONFLICT_RETRY_LIMIT = 2;
+function updateCanvasSaveAlert(failed, detail=''){
+    if(typeof document === 'undefined') return;
+    const alertBtn = document.getElementById('canvasSaveAlert');
+    if(!alertBtn) return;
+    alertBtn.hidden = !failed;
+    if(failed){
+        const message = detail ? `画布保存失败（${detail}），点击立即重试` : '画布保存失败，点击立即重试';
+        alertBtn.title = message;
+        alertBtn.setAttribute('aria-label', message);
+    }
+}
 async function saveCanvas(){
-    CanvasPlatformGroups.prepare();
     if(!canvas || applyingRemoteCanvas) return;
     if(saveIdleHandle && 'cancelIdleCallback' in window){ window.cancelIdleCallback(saveIdleHandle); saveIdleHandle = 0; }
     if(savingCanvasNow){
         saveCanvasAgain = true;
         return;
     }
-    sanitizeConnections();
     const savingCanvasId = String(canvas.id || '');
-    const savingSequence = localCanvasSaveSequence;
     let saveHadNewerEdits = false;
     let saveRequestSent = false;
+    let pendingRemoteAfterSave = null;
     savingCanvasNow = true;
     saveCanvasAgain = false;
     clearTimeout(saveRetryTimer);
     saveRetryTimer = 0;
     try {
-        const serializeEnd = window.CanvasPerformance?.start?.('classic.save.serialize', {nodes:nodes.length, connections:connections.length});
-        const requestBody = canvasSaveRequestBody();
-        const sentMeta = {title:canvas.title, icon:canvas.icon};
-        serializeEnd?.();
-        saveRequestSent = true;
-        const res = await fetch(`/api/canvases/${canvas.id}`, {
-            method:'PUT',
-            headers:{'Content-Type':'application/json'},
-            body:requestBody
-        });
-        if(res.status === 409){
-            const data = await res.json().catch(() => ({}));
-            const remote = data.detail?.canvas || data.canvas;
-            if(localCanvasDirty || saveCanvasAgain){
-                lastCanvasUpdatedAt = Number(data.detail?.updated_at || data.updated_at || remote?.updated_at || lastCanvasUpdatedAt || 0);
-                if(remote?.revision) canvas.revision = remote.revision;
-                // 冲突多由列表页改名等元数据修改引起；重试前采用服务器标题/图标，避免旧值写回。
-                adoptRemoteCanvasMeta(remote);
-                saveCanvasAgain = true;
-                setStatus('Saving...');
+        CanvasPlatformGroups.prepare();
+        sanitizeConnections();
+        let conflictAttempts = 0;
+        while(true){
+            const savingSequence = localCanvasSaveSequence;
+            const serializeEnd = window.CanvasPerformance?.start?.('classic.save.serialize', {nodes:nodes.length, connections:connections.length});
+            const requestBody = canvasSaveRequestBody();
+            const sentMeta = {title:canvas.title, icon:canvas.icon};
+            serializeEnd?.();
+            saveRequestSent = true;
+            const controller = typeof AbortController === 'function' ? new AbortController() : null;
+            const fetchTimeout = controller ? setTimeout(() => controller.abort(), CANVAS_SAVE_TIMEOUT_MS) : 0;
+            let res;
+            try {
+                const options = {
+                    method:'PUT',
+                    headers:{'Content-Type':'application/json'},
+                    body:requestBody
+                };
+                if(controller) options.signal = controller.signal;
+                res = await fetch(`/api/canvases/${canvas.id}`, options);
+            } finally {
+                if(fetchTimeout) clearTimeout(fetchTimeout);
+            }
+            if(res.status === 409){
+                const data = await res.json().catch(() => ({}));
+                const remote = data.detail?.canvas || data.canvas;
+                const remoteUpdatedAt = Number(data.detail?.updated_at || data.updated_at || remote?.updated_at || lastCanvasUpdatedAt || 0);
+                const remoteRevision = Number(remote?.revision || data.detail?.revision || data.revision || 0);
+                const remoteHasNodes = Array.isArray(remote?.nodes) && remote.nodes.length > 0;
+                const localIsEmpty = !Array.isArray(nodes) || nodes.length === 0;
+                // 避免空画布/旧视图在 409 冲突时覆盖服务端已有节点。
+                if(remote && remoteHasNodes && localIsEmpty){
+                    localCanvasDirty = false;
+                    saveCanvasAgain = false;
+                    pendingRemoteAfterSave = remote;
+                    updateCanvasSaveAlert(false);
+                    setStatus('Synced');
+                    return;
+                }
+                if(localCanvasDirty || saveCanvasAgain){
+                    lastCanvasUpdatedAt = Math.max(Number(lastCanvasUpdatedAt || 0), remoteUpdatedAt);
+                    if(remoteRevision) canvas.revision = Math.max(Number(canvas.revision || 0), remoteRevision);
+                    // 冲突多由列表页改名或打开 touch 引起；重试前采用服务器标题/图标，避免旧值写回。
+                    adoptRemoteCanvasMeta(remote);
+                    if(conflictAttempts < CANVAS_SAVE_CONFLICT_RETRY_LIMIT){
+                        conflictAttempts += 1;
+                        setStatus('Saving...');
+                        continue;
+                    }
+                    saveCanvasAgain = true;
+                    setStatus('Saving...');
+                    return;
+                }
+                if(remote) pendingRemoteAfterSave = remote;
+                updateCanvasSaveAlert(false);
+                setStatus('Synced');
                 return;
             }
-            if(remote) applyRemoteCanvasData(remote);
-            setStatus('Synced');
+            if(!res.ok){
+                const error = new Error(`save failed (${res.status})`);
+                error.status = res.status;
+                throw error;
+            }
+            const data = await res.json().catch(() => ({}));
+            saveRetryDelay = 0;
+            const localViewport = {...viewport};
+            saveHadNewerEdits = CLASSIC_SAVE_QUEUE_ENABLED
+                && (localCanvasSaveSequence > savingSequence || saveCanvasAgain);
+            if(data.canvas){
+                const responseRevision = Number(data.canvas.revision || 0);
+                const responseUpdatedAt = Number(data.canvas.updated_at || 0);
+                if(!saveHadNewerEdits){
+                    const localNodes = nodes;
+                    const localConnections = connections;
+                    // 保存期间本地改过标题/图标时，响应里是请求发出时的旧值，不能覆盖。
+                    const localMeta = {};
+                    if(canvas.title !== sentMeta.title) localMeta.title = canvas.title;
+                    if(canvas.icon !== sentMeta.icon) localMeta.icon = canvas.icon;
+                    canvas = {...canvas, ...data.canvas, ...localMeta, nodes:localNodes, connections:localConnections, viewport:localViewport};
+                } else {
+                    canvas = {
+                        ...canvas,
+                        updated_at:Math.max(Number(canvas.updated_at || 0), responseUpdatedAt),
+                        revision:Math.max(Number(canvas.revision || 0), responseRevision)
+                    };
+                }
+            }
+            viewport = localViewport;
+            canvas.updated_at = Number(canvas.updated_at || Date.now());
+            lastCanvasUpdatedAt = canvas.updated_at;
+            localCanvasDirty = Boolean(saveHadNewerEdits || saveCanvasAgain);
+            updateCanvasSaveAlert(false);
+            if(currentCanvasTime) currentCanvasTime.textContent = formatCanvasTime(canvas.updated_at);
+            setStatus(localCanvasDirty ? 'Saving...' : 'Saved');
+            loadCanvasList(false);
+            savedVideoClipSequencesByCanvas.set(
+                savingCanvasId,
+                Math.max(Number(savedVideoClipSequencesByCanvas.get(savingCanvasId) || 0), savingSequence)
+            );
+            void flushPendingVideoClipDeletions();
             return;
         }
-        if(!res.ok){
-            const error = new Error(`save failed (${res.status})`);
-            error.status = res.status;
-            throw error;
-        }
-        const data = await res.json().catch(() => ({}));
-        saveRetryDelay = 0;
-        const localViewport = {...viewport};
-        saveHadNewerEdits = CLASSIC_SAVE_QUEUE_ENABLED
-            && (localCanvasSaveSequence > savingSequence || saveCanvasAgain);
-        if(data.canvas){
-            const responseRevision = Number(data.canvas.revision || 0);
-            const responseUpdatedAt = Number(data.canvas.updated_at || 0);
-            if(!saveHadNewerEdits){
-                const localNodes = nodes;
-                const localConnections = connections;
-                // 保存期间本地改过标题/图标时，响应里是请求发出时的旧值，不能覆盖。
-                const localMeta = {};
-                if(canvas.title !== sentMeta.title) localMeta.title = canvas.title;
-                if(canvas.icon !== sentMeta.icon) localMeta.icon = canvas.icon;
-                canvas = {...canvas, ...data.canvas, ...localMeta, nodes:localNodes, connections:localConnections, viewport:localViewport};
-            } else {
-                canvas = {
-                    ...canvas,
-                    updated_at:Math.max(Number(canvas.updated_at || 0), responseUpdatedAt),
-                    revision:Math.max(Number(canvas.revision || 0), responseRevision)
-                };
-            }
-        }
-        viewport = localViewport;
-        canvas.updated_at = Number(canvas.updated_at || Date.now());
-        lastCanvasUpdatedAt = canvas.updated_at;
-        localCanvasDirty = Boolean(saveHadNewerEdits || saveCanvasAgain);
-        if(currentCanvasTime) currentCanvasTime.textContent = formatCanvasTime(canvas.updated_at);
-        setStatus(localCanvasDirty ? 'Saving...' : 'Saved');
-        loadCanvasList(false);
-        savedVideoClipSequencesByCanvas.set(
-            savingCanvasId,
-            Math.max(Number(savedVideoClipSequencesByCanvas.get(savingCanvasId) || 0), savingSequence)
-        );
-        void flushPendingVideoClipDeletions();
     } catch(e) {
+        const reason = e?.name === 'AbortError' ? '保存超时' : (e?.status ? `HTTP ${e.status}` : (e?.message || '未知错误'));
+        updateCanvasSaveAlert(true, reason);
         setStatus('Save failed');
         console.error(e);
         // 请求未发出（序列化失败）或请求内容本身无效时重试也不会成功。
         if(saveRequestSent && ![400,404,413,422].includes(Number(e?.status))) scheduleCanvasSaveRetry();
     } finally {
         savingCanvasNow = false;
+        if(pendingRemoteAfterSave && canvas && !applyingRemoteCanvas){
+            const remote = pendingRemoteAfterSave;
+            pendingRemoteAfterSave = null;
+            applyRemoteCanvasData(remote);
+        }
         if(saveCanvasAgain && canvas && !applyingRemoteCanvas){
             saveCanvasAgain = false;
             localCanvasDirty = true;
@@ -3710,7 +3772,12 @@ async function patchCanvasMeta(id, patch){
         });
         if(!res.ok) throw new Error('meta save failed');
         const data = await res.json();
-        if(data.canvas) updateCanvasListRecord(data.canvas);
+        if(data.canvas){
+            updateCanvasListRecord(data.canvas);
+            if(canvas?.id === id && Number(data.canvas.revision || 0)){
+                canvas.revision = Math.max(Number(canvas.revision || 0), Number(data.canvas.revision));
+            }
+        }
         return true;
     } catch(e){
         setStatus(tr('canvas.metaSaveFailed') || '保存失败');
@@ -3752,6 +3819,7 @@ async function touchCanvasOpened(id){
         if(!res.ok) return null;
         const data = await res.json();
         if(data.canvas) updateCanvasListRecord(data.canvas);
+        if(data.canvas && data.revision && !data.canvas.revision) data.canvas.revision = data.revision;
         return data.canvas || data;
     } catch(e) {
         console.warn('touch canvas failed', e);
@@ -3772,9 +3840,16 @@ async function startCanvasSecondaryStartup(session){
             if(changed && session.isCurrent()) refreshNodes(nodes.filter(node=>canvasNodeDomIndex.get(node.id)?.querySelector('.missing-asset, [data-preview-state="failed"]')).map(node=>node.id));
         }),
         touchCanvasOpened(openedCanvasId).then(touched => {
-            if(!session.isCurrent() || canvas?.id !== openedCanvasId || !touched?.updated_at) return;
-            canvas.updated_at = Number(touched.updated_at);
-            lastCanvasUpdatedAt = Math.max(lastCanvasUpdatedAt, canvas.updated_at);
+            if(!session.isCurrent() || canvas?.id !== openedCanvasId || !touched) return;
+            const touchedUpdatedAt = Number(touched.updated_at || 0);
+            const touchedRevision = Number(touched.revision || 0);
+            if(touchedUpdatedAt){
+                canvas.updated_at = Math.max(Number(canvas.updated_at || 0), touchedUpdatedAt);
+                lastCanvasUpdatedAt = Math.max(lastCanvasUpdatedAt, canvas.updated_at);
+            }
+            if(touchedRevision){
+                canvas.revision = Math.max(Number(canvas.revision || 0), touchedRevision);
+            }
         }),
 
     ]);
@@ -4133,6 +4208,7 @@ async function openCanvas(id){
         canvas.viewport = {...viewport};
         lastCanvasUpdatedAt = Number(canvas.updated_at || 0);
         localCanvasDirty = false;
+        if(typeof updateCanvasSaveAlert === 'function') updateCanvasSaveAlert(false);
         resetTransientRunState(nodes);
         sanitizeConnections();
         selected.clear();
@@ -5917,6 +5993,30 @@ function addStoryboardMergeNode(point){
         runError:''
     });
 }
+function addVideoEditNode(point){
+    const p = point || defaultPoint(520, 0);
+    return addNode({
+        id:uid('video-edit'),
+        type:'videoEdit',
+        x:p.x,
+        y:p.y,
+        w:460,
+        videoEditResolution:'auto',
+        videoEditFps:30,
+        videoEditCodec:'h264',
+        videoEditClips:[],
+        videoEditAudioClips:[],
+        videoEditImportedMedia:[],
+        videoEditCustomTimeline:false,
+        outputUrl:'',
+        outputName:'',
+        outputDuration:0,
+        outputMeta:null,
+        generatedOutputs:[],
+        runStatus:'',
+        runError:''
+    });
+}
 function estimateClassicCreateMenuSingleColumnHeight(){
     const visibleItems = [...createMenu.children].filter(item => !item.hidden);
     const itemHeight = item => item.classList.contains('menu-divider') ? 13 : 38;
@@ -6021,13 +6121,15 @@ function linkCreateOptions(state){
     const node = nodes.find(n => n.id === state?.originId);
     if(!node) return [];
     if(state.originKind === 'out'){
-        if(node.type === 'video' || (node.type === 'image' && node.url && mediaKindForNode(node) === 'video')) return [
+        if(node.type === 'video' || node.type === 'videoEdit' || (node.type === 'image' && node.url && mediaKindForNode(node) === 'video')) return [
+            {type:'videoEdit', label:'视频剪辑', icon:'scissors'},
             {type:'video', label:'视频生成', icon:'clapperboard', inputRole:'reference-video'},
             {type:'video-clip', label:'视频截取', icon:'scissors'},
             {type:'video-frames', label:'视频抽帧', icon:'images'},
             {type:'depthVideo', label:'深度视频', icon:'scan'},
             {type:'video-screenshot', label:'截图', icon:'camera'},
-            {type:'topazVideo', label:'TOPAZ 视频超分', icon:'scan-line'}
+            {type:'topazVideo', label:'TOPAZ 视频超分', icon:'scan-line'},
+            ...(node.type === 'videoEdit' ? [{type:'output', label:'Output', icon:'circle-dot'}] : [])
         ];
         if(node.type === 'generator' || (node.type === 'image' && (!node.url || mediaKindForNode(node) === 'image'))) return [
             {type:'batchProcess', label:'批量处理', icon:'layers-3'},
@@ -6062,6 +6164,7 @@ function linkCreateOptions(state){
             {type:'film-line-art', label:'生成线稿分镜', icon:'pencil-ruler'},
                 {type:'film-video', label:'影视视频', icon:'clapperboard'},
                 {type:'topazVideo', label:'Topaz 视频超分', icon:'scan-line'},
+                {type:'videoEdit', label:'视频剪辑', icon:'scissors'},
                 ...(node.type === 'output' ? [] : [{type:'llm', label:'AI助手', icon:'message-square-text'}])
             ];
         }
@@ -6080,9 +6183,10 @@ function linkCreateOptions(state){
     if(node.type === 'poseReplicate'){
         return [{type:'image', label:tr('canvas.imageCard'), icon:'image-plus'}];
     }
-    if(node.type === 'topazVideo'){
+    if(node.type === 'topazVideo' || node.type === 'videoEdit'){
         return [
             {type:'image', label:tr('canvas.imageCard'), icon:'image-plus'},
+            {type:'video', label:tr('canvas.videoGenerateNode'), icon:'clapperboard'},
             {type:'group', label:tr('canvas.group'), icon:'group'}
         ];
     }
@@ -6864,6 +6968,7 @@ function createNodeByType(type, point){
     if(type === 'rh') return addRhNode(point);
     if(type === 'output') return addOutputNode(point);
     if(type === 'storyboardMerge') return addStoryboardMergeNode(point);
+    if(type === 'videoEdit') return addVideoEditNode(point);
     return null;
 }
 function menuAdd(type){
@@ -6906,6 +7011,7 @@ function menuAdd(type){
         else if(type === 'rh') created = addRhNode(point);
         else if(type === 'output') created = addOutputNode(point);
         else if(type === 'storyboardMerge') created = addStoryboardMergeNode(point);
+        else if(type === 'videoEdit') created = addVideoEditNode(point);
     } finally {
         endCanvasMutationBatch();
         commitClassicHistoryTransaction(historyTx);
@@ -13092,6 +13198,7 @@ async function runFilmNode(nodeId, opts={}){
                 const taskId=`canvas_video_${uid('task')}`;
                 const cascadeTargetId=cascadeTargetIdFromOptions(opts);
                 Object.assign(pending,{canvasTaskType:'online-video',canvasTaskId:taskId,cascadeTargetId});
+                scheduleSave();
                 await saveCanvas();
                 const task=await createCanvasVideoTask({...submittedPayload,task_id:taskId},{cascadeTargetId});
                 if(['failed','interrupted'].includes(task.status)) throw new Error(task.error || tr('canvas.videoFailed'));
@@ -13303,7 +13410,7 @@ function renderNode(node){
     const ecommerceTitle = window.CanvasEcommerceNodes?.title?.(node.type);
     const filmTitle = window.CanvasFilmWorkflow?.title(node.type) || window.CanvasFilmNodes?.title?.(node.type);
     const lookbookTitle = window.CanvasLookbookNode?.title?.(node.type);
-    const title = lookbookTitle || ecommerceTitle || filmTitle || (node.type === 'image' ? 'Image' : node.type === 'prompt' ? 'Prompt' : node.type === 'loop' ? tr('canvas.loopNode') : node.type === 'promptGroup' ? 'Prompts' : isCanvasPlatformGroup(node) ? (node.title || '平台组') : node.type === 'output' ? 'Output' : node.type === 'storyboardMerge' ? '拼图' : node.type === 'resultCompare' ? '结果对比' : node.type === 'llm' ? 'AI助手' : node.type === 'panorama' ? '720°取景器' : node.type === 'multiView' ? '创建三视图' : node.type === 'dwpose' ? '动作提取 · DWPose' : node.type === 'autoCutout' ? '自动抠像' : node.type === 'relight' ? '重新打光' : node.type === 'depthMap' ? '深度图' : node.type === 'depthVideo' ? '深度视频' : node.type === 'aiSet' ? 'AI片场' : node.type === 'director3d' ? '3D导演台' : node.type === 'poseReplicate' ? '一键复刻' : node.type === 'colorFidelityFit' ? '智能追色' : node.type === 'angle' ? '角度调整' : node.type === 'batchGenerator' ? (node.batchMode==='shared-outfit'?'批量换装':'批量处理') : node.type === 'comfy' ? '本地生成已停用' : node.type === 'ltxDirector' ? '本地生成已停用' : node.type === 'blenderDirector' ? '外部导演台' : node.type === 'rh' ? 'RunningHub' : node.type === 'msgen' ? tr('canvas.modelscopeGenerate') : node.type === 'topazVideo' ? 'Topaz 视频超分' : node.type === 'linkfox-video' ? 'LinkFox视频生成' : node.type === 'video' ? tr('canvas.videoGenerateNode') : tr('canvas.apiGenerate'));
+    const title = lookbookTitle || ecommerceTitle || filmTitle || (node.type === 'image' ? 'Image' : node.type === 'prompt' ? 'Prompt' : node.type === 'loop' ? tr('canvas.loopNode') : node.type === 'promptGroup' ? 'Prompts' : isCanvasPlatformGroup(node) ? (node.title || '平台组') : node.type === 'output' ? 'Output' : node.type === 'storyboardMerge' ? '拼图' : node.type === 'videoEdit' ? '视频剪辑' : node.type === 'resultCompare' ? '结果对比' : node.type === 'llm' ? 'AI助手' : node.type === 'panorama' ? '720°取景器' : node.type === 'multiView' ? '创建三视图' : node.type === 'dwpose' ? '动作提取 · DWPose' : node.type === 'autoCutout' ? '自动抠像' : node.type === 'relight' ? '重新打光' : node.type === 'depthMap' ? '深度图' : node.type === 'depthVideo' ? '深度视频' : node.type === 'aiSet' ? 'AI片场' : node.type === 'director3d' ? '3D导演台' : node.type === 'poseReplicate' ? '一键复刻' : node.type === 'colorFidelityFit' ? '智能追色' : node.type === 'angle' ? '角度调整' : node.type === 'batchGenerator' ? (node.batchMode==='shared-outfit'?'批量换装':'批量处理') : node.type === 'comfy' ? '本地生成已停用' : node.type === 'ltxDirector' ? '本地生成已停用' : node.type === 'blenderDirector' ? '外部导演台' : node.type === 'rh' ? 'RunningHub' : node.type === 'msgen' ? tr('canvas.modelscopeGenerate') : node.type === 'topazVideo' ? 'Topaz 视频超分' : node.type === 'linkfox-video' ? 'LinkFox视频生成' : node.type === 'video' ? tr('canvas.videoGenerateNode') : tr('canvas.apiGenerate'));
     const displayTitle = isCanvasPlatformGroup(node) ? escapeHtml(title) : (node.type === 'image' ? (node.url ? nodeTitleForMedia(node) : (langIsEn() ? 'Upload' : '上传')) : title);
     const groupImageCount = isCanvasPlatformGroup(node)
         ? (node.items || []).map(id => nodes.find(item => item.id === id)).filter(item => item?.type === 'image').length
@@ -13313,7 +13420,7 @@ function renderNode(node){
     }) ? '项' : '张';
     const groupCountHtml = isCanvasPlatformGroup(node) ? `<span class="group-image-count">${groupImageCount}${groupCountUnit}</span>` : '';
     // 失败徽章只在一键运行模式中显示，单节点失败已通过 alert 提示
-    const showStatus = ['generator','batchGenerator','msgen','comfy','ltxDirector','llm','video','linkfox-video','topazVideo','rh','blenderDirector','ecom-compose','ecom-video','lookbook','film-storyboard','film-video','storyboardMerge'].includes(node.type) && node.runStatus
+    const showStatus = ['generator','batchGenerator','msgen','comfy','ltxDirector','llm','video','linkfox-video','topazVideo','rh','blenderDirector','ecom-compose','ecom-video','lookbook','film-storyboard','film-video','storyboardMerge','videoEdit'].includes(node.type) && node.runStatus
         && (node.runStatus !== 'failed' || node._cascadeFailed);
     const statusHtml = showStatus ? (() => {
         const label = { queued:'排队中', running:'运行中', done:'完成', failed:'失败' }[node.runStatus] || '';
@@ -13579,6 +13686,7 @@ function renderNode(node){
         body.querySelectorAll('.output-img-wrap').forEach(wrap => bindOutputWrap(wrap, node));
     }
     if(node.type === 'storyboardMerge') body.innerHTML = storyboardMergeBodyHtml(node);
+    if(node.type === 'videoEdit') body.innerHTML = videoEditBodyHtml(node);
     // 图片节点的完整面板和工具条按 hover/focus/单选懒创建，避免大画布首屏一次性生成数千个控件。
     const visualShell = document.createElement('div');
     visualShell.className = 'node-visual-shell';
@@ -13587,6 +13695,7 @@ function renderNode(node){
     visualShell.appendChild(body);
     el.appendChild(visualShell);
     if(node.type === 'storyboardMerge') bindStoryboardMergeNode(el, node);
+    if(node.type === 'videoEdit') bindVideoEditNode(el, node);
     if(node.type === 'resultCompare') bindResultCompareNode(el, node);
     const storyboardMergeSequenceToggle = el.querySelector('[data-storyboard-merge-sequence-toggle]');
     storyboardMergeSequenceToggle?.addEventListener('click', event => {
@@ -13619,8 +13728,8 @@ function renderNode(node){
         : videoPorts.length
             ? 'video-role-port'
             : 'pose-role-port';
-    const canInput = isCanvasPlatformGroup(node) || inputPorts.length > 0 || ['aiSet','director3d','generator','batchGenerator','comfy','ltxDirector','output','llm','msgen','video','linkfox-video','topazVideo','rh','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','resultCompare','angle','storyboardMerge','lookbook'].includes(node.type) || (node.type === 'loop' && (node.imageInput || node.showPrompt));
-    const canOutput = window.CanvasFilmWorkflow?.isStep(node.type) || window.CanvasLookbookNode?.canOutput?.(node.type) || window.CanvasEcommerceNodes?.canOutput?.(node.type) || window.CanvasFilmNodes?.canOutput?.(node.type) || ['image','prompt','loop','group','promptGroup','generator','batchGenerator','comfy','ltxDirector','llm','msgen','video','linkfox-video','topazVideo','rh','blenderDirector','director3d','aiSet','output','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','director3d','aiSet','poseReplicate','colorFidelityFit','angle','storyboardMerge'].includes(node.type);
+    const canInput = isCanvasPlatformGroup(node) || inputPorts.length > 0 || ['aiSet','director3d','generator','batchGenerator','comfy','ltxDirector','output','llm','msgen','video','linkfox-video','topazVideo','videoEdit','rh','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','resultCompare','angle','storyboardMerge','lookbook'].includes(node.type) || (node.type === 'loop' && (node.imageInput || node.showPrompt));
+    const canOutput = window.CanvasFilmWorkflow?.isStep(node.type) || window.CanvasLookbookNode?.canOutput?.(node.type) || window.CanvasEcommerceNodes?.canOutput?.(node.type) || window.CanvasFilmNodes?.canOutput?.(node.type) || ['image','prompt','loop','group','promptGroup','generator','batchGenerator','comfy','ltxDirector','llm','msgen','video','linkfox-video','topazVideo','videoEdit','rh','blenderDirector','director3d','aiSet','output','panorama','multiView','dwpose','autoCutout','relight','depthMap','depthVideo','director3d','aiSet','poseReplicate','colorFidelityFit','angle','storyboardMerge'].includes(node.type);
     if(node.type === 'linkfox-video'){
         const ports=window.CanvasLinkfoxVideo.inputPorts(node);
         el.insertAdjacentHTML('beforeend',ports.map((port,index)=>`<div class="port in pose-role-port" data-input-role="${escapeAttr(port.role)}" data-role-label="${escapeAttr(port.label)}" style="top:${(index+1)*100/(ports.length+1)}%;" title="${escapeAttr(port.title)}"></div>`).join(''));
@@ -14002,6 +14111,7 @@ function defaultNodeSize(type){
     if(type === 'poseReplicate') return {w:720, h:0};
     if(type === 'angle') return {w:460, h:660};
     if(type === 'storyboardMerge') return {w:460, h:0};
+    if(type === 'videoEdit') return {w:460, h:0};
     return {w:260, h:0};
 }
 
@@ -14163,6 +14273,180 @@ function bindStoryboardMergeNode(el, node){
         event.preventDefault();
         event.stopPropagation();
         runStoryboardMergeNode(node.id);
+    });
+}
+function videoEditMediaPool(node){
+    if(!node) return [];
+    const items = [];
+    const incoming = connections.filter(connection => connection.to === node.id);
+    incoming.forEach((connection, connIdx) => {
+        const source = nodes.find(item => item.id === connection.from);
+        if(!source) return;
+        const refs = mediaRefsFromNode(source).filter(ref => ref?.url && mediaKindForRef(ref) === 'video');
+        refs.forEach((ref, refIdx) => {
+            items.push({
+                id: `${source.id}:${refIdx}:${ref.url}`,
+                sourceId: source.id,
+                url: ref.url,
+                resolvedUrl: canvasDisplayMediaUrl(ref.url, ref.name || outputImageName(ref.url)),
+                name: ref.name || source.name || `视频 ${items.length + 1}`,
+                duration: Number(ref.duration || 0) || 0,
+                connectionIndex: connIdx,
+            });
+        });
+    });
+    return items;
+}
+function videoEditBodyHtml(node){
+    const api = window.CanvasVideoEditNode;
+    if(!api) return '<div class="video-edit-node-body">视频剪辑模块加载中…</div>';
+    const mediaPool = videoEditMediaPool(node);
+    const enrichedNode = {
+        ...node,
+        resolvedOutputUrl: node.outputUrl ? canvasDisplayMediaUrl(node.outputUrl, node.outputName || outputImageName(node.outputUrl)) : '',
+    };
+    return api.bodyHtml(enrichedNode, mediaPool);
+}
+function bindVideoEditNode(el, node){
+    const api = window.CanvasVideoEditNode;
+    if(!api || !el || !node) return;
+    api.bind(el, node, {
+        isAlive: () => nodes.includes(node),
+        getMediaPool: () => videoEditMediaPool(node),
+        onChange: () => { scheduleSave(); },
+        onRefresh: () => { refreshNodes([node.id]); },
+        onOpenStudio: () => { openVideoEditStudio(node.id); },
+        onRender: () => { void runVideoEditNode(node.id); },
+        onDownload: () => {
+            if(!node.outputUrl) return;
+            const link = document.createElement('a');
+            link.href = canvasDisplayMediaUrl(node.outputUrl, node.outputName || 'video_edit.mp4');
+            link.download = node.outputName || `video_edit_${Date.now()}.mp4`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+        },
+    });
+}
+async function runVideoEditNode(nodeId, overrideOpts = null){
+    const node = nodes.find(item => item.id === nodeId && item.type === 'videoEdit');
+    const api = window.CanvasVideoEditNode;
+    if(!node || !api || node.running) return null;
+    const mediaPool = videoEditMediaPool(node);
+    if(overrideOpts?.clips){
+        node.videoEditClips = overrideOpts.clips.map(c => ({...c}));
+        node.videoEditCustomTimeline = true;
+    }
+    if(overrideOpts?.audioClips){
+        node.videoEditAudioClips = overrideOpts.audioClips.map(c => ({...c}));
+    }
+    if(overrideOpts?.importedMedia){
+        node.videoEditImportedMedia = overrideOpts.importedMedia.map(m => ({...m}));
+    }
+    if(overrideOpts?.resolution) node.videoEditResolution = overrideOpts.resolution;
+    if(overrideOpts?.fps) node.videoEditFps = Number(overrideOpts.fps) || 30;
+    if(overrideOpts?.codec) node.videoEditCodec = String(overrideOpts.codec || 'h264');
+
+    let clips = overrideOpts?.clips || api.effectiveRenderClips(node, mediaPool);
+    let audioClips = overrideOpts?.audioClips || (Array.isArray(node.videoEditAudioClips) ? node.videoEditAudioClips : []);
+    if(!clips.length){
+        showErrorModal('请先连接视频节点或在剪辑页面导入视频素材', '视频剪辑');
+        return null;
+    }
+    // Probe durations if needed so quick concat has accurate clip bounds.
+    const cache = await api.probeUrlsBatch([...clips.map(c => c.sourceUrl), ...audioClips.map(c => c.sourceUrl)]);
+    clips = api.hydrateClipsWithProbes(clips, cache);
+    audioClips = api.hydrateClipsWithProbes(audioClips, cache);
+    if(node.videoEditCustomTimeline){
+        node.videoEditClips = clips.map(c => ({...c}));
+        node.videoEditAudioClips = audioClips.map(c => ({...c}));
+    }
+
+    pushUndo();
+    node.running = true;
+    node.runStatus = 'running';
+    node.runError = '';
+    refreshNodes([node.id]);
+    try {
+        const codec = node.videoEditCodec || 'h264';
+        const result = await api.renderTimelineToBackend({
+            canvasId: String(canvas?.id || ''),
+            nodeId: node.id,
+            clips,
+            audioClips,
+            resolution: node.videoEditResolution || 'auto',
+            fps: Number(node.videoEditFps || 30),
+            codec,
+            mode: overrideOpts?.mode || (node.videoEditCustomTimeline ? 'timeline' : 'quick'),
+        });
+        const outExt = ['prores_422','prores_422_hq','dnxhr_hq'].includes(codec) ? 'mov' : 'mp4';
+        const outputName = `video_edit_${Date.now()}.${outExt}`;
+        const outputItem = {
+            url: result.url,
+            name: outputName,
+            kind: 'video',
+            duration: Number(result.duration || 0),
+            natural_w: Number(result.width || 0),
+            natural_h: Number(result.height || 0),
+        };
+        node.outputUrl = result.url;
+        node.outputName = outputName;
+        node.outputDuration = Number(result.duration || 0);
+        node.outputMeta = {
+            width: Number(result.width || 0),
+            height: Number(result.height || 0),
+            fps: Number(result.fps || 30),
+            clipCount: Number(result.clip_count || clips.length),
+        };
+        node.generatedOutputs = [outputItem];
+        const out = outputForNode(node, 520, true);
+        if(out){
+            out.images = [outputItem];
+            out._pending = [];
+        }
+        syncConnectedOutputsFromGenerated(node, [outputItem]);
+        node.runStatus = 'done';
+        setStatus(`视频剪辑导出完成：${clips.length} 段 · ${api.formatShortDuration(result.duration)}`);
+        render();
+        scheduleSave();
+        return result;
+    } catch(error){
+        node.runStatus = 'failed';
+        node.runError = error?.message || String(error);
+        if(!overrideOpts?.silentModal){
+            showErrorModal(node.runError, '视频剪辑导出失败');
+        }
+        refreshNodes([node.id]);
+        if(overrideOpts?.rethrow) throw error;
+        return null;
+    } finally {
+        node.running = false;
+        refreshNodes([node.id]);
+    }
+}
+function openVideoEditStudio(nodeId){
+    const node = nodes.find(item => item.id === nodeId && item.type === 'videoEdit');
+    if(!node || !window.CanvasVideoEditorModal) return;
+    const mediaPool = videoEditMediaPool(node);
+    window.CanvasVideoEditorModal.open({
+        node,
+        mediaPool,
+        resolveUrl: url => url && url.startsWith('/api/') ? url : canvasDisplayMediaUrl(url, outputImageName(url)),
+        toast: message => setStatus(message),
+        onSaveDraft: ({clips, audioClips, importedMedia, resolution, fps, codec, customTimeline}) => {
+            node.videoEditClips = (clips || []).map(c => ({...c}));
+            node.videoEditAudioClips = (audioClips || []).map(c => ({...c}));
+            node.videoEditImportedMedia = (importedMedia || []).map(m => ({...m}));
+            node.videoEditResolution = resolution || 'auto';
+            node.videoEditFps = Number(fps || 30);
+            node.videoEditCodec = codec || 'h264';
+            node.videoEditCustomTimeline = Boolean(customTimeline);
+            refreshNodes([node.id]);
+            scheduleSave();
+        },
+        onExport: async ({clips, audioClips, importedMedia, resolution, fps, codec, mode}) => {
+            await runVideoEditNode(node.id, {clips, audioClips, importedMedia, resolution, fps, codec, mode, silentModal:true, rethrow:true});
+        },
     });
 }
 function loopCount(node){
@@ -18621,7 +18905,7 @@ function updateComfyField(node, input, event){
 
 const CANVAS_GENERATOR_TYPES = ['generator','batchGenerator','video','topazVideo','rh','ecom-compose','ecom-video','lookbook','film-storyboard','film-video','film-line-art','film-character-sheet'];
 const CANVAS_IMAGE_OUTPUT_TYPES = [...['generator','rh','blenderDirector','director3d','aiSet'],'batchGenerator','ecom-compose','lookbook','film-storyboard','film-line-art','multiView','film-character-sheet'];
-const CANVAS_MEDIA_OUTPUT_TYPES = [...['generator','video','rh','blenderDirector','director3d','aiSet'],'batchGenerator','topazVideo','ecom-compose','ecom-video','lookbook','film-storyboard','film-line-art','film-video','multiView','film-character-sheet'];
+const CANVAS_MEDIA_OUTPUT_TYPES = [...['generator','video','rh','blenderDirector','director3d','aiSet'],'batchGenerator','topazVideo','videoEdit','ecom-compose','ecom-video','lookbook','film-storyboard','film-line-art','film-video','multiView','film-character-sheet'];
 CANVAS_GENERATOR_TYPES.push('linkfox-video');
 CANVAS_MEDIA_OUTPUT_TYPES.push('linkfox-video');
 function hasExplicitOutputConnection(nodeId){
@@ -18704,7 +18988,7 @@ function syncConnectedOutputsFromGenerated(node, outputs){
     outputNodesForSource(node.id).forEach(out => appendOutputImagesWithoutDuplicates(out, list));
 }
 function generatedImageRefs(node){
-    const keepGeneratedMedia = ['rh','ltxDirector','video','linkfox-video','ecom-video','film-video','blenderDirector','director3d','aiSet'].includes(node?.type);
+    const keepGeneratedMedia = ['rh','ltxDirector','video','linkfox-video','topazVideo','videoEdit','ecom-video','film-video','blenderDirector','director3d','aiSet'].includes(node?.type);
     return (node?.generatedOutputs || [])
         .map((item, i) => {
             const url = outputUrlValue(item);
@@ -19032,6 +19316,8 @@ function refreshGeneratorInputViews(){
             renderRhParams(el.querySelector('.rh-param-list'), gen, rhActiveFields(gen), media);
         }
     });
+    const videoEditNodes = nodes.filter(n => n.type === 'videoEdit');
+    if(videoEditNodes.length) refreshNodes(videoEditNodes.map(n => n.id));
 }
 async function runGenerator(genId, opts={}){
     const gen = nodes.find(n => n.id === genId);
@@ -25758,6 +26044,15 @@ function canConnect(fromId, toId, inputRole=''){
         || mediaRefsFromNode(from).some(ref => ref?.url && ['image','video'].includes(mediaKindForRef(ref))));
     if(isCanvasPlatformGroup(to)&&to.relightExportSourceId) return from.type==='relight'&&to.relightExportSourceId===from.id&&!wouldCreateGeneratorCycle(fromId,toId);
     if(to.type==='relight') return !wouldCreateGeneratorCycle(fromId,toId) && (CANVAS_MEDIA_OUTPUT_TYPES.includes(from.type) || ['image','group','output','relight','autoCutout','depthMap','panorama','dwpose','angle','poseReplicate','director3d','aiSet'].includes(from.type) || mediaRefsFromNode(from).some(ref=>ref.url&&mediaKindForRef(ref)==='image'));
+    if(to.type==='videoEdit'){
+        const knownVideoSource = ['video','linkfox-video','film-video','ecom-video','topazVideo','depthVideo','videoEdit'].includes(from.type);
+        return (knownVideoSource || mediaRefsFromNode(from).some(ref => ref?.url && mediaKindForRef(ref) === 'video'))
+            && !wouldCreateGeneratorCycle(fromId,toId);
+    }
+    if(from.type==='videoEdit'){
+        return (to.type === 'output' || to.type === 'topazVideo' || to.type === 'videoEdit' || to.type === 'depthVideo' || CANVAS_GENERATOR_TYPES.includes(to.type))
+            && !wouldCreateGeneratorCycle(fromId,toId);
+    }
     if(to.type==='autoCutout')return !wouldCreateGeneratorCycle(fromId,toId) && mediaRefsFromNode(from).some(ref=>ref.url&&(ref.kind||'image')==='image');
     if(from.type==='autoCutout'){
         if(wouldCreateGeneratorCycle(fromId,toId)) return false;
@@ -25849,7 +26144,7 @@ function canConnect(fromId, toId, inputRole=''){
             && !wouldCreateGeneratorCycle(fromId,toId);
     }
     if(to.type === 'topazVideo'){
-        const knownVideoSource = ['video','topazVideo','ecom-video'].includes(from.type);
+        const knownVideoSource = ['video','topazVideo','ecom-video','videoEdit'].includes(from.type);
         return (knownVideoSource || mediaRefsFromNode(from).some(ref => ref.kind === 'video'))
             && !wouldCreateGeneratorCycle(fromId,toId);
     }
@@ -27580,6 +27875,7 @@ window.CanvasSessionLifecycle = {
     async openProject(id, url){
         const targetId=String(id || '');
         if(!targetId) return false;
+        window.__canvasExternalOpenRequested = true;
         if(canvas?.id === targetId){ hideCanvasStartupNotice();return true; }
         if(canvas && !window.CanvasSessionLifecycle.state().evictable) return false;
         stopCanvasRemotePolling();
@@ -27611,6 +27907,7 @@ const CanvasBatchOutfit = window.installCanvasBatchOutfit();
 const CanvasBatchOutfitTasks = window.installCanvasBatchOutfitTasks();
 
 async function initializeCanvasPage(){
+    const initialParams = new URLSearchParams(window.location.search);
     await window.PersonalPreferences?.ready;
     window.CanvasPerformance?.record?.('classic.editor-ready', performance.now());
     renderQuickToolbarItems();
@@ -27625,16 +27922,19 @@ async function initializeCanvasPage(){
     initOutputCompareEvents();
     initOutputPreviewZoomEvents();
     applyViewport();
-    // 编辑器页只负责打开单个画布：必须带 ?id；没有 id 就回到独立的选画布页面。
-    const openId = new URLSearchParams(window.location.search).get('id');
-    if(openId){
-        await openCanvas(openId);
-        upgradeRelightExportGroupLinks();
-    } else if(new URLSearchParams(window.location.search).get('warm') === '1'){
-        setCanvasMode(false);
-        setStatus('Ready');
-    } else {
-        window.location.replace(canvasListUrlForProject(rememberedCanvasListProject()));
+    // 若预热实例在等待偏好就绪期间已被宿主 openProject 接管，不再二次打开或覆盖当前画布。
+    if(!window.__canvasExternalOpenRequested){
+        // 编辑器页只负责打开单个画布：必须带 ?id；没有 id 就回到独立的选画布页面。
+        const openId = initialParams.get('id');
+        if(openId){
+            await openCanvas(openId);
+            upgradeRelightExportGroupLinks();
+        } else if(initialParams.get('warm') === '1'){
+            setCanvasMode(false);
+            setStatus('Ready');
+        } else {
+            window.location.replace(canvasListUrlForProject(rememberedCanvasListProject()));
+        }
     }
     Promise.resolve((window.RuntimeSync || window.top?.RuntimeSync)?.ready?.()).then(()=>{
         if(!canvas) return;

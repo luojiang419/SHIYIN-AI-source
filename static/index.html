@@ -3684,7 +3684,10 @@
         }
         studioShellSession?.watch(()=>({
             page:localStorage.getItem(ACTIVE_PAGE_KEY) || DEFAULT_PAGE_ID,
-            canvasUrl:studioRestoredCanvasUrl || (document.getElementById('frame-canvas')?.src?.includes('/static/canvas.html?')?document.getElementById('frame-canvas').src:'')
+            canvasUrl:studioRestoredCanvasUrl
+                || window.CanvasSessionHost?.activeUrl?.()
+                || (document.getElementById('frame-canvas')?.src?.includes('/static/canvas.html?') && document.getElementById('frame-canvas').src.includes('id=')
+                    ? document.getElementById('frame-canvas').src : '')
         }));
         document.addEventListener('DOMContentLoaded', restoreActivePage, { once:true });
 
@@ -4570,7 +4573,7 @@
         }
     </script>
     <script src="/static/js/canvas-entry-progress.js?v=2026.09.10.1&resource-ready=20260910.1&cold-dispatch=20260913.1"></script>
-    <script src="/static/js/canvas-session-host.js?v=2026.09.16.1&state=2026.09.10.1&entry-fixes=20260910.2&runtime-prewarm=2"></script>
+    <script src="/static/js/canvas-session-host.js?v=2026.09.16.1&state=2026.09.10.1&entry-fixes=20260910.2&runtime-prewarm=2&save-reliability=20261214.1"></script>
     <script src="/static/js/desktop-updater.js?v=1.0.74"></script>
 </body>
 

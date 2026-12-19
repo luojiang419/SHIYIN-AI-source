@@ -14,7 +14,7 @@
             {id:'generate', name:'AI 生成', icon:'wand-sparkles', groups:[['', ['llm','generator','video','linkfox-video','batchProcess','batchGenerator','multiView','poseReplicate']]]},
             {id:'image', name:'图像与空间', icon:'scan', groups:[['图像处理', ['colorFidelityFit']], ['空间与动作', ['depthMap','dwpose','panorama','director3d','blenderDirector']]]},
             {id:'design', name:'设计与排版', icon:'layout-template', groups:[['', ['storyboardMerge','lookbook']]]},
-            {id:'film', name:'影视制作', icon:'clapperboard', groups:[['', ['workflow','aiSet']], ['01 资产筹备', ['film-prepare-assets','film-character-sheet']], ['02 分镜定稿', ['film-line-art','film-storyboard','film-confirm-shots']], ['03 镜头生成', ['film-video']], ['04 视频后期', ['depthVideo','topazVideo']]]},
+            {id:'film', name:'影视制作', icon:'clapperboard', groups:[['', ['workflow','aiSet']], ['01 资产筹备', ['film-prepare-assets','film-character-sheet']], ['02 分镜定稿', ['film-line-art','film-storyboard','film-confirm-shots']], ['03 镜头生成', ['film-video']], ['04 视频后期', ['videoEdit','depthVideo','topazVideo']]]},
             {id:'output', name:'输出与对比', icon:'circle-dot', groups:[['', ['output','resultCompare']]]}
         ];
         const known = new Set(definitions.flatMap(category => category.groups.flatMap(group => group[1])));

@@ -208,13 +208,16 @@
             if(entry){
                 warmEditor = null;
                 entry.id = id;
+                entry.url = url;
                 entry.pendingUrl = url;
                 entry.frame.dataset.frameReady = '0';
             } else {
-                entry = {frame:null, id, used:0, pendingUrl:null, opening:false};
+                entry = {frame:null, id, url, used:0, pendingUrl:null, opening:false};
                 entry.frame = createEditorFrame(url, entry);
             }
             editors.push(entry);
+        } else {
+            entry.url = url;
         }
         current = entry;
         entry.used = ++sequence;
@@ -264,7 +267,16 @@
         const sourceFrame = manager || document.getElementById('frame-canvas');
         if((sourceFrame?.contentWindow === event.source && sourceFrame.classList.contains('active')) || window === event.source) schedulePrewarm();
     });
-    window.CanvasSessionHost = {open, back, prune, clear, invalidate, waitForEntry, prewarm:schedulePrewarm, schedulePrewarm};
+    function activeUrl(){
+        if(!current?.frame?.isConnected) return '';
+        try {
+            const href = current.frame.contentWindow?.location?.href || '';
+            const parsed = editorUrl(href);
+            if(parsed?.searchParams.get('id')) return parsed.href;
+        } catch(e) {}
+        return current.url?.searchParams.get('id') ? current.url.href : '';
+    }
+    window.CanvasSessionHost = {open, back, prune, clear, invalidate, waitForEntry, prewarm:schedulePrewarm, schedulePrewarm, activeUrl};
     // 未保存/运行中会话暂时越过上限，完成后自动收敛。
     window.setInterval(prune, 30000);
 })();

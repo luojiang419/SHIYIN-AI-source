@@ -255,7 +255,10 @@ _DATABASE_INSTANCES = weakref.WeakSet()
 
 def _close_database_connections():
     for database in list(_DATABASE_INSTANCES):
-        database.close_connections()
+        try:
+            database.close_connections()
+        except Exception:
+            pass
 
 
 atexit.register(_close_database_connections)
@@ -285,14 +288,14 @@ class CanvasDatabase:
     def _new_connection(self, reusable=False) -> sqlite3.Connection:
         connection = sqlite3.connect(
             str(self.path),
-            timeout=5.0,
+            timeout=10.0,
             isolation_level=None,
             factory=sqlite3.Connection if reusable else ClosingSqliteConnection,
             check_same_thread=not reusable,
         )
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA busy_timeout=5000")
+        connection.execute("PRAGMA busy_timeout=10000")
         connection.execute("PRAGMA synchronous=NORMAL")
         if reusable:
             connection.execute("PRAGMA journal_size_limit=67108864")
@@ -345,7 +348,10 @@ class CanvasDatabase:
             connections = list(self._idle_connections.values())
             self._idle_connections.clear()
         for connection in connections:
-            connection.close()
+            try:
+                connection.close()
+            except Exception:
+                pass
 
     def connection_cache_stats(self) -> dict[str, int]:
         with self._connection_cache_lock:

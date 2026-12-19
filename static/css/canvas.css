@@ -33,6 +33,10 @@ body { margin:0; height:100vh; overflow:hidden; background:var(--page); color:va
 .canvas-nav-meta { min-width:0; display:flex; flex-direction:column; gap:2px; }
 .current-canvas-title { max-width:260px; color:var(--text); font-size:12px; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .current-canvas-time { max-width:260px; color:var(--faint); font-size:10px; font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.canvas-save-alert { flex:0 0 auto; height:26px; padding:0 10px; border:1px solid rgba(220,38,38,.36); border-radius:999px; background:rgba(220,38,38,.12); color:#dc2626; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap; transition:background .15s var(--ease), border-color .15s var(--ease); }
+.canvas-save-alert:hover { background:rgba(220,38,38,.2); border-color:rgba(220,38,38,.55); }
+.theme-dark .canvas-save-alert { background:rgba(248,113,113,.16); border-color:rgba(248,113,113,.42); color:#fca5a5; }
+.canvas-save-alert[hidden] { display:none; }
 .canvas-list { display:flex; flex-direction:column; gap:8px; overflow:auto; max-height:360px; }
 .canvas-item { position:relative; width:100%; aspect-ratio:1/1; text-align:left; border:1px solid #efede8; background:#fff; border-radius:14px; padding:0; transition:all .18s var(--ease); cursor:pointer; }
 .canvas-item:hover { border-color:#d2d0cb; box-shadow:0 1px 3px rgba(0,0,0,.06); }

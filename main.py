@@ -168,6 +168,16 @@ from canvas_core.video_clip import (
     reconcile_video_clip_assets,
     resolve_video_clip_tools,
 )
+from canvas_core.video_edit import (
+    VideoEditError,
+    ensure_preview_proxy,
+    extract_audio_waveform,
+    pick_local_media_files_dialog,
+    probe_media as probe_edit_media,
+    register_in_place_media,
+    render_video_edit,
+    resolve_in_place_media_path,
+)
 from canvas_core.video_frame_extraction import (
     DEFAULT_INTERVAL_SECONDS,
     DEFAULT_MAX_FRAMES,
@@ -741,7 +751,7 @@ ACTIVE_CANVAS_BY_ACCOUNT: dict[str, str] = {}
 ACTIVE_CANVAS_ID = ""
 ACTIVE_CANVAS_LAST_SEEN = 0.0
 STARTUP_CANVAS_GRACE_SECONDS = 12.0
-APP_VERSION = "2.0.34"
+APP_VERSION = "2.0.36"
 GITHUB_REPO_URL = "https://github.com/luojiang419/SHIYIN-AI-source"
 GITHUB_VERSION_URL = "https://raw.githubusercontent.com/luojiang419/SHIYIN-AI-source/main/VERSION"
 GITHUB_TREE_URL = "https://api.github.com/repos/luojiang419/SHIYIN-AI-source/git/trees/main?recursive=1"
@@ -5488,6 +5498,39 @@ class VideoClipDeleteRequest(BaseModel):
     canvas_id: str = Field(min_length=1, max_length=160)
     clip_id: str = Field(min_length=1, max_length=160)
 
+class VideoEditProbeBatchRequest(BaseModel):
+    urls: List[str] = Field(default_factory=list, max_length=100)
+
+class VideoEditClipItem(BaseModel):
+    source_url: str = Field(min_length=1, max_length=4096)
+    in_point: float = Field(default=0.0, ge=0.0)
+    out_point: Optional[float] = Field(default=None, gt=0.0)
+    speed: float = Field(default=1.0, ge=0.25, le=4.0)
+    volume: float = Field(default=1.0, ge=0.0, le=2.0)
+    muted: bool = False
+
+class VideoEditLocalPathsRequest(BaseModel):
+    paths: List[str] = Field(default_factory=list, max_length=200)
+
+class VideoEditAudioClipItem(BaseModel):
+    source_url: str = Field(min_length=1, max_length=4096)
+    start_time: float = Field(default=0.0, ge=0.0)
+    in_point: float = Field(default=0.0, ge=0.0)
+    out_point: Optional[float] = Field(default=None, gt=0.0)
+    speed: float = Field(default=1.0, ge=0.25, le=4.0)
+    volume: float = Field(default=1.0, ge=0.0, le=2.0)
+    muted: bool = False
+
+class VideoEditRenderRequest(BaseModel):
+    canvas_id: str = Field(min_length=1, max_length=160)
+    node_id: str = Field(default="", max_length=160)
+    clips: List[VideoEditClipItem] = Field(min_length=1, max_length=200)
+    audio_clips: List[VideoEditAudioClipItem] = Field(default_factory=list, max_length=200)
+    resolution: str = "auto"
+    fps: Optional[int] = Field(default=30, ge=15, le=60)
+    codec: str = "h264"
+    mode: str = "timeline"
+
 class VideoFrameProbeRequest(BaseModel):
     url: str = Field(min_length=1, max_length=4096)
 
@@ -6369,6 +6412,7 @@ def canvas_record(data):
         "created_at": data.get("created_at", 0),
         "updated_at": data.get("updated_at", 0),
         "deleted_at": data.get("deleted_at", 0),
+        "revision": int(data.get("revision") or 0),
         "node_count": node_count,
     }
 
@@ -16148,6 +16192,181 @@ async def delete_canvas_video_clip(payload: VideoClipDeleteRequest):
         "ok": True,
         "removed": removed,
         "clip_id": payload.clip_id,
+    }
+
+
+def resolve_video_edit_source(url: str) -> str:
+    clean = str(url or "").strip()
+    if not clean:
+        raise HTTPException(status_code=400, detail="媒体地址为空。")
+    # Strip query string / fragment when matching local ref route
+    base_part = clean.split("?", 1)[0].split("#", 1)[0]
+    for prefix in ("/api/canvas-tools/video-edit/media/", "/api/canvas-tools/video-edit/preview/"):
+        if base_part.startswith(prefix):
+            ref_id = base_part[len(prefix):].strip("/")
+            try:
+                return str(resolve_in_place_media_path(APP_PATHS.data_root, ref_id))
+            except VideoEditError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+    path = output_file_from_url(clean)
+    if not path:
+        raise HTTPException(status_code=400, detail="仅支持已保存到当前画布或原位引用的本地音视频素材。")
+    return path
+
+
+@app.get("/api/canvas-tools/video-edit/capabilities")
+async def video_edit_capabilities():
+    tools = resolve_video_clip_tools()
+    return {
+        "ready": tools.ready,
+        "ffmpeg": bool(tools.ffmpeg),
+        "ffprobe": bool(tools.ffprobe),
+        "resolutions": ["auto", "1080p", "720p", "original"],
+        "fps_options": [24, 30, 60],
+        "codecs": ["h264", "prores_422", "prores_422_hq", "dnxhr_hq"],
+        "default_resolution": "auto",
+        "default_fps": 30,
+        "default_codec": "h264",
+        "in_place_supported": True,
+        "error": "" if tools.ready else "未检测到 FFmpeg，无法进行视频拼接与剪辑导出。",
+    }
+
+
+@app.post("/api/canvas-tools/video-edit/pick-local-files")
+async def pick_canvas_video_edit_local_files():
+    try:
+        paths = await asyncio.to_thread(pick_local_media_files_dialog)
+        items = await asyncio.to_thread(register_in_place_media, APP_PATHS.data_root, paths)
+    except VideoEditError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"items": items}
+
+
+@app.post("/api/canvas-tools/video-edit/register-local-files")
+async def register_canvas_video_edit_local_files(payload: VideoEditLocalPathsRequest):
+    try:
+        items = await asyncio.to_thread(register_in_place_media, APP_PATHS.data_root, payload.paths)
+    except VideoEditError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"items": items}
+
+
+@app.get("/api/canvas-tools/video-edit/media/{ref_id}")
+async def serve_canvas_video_edit_media(ref_id: str):
+    try:
+        target = resolve_in_place_media_path(APP_PATHS.data_root, ref_id)
+    except VideoEditError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(str(target), media_type=content_type_for_path(str(target)))
+
+
+@app.get("/api/canvas-tools/video-edit/preview/{ref_id}")
+async def serve_canvas_video_edit_preview(ref_id: str):
+    try:
+        target = resolve_in_place_media_path(APP_PATHS.data_root, ref_id)
+        meta = await asyncio.to_thread(probe_edit_media, target)
+        if meta.get("needs_preview_proxy"):
+            proxy = await asyncio.to_thread(
+                ensure_preview_proxy,
+                target,
+                APP_PATHS.data_root,
+                ref_id,
+                media_kind=str(meta.get("media_kind") or "video"),
+            )
+            return FileResponse(str(proxy), media_type=content_type_for_path(str(proxy)))
+    except VideoEditError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return FileResponse(str(target), media_type=content_type_for_path(str(target)))
+
+
+@app.get("/api/canvas-tools/video-edit/waveform")
+async def get_canvas_video_edit_waveform(url: str, buckets: int = 240):
+    source = resolve_video_edit_source(url)
+    try:
+        data = await asyncio.to_thread(extract_audio_waveform, source, buckets=buckets)
+    except VideoEditError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"url": url, **data}
+
+
+@app.post("/api/canvas-tools/video-edit/probe-batch")
+async def probe_canvas_video_edit_batch(payload: VideoEditProbeBatchRequest):
+    results: List[Dict[str, Any]] = []
+    seen: Dict[str, Dict[str, Any]] = {}
+    for raw_url in payload.urls:
+        url = str(raw_url or "").strip()
+        if not url:
+            continue
+        if url in seen:
+            results.append(dict(seen[url]))
+            continue
+        try:
+            source = resolve_video_edit_source(url)
+            meta = await asyncio.to_thread(probe_edit_media, source)
+            entry = {"url": url, "ok": True, **meta}
+        except (HTTPException, VideoClipError) as exc:
+            detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+            entry = {"url": url, "ok": False, "error": str(detail)}
+        seen[url] = entry
+        results.append(dict(entry))
+    return {"items": results}
+
+
+@app.post("/api/canvas-tools/video-edit/render")
+async def render_canvas_video_edit(payload: VideoEditRenderRequest):
+    load_canvas(payload.canvas_id)
+    resolved_clips: List[Dict[str, Any]] = []
+    for clip in payload.clips:
+        source_path = resolve_video_edit_source(clip.source_url)
+        resolved_clips.append(
+            {
+                "source_path": source_path,
+                "in_point": clip.in_point,
+                "out_point": clip.out_point,
+                "speed": clip.speed,
+                "volume": clip.volume,
+                "muted": clip.muted,
+            }
+        )
+    resolved_audio_clips: List[Dict[str, Any]] = []
+    for aclip in payload.audio_clips:
+        source_path = resolve_video_edit_source(aclip.source_url)
+        resolved_audio_clips.append(
+            {
+                "source_path": source_path,
+                "start_time": aclip.start_time,
+                "in_point": aclip.in_point,
+                "out_point": aclip.out_point,
+                "speed": aclip.speed,
+                "volume": aclip.volume,
+                "muted": aclip.muted,
+            }
+        )
+    try:
+        result = await asyncio.to_thread(
+            render_video_edit,
+            resolved_clips,
+            os.fspath(OUTPUT_OUTPUT_DIR),
+            payload.canvas_id,
+            audio_clips=resolved_audio_clips,
+            resolution=payload.resolution,
+            fps=payload.fps,
+            codec=payload.codec,
+        )
+    except VideoEditError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except VideoClipError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    url = media_url_from_path(result["path"])
+    if not url:
+        Path(result["path"]).unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="无法生成剪辑视频访问地址。")
+    register_internal_media_object(url, "output", "video", "canvas-video-edit")
+    return {
+        **result,
+        "url": url,
+        "node_id": payload.node_id,
+        "mode": payload.mode,
     }
 
 
@@ -29819,7 +30038,11 @@ def touch_canvas_sync(canvas_id: str):
         ACTIVE_CANVAS_LAST_SEEN = time.time()
         ACTIVE_CANVAS_BY_ACCOUNT[current_account_id()] = canvas["id"]
         save_canvas(canvas, broadcast=False)
-        return {"canvas": canvas_record(canvas), "updated_at": canvas.get("updated_at", 0)}
+        return {
+            "canvas": canvas_record(canvas),
+            "updated_at": canvas.get("updated_at", 0),
+            "revision": int(canvas.get("revision") or 0),
+        }
 
 @app.get("/api/canvas-assets")
 async def list_canvas_assets():

@@ -6,7 +6,7 @@ use std::net::UdpSocket;
 const PUBLIC_KEY: &str = include_str!("../distribution-public-key.hex");
 const BASELINE_RELEASE: &str = include_str!("../distribution-baseline.txt");
 const DOWNLOAD_ATTEMPTS: usize = 6;
-const MODELSCOPE_REPOSITORY: &str = "jiangjiang419/shiyingai-updates";
+const MODELSCOPE_REPOSITORY: &str = "wanglili157/shiyingai-updates";
 const MODELSCOPE_SOURCE: &str = "modelscope";
 
 pub(super) fn modelscope_file(path: &str) -> String {

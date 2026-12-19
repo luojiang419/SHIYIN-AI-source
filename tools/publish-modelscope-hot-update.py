@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from distribution.update_compatibility import assert_legacy_bridge
 DATA = Path('D:/SHIYIN-Distribution')
-REPOSITORY = 'jiangjiang419/shiyingai-updates'
+REPOSITORY = 'wanglili157/shiyingai-updates'
 
 
 def sha256(path: Path) -> str:

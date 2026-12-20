@@ -4,7 +4,7 @@
 
 Windows 版采用 CEP 9 及以上、Photoshop 21.0 及以上宿主声明，目标为 Photoshop 2020 至仍支持 CEP 的版本。当前实测宿主为 Photoshop 2026 27.2。与原有 UXP 资产库连接器独立。
 
-1. 运行 SHIYING-Photoshop-Works-1.0.0.exe，安装到当前用户的 `%APPDATA%\Adobe\CEP\extensions\cn.shiying.works`。Windows 已安装应用中可卸载。ZXP 使用自签名证书，不修改 Adobe 调试注册表。
+1. 运行 SHIYING-Photoshop-Works-1.0.1.exe，安装到当前用户的 `%APPDATA%\Adobe\CEP\extensions\cn.shiying.works`。Windows 已安装应用中可卸载。ZXP 使用自签名证书，不修改 Adobe 调试注册表。
 2. 启动带香蕉 3 模型登记的 SHIYING，重启 Photoshop。在「窗口 → 扩展功能（旧版）」打开「SHIYING 作品与拆层」。如果没有此菜单，检查 Photoshop 的增效工具首选项中是否允许旧版扩展，并确认当前宿主支持 CEP。
 3. 填写本机画布端口（默认 7777），使用相同账号登录。会话仅存面板内存，关闭面板后可能需要重新登录。可搜索、刷新、加载更多作品。双击置入当前文档，没有文档时打开原图。
 4. 选作品后点「一键拆分作品」会新建分层文档。选 PS 像素层或智能对象后点「一键拆解 PS 当前图层」会在原文档建立图层组，保留并隐藏源层。提交后请保持文档和选中层不变。按需保存为 PSD。

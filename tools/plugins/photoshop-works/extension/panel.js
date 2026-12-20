@@ -4,7 +4,7 @@ const fs=nodeRequire('fs'),path=nodeRequire('path'),os=nodeRequire('os'),http=no
 const Bytes=nodeRequire('buffer').Buffer;
 const $=s=>document.querySelector(s),statusText=t=>$('#status').textContent=t;
 let cookie='',port=7777,cursor='',selected=null,working=false,epoch=0;
-const urls=[];
+
 function request(route,body,binary){
   return new Promise((resolve,reject)=>{
     if(!/^\/(?!\/)/.test(route))return reject(Error('无效本机路径'));
@@ -26,7 +26,8 @@ function request(route,body,binary){
         catch(e){reject(Error('画布响应无效'));}
       });
     });
-    req.setTimeout(360000,()=>req.destroy());
+    const timeout=route.startsWith('/api/works/indexed-page?')?5000:binary&&route.startsWith('/api/media-preview?')?20000:360000;
+    req.setTimeout(timeout,()=>req.destroy());
     req.on('error',()=>reject(Error('无法连接画布，请检查本机端口及运行状态')));
     req.end(payload);
   });
@@ -47,50 +48,135 @@ function action(fn){
     finally{working=false;document.querySelectorAll('button,select,input').forEach(el=>el.disabled=false);}
   };
 }
+const grid=$('#grid');
+let pending=[],running=0,items=[],shown=0,query='',sync=null,loadingMore=false;
+const cards=new Map();
+function previewRoute(w){
+  if((w.preview_url||'').startsWith('/api/media-preview?'))return w.preview_url;
+  return '/api/media-preview?w=256&url='+encodeURIComponent(w.preview_source||w.url);
+}
+function pump(){
+  while(running<3&&pending.length){
+    const thumb=pending.shift();
+    if(!thumb.isConnected||!thumb.near||thumb.loadingPreview||thumb.src)continue;
+    thumb.loadingPreview=true;running++;
+    request(thumb.route,null,true).then(bytes=>{
+      if(!thumb.isConnected)return;
+      thumb.objectUrl=URL.createObjectURL(new Blob([bytes]));
+      thumb.src=thumb.objectUrl;
+    }).catch(()=>{thumb.alt='预览不可用';}).finally(()=>{
+      running--;thumb.loadingPreview=false;pump();
+    });
+  }
+}
+const observer=new IntersectionObserver(entries=>{
+  for(const e of entries){
+    e.target.near=e.isIntersecting;
+    if(e.isIntersecting)pending.push(e.target);
+  }
+  pump();
+},{root:grid,rootMargin:'0px 0px 130px'});
+function removeCard(card){
+  const thumb=card.firstChild;
+  observer.unobserve(thumb);
+  if(thumb.objectUrl)URL.revokeObjectURL(thumb.objectUrl);
+  card.remove();
+}
 function clear(){
-  epoch++;urls.splice(0).forEach(url=>URL.revokeObjectURL(url));
-  $('#grid').textContent='';selected=null;cursor='';
+  epoch++;pending=[];sync=null;items=[];shown=0;loadingMore=false;
+  cards.forEach(removeCard);cards.clear();selected=null;cursor='';
+  $('#more').hidden=true;
 }
 function connected(on){
   $('#login').hidden=on;
   for(const s of ['#library','footer','#signout'])$(s).hidden=!on;
 }
-async function list(more){
-  if(!more)clear();
-  statusText('正在读取作品…');
-  const token=epoch;
-  const res=await request('/api/works?media_type=image&limit=24&search='+encodeURIComponent($('#query').value)+'&cursor='+encodeURIComponent(cursor));
-  cursor=res.next_cursor||'';$('#more').hidden=!cursor;
-  for(const w of res.works){
+function render(){
+  const keep=new Set(),scroll=grid.scrollTop;
+  let pos=0;
+  for(const w of items.slice(0,shown)){
     if(!w.url||['missing','invalid'].includes(w.resource_status))continue;
-    const card=document.createElement('button'),thumb=new Image();
-    const title=w.name||w.filename||'未命名作品';
-    card.title=title;card.append(thumb,document.createTextNode(title));$('#grid').append(card);
-    card.onclick=()=>{
-      if(working)return;
-      $('#grid').querySelectorAll('.selected').forEach(el=>el.classList.remove('selected'));
-      selected=w;card.classList.add('selected');statusText('已选择 '+title);
-    };
-    card.ondblclick=()=>$('#place').click();
-    request('/api/media-preview?w=256&url='+encodeURIComponent(w.url),null,true).then(bytes=>{
-      if(token!==epoch)return;
-      thumb.src=URL.createObjectURL(new Blob([bytes]));urls.push(thumb.src);
-    }).catch(()=>{thumb.alt='预览不可用';});
+    const id=w.id||w.url,route=previewRoute(w);
+    if(keep.has(id))continue;
+    keep.add(id);
+    let card=cards.get(id);
+    if(card&&card.firstChild.route!==route){removeCard(card);card=null;}
+    if(!card){
+      card=document.createElement('button');
+      const thumb=new Image();thumb.route=route;thumb.decoding='async';
+      card.append(thumb,document.createElement('span'));
+      cards.set(id,card);observer.observe(thumb);
+      card.onclick=()=>{
+        if(working)return;
+        grid.querySelectorAll('.selected').forEach(el=>el.classList.remove('selected'));
+        selected=card.work;card.classList.add('selected');statusText('已选择 '+card.title);
+      };
+      card.ondblclick=()=>$('#place').click();
+    }
+    card.work=w;card.title=w.name||w.filename||'未命名作品';
+    card.lastChild.textContent=card.title;
+    const active=!!selected&&(selected.id||selected.url)===id;
+    if(active)selected=w;
+    card.classList.toggle('selected',active);
+    if(grid.children[pos]!==card)grid.insertBefore(card,grid.children[pos]||null);
+    pos++;
   }
-  statusText($('#grid').children.length?'单击选择，双击置入':'没有匹配的图片作品');
+  for(const [id,card] of cards)if(!keep.has(id)){removeCard(card);cards.delete(id);}
+  if(selected&&!keep.has(selected.id||selected.url))selected=null;
+  grid.scrollTop=scroll;
+  $('#more').hidden=shown>=items.length&&!cursor;
+  if(!working&&!selected)statusText(pos?'单击选择，双击置入':'没有匹配的图片作品');
+}
+async function list(more){
+  if(more&&loadingMore)return;
+  if(!more){
+    const next=$('#query').value.trim();
+    if(next!==query){clear();query=next;}
+    epoch++;loadingMore=false;shown=24;grid.scrollTop=0;
+  }else if(shown<items.length){
+    shown+=24;render();return;
+  }
+  const token=epoch;
+  const params='media_type=image&limit=96&search='+encodeURIComponent(query);
+  try{
+    if(more){
+      loadingMore=true;
+      const page=await request('/api/works?'+params+'&cursor='+encodeURIComponent(cursor));
+      if(token!==epoch)return;
+      items=items.concat(page.works);cursor=page.next_cursor||'';shown+=24;render();return;
+    }
+    statusText(items.length?'正在更新作品…':'正在读取作品…');
+    // 先读已提交的账号索引。全量文件核对在后台完成，避免阻塞选图。
+    const fast=await request('/api/works/indexed-page?'+params).catch(()=>null);
+    if(token!==epoch)return;
+    const accept=page=>{
+      items=page.works;cursor=page.next_cursor||'';render();
+    };
+    if(fast&&fast.works.length)accept(fast);
+    if(!sync){
+      const task=request('/api/works?'+params);
+      sync=task;
+      const done=()=>{if(sync===task)sync=null;};
+      task.then(done,done);
+    }
+    const fresh=await sync;
+    if(token===epoch&&!loadingMore&&shown<=96)accept(fresh);
+  }catch(err){
+    if(token===epoch&&!working)statusText(items.length?'同步失败，保留已有作品。'+err.message:err.message);
+  }finally{if(token===epoch)loadingMore=false;}
 }
 $('form').onsubmit=action(async()=>{
   port=Number($('#port').value);
   const password=$('#password').value;$('#password').value='';
   await request('/api/account/login',{account:$('#account').value.trim(),password});
-  localStorage.setItem('syPort',String(port));connected(true);await list(false);
+  localStorage.setItem('syPort',String(port));connected(true);list(false);
 });
 $('#port').value=localStorage.getItem('syPort')||7777;
 $('#signout').onclick=action(async()=>{
   try{await request('/api/account/logout',{});}finally{cookie='';clear();connected(false);statusText('已退出');}
 });
-$('#refresh').onclick=action(()=>list(false));$('#more').onclick=action(()=>list(true));
-$('#query').onkeydown=e=>{if(e.key==='Enter')$('#refresh').click();};
+$('#refresh').onclick=()=>list(false);$('#more').onclick=()=>list(true);
+$('#query').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('#refresh').click();};
 function surface(w,h){return Object.assign(document.createElement('canvas'),{width:w,height:h});}
 async function decode(bytes){
   const url=URL.createObjectURL(new Blob([bytes]));

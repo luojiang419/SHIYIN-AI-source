@@ -1083,7 +1083,7 @@ RUNNINGHUB_OPENAPI_BASE_URL = "https://www.runninghub.cn/openapi/v2"
 RUNNINGHUB_MODEL_REGISTRY_URL = "https://raw.githubusercontent.com/HM-RunningHub/ComfyUI_RH_OpenAPI/main/models_registry.json"
 RUNNINGHUB_LLM_BASE_URL = "https://llm.runninghub.cn/v1"
 SHIYING_DEFAULT_BASE_URL = "https://api.tiantoken.com"
-SHIYING_DEFAULT_IMAGE_MODELS = ["gemini-3-pro-image-preview"]
+SHIYING_DEFAULT_IMAGE_MODELS = ["gemini-3-pro-image-preview", "gemini-nano-banana-3-c"]
 LOCAL_QWEN_IMAGE_BASE_URL = "http://127.0.0.1:8192"
 LOCAL_QWEN_IMAGE_MODEL = "qwen-image-2.1-UC-Q6_K.gguf"
 GRSAI_DEFAULT_BASE_URL = "https://grsaiapi.com"
@@ -1644,7 +1644,7 @@ def api_provider_templates():
             "image_models": SHIYING_DEFAULT_IMAGE_MODELS,
             "chat_models": [],
             "video_models": [],
-            "model_protocols": {"gemini-3-pro-image-preview": "gemini"},
+            "model_protocols": {"gemini-3-pro-image-preview": "gemini", "gemini-nano-banana-3-c": "gemini"},
             "ms_loras": [],
             "ms_defaults_version": 0,
         },
@@ -2809,9 +2809,9 @@ def resolve_image_generation_selection(
         requested_model = str(model or "").strip()
         if requested_model.startswith('workflow:') and requested_model not in image_models:
             raise HTTPException(422, '所选图片工作流不存在，请刷新 API 目录后重新选择')
-        if requested_id == "grsai" and requested_model == "nano-banana-3":
+        if (requested_id, requested_model) in {("grsai", "nano-banana-3"), ("shiying", "gemini-nano-banana-3-c")}:
             if provider["id"] != requested_id or requested_model not in image_models:
-                raise HTTPException(400, "Grsai nano-banana-3 不可用，已停止自动切换模型")
+                raise HTTPException(400, f"{requested_id} {requested_model} 不可用，已停止自动切换模型")
         resolved_model = requested_model if requested_model in image_models else image_models[0]
         selected_id = str(provider.get("id") or "")
         return {

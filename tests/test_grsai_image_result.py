@@ -43,6 +43,16 @@ class FakeClient:
 
 
 class GrsaiImageResultTests(unittest.TestCase):
+    def test_photoshop_shiying_nano3_preserves_saved_default(self):
+        model = "gemini-nano-banana-3-c"
+        saved = {"id": "shiying", "protocol": "volcengine", "image_models": ["saved-model"]}
+        providers = main.merge_default_api_providers([saved])
+        provider = next(item for item in providers if item["id"] == "shiying")
+        self.assertEqual(provider["image_models"][0], "saved-model")
+        self.assertIn(model, provider["image_models"])
+        self.assertEqual(main.effective_protocol(provider, model), "gemini")
+        self.assertEqual(main.effective_protocol(provider, "saved-model"), "volcengine")
+
     def test_atlas_transparent_crop_reaches_nano3(self):
         client = FakeClient({"status": "succeeded", "results": [{"url": IMAGE_URL}]})
         source = "data:image/png;base64,AA=="

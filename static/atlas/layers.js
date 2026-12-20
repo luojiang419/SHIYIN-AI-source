@@ -130,5 +130,18 @@
   document.addEventListener('atlas-slot-created',sync);
   window.StudioRouteActivity.poll(()=>{for(const time of q('#atlasLayers').querySelectorAll('time[data-start]'))time.textContent=duration(Number(time.dataset.start));},1000);
   const ready=window.StudioRouteActivity.poll(()=>{if(editor.getState()){ready();sync();}},100,{immediate:false});
+  window.installAtlasTransparency({
+    host, currentMask, fail,
+    apply: (id,sid,blob,revision)=>enqueue(async()=>{
+      if(editor.getState(id).revision!==revision)throw Error('项目已修改，请重新生成或下载预览后手动导入');
+      const body=new FormData();
+      body.append('image',blob,'transparent.png');
+      body.append('expected_revision',revision);
+      body.append('auto_apply','true');
+      await api(id,'/layers/'+sid+'/import','POST',body);
+      await editor.reload(id);
+      note('透明图层已应用，可调整蒙版、不透明度或撤销');
+    },id)
+  });
   window.AtlasLayers={isPainting:()=>masks.isPainting(),maskTools:masks,flush:async()=>{await selectionAction;finishSlider();await masks.flush();await chain;},snapshot:()=>({documentId,configs:structuredClone(configs),pending,revision:local?.revision,preview:preview?.snapshot()})};
 })();

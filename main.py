@@ -1087,7 +1087,7 @@ SHIYING_DEFAULT_IMAGE_MODELS = ["gemini-3-pro-image-preview"]
 LOCAL_QWEN_IMAGE_BASE_URL = "http://127.0.0.1:8192"
 LOCAL_QWEN_IMAGE_MODEL = "qwen-image-2.1-UC-Q6_K.gguf"
 GRSAI_DEFAULT_BASE_URL = "https://grsaiapi.com"
-GRSAI_DEFAULT_IMAGE_MODELS = ["nano-banana-2", "gpt-image-2"]
+GRSAI_DEFAULT_IMAGE_MODELS = ["nano-banana-2", "gpt-image-2", "nano-banana-3"]
 LOCAL_VISION_DEFAULT_BASE_URL = "http://115.231.35.105:12345/v1"
 LOCAL_VISION_DEFAULT_MODEL = "qwen3.5-9b-vlm"
 MINIMAX_H3_ENV_BASE_URL = os.getenv("MINIMAX_H3_BASE_URL", "").strip().rstrip("/")
@@ -2809,6 +2809,9 @@ def resolve_image_generation_selection(
         requested_model = str(model or "").strip()
         if requested_model.startswith('workflow:') and requested_model not in image_models:
             raise HTTPException(422, '所选图片工作流不存在，请刷新 API 目录后重新选择')
+        if requested_id == "grsai" and requested_model == "nano-banana-3":
+            if provider["id"] != requested_id or requested_model not in image_models:
+                raise HTTPException(400, "Grsai nano-banana-3 不可用，已停止自动切换模型")
         resolved_model = requested_model if requested_model in image_models else image_models[0]
         selected_id = str(provider.get("id") or "")
         return {

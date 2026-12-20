@@ -43,6 +43,24 @@ class FakeClient:
 
 
 class GrsaiImageResultTests(unittest.TestCase):
+    def test_atlas_transparent_crop_reaches_nano3(self):
+        client = FakeClient({"status": "succeeded", "results": [{"url": IMAGE_URL}]})
+        source = "data:image/png;base64,AA=="
+        request = main.OnlineImageRequest(prompt="透明图层", provider_id="grsai", model="nano-banana-3",
+            size="auto", auto_optimize_prompt=False, reference_images=[{"kind":"image", "mime":"image/png", "url":source}])
+        refs = main.image_references([item.model_dump() for item in request.reference_images])
+        with (
+            patch.object(main.httpx, "AsyncClient", return_value=client),
+            patch.object(main, "api_headers", return_value={}),
+            patch.object(main, "get_api_provider", return_value=PROVIDER),
+        ):
+            asyncio.run(main.generate_ai_image(request.prompt, request.size, request.quality, request.model, refs, request.provider_id))
+        self.assertEqual(len(client.posts), 1)
+        body = client.posts[0][1]["json"]
+        self.assertEqual(body["images"], [source])
+        self.assertEqual(body["model"], "nano-banana-3")
+        self.assertEqual(body["aspectRatio"], "auto")
+
     def test_gpt_image_edit_uses_native_generate_with_references(self):
         client = FakeClient({"id": "14-image", "status": "succeeded", "results": [{"url": IMAGE_URL}]})
         with (

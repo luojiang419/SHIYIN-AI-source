@@ -1,14 +1,14 @@
 ﻿[Setup]
 AppId=cn.shiying.works
 AppName=SHIYING Photoshop 作品与拆层
-AppVersion=1.0.1
+AppVersion=1.0.2
 DefaultDirName={userappdata}\Adobe\CEP\extensions\cn.shiying.works
 UninstallFilesDir={localappdata}\SHIYING\PhotoshopWorks\Uninstall
 PrivilegesRequired=lowest
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 UsePreviousAppDir=no
-OutputBaseFilename=SHIYING-Photoshop-Works-1.0.1
+OutputBaseFilename=SHIYING-Photoshop-Works-1.0.2
 Compression=lzma2
 CloseApplications=no
 RestartApplications=no

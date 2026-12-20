@@ -1,13 +1,11 @@
 <!doctype html><html lang="zh"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; script-src 'self'; object-src 'none'">
 <link rel="stylesheet" href="panel.css"></head><body>
-<header><b>SHIYING</b><span>作品与拆层</span><button id="signout" hidden>退出</button></header>
-<div id="login">
-<h3>连接本机无限画布</h3>
-<p>启动 SHIYING，使用同一画布账号登录。仅连接本机，密码不会保存在插件中。</p>
-<form><input id="account" placeholder="画布账号" required autocomplete="off"><input type="password" id="password" placeholder="密码" required autocomplete="off">
-<label>本机端口 <input id="port" type="number" min="1" max="65535" value="7777" required></label>
-<button class="primary">登录并浏览作品</button></form></div>
+<header><b>SHIYING</b><span>作品与拆层</span><small id="identity" hidden></small></header>
+<div id="waiting">
+<h3>正在连接本机画布</h3>
+<p>打开 SHIYING 后，作品将自动同步到这里。</p>
+<button id="retry">重新连接</button></div>
 <div id="library" hidden>
 <section><input id="query" placeholder="搜索图片作品"><button id="refresh">刷新</button></section>
 <div id="grid"></div><button id="more" hidden>加载更多</button>

@@ -3,12 +3,16 @@ const nodeRequire=window.cep_node?window.cep_node.require:require;
 const fs=nodeRequire('fs'),path=nodeRequire('path'),os=nodeRequire('os'),http=nodeRequire('http');
 const Bytes=nodeRequire('buffer').Buffer;
 const $=s=>document.querySelector(s),statusText=t=>$('#status').textContent=t;
-let cookie='',port=7777,cursor='',selected=null,working=false,epoch=0;
+const connectionFile=path.join(nodeRequire('process').env.LOCALAPPDATA,'SHIYING','PhotoshopWorks','connection.json');
+let connection=null,checking=false,cursor='',selected=null,working=false,epoch=0;
 
-function request(route,body,binary){
+function request(route,body,binary,link=connection){
   return new Promise((resolve,reject)=>{
     if(!/^\/(?!\/)/.test(route))return reject(Error('无效本机路径'));
-    const headers={Cookie:cookie};
+    if(!link)return reject(Error('画布尚未连接'));
+    const {port,key,session}=link;
+    const headers={'X-Shiying-PS':key};
+    if(session)headers['X-Shiying-Session']=session;
     const payload=body?JSON.stringify(body):null;
     if(payload){headers['Content-Type']='application/json';headers['Content-Length']=Bytes.byteLength(payload);}
     const req=http.request({hostname:'127.0.0.1',port,path:route,method:body?'POST':'GET',headers},res=>{
@@ -16,17 +20,18 @@ function request(route,body,binary){
       res.on('data',chunk=>chunks.push(chunk));
       res.on('aborted',()=>reject(Error('连接已中断')));
       res.on('end',()=>{
-        if(res.statusCode===401)return reject(Error('请检查账号密码或重新登录'));
-        if(res.statusCode!==200)return reject(Error('画布请求失败 HTTP '+res.statusCode+'，请核对模型、余额及画布版本'));
-        if(route==='/api/account/login'){
-          cookie=(res.headers['set-cookie']||[]).map(c=>c.split(';')[0]).filter(c=>!c.endsWith('=')&&!c.endsWith('=""')).join('; ');
+        if(session&&link!==connection)return reject(Error('画布账号已切换'));
+        if(res.statusCode===401||res.statusCode===409){
+          if(session)connect();
+          return reject(Error('请在 SHIYING 中登录账号'));
         }
+        if(res.statusCode!==200)return reject(Error('画布请求失败 HTTP '+res.statusCode+'，请核对模型、余额及画布版本'));
         const data=Bytes.concat(chunks);
         try{resolve(binary?data:JSON.parse(data.toString('utf8')));}
         catch(e){reject(Error('画布响应无效'));}
       });
     });
-    const timeout=route.startsWith('/api/works/indexed-page?')?5000:binary&&route.startsWith('/api/media-preview?')?20000:360000;
+    const timeout=!session?4000:route.startsWith('/api/works/indexed-page?')?5000:binary&&route.startsWith('/api/media-preview?')?20000:360000;
     req.setTimeout(timeout,()=>req.destroy());
     req.on('error',()=>reject(Error('无法连接画布，请检查本机端口及运行状态')));
     req.end(payload);
@@ -87,9 +92,34 @@ function clear(){
   cards.forEach(removeCard);cards.clear();selected=null;cursor='';
   $('#more').hidden=true;
 }
-function connected(on){
-  $('#login').hidden=on;
-  for(const s of ['#library','footer','#signout'])$(s).hidden=!on;
+function switchAccount(next,message){
+  const same=connection&&next&&connection.session===next.session&&connection.key===next.key&&connection.port===next.port;
+  if(same)return;
+  if(connection||next){
+    clear();query='';$('#query').value='';
+    connection=next;
+    $('#identity').textContent=next?'● '+next.account:'';
+    $('#waiting').hidden=!!next;
+    for(const s of ['#library','footer','#identity'])$(s).hidden=!next;
+  }
+  if(next)list(false);
+  else{
+    $('#waiting h3').textContent=message;
+    statusText('等待画布 · 将自动重连');
+  }
+}
+async function connect(){
+  if(checking)return;
+  checking=true;
+  try{
+    const cfg=JSON.parse(fs.readFileSync(connectionFile,'utf8'));
+    if(!Number.isInteger(cfg.port)||cfg.port<1||cfg.port>65535||!(/^[a-f0-9]{64}$/).test(cfg.key))throw Error('连接信息不可用');
+    const account=await request('/api/photoshop/session',null,false,{key:cfg.key,port:cfg.port});
+    if(!account.session||!account.account)throw Error('无效账号');
+    switchAccount({key:cfg.key,port:cfg.port,session:account.session,account:account.account});
+  }catch(e){
+    switchAccount(null,e.message==='请在 SHIYING 中登录账号'?e.message:'请启动或重启 SHIYING');
+  }finally{checking=false;}
 }
 function render(){
   const keep=new Set(),scroll=grid.scrollTop;
@@ -165,16 +195,10 @@ async function list(more){
     if(token===epoch&&!working)statusText(items.length?'同步失败，保留已有作品。'+err.message:err.message);
   }finally{if(token===epoch)loadingMore=false;}
 }
-$('form').onsubmit=action(async()=>{
-  port=Number($('#port').value);
-  const password=$('#password').value;$('#password').value='';
-  await request('/api/account/login',{account:$('#account').value.trim(),password});
-  localStorage.setItem('syPort',String(port));connected(true);list(false);
-});
-$('#port').value=localStorage.getItem('syPort')||7777;
-$('#signout').onclick=action(async()=>{
-  try{await request('/api/account/logout',{});}finally{cookie='';clear();connected(false);statusText('已退出');}
-});
+$('#retry').onclick=connect;
+window.addEventListener('focus',connect);
+setInterval(connect,2500);
+connect();
 $('#refresh').onclick=()=>list(false);$('#more').onclick=()=>list(true);
 $('#query').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('#refresh').click();};
 function surface(w,h){return Object.assign(document.createElement('canvas'),{width:w,height:h});}
@@ -188,11 +212,14 @@ async function decode(bytes){
   }finally{URL.revokeObjectURL(url);}
 }
 async function image(url){
-  const route=/^\/(assets|output|api)\//.test(url)?url:'/api/download-output?inline=1&name=work.png&url='+encodeURIComponent(url);
+  const route=/^\/(assets\/output|output)\//.test(url)?url:'/api/download-output?inline=1&name=work.png&url='+encodeURIComponent(url);
   return decode(await request(route,null,true));
 }
 function png(file,c){fs.writeFileSync(file,Bytes.from(c.toDataURL().split(',')[1],'base64'));}
 async function processImage(fromLayer,split){
+  const owner=connection;
+  const ensureOwner=()=>{if(!owner||connection!==owner)throw Error('画布账号已变化，操作已取消');};
+  ensureOwner();
   if(!fromLayer&&!selected)throw Error('请先选择一张作品');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'shiying-ps-')),file=path.join(dir,'source.png');
   try{
@@ -200,6 +227,7 @@ async function processImage(fromLayer,split){
     let source='',base;
     if(fromLayer){source=await ps('syExport',file);base=await decode(fs.readFileSync(file));}
     else base=await image(selected.url);
+    ensureOwner();
     if(!split){png(file,base);await ps('syPlace',file);statusText('作品已置入');return;}
     const id=$('#provider').value,model=id==='grsai'?'nano-banana-3':'gemini-nano-banana-3-c';
     const cfg=(await request('/api/runtime/providers')).providers.find(p=>p.id===id);
@@ -213,8 +241,9 @@ async function processImage(fromLayer,split){
     const x=(rw-w)/2,y=(rh-h)/2;
     ref.getContext('2d').drawImage(base,x*factor,y*factor,w*factor,h*factor);
     statusText('香蕉 3 正在拆分，请保持当前文档及图层不变…');
-    const prompt='整图分图层。抠出所有独立前景主体与装饰元素，保持每个物体在原画布的位置、比例、色彩和细节，移除背景，物体之间完全透明。返回单张原构图 RGBA PNG，真实 Alpha，不要棋盘格、阴影底板、标注或拼贴。';
-    const res=await request('/api/online-image',{provider_id:id,model,size,n:1,prompt,auto_optimize_prompt:false,reference_images:[{kind:'image',mime:'image/png',url:ref.toDataURL()}]});
+    ensureOwner();
+    const prompt='拆分当前图片';
+    const res=await request('/api/photoshop/split',{provider_id:id,model,size,n:1,prompt,auto_optimize_prompt:false,reference_images:[{kind:'image',mime:'image/png',url:ref.toDataURL()}]});
     if(res.model!==model||res.provider_id!==id||!res.images||res.images.length!==1)throw Error('返回模型或图片数量异常，原图已保留');
     const result=await image(res.images[0]);
     if(Math.abs(result.width/result.height/ratio(size)-1)>.06)throw Error('返回比例不符，未修改原图');
@@ -230,6 +259,7 @@ async function processImage(fromLayer,split){
       out.getContext('2d').drawImage(l.img,l.x-l.img.width/2,l.y-l.img.height/2);
       png(path.join(dir,i+'.png'),out);
     });
+    ensureOwner();
     const count=await ps('syImport',dir,layers.length,source,transparent);
     statusText('已生成 '+count+' 个 PS 原生图层');
   }finally{

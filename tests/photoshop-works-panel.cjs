@@ -10,16 +10,22 @@ const path=require('node:path');
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
-    const fixture=window.fixture={running:0,max:0,loaded:0,full:0,ready:false};
+    const fixture=window.fixture={running:0,max:0,loaded:0,full:0,ready:false,account:"testA"};
     const works=Array.from({length:80},(_,i)=>({id:String(i),name:'测试图片 '+i,url:'/assets/'+i+'.png',preview_url:'/api/media-preview?w=512&url='+i+'&rev=1'}));
     const modules={
+      process:{env:{LOCALAPPDATA:'local'}},path:{join:(...parts)=>parts.join('/')},
+      fs:{readFileSync:()=>JSON.stringify({port:18968,key:'a'.repeat(64)})},
       buffer:{Buffer:{byteLength:s=>s.length,concat:chunks=>chunks[0]}},
-      http:{request:({path},cb)=>({setTimeout(){},on(){},async end(){
-        let data='{}';
+      http:{request:({path,headers},cb)=>({setTimeout(){},on(){},async end(){
+        let data='{}',statusCode=200;
+        if(path==='/api/photoshop/session'){
+          if(!fixture.account)statusCode=401;
+          data=JSON.stringify({account:fixture.account,session:fixture.account});
+        }else if(headers['X-Shiying-Session']!==fixture.account)statusCode=409;
         if(path.startsWith('/api/works')){
           if(!path.includes('indexed-page')){
             fixture.full++;
-            await new Promise(r=>fixture.release=r);
+            if(!fixture.ready)await new Promise(r=>fixture.release=r);
             fixture.ready=true;
           }
           data=JSON.stringify({works:fixture.ready?[{id:'new',url:'/assets/new.png',name:'新作品'},...works]:works});
@@ -32,15 +38,15 @@ const path=require('node:path');
           g.fillStyle='#ff9944';g.beginPath();g.arc(48,48,32,0,7);g.fill();
           data=await new Promise(resolve=>c.toBlob(resolve));
         }
-        const events={};cb({headers:{},statusCode:200,on:(k,v)=>events[k]=v});events.data(data);events.end();
+        const events={};cb({headers:{},statusCode,on:(k,v)=>events[k]=v});events.data(data);events.end();
       }})}
     };
     window.cep_node={require:k=>modules[k]};
   });
   const root=process.argv[2]||'tools/plugins/photoshop-works/extension';
-  await page.goto(pathToFileURL(path.resolve(root,'index.html')).href);
-  await page.fill('#account','fixture');await page.fill('#password','test');
-  const start=Date.now();await page.click('form button');
+  const start=Date.now();await page.goto(pathToFileURL(path.resolve(root,'index.html')).href);
+  assert.equal(await page.locator('form,input[type=password]').count(),0);
+  await page.waitForFunction(()=>document.querySelector('#identity').textContent.includes('testA'));
   await page.waitForFunction(()=>document.querySelector('#grid img')?.naturalWidth);
   console.log('首图毫秒',Date.now()-start);
   assert.equal(await page.locator('#grid button').count(),24);
@@ -62,6 +68,15 @@ const path=require('node:path');
   }
   await page.locator('#grid button').last().scrollIntoViewIfNeeded();
   await page.waitForFunction(()=>document.querySelector('#grid button:last-child img').naturalWidth);
+  await page.evaluate(()=>{fixture.account='testB';window.dispatchEvent(new Event('focus'));});
+  await page.waitForFunction(()=>document.querySelector('#identity').textContent.includes('testB'));
+  assert.equal(await page.locator('.selected').count(),0);
+  await page.evaluate(()=>{fixture.account='';window.dispatchEvent(new Event('focus'));});
+  await page.waitForSelector('#waiting');
+  assert.equal(await page.locator('#grid button').count(),0);
+  await page.evaluate(()=>{fixture.account='testC';});
+  await page.waitForFunction(()=>document.querySelector('#identity').textContent.includes('testC'));
+  await page.waitForSelector('#grid button');
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 })();

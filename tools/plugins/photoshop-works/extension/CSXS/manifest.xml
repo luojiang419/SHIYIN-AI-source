@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="cn.shiying.works" ExtensionBundleVersion="1.0.1" ExtensionBundleName="SHIYING">
- <ExtensionList><Extension Id="cn.shiying.works.panel" Version="1.0.1"/></ExtensionList>
+<ExtensionManifest Version="7.0" ExtensionBundleId="cn.shiying.works" ExtensionBundleVersion="1.0.2" ExtensionBundleName="SHIYING">
+ <ExtensionList><Extension Id="cn.shiying.works.panel" Version="1.0.2"/></ExtensionList>
  <ExecutionEnvironment>
   <HostList><Host Name="PHXS" Version="[21.0,99.9]"/><Host Name="PHSP" Version="[21.0,99.9]"/></HostList>
   <LocaleList><Locale Code="All"/></LocaleList>

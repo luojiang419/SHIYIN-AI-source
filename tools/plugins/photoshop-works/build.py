@@ -30,4 +30,4 @@ with tempfile.TemporaryDirectory() as temp:
         package.extractall(temp/"signed")
     sign("-verify",temp/"signed")
     subprocess.run(["ISCC","/Qp","/DSigned="+str(temp/"signed"),"/O"+str(OUT),str(HERE/"setup.iss")],check=True)
-    shutil.copyfile(zxp,OUT/"SHIYING-Photoshop-Works-1.0.1.zxp")
+    shutil.copyfile(zxp,OUT/"SHIYING-Photoshop-Works-1.0.2.zxp")

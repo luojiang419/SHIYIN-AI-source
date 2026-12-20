@@ -569,6 +569,50 @@ def http_not_modified(etag: str, last_modified: str, if_none_match: str = "", if
     return False
 
 
+# 每次桌面进程启动生成独立的本机插件凭据，绝不将桌面会话发给扩展。
+_PHOTOSHOP_KEY = os.urandom(32).hex()
+_PHOTOSHOP_PORT = 0
+
+
+def publish_photoshop_connection(port):
+    global _PHOTOSHOP_PORT
+    if os.name != "nt" or not port or not os.getenv("LOCALAPPDATA") or _PHOTOSHOP_PORT == port:
+        return
+    target = Path(os.environ["LOCALAPPDATA"]) / "SHIYING" / "PhotoshopWorks" / "connection.json"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_suffix(f".{os.getpid()}.tmp")
+        temp.write_text(json.dumps({"port": port, "key": _PHOTOSHOP_KEY}), encoding="utf-8")
+        os.replace(temp, target)
+        _PHOTOSHOP_PORT = port
+    except OSError:
+        # 可选插件故障不得影响桌面登录。
+        return
+
+
+async def photoshop_identity(request, path):
+    headers = request.headers
+    if (not _PHOTOSHOP_PORT or RUNTIME_OPTIONS.mode != "desktop"
+            or not is_loopback_address(request_remote_address(request))
+            or any(h in headers for h in ("origin", "forwarded", "x-forwarded-for", "sec-fetch-site"))
+            or not hmac.compare_digest(headers.get("x-shiying-ps", "").encode(), _PHOTOSHOP_KEY.encode())):
+        return JSONResponse({"detail": "插件连接不可用"}, status_code=403)
+    readable = path in {"/api/photoshop/session", "/api/works", "/api/works/indexed-page",
+                        "/api/media-preview", "/api/download-output", "/api/runtime/providers"}
+    if not ((request.method == "GET" and (readable or path.startswith(("/assets/output/", "/output/"))))
+            or (request.method == "POST" and path == "/api/photoshop/split")):
+        return JSONResponse({"detail": "超出插件权限"}, status_code=403)
+    token, identity = await asyncio.to_thread(ACCOUNT_STORE.desktop_session)
+    if not identity:
+        return JSONResponse({"detail": "请先在画布登录"}, status_code=401)
+    tag = hmac.new(_PHOTOSHOP_KEY.encode(), token.encode(), hashlib.sha256).hexdigest()[:32]
+    if path == "/api/photoshop/session":
+        return JSONResponse({"account": identity.account, "session": tag}, headers={"Cache-Control": "no-store"})
+    if headers.get("x-shiying-session") != tag:
+        return JSONResponse({"detail": "画布账号已切换"}, status_code=409)
+    return token
+
+
 @app.middleware("http")
 async def account_authentication_middleware(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
@@ -584,7 +628,12 @@ async def account_authentication_middleware(request: Request, call_next):
             return await call_next(request)
         finally:
             reset_current_account(bridge_context)
-    account_token = request_account_token(request)
+    if "x-shiying-ps" in request.headers:
+        account_token = await photoshop_identity(request, path)
+        if isinstance(account_token, JSONResponse):
+            return account_token
+    else:
+        account_token = request_account_token(request)
     # 进程内会话缓存命中时直接在事件循环里取身份，省掉线程池切换和账号库查询；
     # 未命中（首次、TTL 到期或已失效）才回到线程池查库。
     identity = ACCOUNT_STORE.cached_session(account_token)
@@ -3725,6 +3774,9 @@ def desktop_bootstrap(request: Request, token: str = ""):
         elif not is_desktop_account_request(request):
             # 本机浏览器和反向代理都可能来自 loopback，不能恢复或改写桌面记忆。
             return RedirectResponse("/login", status_code=303, headers=DESKTOP_BOOTSTRAP_RESPONSE_HEADERS)
+        server = request.scope.get("server")
+        if server and is_loopback_address(str(server[0])):
+            publish_photoshop_connection(server[1])
         saved_token, saved_identity = ACCOUNT_STORE.desktop_session()
         if saved_identity:
             if request.cookies.get(DESKTOP_ACCOUNT_SESSION_COOKIE) != saved_token:
@@ -19929,6 +19981,21 @@ async def build_online_image_result(payload: OnlineImageRequest):
     if GLOBAL_LOOP:
         asyncio.run_coroutine_threadsafe(manager.broadcast_new_image(result), GLOBAL_LOOP)
     return result
+
+@app.post("/api/photoshop/split")
+async def photoshop_split(payload: OnlineImageRequest):
+    allowed = {"shiying": "gemini-nano-banana-3-c", "grsai": "nano-banana-3"}
+    refs = payload.reference_images
+    if (allowed.get(payload.provider_id) != payload.model or len(refs) != 1
+            or not refs[0].url.startswith("data:image/png;base64,")
+            or not re.fullmatch(r"[1-9][0-9]?:[1-9][0-9]?", payload.size)):
+        raise HTTPException(400, "仅支持单张 PNG 香蕉 3 拆层")
+    return await build_online_image_result(OnlineImageRequest(
+        provider_id=payload.provider_id, model=payload.model, size=payload.size,
+        prompt="整图分图层。抠出所有独立前景主体与装饰元素，保持每个物体在原画布的位置、比例、色彩和细节，移除背景，物体之间完全透明。返回单张原构图 RGBA PNG，真实 Alpha，不要棋盘格、阴影底板、标注或拼贴。",
+        n=1, auto_optimize_prompt=False,
+        reference_images=[AIReference(kind="image", mime="image/png", url=refs[0].url)]))
+
 
 @app.post("/api/online-image")
 async def online_image(payload: OnlineImageRequest):

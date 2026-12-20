@@ -1,7 +1,7 @@
 *{box-sizing:border-box}body{margin:0;padding:12px;display:flex;flex-direction:column;height:100vh;background:#252628;color:#eee;font:13px/1.5 "Microsoft YaHei",sans-serif;overflow:auto}
 [hidden]{display:none!important}header,section,label{display:flex;align-items:center;margin-bottom:9px}header{border-bottom:1px solid #444;padding-bottom:9px}header b{letter-spacing:1px;color:#adbfff;margin-right:10px}header span,label input,section input,section button{flex:1;min-width:0}section>*+*,label input{margin-left:7px}
 button,input,select{padding:8px;border-radius:6px;color:inherit;background:#393b40;border:1px solid #505258;font:inherit;cursor:pointer}input{cursor:text;background:#1d1e20}button:hover,.selected{border-color:#99afff;background:#454f70}button:disabled{opacity:.5;cursor:default}.primary{background:#425fc9;border-color:#526ed7}p,#status{font-size:12px;color:#bfc4d1;margin:6px 0}#status{color:#c5d2ff;overflow-wrap:anywhere}
-form>*:not(label),footer>button,select{width:100%;margin-bottom:8px}header,footer,#status,#library>section,#more{flex:none}
+footer>button,select{width:100%;margin-bottom:8px}header,footer,#status,#library>section,#more{flex:none}
 #library{display:flex;flex:1 1 0;flex-direction:column;min-height:210px}
 #grid{display:grid;flex:1 1 0;min-height:0;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));grid-auto-rows:130px;overflow-y:auto;overflow-x:hidden;gap:6px;align-content:start}
 #grid button{display:flex;flex-direction:column;height:130px;min-width:0;overflow:hidden;padding:4px;font-size:11px}
@@ -10,3 +10,6 @@ form>*:not(label),footer>button,select{width:100%;margin-bottom:8px}header,foote
 #more{padding:3px;margin-top:5px}
 footer{border-top:1px solid #444;padding-top:10px;margin-top:10px}footer p{margin:0}
 @media(max-height:560px){body{padding:7px}header,section{margin-bottom:4px}button,input,select{padding:5px}footer{margin-top:4px;padding-top:5px}#library{min-height:180px}}
+
+#identity{max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9adfc1;background:#243a34;border-radius:12px;padding:3px 9px}
+#waiting{margin:auto 0;text-align:center;padding:18px}#waiting h3{font-weight:500;margin:0}#retry{margin-top:12px}

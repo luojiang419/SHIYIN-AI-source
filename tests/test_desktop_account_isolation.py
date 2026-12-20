@@ -24,6 +24,21 @@ saved = main.ACCOUNT_STORE.desktop_session()[0]
 assert desktop.cookies.get(DESKTOP_ACCOUNT_SESSION_COOKIE) == saved
 assert desktop.cookies.get(ACCOUNT_SESSION_COOKIE) is None
 
+# 仅本机插件能跟随桌面身份。测试进程不依赖 Windows 的发现文件。
+main._PHOTOSHOP_PORT = 3000
+panel = TestClient(main.app, client=('127.0.0.1', 50006))
+session_url = '/api/photoshop/session'
+headers = {'X-Shiying-PS':main._PHOTOSHOP_KEY}
+assert panel.get(session_url, headers={'X-Shiying-PS':'invalid'}).status_code == 403
+assert panel.get(session_url, headers={**headers,'Origin':'https://example.com'}).status_code == 403
+linked = panel.get(session_url,headers=headers).json()
+assert set(linked)=={'session','account'} and linked['account']==admin['account']
+headers['X-Shiying-Session']=linked['session']
+assert panel.get('/api/works/indexed-page',headers=headers).status_code == 200
+assert panel.get('/api/providers',headers=headers).status_code == 403
+assert panel.post('/api/online-image',headers=headers,json={}).status_code == 403
+assert panel.post('/api/photoshop/split',headers=headers,json={'prompt':'no charge','model':'other'}).status_code == 400
+
 web_clients = [
     TestClient(main.app, client=('192.168.1.22', 50001)),
     TestClient(main.app, client=('127.0.0.1', 50002)),
@@ -106,10 +121,13 @@ assert desktop.get('/api/account/me').json()['account'] == admin
 assert desktop.post('/api/account/login', json={'account':'网页用户0','password':'webpw'}).status_code == 200
 selected = desktop.get('/api/account/me').json()['account']
 assert selected == web_accounts[0]
+assert panel.get('/api/works/indexed-page',headers=headers).status_code == 409
+assert panel.get(session_url,headers=headers).json()['account']==selected['account']
 desktop.cookies.clear()
 assert desktop.get(bootstrap, follow_redirects=False).headers['location'] == '/'
 assert desktop.get('/api/account/me').json()['account'] == selected
 assert desktop.post('/api/account/logout').status_code == 200
+assert panel.get(session_url,headers=headers).status_code == 401
 assert desktop.get('/api/account/me').status_code == 401
 assert main.ACCOUNT_STORE.desktop_session() == ('', None)
 assert desktop.get('/api/auth/bootstrap', follow_redirects=False).headers['location'] == '/login'
@@ -125,7 +143,7 @@ assert main.ACCOUNT_STORE.desktop_session() == ('', None)
 '''
     environment = {key: value for key, value in os.environ.items()
                    if not key.startswith('API_PROVIDER_') and not key.endswith(('_KEY', '_TOKEN', '_SECRET'))}
-    environment.update(CANVAS_DATA_DIR=str(tmp_path / 'data'), CANVAS_PORTABLE_ROOT=str(tmp_path),
+    environment.update(LOCALAPPDATA=str(tmp_path), CANVAS_DATA_DIR=str(tmp_path / 'data'), CANVAS_PORTABLE_ROOT=str(tmp_path),
                        CANVAS_RUNTIME_MODE='desktop', CANVAS_PORT='3000', CANVAS_DESKTOP_TOKEN='isolation-test-native')
     result = subprocess.run([sys.executable, '-c', code], cwd=Path(__file__).resolve().parents[1], env=environment,
                             capture_output=True, text=True, timeout=90)

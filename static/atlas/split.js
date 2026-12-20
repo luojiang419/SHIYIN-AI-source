@@ -1,23 +1,52 @@
-/* 自由画布只读原项目。位图与变换分开保存，拖动时只改坐标。 */
+/* 拆分图层保留原项目。位图与变换分开保存，拖动时只改坐标。 */
 window.installAtlasSplit=({host,generate,load})=>{
   const open=document.createElement('button');
   open.id='atlasSplit';open.className='icon-btn';open.textContent='一键拆分图层';
   open.setAttribute('aria-label','一键拆分图层');open.title='透明图片本地拆分，普通图片自动调用一次 Grsai nano-banana-3（计费）';
   document.querySelector('#cleanBtn').before(open);
-  const ui=document.createElement('dialog');
-  ui.id='splitStudio';
-  ui.innerHTML=`<header><strong>自由画布</strong><span role="status"></span><button data-do="undo">撤销</button><button data-do="redo">重做</button><button data-do="project">另存为项目</button><button data-do="export">导出 PNG</button><button data-do="close">返回项目</button></header>
-    <main><div class="splitStage"><canvas></canvas></div><aside>
-    <b>图层</b><div class="splitStack"></div>
+  const el=id=>document.getElementById(id);
+  const stack=el('atlasLayers'),dock=el('atlasLayersDock'),art=el('artboard');
+  const canvas=document.createElement('canvas'),g=canvas.getContext('2d');
+  canvas.id='atlasSplitSurface';canvas.tabIndex=0;canvas.hidden=true;art.append(canvas);
+  const ui=document.createElement('div');
+  ui.id='atlasObjectTools';ui.hidden=true;
+  ui.innerHTML=`<div role="status"></div>
     <section><button data-do="up">上移</button><button data-do="down">下移</button><button data-do="copy">复制</button><button data-do="remove">删除</button></section>
     <input aria-label="图层名称" maxlength="60">
     <label>不透明度 <output></output><input type="range" min="0" max="100" data-key="opacity"></label>
     <label>缩放 <output></output><input type="range" min="5" max="400" data-key="scale"></label>
     <label>旋转 <output></output><input type="range" min="-180" max="180" data-key="angle"></label>
     <section><button data-do="cut">框选拆层</button><button data-do="single">单层 PNG</button></section>
-    <p>拖动对象自由摆放，方向键微调。框选拆层可分开相连物体。编辑自动保存在本机当前项目的自由画布。</p></aside></main>`;
-  document.body.append(ui);
-  const q=s=>ui.querySelector(s),canvas=q('canvas'),g=canvas.getContext('2d'),stack=q('.splitStack');
+    <section><button data-do="project">另存为项目</button><button data-do="close">返回标定图层</button></section>`;
+  stack.before(ui);
+  const q=s=>ui.querySelector(s);
+  const entry=document.createElement('button');
+  entry.textContent='一键拆分图层';entry.title=open.title;entry.id='atlasPanelSplit';
+  el('atlasHideAll').after(entry);
+  const reveal=()=>{
+    if(el('atlasLayersHandle').getAttribute('aria-expanded')!=='true')el('atlasLayersHandle').click();
+  };
+  entry.onclick=()=>open.click();
+  const commands={atlasLayerUndo:'undo',atlasLayerRedo:'redo',atlasExport:'export',atlasHideAll:'visibility'};
+  for(const [id,action] of Object.entries(commands)){
+    el(id).addEventListener('click',e=>{
+      if(ui.hidden)return;
+      e.preventDefault();e.stopImmediatePropagation();run(action);
+    },true);
+  }
+  function detach(){
+    if(ui.hidden)return;
+    ui.hidden=canvas.hidden=true;drag=null;cut=false;
+    dock.classList.remove('has-objects');art.classList.remove('has-objects');
+    layers=[];undo=[];redo=[];stack.replaceChildren();canvas.width=1;
+    window.AtlasLayers.refresh();window.atlasHistory?.updateButtons();
+  }
+  window.AtlasSplit={
+    get active(){return !ui.hidden;},
+    get undoCount(){return undo.length;},
+    get redoCount(){return redo.length;},
+    run
+  };
   const status=text=>q('[role=status]').textContent=text;
   const surface=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
   const name=q('input'),sliders=[...ui.querySelectorAll('[data-key]')];
@@ -67,12 +96,12 @@ window.installAtlasSplit=({host,generate,load})=>{
   }
   let saving=Promise.resolve(),version=0;
   function save(){
-    dirty=true;const token=++version,s=snapshot();status('保存中…');
+    dirty=true;const token=++version,s=snapshot(),id=key;status('保存中…');
     saving=saving.then(async()=>{
-      if(token!==version)return;
+      if(token!==version&&id===key)return;
       const items=await Promise.all(s.layers.map(async l=>({...l,img:await encode(l.img)})));
-      await storage({items,index:s.index});
-      if(token===version){dirty=false;status('已保存 · '+layers.length+' 层');}
+      await storage({items,index:s.index},id);
+      if(token===version&&id===key){dirty=false;status('已保存 · '+layers.length+' 层');}
     }).catch(()=>status('本机保存失败，请先导出 PNG'));
   }
   // 用连通域保留真实透明边缘。小碎片合并到最近主体，限制独立对象数量。
@@ -175,14 +204,29 @@ window.installAtlasSplit=({host,generate,load})=>{
   function refresh(){
     render();controls();stack.replaceChildren();
     layers.forEach((l,i)=>{
-      const row=document.createElement('section'),eye=document.createElement('button'),pick=document.createElement('button');
-      eye.textContent=l.visible?'显示':'隐藏';pick.textContent=l.title;
-      pick.classList.toggle('chosen',i===index);
-      pick.onclick=()=>{index=i;refresh();};
-      eye.onclick=()=>{remember();l.visible=!l.visible;refresh();save();};
-      row.append(eye,pick);stack.prepend(row);
+      const row=document.createElement('article');
+      row.className='atlas-edit-layer object-row'+(index===i?' selected':'');
+      row.dataset.object=i;row.tabIndex=0;
+      row.innerHTML='<div class="layer-row"><button class="eye"></button><button class="layer-thumb"></button><div class="layer-copy"><b></b><small></small></div><button class="layer-delete" title="删除图层">×</button></div>';
+      const eye=row.querySelector('.eye'),thumb=surface(40,40),ctx=thumb.getContext('2d');
+      const k=38/Math.max(l.img.width,l.img.height),w=l.img.width*k,h=l.img.height*k;
+      ctx.drawImage(l.img,(40-w)/2,(40-h)/2,w,h);
+      row.querySelector('.layer-thumb').append(thumb);
+      row.querySelector('b').textContent=l.title;
+      row.querySelector('small').textContent=l.opacity+'% · '+l.scale+'% · '+l.angle+'°';
+      eye.textContent=l.visible?'◉':'○';eye.title=l.visible?'隐藏图层':'显示图层';
+      row.onclick=e=>{
+        e.stopPropagation();index=i;
+        if(e.target.closest('.layer-delete'))return run('remove');
+        if(e.target===eye){remember();l.visible=!l.visible;save();}
+        refresh();
+      };
+      stack.prepend(row);
     });
-    q('[data-do=undo]').disabled=!undo.length;q('[data-do=redo]').disabled=!redo.length;
+    window.atlasHistory?.updateButtons();
+    el('atlasLayerCount').textContent=layers.length;
+    el('atlasLayerUndo').disabled=!undo.length;el('atlasLayerRedo').disabled=!redo.length;
+    el('atlasHideAll').textContent=layers.some(l=>l.visible)?'全部隐藏':'全部显示';
     q('[data-do=cut]').classList.toggle('chosen',cut);
     canvas.style.cursor=cut?'crosshair':'move';
   }
@@ -198,6 +242,7 @@ window.installAtlasSplit=({host,generate,load})=>{
   }
   canvas.onpointerdown=e=>{
     if(e.button||drag||busy)return;
+    e.stopPropagation();canvas.focus({preventScroll:true});
     const p=position(e);
     if(!cut){
       const picked=layers.findLastIndex(l=>hit(l,p));
@@ -206,6 +251,7 @@ window.installAtlasSplit=({host,generate,load})=>{
     }
     drag={...p,startX:current().x,startY:current().y,id:e.pointerId};
     canvas.setPointerCapture(e.pointerId);refresh();
+    stack.querySelector(".selected")?.scrollIntoView({block:"nearest"});
   };
   canvas.onpointermove=e=>{
     if(drag?.id!==e.pointerId)return;
@@ -246,20 +292,23 @@ window.installAtlasSplit=({host,generate,load})=>{
     s.onchange=()=>{s.editing=false;refresh();save();};
   }
   name.onchange=()=>{remember();current().title=name.value.trim()||'未命名';refresh();save();};
-  ui.onkeydown=e=>{
+  canvas.onkeydown=ui.onkeydown=e=>{
     e.stopPropagation();
     if(e.target.tagName==='INPUT'||busy)return;
     const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
     if(d){e.preventDefault();remember();current().x+=d[0];current().y+=d[1];refresh();save();}
   };
-  ui.oncancel=e=>{e.preventDefault();q('[data-do=close]').click();};
-  ui.onclick=async e=>{
-    const action=e.target.dataset.do;
-    if(!action||busy)return;
+  ui.onclick=e=>run(e.target.dataset.do);
+  async function run(action){
+    if(!action||busy||ui.hidden)return;
+    if(action==='visibility'){
+      remember();const show=!layers.some(l=>l.visible);
+      layers.forEach(l=>l.visible=show);refresh();save();return;
+    }
     if(action==='close'){
       await saving;
-      if(dirty&&!confirm('保存失败，仍要离开自由画布吗？'))return;
-      ui.close();layers=[];undo=[];redo=[];stack.replaceChildren();canvas.width=1;return;
+      if(dirty&&!confirm('保存失败，仍要返回标定图层吗？'))return;
+      detach();return;
     }
     if(['single','export','project'].includes(action)){
       const out=surface(canvas.width,canvas.height),ctx=out.getContext('2d');
@@ -268,15 +317,15 @@ window.installAtlasSplit=({host,generate,load})=>{
         await saving;
         if(dirty)return status('分层保存失败，请先导出 PNG');
         const transfer=new DataTransfer();
-        transfer.items.add(new File([await encode(out)],'自由画布合成.png',{type:'image/png'}));
+        transfer.items.add(new File([await encode(out)],'图层合成.png',{type:'image/png'}));
         const input=document.querySelector('#templateInput');
         if(input.disabled)return status('请等待当前项目操作完成');
         input.files=transfer.files;
-        q('[data-do=close]').click();
+        detach();
         input.dispatchEvent(new Event('change',{bubbles:true}));
         return;
       }
-      const a=document.createElement('a');a.download=(action==='single'?current().title:'自由画布')+'.png';
+      const a=document.createElement('a');a.download=(action==='single'?current().title:'atlas-layers')+'.png';
       a.href=URL.createObjectURL(await encode(out));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);return;
     }
     if(action==='cut'){cut=!cut;refresh();return;}
@@ -299,20 +348,35 @@ window.installAtlasSplit=({host,generate,load})=>{
     }
     refresh();save();
   };
-  open.onclick=async()=>{
+  open.onclick=()=>activate(false);
+  let observed='';
+  function restore(){
+    const id=host.getDocument()?.document_id||'';
+    if(id===observed)return;
+    observed=id;
+    detach();
+    if(id&&!busy)activate(true);
+  }
+  document.addEventListener('atlas-document-changed',restore);
+  queueMicrotask(restore);
+  async function activate(automatic){
     const doc=host.getDocument();
     if(!doc)return host.notify('请先打开设计图');
-    if(busy||ui.open)return;
+    if(!ui.hidden){reveal();return;}
+    if(busy)return;
     busy=true;open.disabled=true;open.textContent='正在拆分…';
     try{
-      await window.AtlasLayers.flush();
+      await saving;
+      if(!automatic)await window.AtlasLayers.flush();
       if(host.getDocument()?.document_id!==doc.document_id)return;
       key=doc.document_id;cut=false;undo=[];redo=[];dirty=false;
       const w=doc.width,h=doc.height;
-      if(w*h>16777216)throw Error('自由画布支持最多 1600 万像素，请先缩小图片');
-      canvas.width=w;canvas.height=h;
+      if(automatic&&w*h>16777216)return;
+      if(w*h>16777216)throw Error('图层拆分支持最多 1600 万像素，请先缩小图片');
       await database();
       const saved=await storage();
+      if(automatic&&!saved)return;
+      canvas.width=w;canvas.height=h;
       if(saved){
         layers=await Promise.all(saved.items.map(async item=>{
           const bitmap=await createImageBitmap(item.img),img=surface(bitmap.width,bitmap.height);
@@ -321,8 +385,10 @@ window.installAtlasSplit=({host,generate,load})=>{
         index=saved.index;status('已恢复 · '+layers.length+' 层');
       }else{
         const base=surface(w,h),ctx=base.getContext('2d');
-        const file=await storage(null,'source:'+key);
-        const image=file?await createImageBitmap(file):await load(doc.base_url);
+        const state=window.atlasLocalEditor.getState(key);
+        const composite=Object.keys(state?.active||{}).length&&state.output_url;
+        const file=!composite&&await storage(null,'source:'+key);
+        const image=file?await createImageBitmap(file):await load(composite||doc.base_url);
         ctx.drawImage(image,0,0,w,h);image.close?.();
         const pixels=ctx.getImageData(0,0,w,h).data;
         let clear=0;
@@ -337,9 +403,14 @@ window.installAtlasSplit=({host,generate,load})=>{
         }
         layers=separate(base,fg,transparent);index=layers.length-1;save();
       }
-      if(host.getDocument()?.document_id!==key)return host.notify('请在原项目打开自由画布');
-      ui.showModal();refresh();
+      if(host.getDocument()?.document_id!==key)return host.notify('拆分已完成，请在原项目查看图层');
+      if(!automatic)window.AtlasWorkspace.showComposite();
+      dock.classList.add('has-objects');art.classList.add('has-objects');
+      ui.hidden=canvas.hidden=false;reveal();refresh();
     }catch(e){host.notify('拆分失败：'+e.message);}
-    finally{busy=false;open.disabled=false;open.textContent='一键拆分图层';}
+    finally{
+      busy=false;open.disabled=false;open.textContent='一键拆分图层';
+      if(observed&&observed!==doc.document_id)activate(true);
+    }
   };
 };

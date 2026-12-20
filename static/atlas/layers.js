@@ -81,6 +81,7 @@
     return result;
   }
   function render(){
+    if(window.AtlasSplit?.active)return;
     const list=q('#atlasLayers'),scroll=list.scrollTop,slots=host.getSlots(),shown=configs;q('#atlasLayerCount').textContent=shown.length;
     preview?.paint(configs);
     if(!sliderDrag&&!sliderDirty)list.innerHTML=[...shown].reverse().map(c=>{
@@ -143,5 +144,5 @@
       note('透明图层已应用，可调整蒙版、不透明度或撤销');
     },id)
   });
-  window.AtlasLayers={isPainting:()=>masks.isPainting(),maskTools:masks,flush:async()=>{await selectionAction;finishSlider();await masks.flush();await chain;},snapshot:()=>({documentId,configs:structuredClone(configs),pending,revision:local?.revision,preview:preview?.snapshot()})};
+  window.AtlasLayers={refresh:sync,isPainting:()=>masks.isPainting(),maskTools:masks,flush:async()=>{await selectionAction;finishSlider();await masks.flush();await chain;},snapshot:()=>({documentId,configs:structuredClone(configs),pending,revision:local?.revision,preview:preview?.snapshot()})};
 })();

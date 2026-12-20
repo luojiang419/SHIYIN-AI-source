@@ -26,6 +26,15 @@
     const undo = document.querySelector('#undoBtn');
     const redo = document.querySelector('#redoBtn');
     if (!undo || !redo) return;
+    const split=window.AtlasSplit;
+    if(split?.active){
+      undo.disabled=!split.undoCount;
+      redo.disabled=!split.redoCount;
+      undo.title='撤销图层操作 Ctrl+Z';
+      redo.title='重做图层操作 Ctrl+Shift+Z / Ctrl+Y';
+      document.querySelector('#undoCount').textContent=split.undoCount+'/30';
+      return;
+    }
     const local=window.atlasLocalEditor;
     const localMode=local?.shouldHandleHistory();
     undo.disabled = blocked || (localMode?!local.hasUndo():(!history || history.index === 0));
@@ -72,6 +81,7 @@
     document.dispatchEvent(new CustomEvent('atlas-history-restored', {detail:{documentId:activeId}}));
   }
   function undo() {
+    if(window.AtlasSplit?.active){window.AtlasSplit.run("undo");return true;}
     if(window.atlasLocalEditor?.shouldHandleHistory()){if(!window.atlasLocalEditor.hasUndo())return false;window.atlasLocalEditor.undo();return true;}
     const history = current();
     if (blocked || !history || history.index === 0) return false;
@@ -83,6 +93,7 @@
     return true;
   }
   function redo() {
+    if(window.AtlasSplit?.active){window.AtlasSplit.run("redo");return true;}
     if(window.atlasLocalEditor?.shouldHandleHistory()){if(!window.atlasLocalEditor.hasRedo())return false;window.atlasLocalEditor.redo();return true;}
     const history = current();
     if (blocked || !history || history.index >= history.snapshots.length - 1) return false;
@@ -103,7 +114,7 @@
     const action = key === 'z' ? (event.shiftKey ? redo : undo) : key === 'y' ? redo : null;
     if (action && action()) { event.preventDefault(); event.stopImmediatePropagation(); }
   }, true);
-  window.atlasHistory = {activate, syncBaseline, record, undo, redo, setBlocked(value){blocked=!!value;updateButtons();}};
+  window.atlasHistory = {updateButtons, activate, syncBaseline, record, undo, redo, setBlocked(value){blocked=!!value;updateButtons();}};
   document.addEventListener('atlas-local-updated',updateButtons);
   updateButtons();
 })();

@@ -207,8 +207,14 @@ async function decode(bytes){
   try{
     const img=new Image();
     await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('图片解码失败'));img.src=url;});
-    if(img.width*img.height>16777216)throw Error('图片超过 1600 万像素，请先缩小');
-    const c=surface(img.width,img.height);c.getContext('2d').drawImage(img,0,0);return c;
+    const w=img.naturalWidth,h=img.naturalHeight;
+    const scale=Math.min(1,4096/Math.max(w,h),Math.sqrt(8388608/(w*h)));
+    const c=surface(Math.max(1,Math.floor(w*scale)),Math.max(1,Math.floor(h*scale)));
+    c.originalWidth=w;c.originalHeight=h;
+    const ctx=c.getContext('2d');
+    ctx.imageSmoothingQuality='high';
+    ctx.drawImage(img,0,0,c.width,c.height);
+    return c;
   }finally{URL.revokeObjectURL(url);}
 }
 async function image(url){
@@ -228,7 +234,10 @@ async function processImage(fromLayer,split){
     if(fromLayer){source=await ps('syExport',file);base=await decode(fs.readFileSync(file));}
     else base=await image(selected.url);
     ensureOwner();
-    if(!split){png(file,base);await ps('syPlace',file);statusText('作品已置入');return;}
+    const original=source?source.split(',').slice(2).map(Number):[base.originalWidth,base.originalHeight];
+    const scaled=original[0]!==base.width||original[1]!==base.height;
+    if(scaled)statusText('已自动适配 '+base.width+' × '+base.height+'，保留原画布尺寸');
+    if(!split){png(file,base);await ps('syPlace',file,original[0],original[1]);statusText('作品已置入');return;}
     const id=$('#provider').value,model=id==='grsai'?'nano-banana-3':'gemini-nano-banana-3-c';
     const cfg=(await request('/api/runtime/providers')).providers.find(p=>p.id===id);
     if(!cfg||cfg.id!==id||!cfg.image_generation_ready||!cfg.image_models.includes(model))throw Error('未启用 '+model+'，请重启新版画布并检查 API 设置');
@@ -254,14 +263,15 @@ async function processImage(fromLayer,split){
     for(let i=3;i<alpha.length;i+=4)if(alpha[i]<8)clear++;
     const transparent=clear>w*h*.01;
     const layers=separate(base,fg,transparent);
+    const out=surface(w,h);
     layers.forEach((l,i)=>{
-      const out=surface(w,h);
+      out.getContext('2d').clearRect(0,0,w,h);
       out.getContext('2d').drawImage(l.img,l.x-l.img.width/2,l.y-l.img.height/2);
       png(path.join(dir,i+'.png'),out);
     });
     ensureOwner();
-    const count=await ps('syImport',dir,layers.length,source,transparent);
-    statusText('已生成 '+count+' 个 PS 原生图层');
+    const count=await ps('syImport',dir,layers.length,source,transparent,original[0],original[1]);
+    statusText('已生成 '+count+' 个 PS 原生图层'+(scaled?' · 已还原至 '+original.join(' × '):''));
   }finally{
     for(const f of fs.readdirSync(dir))if(/^(source|\d+)\.png$/i.test(f))fs.unlinkSync(path.join(dir,f));
     fs.rmdirSync(dir);

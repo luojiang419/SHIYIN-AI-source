@@ -9,11 +9,22 @@ function syGuard(fn) {
     finally {app.displayDialogs=old;app.preferences.rulerUnits=units;}
 }
 function syPixels(doc){return [+doc.width.as('px'),+doc.height.as('px')];}
-function syPlace(file) {
+// 按整幅画布缩放，保留透明边距与各对象的相对坐标。
+function syResize(doc,w,h){
+    var size=syPixels(doc);
+    if(size[0]==w&&size[1]==h)return;
+    doc.resizeImage(UnitValue(w,'px'),UnitValue(h,'px'),null,ResampleMethod.BICUBIC);
+}
+function syPlace(file,width,height) {
     return syGuard(function(){
         var target=app.documents.length?app.activeDocument:null;
         var src=app.open(File(file));
-        if(!target){src.activeLayer.name='SHIYING 作品';return src.id;}
+        if(!target){
+            try{
+                if(width&&height)syResize(src,width,height);
+                src.activeLayer.name='SHIYING 作品';return src.id;
+            }catch(e){src.close(SaveOptions.DONOTSAVECHANGES);throw e;}
+        }
         var layer;
         try{layer=src.activeLayer.duplicate(target,ElementPlacement.PLACEATBEGINNING);}
         finally{src.close(SaveOptions.DONOTSAVECHANGES);}
@@ -31,19 +42,20 @@ function syExport(file) {
         if(!app.documents.length)throw Error('请打开文档并选择图像层');
         var doc=app.activeDocument,layer=doc.activeLayer,size=syPixels(doc);
         if(layer.typename!='ArtLayer'||(layer.kind!=LayerKind.NORMAL&&layer.kind!=LayerKind.SMARTOBJECT))throw Error('请选择像素层或智能对象');
-        if(size[0]*size[1]>16777216)throw Error('画布超过 1600 万像素，请先缩小副本');
+        var factor=Math.min(1,4096/Math.max(size[0],size[1]),Math.sqrt(8388608/(size[0]*size[1])));
         var id=doc.id+','+layer.id+','+size.join(',');
         var tmp=app.documents.add(size[0],size[1],doc.resolution,'SHIYING temp',NewDocumentMode.RGB,DocumentFill.TRANSPARENT);
         try{
             app.activeDocument=doc;
             var copy=layer.duplicate(tmp,ElementPlacement.PLACEATBEGINNING);
             app.activeDocument=tmp;copy.visible=true;copy.opacity=100;
+            if(factor<1)syResize(tmp,Math.max(1,Math.floor(size[0]*factor)),Math.max(1,Math.floor(size[1]*factor)));
             tmp.saveAs(File(file),new PNGSaveOptions(),true,Extension.LOWERCASE);
         }finally{tmp.close(SaveOptions.DONOTSAVECHANGES);app.activeDocument=doc;}
         return id;
     });
 }
-function syImport(folder,count,source,transparent) {
+function syImport(folder,count,source,transparent,width,height) {
     return syGuard(function(){
         var doc,original,group,created=false;
         if(source){
@@ -57,9 +69,12 @@ function syImport(folder,count,source,transparent) {
                 try{
                     if(!doc){
                         var size=syPixels(tmp);
-                        doc=app.documents.add(size[0],size[1],72,'SHIYING 分层作品',NewDocumentMode.RGB,DocumentFill.TRANSPARENT);
+                        doc=app.documents.add(width||size[0],height||size[1],72,'SHIYING 分层作品',NewDocumentMode.RGB,DocumentFill.TRANSPARENT);
                         created=true;
                     }
+                    app.activeDocument=tmp;
+                    var targetSize=syPixels(doc);
+                    syResize(tmp,targetSize[0],targetSize[1]);
                     if(syPixels(doc).join()!=syPixels(tmp).join())throw Error('图层尺寸不一致');
                     app.activeDocument=doc;
                     if(!group){

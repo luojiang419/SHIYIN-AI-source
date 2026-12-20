@@ -77,6 +77,18 @@ const path=require('node:path');
   await page.evaluate(()=>{fixture.account='testC';});
   await page.waitForFunction(()=>document.querySelector('#identity').textContent.includes('testC'));
   await page.waitForSelector('#grid button');
+  for(const [w,h] of [[4500,4500],[3001,6017],[9600,640],[640,480]]){
+    const result=await page.evaluate(async([w,h])=>{
+      const c=document.createElement('canvas');c.width=w;c.height=h;
+      const decoded=await decode(await new Promise(resolve=>c.toBlob(resolve)));
+      return [decoded.width,decoded.height,decoded.originalWidth,decoded.originalHeight];
+    },[w,h]);
+    const [width,height]=result;
+    assert.deepEqual(result.slice(2),[w,h]);
+    assert.ok(width*height<=8388608&&Math.max(width,height)<=4096);
+    assert.ok(Math.abs(width*h-height*w)<=w+h);
+    if(w===640)assert.deepEqual(result,[640,480,640,480]);
+  }
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 })();

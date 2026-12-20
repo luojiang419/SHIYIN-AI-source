@@ -449,6 +449,7 @@
         try{
           const body=new FormData();body.append('image',file);
           const result=await api('/documents',{method:'POST',body});
+          await window.atlasKeepSplitSource?.(result,file);
           rememberTab(result,file.name);added.push(result);
           if(images.length>1)message(`已导入 ${index+1} / ${images.length} 张设计图`);
         }catch(error){failures++;message(`${file.name} 上传失败：${error.message}`);}

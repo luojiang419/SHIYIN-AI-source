@@ -1,0 +1,21 @@
+#atlasToolRail #atlasSplit{height:54px;white-space:normal;font:600 11px/1.25 system-ui;padding:3px;color:var(--sy-accent);background:var(--sy-control)}
+#splitStudio{width:96vw;height:94vh;max-width:none;max-height:none;padding:0;margin:auto;background:#191c24;color:#e6e8f0;border:1px solid #42495a;border-radius:16px;font:13px/1.5 system-ui;overflow:hidden}
+#splitStudio::backdrop{background:#090c12cc}
+#splitStudio[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
+#splitStudio header,#splitStudio section{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#splitStudio header{padding:12px 18px;border-bottom:1px solid #343944}
+#splitStudio strong{font-size:16px}
+#splitStudio span{flex:1;color:#aab4c9;padding-left:12px}
+#splitStudio main{display:grid;grid-template-columns:minmax(0,1fr) min(248px,36vw);min-height:0}
+#splitStudio aside{padding:16px;overflow:auto}
+#splitStudio .splitStage{display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;padding:22px;background:#0f1117}
+#splitStudio canvas{max-width:100%;max-height:100%;width:auto;height:auto;touch-action:none;background:repeating-conic-gradient(#474c57 0 25%,#373c46 0 50%) 0/22px 22px;box-shadow:0 4px 24px #0005}
+#splitStudio button,#splitStudio input:not([type]){padding:7px 9px;border-radius:7px;color:inherit;background:#2a303e;border:1px solid #3b4455;font:inherit;cursor:pointer}
+#splitStudio button:hover,#splitStudio .chosen,#splitStudio [data-do=export]{background:#4758bd;border-color:#7383dc}
+#splitStudio button:disabled{opacity:.4}
+#splitStudio .splitStack{margin:12px 0;max-height:30vh;overflow:auto}
+#splitStudio section{margin:6px 0}
+#splitStudio .splitStack button+button{flex:1;text-align:left;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#splitStudio input,#splitStudio label{display:block;margin:12px 0;width:100%;box-sizing:border-box;accent-color:#8d9bff}
+#splitStudio output{float:right;color:#bac5ff}
+#splitStudio p{color:#aab4c9;line-height:1.7}

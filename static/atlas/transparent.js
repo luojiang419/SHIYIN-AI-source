@@ -78,24 +78,29 @@ window.installAtlasTransparency = ({host,currentMask,apply,fail})=>{
     if(!response.ok)throw Error('接口请求失败 HTTP '+response.status+'，请检查 Grsai 配置及余额');
     return response.json();
   }
-  gen.onclick=async()=>{
-    const description=q('input').value.trim(),create=q('select').selectedIndex===1;
-    if(create&&!description)return status('请描述要生成的新元素');
-    const previous=[save.disabled,commit.disabled];
-    lock(true);
-    try{
+  async function generate(source,prompt,status){
       const model='nano-banana-3';
       status('检查 Grsai 配置…');
       const {provider}=await json('/api/runtime/image-models/grsai',{cache:'no-store'});
       if(provider?.id!=='grsai'||!provider.image_generation_ready||!provider.image_models?.includes(model))
         throw Error('请启用 Grsai 并添加 nano-banana-3，未提交任务');
       status('正在生成，请勿重复提交…');
-      const prompt=(create?'参考原图构图和光线，仅生成新的独立元素：':'分图层提取，保持目标原位置、大小和细节，仅保留：')+
-        (description||'主要前景主体')+'。保持画幅，输出一张独立透明图层 PNG，背景完全透明，保留真实 Alpha 和边缘半透明，禁止绘制棋盘格、底色或文字说明。';
       const data=await json('/api/online-image',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({provider_id:'grsai',model,prompt,size:'auto',n:1,auto_optimize_prompt:false,reference_images:[{url:source,kind:'image',mime:'image/png'}]})});
       if(data.provider_id!=='grsai'||data.model!==model||data.images?.length!==1)throw Error('模型或返回图片数量异常，未应用');
-      const image=await load(data.images[0]),w=canvas.width,h=canvas.height;
+      return data.images[0];
+  }
+  window.installAtlasSplit({host,generate,load});
+  gen.onclick=async()=>{
+    const description=q('input').value.trim(),create=q('select').selectedIndex===1;
+    if(create&&!description)return status('请描述要生成的新元素');
+    const previous=[save.disabled,commit.disabled];
+    lock(true);
+    try{
+      const prompt=(create?'参考原图构图和光线，仅生成新的独立元素：':'分图层提取，保持目标原位置、大小和细节，仅保留：')+
+        (description||'主要前景主体')+'。保持画幅，输出一张独立透明图层 PNG，背景完全透明，保留真实 Alpha 和边缘半透明，禁止绘制棋盘格、底色或文字说明。';
+      const url=await generate(source,prompt,status);
+      const image=await load(url),w=canvas.width,h=canvas.height;
       if(Math.abs(image.width*h/(image.height*w)-1)>.06)throw Error('返回画幅与选区不符，未应用');
       const tmp=document.createElement('canvas');
       tmp.width=w;tmp.height=h;

@@ -373,3 +373,16 @@ def test_flow_ignores_print_pinhole_but_preserves_real_occlusion():
     flow[75:100, 75:100] = 55
     fixed = _regularize_flow(flow)
     assert np.abs(np.diff(fixed, axis=0)).max() < 0.5
+
+
+def test_before_alignment_bright_sleeve_is_excluded_but_small_print_remains():
+    from canvas_core.pose_replicate_pants import _exclude_bright_sleeve
+
+    garment = pants(720) // 255
+    rgb = np.full((*garment.shape, 3), 40, np.uint8)
+    rgb[20:230, 350:415] = 233
+    rgb[270:290, 185:205] = 248
+    result = _exclude_bright_sleeve(rgb, garment)
+    assert result[180, 380] == 0
+    assert result[280, 190] == 1
+    assert garment[180, 380] == 1

@@ -130,3 +130,33 @@ def test_cuff_stitches_follow_both_original_hems():
     assert np.any(out[717:723, 390:540, 0] > 94)
     assert np.all(out[m == 0, 0] == 94)
     assert np.all(out[:650, :, 0] == 94)
+
+
+def test_product_leg_replaces_extra_seam_and_keeps_original_frame():
+    from canvas_core.pose_replicate_hem import replace_legs
+
+    m = pants(720)
+    ref = np.full((*m.shape, 3), (94, 136, 182), np.uint8)
+    ref[400:, 408:412] = (70, 110, 165)
+    cv2.circle(ref, (230, 560), 15, (244, 244, 244), -1)
+    out = np.full_like(ref, 122)
+    out[420:, 440:444] = 10
+    prior = out.copy()
+    audit = replace_legs(out, ref, m, m, prior)
+    assert len(audit) == 2 and all(item["full_weight"] for item in audit)
+    assert np.all(out[510:700, 440:444] == (94, 136, 182))
+    assert np.all(out[510:700, 410, 0] < 80)
+    assert out[570, 230, 0] > 230
+    assert np.array_equal(out[m == 0], prior[m == 0])
+    assert np.array_equal(out[:350], prior[:350])
+
+
+def test_unresolved_second_leg_does_not_apply_first_leg():
+    from canvas_core.pose_replicate_hem import replace_legs
+
+    m = pants(720)
+    incomplete = m.copy()
+    incomplete[350:, 370:] = 0
+    out = np.full((*m.shape, 3), 123, np.uint8)
+    assert replace_legs(out, np.zeros_like(out), m, incomplete, out.copy()) is None
+    assert np.all(out == 123)

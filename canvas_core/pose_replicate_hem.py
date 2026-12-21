@@ -136,6 +136,197 @@ def cuff_lines(m):
     return result
 
 
+def leg_edges(m):
+    x, y, w, h = cv2.boundingRect(m)
+    a, b = round(0.42 * h) + y, round(0.91 * h) + y
+    rows = np.arange(len(m))
+    data = []
+    for row in range(a, b):
+        seg = np.flatnonzero(np.diff(np.r_[False, m[row] > 0, False])).reshape(-1, 2)
+        wide = [(lo, hi - 1) for lo, hi in seg if hi - lo > 0.13 * w]
+        if len(wide) >= 2:
+            left, inside = wide[0]
+            inner = wide[1][0]
+            right = seg[-1, 1] - 1
+            if (
+                inside < x + w * 0.62
+                and inner < x + w * 0.69
+                and right - inner > 0.27 * w
+                and inside - left > 0.27 * w
+            ):
+                data.append([row, left, inside, inner, right])
+    if len(data) < 0.34 * h:
+        return
+    indices, *edges = np.asarray(data).T
+    lines = []
+    for i, v in enumerate(edges):
+        f = np.interp(rows, indices, v).astype(np.float32)
+        k = max(7, int(0.025 * h))
+        # 忽略白点切出的缺口，平滑两条侧边
+        op = cv2.MORPH_OPEN if i in (0, 2) else cv2.MORPH_CLOSE
+        f = cv2.morphologyEx(f[:, None], op, np.ones((k, 1), np.uint8))
+        f = cv2.GaussianBlur(f, (1, 0), h * 0.012).ravel()
+        lines.append(f)
+    return lines
+
+
+def bridge_dots(target, m, hems):
+    m = m.copy()
+    for a, b, line in hems:
+        # 额外读取两侧，防止闭运算在裁切边缘延伸到背景。
+        pad = min(52, a, m.shape[1] - b)
+        a, b = a - pad, b + pad
+        line = np.pad(line, pad, mode="edge")
+        top = max(0, int(line.min()) - 110)
+        end = min(len(m), int(line.max()) + 25)
+        roi = np.s_[top:end, a:b]
+        rgb = target[roi]
+        strip = m[roi].copy()
+        closed = cv2.morphologyEx(strip, cv2.MORPH_CLOSE, np.ones((1, 77), np.uint8))
+        yy = np.arange(top, end)[:, None]
+        red = rgb[:, :, 0].astype(np.int16) - rgb[:, :, 2]
+        bottom = len(strip) - 1 - strip[::-1].argmax(0) + top
+        expected = cv2.morphologyEx(
+            bottom[None, :].astype(np.float32),
+            cv2.MORPH_CLOSE,
+            np.ones((1, 75), np.uint8),
+        )[0]
+        expected = cv2.morphologyEx(
+            expected[None, :], cv2.MORPH_OPEN, np.ones((1, 21), np.uint8)
+        )[0]
+        expected = cv2.GaussianBlur(expected[None, :], (17, 1), 3)[0]
+        white = (rgb[:, :, 1] > 207) & (red < 20)
+        fill = (closed > 0) & (yy <= expected) & white
+        strip[fill] = 255
+        # 去掉小腿与白背景交界处误识别的窄竖线。
+        opened = cv2.morphologyEx(strip, cv2.MORPH_OPEN, np.ones((1, 13), np.uint8))
+        strip[(yy > line - 34) & (opened == 0)] = 0
+        strip[(yy > expected + 1) & (yy > line - 6)] = 0
+        m[roi][:, 45:-45] = strip[:, 45:-45]
+    return m
+
+
+def join_weight(base, donor, t, mask, right):
+    # 在印花间选取过渡路径，避免两个来源的白点交叠。
+    rows = min(len(t), round(len(t) * 0.16))
+    dots = ((base[:rows, :, 0] > 175) | (donor[:rows, :, 0] > 175)).astype(np.uint8)
+    dots = cv2.dilate(dots, np.ones((15, 15), np.uint8))
+    delta = np.abs(base[:rows].astype(np.float32) - donor[:rows]).mean(2)
+    cost = (np.minimum(delta, 60) / 20 + 30 * dots) * mask[:rows] + np.abs(
+        t[:rows] - 0.078
+    ) * 42
+    cost[t[:rows] < (0.103 if right else 0.035)] += 1000
+    total = cost[:, 0]
+    back = np.zeros_like(cost, dtype=np.int8)
+    for x in range(1, cost.shape[1]):
+        pad = np.pad(total, 1, constant_values=np.inf)
+        prev = np.stack((pad[:-2] + 0.12, total, pad[2:] + 0.12))
+        back[:, x] = np.argmin(prev, axis=0) - 1
+        total = cost[:, x] + prev.min(0)
+    path = np.zeros(cost.shape[1], np.int32)
+    path[-1] = total.argmin()
+    for x in range(len(path) - 1, 0, -1):
+        path[x - 1] = path[x] + back[path[x], x]
+    return np.clip(
+        0.5 + (np.arange(len(t), dtype=np.float32)[:, None] - path) / 19, 0, 1
+    ).astype(np.float32)
+
+
+def replace_legs(result, ref, m, cm, target):
+    """按两腿独立的内外边线和脚口曲线连续映射商品布面，避免生成缝和商品缝叠加。"""
+    if not m.any() or not cm.any():
+        return None
+    dst, src = leg_edges(m), leg_edges(cm)
+    hems, cuffs = cuff_lines(m), cuff_lines(cm)
+    if dst is None or src is None or len(hems) != 2 or len(cuffs) != 2:
+        return None
+    _, y, w, h = cv2.boundingRect(m)
+    _, ry, _, rh = cv2.boundingRect(cm)
+    start = round(y + h * 0.43)
+    source_start = round(ry + rh * 0.414)
+    out = result.copy()
+    original = m
+    m = bridge_dots(target, m, hems)
+    removed = (original > 0) & (m == 0)
+    out[removed] = target[removed]
+    mapped = []
+    for i in range(2):
+        dl, dr = dst[2 * i : 2 * i + 2]
+        sl, sr = src[2 * i : 2 * i + 2]
+        a, b, foot = hems[i]
+        _, _, shoe = cuffs[i]
+        x0, x1 = (
+            max(0, round(dl[start:].min()) - 30),
+            min(m.shape[1], round(dr[start:].max()) + 31),
+        )
+        if x1 <= x0 or np.min(sr - sl) < 40 or np.min(dr - dl) < 40:
+            return None
+        roi = np.s_[start : y + h, x0:x1]
+        yy, xx = np.indices(m[roi].shape, np.float32)
+        yy += start
+        xx += x0
+        left = dl[start : y + h, None]
+        right = dr[start : y + h, None]
+        u = (xx - left) / (right - left)
+        bound = np.interp(xx, np.arange(a, b), foot).astype(np.float32)
+        src_bound = np.interp(u, np.linspace(0, 1, len(shoe)), shoe).astype(np.float32)
+        t = (yy - start) / (bound - start)
+        my = source_start + (src_bound - source_start - 6) * t
+        indices = np.arange(len(cm))
+        lo = np.interp(my, indices, sl).astype(np.float32)
+        hi = np.interp(my, indices, sr).astype(np.float32)
+        mx = lo + u * (hi - lo)
+        mx += (
+            np.clip((0.08 - u) / 0.08, 0, 1) * 12
+            - np.clip((u - 0.92) / 0.08, 0, 1) * 15
+        )
+        mx = np.clip(mx, lo + 10, hi - 10)
+        my = np.minimum(my, src_bound - 5)
+        donor = cv2.remap(ref, mx, my, cv2.INTER_CUBIC)
+        valid = cv2.remap(cm, mx, my, cv2.INTER_NEAREST)
+        # 禁止把商品图中裤腿外的背景或肤色引入成片，保留跨缝的白色印花。
+        light = cv2.GaussianBlur(donor, (9, 9), 2)
+        white = (light[:, :, 1] > 207) & (
+            light[:, :, 0].astype(np.int16) - light[:, :, 2] < 24
+        )
+        dots = cv2.dilate(white.astype(np.uint8), np.ones((11, 11), np.uint8))
+        usable = (
+            cv2.GaussianBlur(valid | (dots * 255), (11, 11), 2).astype(np.float32) / 255
+        )
+        near = np.clip(cv2.distanceTransform(m[roi], cv2.DIST_L2, 5) / 4, 0, 1)
+        weight = join_weight(out[roi], donor, t, m[roi] > 0, i)
+        weight *= np.where(
+            t < 0.15, np.clip((near - 0.5) * 2, 0, 1), np.minimum(1, near * 3)
+        )
+        weight *= (m[roi] > 0) * usable
+        weight *= (u >= -0.06) & (u <= 1.06)
+        blend = out[roi].astype(np.float32)
+        out[roi] = (
+            np.clip(blend + (donor - blend) * weight[:, :, None], 0, 255)
+            .round()
+            .astype("uint8")
+        )
+        count = int(np.count_nonzero(weight))
+        if (
+            count < 0.065 * w * h
+            or np.count_nonzero(
+                (valid == 0) & (t > 0.2) & (u >= 0) & (u <= 1) & (m[roi] > 0)
+            )
+            > 0.025 * count
+        ):
+            return None
+        mapped.append(
+            dict(
+                side=("left", "right")[i],
+                pixels=count,
+                source_start=source_start,
+                full_weight=int(np.count_nonzero(weight == 1)),
+            )
+        )
+    result[:] = out
+    return mapped
+
+
 def restore_cuffs(out, ref, m, cm, scale):
     target, source = cuff_lines(m), cuff_lines(cm)
     applied = []
@@ -520,7 +711,15 @@ def _lock_printed_denim(source, pose, garment, destination):
         except cv2.error:
             panels[part] = None
     try:
-        panels["cuffs"] = restore_cuffs(result, ref, old, reference_mask, q[1] / r[1])
+        panels["legs"] = replace_legs(result, ref, old, reference_mask, target)
+    except (cv2.error, np.linalg.LinAlgError):
+        panels["legs"] = None
+    try:
+        panels["cuffs"] = (
+            []
+            if panels["legs"]
+            else restore_cuffs(result, ref, old, reference_mask, q[1] / r[1])
+        )
     except (cv2.error, np.linalg.LinAlgError):
         panels["cuffs"] = []
     try:

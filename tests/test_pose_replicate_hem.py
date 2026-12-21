@@ -279,3 +279,18 @@ def test_raised_leg_requires_different_cuff_levels():
     assert not _raised_leg(m)
     m[610:, :340] = 0
     assert _raised_leg(m)
+
+
+def test_side_fit_keeps_same_color_sleeve_near_waist():
+    from canvas_core.pose_replicate_pants import _side_fit
+
+    mask = pants(720)
+    mask[610:, :340] = 0
+    pose = np.full((*mask.shape, 3), 244, np.uint8)
+    pose[mask > 0] = (105, 50, 90)
+    gen = pose.copy()
+    gen[mask > 0] = (25, 70, 40)
+    gen[90:200, 500:560] = (105, 50, 90)
+    out, _ = _side_fit(pose, gen, gen, mask, mask, mask)
+    assert np.array_equal(out[120, 540], pose[120, 540])
+    assert np.array_equal(out[120, 240], gen[120, 240])

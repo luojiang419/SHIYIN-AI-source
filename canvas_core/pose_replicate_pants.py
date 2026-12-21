@@ -402,6 +402,12 @@ def _render(pose, reference, generated, pm, rm, gm):
         / 255
     )
     mix = np.maximum(mix, 1 - valid.astype(np.float32) / 255)
+    # 上游有时只复现底图。两张布面主色明显不同，遮挡区仍用
+    # _warp 已经反射到参考裁片内的像素，禁止把原色裤腿拼进新印花。
+    common = area & (support > 127) & (valid > 127)
+    color_gap = np.median(base[common], axis=0) - np.median(donor[common], axis=0)
+    if np.linalg.norm(color_gap) > 50:
+        mix.fill(1)
     # 鞋和手易被生成掩膜误收，极窄外缘优先用同一商品裁片延拓。
     mix = np.maximum(
         mix,
@@ -458,7 +464,7 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
             )
         return _largest(keep.astype(np.uint8))
 
-    dst = clean(pose, pm)
+    dst = _largest((pm > 127).astype(np.uint8))
     src = clean(generated, gm)
     size = pose.shape[1::-1]
     src = cv2.resize(src, size, interpolation=cv2.INTER_NEAREST)
@@ -507,7 +513,31 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
     shift = (ref - np.median(base[region], axis=0)).clip(-32, 32)
     x, y, w, h = cv2.boundingRect(dst)
     alpha = cv2.GaussianBlur(dst.astype(np.float32), (0, 0), 1.0) * region
-    alpha *= np.clip((yy - y) / (0.11 * h), 0, 1)
+    # 同色套装的袖口、衣摆容易和裤腰连成一片。用未变形的生成图
+    # 区分换色与未换色区域，避免光流把裤腰拉到手臂和上衣上。
+    top = y + round(h * 0.29)
+
+    def chroma(a):
+        a = a.astype(np.float32)
+        return a - a.mean(axis=-1, keepdims=True)
+
+    original = chroma(np.median(pose[region], axis=0))
+    changed = chroma(np.median(tex[src > 0], axis=0))
+    contrast = np.linalg.norm(changed - original)
+    if contrast > 22:
+        c = chroma(tex[:top])
+        diff = np.linalg.norm(c - original, axis=2) - np.linalg.norm(
+            c - changed, axis=2
+        )
+        protect = ((diff < -0.18 * contrast) | (src[:top] == 0)).astype(np.uint8)
+        # 仅保留连接外界的保护区，避免挖去格纹与刺绣。
+        _, labels = cv2.connectedComponents(protect)
+        outside = np.unique(labels[~region[:top]])
+        protect = np.isin(labels, outside[outside > 0]).astype(np.float32)
+        fade = np.clip((top - yy[:top]) / (0.06 * h), 0, 1)
+        alpha[:top] *= 1 - cv2.GaussianBlur(protect, (0, 0), 1.8) * fade
+    else:
+        alpha[:top] *= cv2.GaussianBlur(src[:top].astype(np.float32), (0, 0), 2)
     out = (
         np.clip(
             pose

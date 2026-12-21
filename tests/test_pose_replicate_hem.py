@@ -307,3 +307,26 @@ def test_wrong_generator_color_does_not_show_through_occluded_reference():
     reference[ref == 0] = 240
     out, _ = _render(original, reference, original, mask, ref, mask)
     assert out[400:460, 212:245, 2].max() < 90
+
+
+def test_overlapping_legs_are_not_split_along_an_invented_seam():
+    from canvas_core.pose_replicate_pants import _overlapping_legs
+
+    mask = pants(780)
+    assert not _overlapping_legs(mask)
+    mask[350:780, 320:380] = 255
+    assert _overlapping_legs(mask)
+
+
+def test_dark_cuff_protects_patterned_shoes_and_keeps_isolated_embroidery():
+    from canvas_core.pose_replicate_pants import _exclude_footwear
+
+    mask = pants(720) // 255
+    rgb = np.full((*mask.shape, 3), 220, np.uint8)
+    rgb[mask > 0] = 25
+    rgb[600:607, 190:198] = 235
+    yy, xx = np.indices((50, 90))
+    rgb[680:730, 182:272] = np.where(((xx // 6 + yy // 6) % 2)[..., None], 25, 225)
+    _exclude_footwear(rgb, mask)
+    assert not mask[692:715, 196:260].any()
+    assert mask[600:607, 190:198].all()

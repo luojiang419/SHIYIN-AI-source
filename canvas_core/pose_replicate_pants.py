@@ -142,6 +142,36 @@ def _fill_print_holes(mask):
             cv2.drawContours(mask, [contour], -1, 1, -1)
 
 
+def _exclude_footwear(rgb, mask):
+    """在素色裤脚移除与外界连通的异色鞋面，保留孤立的亮纹和车线。"""
+    x, y, w, h = cv2.boundingRect(mask)
+    if min(w, h) < 80:
+        return
+    start = y + int(h * 0.55)
+    part = mask[start : y + h, x : x + w]
+    pixels = rgb[start : y + h, x : x + w].astype(np.float32)
+    core = pixels[: len(part) // 2][part[: len(part) // 2] > 0]
+    if len(core) < 500:
+        return
+    center = np.median(core, axis=0)
+    spread = np.percentile(np.linalg.norm(core - center, axis=1), 95)
+    if spread > 75:
+        return
+    radius = max(3, round(w * 0.019))
+    dist = np.linalg.norm(pixels - center, axis=2)
+    foreign = (dist > max(68, spread * 1.7)).astype(np.uint8)
+    kernel = cv2.getStructuringElement(
+        cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1)
+    )
+    closed = cv2.morphologyEx(foreign, cv2.MORPH_CLOSE, kernel)
+    # 明暗相间的鞋面中间夹着深色花纹，只有局部异色足够密集才一并排除。
+    density = cv2.blur(foreign.astype(np.float32), (2 * radius + 1, 2 * radius + 1))
+    candidates = (foreign > 0) | ((closed > 0) & (density > 0.32))
+    _, labels = cv2.connectedComponents(candidates.astype(np.uint8))
+    outside = np.unique(np.r_[labels[part == 0], labels[-1]])
+    part[np.isin(labels, outside[outside > 0])] = 0
+
+
 def _finish_edges(rgb, alpha):
     """补回被误判为孔洞的刺绣，防止把袜面和鞋口的窄突出算进下摆。"""
     mask = (alpha > 127).astype(np.uint8)
@@ -189,6 +219,9 @@ def _finish_edges(rgb, alpha):
         more = cv2.dilate(mask, np.ones((radius, radius), np.uint8))
         strong = (dist < 10) & (sat > 0.7 * typical) & (more > 0)
         mask[strong] = 1
+    # 高饱和布面已有色相边界；只对低饱和面料追加鞋面检测。
+    if typical < 65:
+        _exclude_footwear(rgb, mask)
     m = mask.astype(np.float32)
     avg = mean(m)
     score = avg.copy()
@@ -371,7 +404,7 @@ def _warp(rgb, alpha, src, dst):
         use = inside[ry, rx]
         mx[bad] = np.where(use, rx, nx)
         my[bad] = np.where(use, ry, ny)
-    donor = cv2.remap(rgb, mx, my, cv2.INTER_CUBIC)
+    donor = cv2.remap(rgb, mx, my, cv2.INTER_LANCZOS4)
     return donor, support
 
 
@@ -443,6 +476,16 @@ def _raised_leg(mask):
     )
 
 
+def _overlapping_legs(mask):
+    """大部分小腿没有可见内缝时，按整体轮廓配准，避免造出两根直腿。"""
+    x, y, w, h = cv2.boundingRect(mask)
+    if h < 1.3 * w:
+        return False
+    lower = mask[y + int(h * 0.55) : y + int(h * 0.93), x : x + w] > 127
+    runs = np.diff(np.pad(lower.astype(np.int8), ((0, 0), (1, 1))), axis=1)
+    return np.mean((runs == 1).sum(axis=1) < 2) > 0.65
+
+
 def _side_fit(pose, reference, generated, pm, rm, gm):
     # 两脚高度明显不同时按轮廓距离场配准，避免从正面图片强行复制另一侧的纽扣。
     def clean(im, alpha):
@@ -495,7 +538,7 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
         return None
     tex = cv2.resize(generated, size, interpolation=cv2.INTER_CUBIC)
     region = dst > 0
-    base = cv2.remap(tex, mx, my, cv2.INTER_CUBIC)
+    base = cv2.remap(tex, mx, my, cv2.INTER_LANCZOS4)
     gaps = region & (valid == 0)
     if gaps.any():
         _, idx = cv2.distanceTransformWithLabels(
@@ -591,11 +634,20 @@ def lock_pants(source, pose, garment, destination):
         pm = _segment(target, pose=True)
     except (FileNotFoundError, ImportError, ValueError):
         return skip("pants_parser_unavailable")
-    side = pm is not None and _raised_leg(pm)
-    if pm is None or (not side and _shape(pm) is None):
-        return skip("not_pants_pose")
     reference = read(garment)
-    rm = _segment(reference)
+    if pm is None:
+        # 侧视短裤的两条裤腿会完全重合。只在参考图有明确裤装
+        # 分类证据时，允许底图走裙裤联合分割。
+        rm = _segment(reference, pose=True)
+        if rm is None:
+            return skip("not_pants_pose")
+        pm = _segment(target)
+        if pm is None:
+            return skip("not_pants_pose")
+        side = True
+    else:
+        side = _raised_leg(pm) or _overlapping_legs(pm) or _shape(pm) is None
+        rm = _segment(reference)
     if rm is None or (not side and _shape(rm) is None):
         return skip("not_pants_reference")
     if not _similar_cut(pm, rm):

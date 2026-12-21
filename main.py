@@ -19872,11 +19872,27 @@ async def apply_pose_fabric_enhancement(payload, batch):
         return batch
     originals = list(batch.get('original_images') or batch.get('images') or [])
     audits = []
+    pose = next((ref for ref in payload.reference_images if getattr(ref, 'role', '') == 'pose_reference'), None)
+    lock_hem = (pose and context.get('control_mode') == 'depth'
+                and context.get('prompt_source') == 'fixed-template'
+                and len(payload.reference_images) == 3 and not context.get('batch_outfit')
+                and not context.get('user_instruction_original'))
     for index, url in enumerate(list(batch.get('images') or [])):
         source = output_file_from_url(url)
         destination = os.path.join(OUTPUT_OUTPUT_DIR, f'garment_color_{uuid.uuid4().hex}.png')
         try:
             outcome = await asyncio.to_thread(match_reference_denim_color, source, reference_path, destination, control_path)
+            if lock_hem:
+                try:
+                    from canvas_core.pose_replicate_hem import lock_printed_denim
+                    colored = destination if outcome.get('status') == 'applied' else source
+                    fitted = await asyncio.to_thread(lock_printed_denim, colored, output_file_from_url(pose.url),
+                                                     reference_path, destination)
+                except Exception as exc:
+                    fitted = {'status': 'skipped', 'reason': type(exc).__name__}
+                outcome = {**outcome, 'hem': fitted}
+                if fitted.get('status') == 'applied':
+                    outcome['status'] = 'applied'
         except Exception as exc:
             outcome = {'status': 'skipped', 'reason': type(exc).__name__}
         audits.append({**outcome, 'original_url': url, 'reference_url': garment.url})

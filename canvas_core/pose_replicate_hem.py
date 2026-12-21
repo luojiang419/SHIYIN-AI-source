@@ -1,4 +1,4 @@
-"""高分辨率同款灰底白点裤换蓝色斜纹裤，仅在三张照片的特征都可靠时校正。"""
+"""双图深度复刻的裤装校正，兼容已验收的高分辨率波点牛仔裤。"""
 
 import threading
 from pathlib import Path
@@ -839,7 +839,11 @@ def restore_panel(result, garment, old, target_box, reference_box, scale, part):
 
 def lock_printed_denim(source, pose, garment, destination):
     with _memory_guard:
-        return _lock_printed_denim(source, pose, garment, destination)
+        outcome = _lock_printed_denim(source, pose, garment, destination)
+        if outcome["status"] != "skipped":
+            return outcome
+        from canvas_core.pose_replicate_pants import lock_pants
+        return lock_pants(source, pose, garment, destination)
 
 
 def _lock_printed_denim(source, pose, garment, destination):

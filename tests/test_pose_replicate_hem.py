@@ -330,3 +330,31 @@ def test_dark_cuff_protects_patterned_shoes_and_keeps_isolated_embroidery():
     _exclude_footwear(rgb, mask)
     assert not mask[692:715, 196:260].any()
     assert mask[600:607, 190:198].all()
+
+
+def test_arm_connected_skin_is_preserved_without_erasing_isolated_print():
+    from canvas_core.pose_replicate_pants import _protect_fingers
+
+    alpha = pants(750)
+    rgb = np.full((*alpha.shape, 3), (45, 60, 90), np.uint8)
+    seeds = np.zeros_like(alpha)
+    seeds[95:180, 102:123] = 1
+    rgb[80:210, 100:130] = (167, 96, 73)
+    rgb[192:216, 114:178] = (167, 96, 73)
+    rgb[280:306, 340:362] = (167, 96, 73)
+    _protect_fingers(rgb, alpha, seeds)
+    assert alpha[202, 165] == 0
+    assert alpha[290, 350] == 255
+
+
+def test_footwear_color_is_removed_from_generated_mask_only_at_edge():
+    from canvas_core.pose_replicate_pants import _trim_foreign_edge
+
+    src = pants(720) // 255
+    ref = np.full((*src.shape, 3), (67, 71, 100), np.uint8)
+    tex = ref.copy()
+    tex[707:730, 186:238] = 210
+    tex[590:608, 186:238] = 210
+    result = _trim_foreign_edge(tex, src, ref, src * 255)
+    assert result[715, 210] == 0
+    assert result[600, 210] == 1

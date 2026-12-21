@@ -44,7 +44,7 @@ def _largest(mask):
     return (labels == 1 + stats[1:, 4].argmax()).astype(np.uint8)
 
 
-def _segment(rgb, *, generated=False, pose=False):
+def _segment(rgb, *, generated=False, pose=False, protect_arms=False):
     # 下半身近景向上补出上下文，降低短裤被误判为上装的概率。
     sess = _parser()
     inp = np.asarray(Image.fromarray(rgb).resize((260, 370)), np.float32) / 255
@@ -95,7 +95,41 @@ def _segment(rgb, *, generated=False, pose=False):
     if not pose:
         seg = _source_edges(work, seg)
     alpha = cv2.resize(seg * 255, rgb.shape[1::-1], interpolation=cv2.INTER_LINEAR)
-    return _finish_edges(rgb, alpha) if pose else alpha
+    if pose:
+        alpha = _finish_edges(rgb, alpha)
+    if pose or generated or protect_arms:
+        arms = np.isin(raw.argmax(0), [14, 15]).astype(np.uint8)
+        seeds = cv2.resize(arms, (512, 512), interpolation=cv2.INTER_NEAREST)[
+            125:495, 126:386
+        ]
+        _protect_fingers(
+            rgb,
+            alpha,
+            cv2.resize(seeds, rgb.shape[1::-1], interpolation=cv2.INTER_NEAREST),
+        )
+    return alpha
+
+
+def _protect_fingers(rgb, alpha, seeds):
+    """只保护从已识别手臂连续延伸进裁片的肤色，不按颜色全局抠除。"""
+    if not seeds.any():
+        return
+    y, cr, cb = cv2.split(cv2.cvtColor(rgb, cv2.COLOR_RGB2YCrCb))
+    skin = (y > 26) & (y < 211) & (cr > 142) & (cr < 183) & (cb > 90) & (cb < 124)
+    kernel = np.ones((5, 5), np.uint8)
+    opened = cv2.morphologyEx(skin.astype(np.uint8), cv2.MORPH_OPEN, kernel)
+    _, labels = cv2.connectedComponents(opened)
+    seed = (seeds > 0) & (alpha < 32) & (opened > 0)
+    ids, counts = np.unique(labels[seed], return_counts=True)
+    for i in ids[counts > 0.0002 * alpha.size]:
+        region = labels == i
+        overlap = region & (alpha > 0)
+        if not overlap.any() or overlap.sum() > 0.08 * (alpha > 0).sum():
+            continue
+        hand = cv2.morphologyEx(
+            region.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((11, 11), np.uint8)
+        )
+        alpha[cv2.dilate(hand, np.ones((5, 5), np.uint8)) > 0] = 0
 
 
 def _source_edges(img, mask):
@@ -486,6 +520,73 @@ def _overlapping_legs(mask):
     return np.mean((runs == 1).sum(axis=1) < 2) > 0.65
 
 
+def _trim_foreign_edge(tex, src, reference, rm):
+    """只剔除下摆外缘与参考色域不符的连片区域，防止袜子参与配准。"""
+    inner = cv2.erode(rm, np.ones((9, 9), np.uint8)) > 200
+    if inner.sum() < 500:
+        return src
+    samples = reference[inner]
+    lo, hi = np.percentile(samples, [0.3, 99.7], axis=0)
+    x, y, w, h = cv2.boundingRect(src)
+    start = y + int(h * 0.52)
+    part = src[start : y + h, x : x + w]
+    patch = tex[start : y + h, x : x + w]
+    odd = ((patch > hi + 23) | (patch < lo - 23)).any(axis=2)
+    gray = cv2.cvtColor(patch, cv2.COLOR_RGB2GRAY)
+    # 参考高光与成片布面均较暗时，排除脚口下方连续的亮色鞋袜。
+    cuff = max(5, int(h * 0.032))
+    near = cv2.erode(part, np.ones((2 * cuff + 1, 1), np.uint8), borderValue=0) == 0
+    limit = np.percentile(cv2.cvtColor(reference, cv2.COLOR_RGB2GRAY)[inner], 97)
+    bright = (gray > limit + 5) & near
+    odd |= (
+        cv2.morphologyEx(
+            bright.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)
+        )
+        > 0
+    )
+    border = cv2.dilate(1 - part, np.ones((15, 15), np.uint8))
+    _, labels = cv2.connectedComponents(odd.astype(np.uint8))
+    outside = np.unique(labels[border > 0])
+    trim = np.isin(labels, outside[outside > 0]) & (part > 0)
+    if trim.sum() < 0.05 * part.sum():
+        part[trim] = 0
+        part[cv2.dilate(trim.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0] = 0
+    return src
+
+
+def _match_detail(base, region, reference, rm):
+    # 相同图高下测量布面亮度高频，限制增益以免格线和缝线产生白边。
+    def contrast(rgb, mask):
+        scale = min(1, 1100 / len(rgb))
+        gray = cv2.resize(
+            cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY),
+            None,
+            fx=scale,
+            fy=scale,
+            interpolation=cv2.INTER_AREA,
+        )
+        core = (
+            cv2.erode(cv2.resize(mask, gray.shape[1::-1]), np.ones((15, 15), np.uint8))
+            > 0
+        )
+        if core.sum() < 500:
+            return 0
+        return np.percentile(
+            cv2.absdiff(gray, cv2.GaussianBlur(gray, (0, 0), 1.4))[core], 90
+        )
+
+    target = contrast(reference, rm)
+    actual = contrast(base, region.astype(np.uint8))
+    if actual < 3 or target <= actual:
+        return base
+    gain = min(0.55, target / actual - 1)
+    gray = cv2.cvtColor(base, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    fine = gray - cv2.GaussianBlur(gray, (0, 0), max(1.4, len(base) * 1.4 / 1100))
+    safe = cv2.erode(region.astype(np.uint8), np.ones((13, 13), np.uint8))
+    delta = np.clip(fine * gain, -15, 15) * safe
+    return np.clip(base + delta[:, :, None], 0, 255).astype(np.uint8)
+
+
 def _side_fit(pose, reference, generated, pm, rm, gm):
     # 两脚高度明显不同时按轮廓距离场配准，避免从正面图片强行复制另一侧的纽扣。
     def clean(im, alpha):
@@ -511,6 +612,10 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
     src = clean(generated, gm)
     size = pose.shape[1::-1]
     src = cv2.resize(src, size, interpolation=cv2.INTER_NEAREST)
+    tex = cv2.resize(generated, size, interpolation=cv2.INTER_CUBIC)
+    src = _trim_foreign_edge(tex, src, reference, rm)
+    margin = max(3, int(len(src) * 0.006) | 1)
+    src = cv2.erode(src, np.ones((margin, 3), np.uint8))
     overlap = cv2.countNonZero(dst & src) / max(1, cv2.countNonZero(dst | src))
     if overlap < 0.73:
         return None
@@ -525,10 +630,10 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
     flow = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(
         distance(dst), distance(src), None
     )
-    flow = cv2.GaussianBlur(flow, (0, 0), 6)
+    flow = cv2.GaussianBlur(flow, (0, 0), 9)
     flow = cv2.resize(flow, size)
     d = cv2.distanceTransform(dst, cv2.DIST_L2, 5)
-    flow *= np.exp(-((d / (size[0] * 0.04)) ** 2))[:, :, None]
+    flow *= np.exp(-((d / (size[0] * 0.085)) ** 2))[:, :, None]
     yy, xx = np.indices(dst.shape, np.float32)
     mx = xx + flow[:, :, 0] * size[0] / 480
     my = yy + flow[:, :, 1] * size[1] / 640
@@ -536,7 +641,6 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
     coverage = valid[dst > 0].mean()
     if coverage < 0.945:
         return None
-    tex = cv2.resize(generated, size, interpolation=cv2.INTER_CUBIC)
     region = dst > 0
     base = cv2.remap(tex, mx, my, cv2.INTER_LANCZOS4)
     gaps = region & (valid == 0)
@@ -552,6 +656,7 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
         base[gaps] = np.where(
             (valid[ry, rx] > 0)[:, None], base[ry, rx], base[iy[j], ix[j]]
         )
+    base = _match_detail(base, region, reference, rm)
     ref = np.median(reference[rm > 200], axis=0)
     shift = (ref - np.median(base[region], axis=0)).clip(-32, 32)
     x, y, w, h = cv2.boundingRect(dst)
@@ -567,7 +672,10 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
     original = chroma(np.median(pose[region], axis=0))
     changed = chroma(np.median(tex[src > 0], axis=0))
     contrast = np.linalg.norm(changed - original)
-    if contrast > 22:
+    if (
+        contrast > 22
+        and np.median(np.linalg.norm(chroma(pose[region]) - original, axis=1)) < 28
+    ):
         c = chroma(tex[:top])
         diff = np.linalg.norm(c - original, axis=2) - np.linalg.norm(
             c - changed, axis=2
@@ -580,7 +688,8 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
         fade = np.clip((top - yy[:top]) / (0.06 * h), 0, 1)
         alpha[:top] *= 1 - cv2.GaussianBlur(protect, (0, 0), 1.8) * fade
     else:
-        alpha[:top] *= cv2.GaussianBlur(src[:top].astype(np.float32), (0, 0), 2)
+        if contrast <= 22:
+            alpha[:top] *= cv2.GaussianBlur(src[:top].astype(np.float32), (0, 0), 2)
     out = (
         np.clip(
             pose
@@ -641,7 +750,7 @@ def lock_pants(source, pose, garment, destination):
         rm = _segment(reference, pose=True)
         if rm is None:
             return skip("not_pants_pose")
-        pm = _segment(target)
+        pm = _segment(target, protect_arms=True)
         if pm is None:
             return skip("not_pants_pose")
         side = True

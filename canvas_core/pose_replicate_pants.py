@@ -56,7 +56,7 @@ def _segment(rgb, *, generated=False, pose=False):
     )
     raw = sess.run(None, {sess.get_inputs()[0].name: inp})[0][0]
     classes = raw[:, 32:123, 32:96].argmax(0)
-    if pose and (classes == 6).mean() < 0.065:
+    if pose and (classes == 6).mean() < 0.016:
         return None
     labels = [5, 6, 7] if generated else [5, 6]
     score = np.max(raw[labels], axis=0) - np.max(np.delete(raw, labels, axis=0), axis=0)
@@ -89,11 +89,127 @@ def _segment(rgb, *, generated=False, pose=False):
     )
     seg[(bg > 1.5) & (score < -1.5)] = 0
     seg = _largest(seg)
-    contours = cv2.findContours(seg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
-    cv2.drawContours(seg, contours, -1, 1, -1)
+    _fill_print_holes(seg)
     seg = cv2.morphologyEx(seg, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     seg = _refine(work, seg)
-    return cv2.resize(seg * 255, rgb.shape[1::-1], interpolation=cv2.INTER_LINEAR)
+    if not pose:
+        seg = _source_edges(work, seg)
+    alpha = cv2.resize(seg * 255, rgb.shape[1::-1], interpolation=cv2.INTER_LINEAR)
+    return _finish_edges(rgb, alpha) if pose else alpha
+
+
+def _source_edges(img, mask):
+    # 参考图中合拢的长裤常在两腿之间围住一条背景。依据同行背景和两侧裤色确认。
+    x, y, w, h = cv2.boundingRect(mask)
+    if not w or not h:
+        return mask
+    k = max(3, int(0.038 * w) | 1)
+    mask = cv2.morphologyEx(
+        mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    )
+    if h < w * 1.15 or x < 6 or x + w + 6 > mask.shape[1]:
+        return mask
+    part = img[y : y + h].astype(np.float32)
+    background = (
+        np.median(part[:, :6], axis=1) + np.median(part[:, -6:], axis=1)
+    ) * 0.5
+    center = part[:, x : x + w]
+    dist = np.linalg.norm(center - background[:, None], axis=2)
+    rows, cols = np.ogrid[:h, :w]
+    zone = (
+        (rows > 0.28 * h) & (rows < 0.945 * h) & (cols > 0.33 * w) & (cols < 0.67 * w)
+    )
+    candidates = zone & (dist < 38) & (mask[y : y + h, x : x + w] > 0)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        candidates.astype(np.uint8)
+    )
+    for i in range(1, count):
+        a, b, width, height, _ = stats[i]
+        if height < 0.16 * h or width > 0.18 * w:
+            continue
+        sides = dist[b : b + height, [max(0, a - k), min(w - 1, a + width + k)]]
+        if np.median(sides) > 80:
+            mask[y : y + h, x : x + w][labels == i] = 0
+    return mask
+
+
+def _fill_print_holes(mask):
+    # 印花形成的小孔可补齐，手臂和身体间的大面积背景必须保留。
+    holes = cv2.findContours(1 - mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]
+    for contour in holes:
+        x, y, w, h = cv2.boundingRect(contour)
+        if x and y and max(w, h) < 0.065 * min(mask.shape):
+            cv2.drawContours(mask, [contour], -1, 1, -1)
+
+
+def _finish_edges(rgb, alpha):
+    """补回被误判为孔洞的刺绣，防止把袜面和鞋口的窄突出算进下摆。"""
+    mask = (alpha > 127).astype(np.uint8)
+    x, y, w, h = cv2.boundingRect(mask)
+    if not w:
+        return alpha
+    k = max(3, round(0.024 * w))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k | 1, k | 1))
+    lower = mask[y + int(0.77 * h) :]
+    # 先补下沿向内的凹口，再剔除鞋带、袜口等突出，避免把小孔继续扩大。
+    for half in (lower[:, : x + w // 2], lower[:, x + w // 2 :]):
+        half[:] = cv2.morphologyEx(
+            half, cv2.MORPH_CLOSE, np.ones((1, 2 * k + 1), np.uint8)
+        )
+    lower[:] = cv2.morphologyEx(lower, cv2.MORPH_OPEN, kernel)
+    upper = mask[y : y + round(0.18 * h)]
+    upper[:] = cv2.morphologyEx(
+        upper, cv2.MORPH_CLOSE, np.ones((1, 2 * k + 1), np.uint8)
+    )
+    # 水平闭合消除从脚口连入印花的狭窄空洞，保持真实的腿间隙。
+    split = x + w // 2
+    for part in [lower[:, :split], lower[:, split:]]:
+        part[:] = cv2.morphologyEx(part, cv2.MORPH_CLOSE, np.ones((1, k | 1), np.uint8))
+    _fill_print_holes(mask)
+
+    # 以原图局部颜色和掩膜的协方差定位边缘，减轻缩放后的台阶。
+    def mean(a):
+        return cv2.boxFilter(a, -1, (11, 11))
+
+    # 在原尺寸用布料主色收回被抗锯齿和光照压缩的细边。
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    hue, sat, _ = cv2.split(hsv)
+    hist = np.bincount(hue[mask > 0], minlength=180)
+    angle = np.sum(hist * np.exp(1j * np.arange(180) * np.pi / 90)) / max(hist.sum(), 1)
+    typical = np.median(sat[mask > 0])
+    if abs(angle) > 0.88 and typical > 65:
+        dist = np.abs(hue.astype(np.float32) - np.angle(angle) * 90 / np.pi) % 180
+        dist = np.minimum(dist, 180 - dist)
+        similar = (dist < 9) & (sat > 0.64 * typical)
+        close = cv2.dilate(mask, np.ones((7, 7), np.uint8))
+        mask[(close > 0) & similar] = 1
+    # 腰头和脚口的少量印花可能超出分割线。按近处相同色相补齐。
+    if abs(angle) > 0.88 and typical > 65:
+        radius = max(5, int(w * 0.025))
+        more = cv2.dilate(mask, np.ones((radius, radius), np.uint8))
+        strong = (dist < 10) & (sat > 0.7 * typical) & (more > 0)
+        mask[strong] = 1
+    m = mask.astype(np.float32)
+    avg = mean(m)
+    score = avg.copy()
+    energy = np.full_like(avg, 120)
+    for channel in cv2.split(rgb):
+        c = channel.astype(np.float32)
+        mu = mean(c)
+        cov = mean(m * c) - avg * mu
+        var = np.maximum(0, mean(c * c) - mu * mu)
+        better = var > energy
+        estimate = avg + cov * (c - mu) / (var + 100)
+        score[better] = estimate[better]
+        energy = np.maximum(energy, var)
+    edge = cv2.GaussianBlur(score, (0, 0), 0.8)
+    alpha = np.clip((edge - 0.28) * 560, 0, 255).astype(np.uint8)
+    # 保护两腿间的背景，剔除孤立的窄碎片。
+    alpha[
+        cv2.dilate(_largest((alpha > 127).astype(np.uint8)), np.ones((3, 3), np.uint8))
+        == 0
+    ] = 0
+    return alpha
 
 
 def _refine(img, seg):
@@ -196,6 +312,12 @@ def _shape(alpha):
     lower = curve(bottom, (bottom > 0.85 * h) & (cols > 0.045 * w) & (cols < 0.955 * w))
     if upper is None or lower is None:
         return None
+    # 对脚口保留缓慢的高低变化，并在裁片外使用镜像延拓。
+    lower = np.where(
+        bottom > h * 0.84,
+        np.maximum(lower, y + _smooth(bottom, max(2, w * 0.012))),
+        lower,
+    )
     return (
         (x, y, w, h),
         np.array([lo, inner_left, inner_right, hi], np.float32),
@@ -208,11 +330,12 @@ def _warp(rgb, alpha, src, dst):
     (x, y, w, h), edges, top, bottom = dst
     (sx, sy, sw, sh), se, st, sb = src
     yy, xx = np.indices((h, w), np.float32)
-    v = np.clip((yy + y - top) / (bottom - top), 0, 1)
+    # 保留超出平滑曲线的坐标，后续镜像取样，防止边缘拉丝。
+    v = (yy + y - top) / (bottom - top)
     side = xx + x > (edges[1] + edges[2])[:, None] / 2
     left = np.where(side, edges[2, :, None], edges[0, :, None])
     right = np.where(side, edges[3, :, None], edges[1, :, None])
-    u = np.clip((xx + x - left) / (right - left), 0, 1)
+    u = (xx + x - left) / (right - left)
 
     def along(line, t):
         return np.interp(t, np.arange(len(line)), line).astype(np.float32)
@@ -225,10 +348,12 @@ def _warp(rgb, alpha, src, dst):
     mx = map_x(v * (sh - 1))
     start = along(st, mx - sx)
     end = along(sb, mx - sx)
-    margin = max(4, 0.012 * sh)
+    margin = max(4, 0.014 * sh)
     my = start + 4 + v * (end - start - 4 - margin)
     mx = map_x(my - sy)
     support = cv2.remap(alpha, mx, my, cv2.INTER_LINEAR)
+    # 原片脚口外的鞋面不参与镜像填充。
+    my = np.minimum(my, end - 5 - np.abs(np.minimum(end - my - 5, 0)))
     # 遮挡或弧形脚口可能将采样位置带出布面。坐标向有效裁片内反射，避免把手和背景拉进裤腿。
     inside = cv2.erode(alpha, np.ones((9, 9), np.uint8)) > 230
     if inside.any():
@@ -277,10 +402,17 @@ def _render(pose, reference, generated, pm, rm, gm):
         / 255
     )
     mix = np.maximum(mix, 1 - valid.astype(np.float32) / 255)
+    # 鞋和手易被生成掩膜误收，极窄外缘优先用同一商品裁片延拓。
+    mix = np.maximum(
+        mix,
+        np.clip(
+            1 - cv2.distanceTransform(area.astype(np.uint8), cv2.DIST_L2, 5) / 14, 0, 1
+        ),
+    )
     patch = (
         base + (donor.astype(np.float32) - base) * mix[:, :, None] + shade[:, :, None]
     )
-    blend = np.clip(pm[roi].astype(np.float32) / 210, 0, 1)
+    blend = np.clip(pm[roi].astype(np.float32) / 180, 0, 1)
     out = pose.copy()
     out[roi] = (
         np.clip(pose[roi] + (patch - pose[roi]) * blend[:, :, None], 0, 255)
@@ -290,6 +422,123 @@ def _render(pose, reference, generated, pm, rm, gm):
     return out, dict(
         coverage=round(coverage, 4), pose=dst[0], reference=src[0], generated=gen[0]
     )
+
+
+def _raised_leg(mask):
+    x, y, w, h = cv2.boundingRect(mask)
+    if h < 0.35 * len(mask) or w < 0.25 * mask.shape[1]:
+        return False
+    strip = mask[y : y + h, x : x + w] > 127
+    bottom = h - 1 - strip[::-1].argmax(0)
+    left, right = np.split(bottom, [w // 2])
+    return (
+        abs(np.percentile(left, 90) - np.percentile(right, 90)) > 0.105 * h
+        and min(np.percentile(left, 90), np.percentile(right, 90)) > 0.58 * h
+    )
+
+
+def _side_fit(pose, reference, generated, pm, rm, gm):
+    # 两脚高度明显不同时按轮廓距离场配准，避免从正面图片强行复制另一侧的纽扣。
+    def clean(im, alpha):
+        hsv = cv2.cvtColor(im, cv2.COLOR_RGB2HSV)
+        keep = alpha > 127
+        hue, sat, _ = cv2.split(hsv)
+        values = hue[keep]
+        center = np.median(values)
+        if (
+            np.percentile(np.abs(values.astype(float) - center), 80) < 12
+            and np.median(sat[keep]) > 65
+        ):
+            valid = (np.abs(hue.astype(float) - center) < 20) & (sat > 38)
+            keep &= (
+                cv2.morphologyEx(
+                    valid.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)
+                )
+                > 0
+            )
+        return _largest(keep.astype(np.uint8))
+
+    dst = clean(pose, pm)
+    src = clean(generated, gm)
+    size = pose.shape[1::-1]
+    src = cv2.resize(src, size, interpolation=cv2.INTER_NEAREST)
+    overlap = cv2.countNonZero(dst & src) / max(1, cv2.countNonZero(dst | src))
+    if overlap < 0.73:
+        return None
+
+    def distance(m):
+        small = cv2.resize(m, (480, 640), interpolation=cv2.INTER_NEAREST)
+        field = cv2.distanceTransform(small, cv2.DIST_L2, 5) - cv2.distanceTransform(
+            1 - small, cv2.DIST_L2, 5
+        )
+        return np.clip(128 + field * 4, 0, 255).astype(np.uint8)
+
+    flow = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(
+        distance(dst), distance(src), None
+    )
+    flow = cv2.GaussianBlur(flow, (0, 0), 6)
+    flow = cv2.resize(flow, size)
+    d = cv2.distanceTransform(dst, cv2.DIST_L2, 5)
+    flow *= np.exp(-((d / (size[0] * 0.04)) ** 2))[:, :, None]
+    yy, xx = np.indices(dst.shape, np.float32)
+    mx = xx + flow[:, :, 0] * size[0] / 480
+    my = yy + flow[:, :, 1] * size[1] / 640
+    valid = cv2.remap(src, mx, my, cv2.INTER_NEAREST)
+    coverage = valid[dst > 0].mean()
+    if coverage < 0.945:
+        return None
+    tex = cv2.resize(generated, size, interpolation=cv2.INTER_CUBIC)
+    region = dst > 0
+    base = cv2.remap(tex, mx, my, cv2.INTER_CUBIC)
+    gaps = region & (valid == 0)
+    if gaps.any():
+        _, idx = cv2.distanceTransformWithLabels(
+            1 - valid, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL
+        )
+        iy, ix = np.where(valid > 0)
+        y0, x0 = np.where(gaps)
+        j = idx[gaps] - 1
+        ry = np.clip(2 * iy[j] - y0, 0, len(dst) - 1)
+        rx = np.clip(2 * ix[j] - x0, 0, dst.shape[1] - 1)
+        base[gaps] = np.where(
+            (valid[ry, rx] > 0)[:, None], base[ry, rx], base[iy[j], ix[j]]
+        )
+    ref = np.median(reference[rm > 200], axis=0)
+    shift = (ref - np.median(base[region], axis=0)).clip(-32, 32)
+    x, y, w, h = cv2.boundingRect(dst)
+    alpha = cv2.GaussianBlur(dst.astype(np.float32), (0, 0), 1.0) * region
+    alpha *= np.clip((yy - y) / (0.11 * h), 0, 1)
+    out = (
+        np.clip(
+            pose
+            + alpha[:, :, None]
+            * (base.astype(np.float32) + shift.astype(np.float32) - pose),
+            0,
+            255,
+        )
+        .round()
+        .astype(np.uint8)
+    )
+    return out, dict(
+        coverage=round(float(coverage), 4),
+        pose=(x, y, w, h),
+        reference=cv2.boundingRect(rm),
+        generated=cv2.boundingRect(gm),
+        alignment="silhouette",
+    )
+
+
+def _similar_cut(pm, rm):
+    # 按裤长与腰胯宽的比例识别明显跨款的长短裤，不按图片分辨率比较。
+    def ratio(m):
+        x, y, w, h = cv2.boundingRect(m)
+        upper = m[y + int(0.12 * h) : y + int(0.32 * h), x : x + w] > 127
+        widths = w - upper.argmax(1) - upper[:, ::-1].argmax(1)
+        # 插兜、手部遮挡会低估腰宽，下限取外轮廓宽度的一定比例。
+        return h / max(0.8 * w, float(np.median(widths)))
+
+    a, b = ratio(pm), ratio(rm)
+    return max(a, b) / min(a, b) < 1.68
 
 
 def lock_pants(source, pose, garment, destination):
@@ -312,16 +561,19 @@ def lock_pants(source, pose, garment, destination):
         pm = _segment(target, pose=True)
     except (FileNotFoundError, ImportError, ValueError):
         return skip("pants_parser_unavailable")
-    if pm is None or _shape(pm) is None:
+    side = pm is not None and _raised_leg(pm)
+    if pm is None or (not side and _shape(pm) is None):
         return skip("not_pants_pose")
     reference = read(garment)
     rm = _segment(reference)
-    if rm is None or _shape(rm) is None:
+    if rm is None or (not side and _shape(rm) is None):
         return skip("not_pants_reference")
+    if not _similar_cut(pm, rm):
+        return skip("different_cut_use_pose_transfer")
     generated = read(source)
     gm = _segment(generated, generated=True)
     rejected = dict(status="rejected", reason="pose_frame_mismatch")
-    if gm is None or _shape(gm) is None:
+    if gm is None or (not side and _shape(gm) is None):
         return rejected
 
     def box(m):
@@ -336,7 +588,8 @@ def lock_pants(source, pose, garment, destination):
         size = (round(w * generated.shape[0] / h), generated.shape[0])
         target = cv2.resize(target, size, interpolation=cv2.INTER_CUBIC)
         pm = cv2.resize(pm, size)
-    result = _render(target, reference, generated, pm, rm, gm)
+    render = _side_fit if side else _render
+    result = render(target, reference, generated, pm, rm, gm)
     if result is None:
         return rejected
     output, audit = result

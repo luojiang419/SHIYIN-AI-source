@@ -233,3 +233,49 @@ def test_crotch_skips_normal_shading_or_uncertain_gap():
     before = rgb.copy()
     assert soften_crotch(rgb, m, before, m) is None
     assert np.array_equal(rgb, before)
+
+
+def test_same_cut_is_scale_independent_but_rejects_long_to_short():
+    from canvas_core.pose_replicate_pants import _similar_cut
+
+    long = pants(810)
+    short = pants(370)
+    assert _similar_cut(long, cv2.resize(long, (350, 450)))
+    assert not _similar_cut(long, short)
+    assert not _similar_cut(short, long)
+
+
+def test_clothing_mask_recovers_small_embroidery_and_preserves_gap():
+    from canvas_core.pose_replicate_pants import _finish_edges
+
+    m = pants(720)
+    m[687:695, 223:229] = 0
+    rgb = np.full((*m.shape, 3), 238, np.uint8)
+    rgb[m > 0] = (90, 80, 55)
+    alpha = _finish_edges(rgb, m)
+    assert alpha[690, 225] > 200
+    assert not alpha[600:, 345:355].any()
+
+
+def test_reference_print_transfers_without_painting_legs_or_background():
+    from canvas_core.pose_replicate_pants import _render
+
+    pose, ref, gen = pants(720), pants(775), pants(765)
+    original = np.full((*pose.shape, 3), 222, np.uint8)
+    reference = np.full_like(original, (130, 32, 21))
+    reference[:, 202:264] = (218, 195, 100)
+    generated = np.full_like(original, (85, 123, 95))
+    out, audit = _render(original, reference, generated, pose, ref, gen)
+    assert audit["coverage"] > 0.95
+    assert np.array_equal(out[pose == 0], original[pose == 0])
+    assert out[510, 230, 1] > 145
+    assert out[510, 465, 1] < 70
+
+
+def test_raised_leg_requires_different_cuff_levels():
+    from canvas_core.pose_replicate_pants import _raised_leg
+
+    m = pants(720)
+    assert not _raised_leg(m)
+    m[610:, :340] = 0
+    assert _raised_leg(m)

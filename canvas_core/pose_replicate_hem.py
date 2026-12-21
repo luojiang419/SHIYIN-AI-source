@@ -232,7 +232,94 @@ def join_weight(base, donor, t, mask, right):
     ).astype(np.float32)
 
 
-def replace_legs(result, ref, m, cm, target):
+def fabric_tone(img, cloth):
+    # 将印花、肤色、背景排除在局部颜色估计之外。
+    mask = (cloth & (img[:, :, 2].astype(np.int16) - img[:, :, 0] > 25)).astype(
+        np.float32
+    )
+
+    def smooth(data):
+        low = cv2.resize(data, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+        return cv2.resize(
+            cv2.GaussianBlur(low, (0, 0), 5),
+            img.shape[1::-1],
+            interpolation=cv2.INTER_LINEAR,
+        )
+
+    support = smooth(mask)
+    return smooth(img * mask[:, :, None]) / np.maximum(
+        0.02, support[:, :, None]
+    ), support
+
+
+def match_leg_tone(base, donor, cloth, usable, weight, grain):
+    # 宽带过渡只作用于明暗和色调。保留窄路径上的印花及实际车缝。
+    rows = round(0.33 * len(weight))
+    area = cloth[:rows]
+    a, sa = fabric_tone(base[:rows], area)
+    b, sb = fabric_tone(donor[:rows], area & (usable[:rows] > 0.8))
+    w = weight[:rows]
+    low = cv2.resize(w, None, fx=0.125, fy=0.125, interpolation=cv2.INTER_AREA)
+    gradual = cv2.resize(cv2.GaussianBlur(low, (0, 0), 9), w.shape[::-1])
+    strength = np.clip(np.minimum(sa, sb) * 5, 0, 1)
+    strength *= np.minimum(
+        1, np.minimum(np.arange(rows), np.arange(rows)[::-1])[:, None] / 45
+    )
+    color = (b - a).clip(-70, 70) * ((gradual - w) * strength)[:, :, None]
+
+    # 让原有斜纹延续穿过交界，再平滑切换为商品图上对应位置的原始织纹。
+    def detail(rgb):
+        lum = cv2.cvtColor(rgb[:rows], cv2.COLOR_RGB2GRAY).astype(np.float32)
+        return lum - cv2.GaussianBlur(lum, (0, 0), 1.6)
+
+    def safe(rgb):
+        blue = cv2.inRange(
+            cv2.cvtColor(rgb[:rows], cv2.COLOR_RGB2HSV), (94, 43, 35), (129, 255, 255)
+        )
+        return cv2.GaussianBlur(
+            cv2.erode(blue, np.ones((9, 9), np.uint8)), (0, 0), 2
+        ) / np.float32(255)
+
+    mix = np.clip((np.arange(rows, dtype=np.float32)[:, None] / rows - 0.5) * 2, 0, 1)
+    mix = mix * mix * (3 - 2 * mix)
+    if grain is None:
+        return color
+    carry = w * (1 - mix) * safe(donor) * usable[:rows]
+    return color + ((grain[:rows] - detail(donor)) * carry)[:, :, None]
+
+
+def balance_weave(result, mask):
+    """仅对蓝色布面的亮度高频做限幅均衡，保留印花、肤色和轮廓。"""
+    x, y, w, h = cv2.boundingRect(mask)
+    if not w or not h:
+        return
+    roi = np.s_[y : y + h, x : x + w]
+    rgb = result[roi]
+    m = mask[roi]
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    high = gray - cv2.GaussianBlur(gray, (0, 0), 1.25)
+    blue = cv2.inRange(
+        cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV), (94, 45, 35), (129, 255, 255)
+    )
+    cloth = cv2.erode(blue & m, np.ones((9, 9), np.uint8)).astype(np.float32) / 255
+
+    def mean(a):
+        return cv2.boxFilter(a, -1, (49, 49))
+
+    area = mean(cloth)
+    rms = np.sqrt(np.maximum(1, mean(high**2 * cloth) / np.maximum(area, 0.01)))
+    # 同款原片映射后平坦布面的典型亮度残差约为 17 灰阶。
+    gain = cv2.GaussianBlur(np.clip(17 / rms, 0.54, 2.2) - 1, (0, 0), 5)
+    fade = (
+        cv2.GaussianBlur(cloth, (0, 0), 2) * np.clip(area * 4, 0, 1) * ((blue & m) > 0)
+    )
+    adjusted = (high * gain * fade).round().clip(-30, 30).astype(np.int16)
+    rgb[:] = np.clip(rgb.astype(np.int16) + adjusted[:, :, None], 0, 255).astype(
+        np.uint8
+    )
+
+
+def replace_legs(result, ref, m, cm, target, grain=None):
     """按两腿独立的内外边线和脚口曲线连续映射商品布面，避免生成缝和商品缝叠加。"""
     if not m.any() or not cm.any():
         return None
@@ -240,7 +327,7 @@ def replace_legs(result, ref, m, cm, target):
     hems, cuffs = cuff_lines(m), cuff_lines(cm)
     if dst is None or src is None or len(hems) != 2 or len(cuffs) != 2:
         return None
-    _, y, w, h = cv2.boundingRect(m)
+    x, y, w, h = cv2.boundingRect(m)
     _, ry, _, rh = cv2.boundingRect(cm)
     start = round(y + h * 0.43)
     source_start = round(ry + rh * 0.414)
@@ -256,8 +343,8 @@ def replace_legs(result, ref, m, cm, target):
         a, b, foot = hems[i]
         _, _, shoe = cuffs[i]
         x0, x1 = (
-            max(0, round(dl[start:].min()) - 30),
-            min(m.shape[1], round(dr[start:].max()) + 31),
+            max(x, round(dl[start:].min()) - 30),
+            min(x + w, round(dr[start:].max()) + 31),
         )
         if x1 <= x0 or np.min(sr - sl) < 40 or np.min(dr - dl) < 40:
             return None
@@ -295,17 +382,29 @@ def replace_legs(result, ref, m, cm, target):
         )
         near = np.clip(cv2.distanceTransform(m[roi], cv2.DIST_L2, 5) / 4, 0, 1)
         weight = join_weight(out[roi], donor, t, m[roi] > 0, i)
+        leg = (m[roi] > 0) & (u >= -0.06) & (u <= 1.06)
+        tone = match_leg_tone(
+            out[roi],
+            donor,
+            leg,
+            usable,
+            weight,
+            None if grain is None else grain[start - y :, x0 - x : x1 - x],
+        )
         weight *= np.where(
             t < 0.15, np.clip((near - 0.5) * 2, 0, 1), np.minimum(1, near * 3)
         )
-        weight *= (m[roi] > 0) * usable
-        weight *= (u >= -0.06) & (u <= 1.06)
+        weight *= leg * usable
         blend = out[roi].astype(np.float32)
-        out[roi] = (
-            np.clip(blend + (donor - blend) * weight[:, :, None], 0, 255)
-            .round()
-            .astype("uint8")
+        blend += (donor - blend) * weight[:, :, None]
+        strip = blend[: len(tone)]
+        protect = (
+            np.clip((204 - strip[:, :, 0]) / 50, 0, 1)
+            * leg[: len(tone)]
+            * near[: len(tone)]
         )
+        strip += tone * protect[:, :, None]
+        out[roi] = np.clip(blend, 0, 255).round().astype("uint8")
         count = int(np.count_nonzero(weight))
         if (
             count < 0.065 * w * h
@@ -452,7 +551,7 @@ def edge_blend(target, old, patch, valid, grain):
     )
 
 
-def fit(target, old, generated, new, texture):
+def fit(target, old, generated, new, texture, *, grain=None):
     # 只在裆点以下渐进调整裤长，保持腰头和手部遮挡，避免逐像素光流拉扯印花。
     x, y, bw, bh = cv2.boundingRect(old)
     roi = np.s_[y : y + bh, x : x + bw]
@@ -487,9 +586,10 @@ def fit(target, old, generated, new, texture):
         distance = cv2.distanceTransform(255 - valid, cv2.DIST_L2, 5)
         if (missing & (distance > 0.045 * bw)).sum() > 0.001 * cv2.countNonZero(old):
             return
-    from canvas_core.fabric_enhancement import quilt_denim_weave
+    if grain is None:
+        from canvas_core.fabric_enhancement import quilt_denim_weave
 
-    grain = quilt_denim_weave(texture, bh, bw) * 1.28
+        grain = quilt_denim_weave(texture, bh, bw) * 1.28
     result = target.copy()
     result[roi] = edge_blend(target[roi], old[roi], patch, valid, grain)
     return result
@@ -699,7 +799,11 @@ def _lock_printed_denim(source, pose, garment, destination):
         if texture is None:
             return rejected
     old = refine_outline(target, old)
-    result = fit(target, old, generated, new, texture)
+    from canvas_core.fabric_enhancement import quilt_denim_weave
+
+    _, _, width, height = cv2.boundingRect(old)
+    grain = quilt_denim_weave(texture, height, width) * 1.28
+    result = fit(target, old, generated, new, texture, grain=grain)
     if result is None:
         return rejected
     panels = {}
@@ -711,7 +815,7 @@ def _lock_printed_denim(source, pose, garment, destination):
         except cv2.error:
             panels[part] = None
     try:
-        panels["legs"] = replace_legs(result, ref, old, reference_mask, target)
+        panels["legs"] = replace_legs(result, ref, old, reference_mask, target, grain)
     except (cv2.error, np.linalg.LinAlgError):
         panels["legs"] = None
     try:
@@ -727,6 +831,8 @@ def _lock_printed_denim(source, pose, garment, destination):
     except cv2.error:
         # 门襟匹配失败不能丢弃已完成的裤长和布纹校正。
         fly = None
+    if panels["legs"]:
+        balance_weave(result, old)
     # 先写临时文件，保存失败时保留已追色的结果。
     tmp = Path(destination).with_suffix(".hem.png")
     try:

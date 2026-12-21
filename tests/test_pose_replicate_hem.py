@@ -160,3 +160,43 @@ def test_unresolved_second_leg_does_not_apply_first_leg():
     out = np.full((*m.shape, 3), 123, np.uint8)
     assert replace_legs(out, np.zeros_like(out), m, incomplete, out.copy()) is None
     assert np.all(out == 123)
+
+
+def test_match_leg_tone_spreads_light_step_and_carries_weave():
+    from canvas_core.pose_replicate_hem import match_leg_tone
+
+    h, w = 600, 140
+    base = np.full((h, w, 3), (70, 108, 158), np.uint8)
+    donor = base + 44
+    weight = np.zeros((h, w), np.float32)
+    weight[70:] = 1
+    grain = np.full_like(weight, 12)
+    grain[:, ::2] = -12
+    offset = match_leg_tone(
+        base, donor, weight >= 0, np.ones_like(weight), weight, grain
+    )
+    mixed = base[:, :, 0] + 44 * weight
+    mixed[: len(offset)] += offset[:, :, 0]
+    assert abs(mixed[70].mean() - mixed[69].mean()) < 2
+    assert mixed[75].std() > 10
+    assert np.all(mixed[205:] == 114)
+
+
+def test_weave_balance_reduces_contrast_gap_without_changing_print_and_skin():
+    from canvas_core.pose_replicate_hem import balance_weave
+
+    rgb = np.full((300, 400, 3), (100, 140, 180), np.int16)
+    rgb[:, ::2] += 9
+    rgb[:, 200::2] += 45
+    rgb[115:170, 170:215] = 245
+    rgb[:, 80:105] = (210, 140, 112)
+    rgb = rgb.astype(np.uint8)
+    before = rgb.copy()
+    mask = np.full(rgb.shape[:2], 255, np.uint8)
+    mask[:40] = 0
+    balance_weave(rgb, mask)
+    assert np.array_equal(rgb[:40], before[:40])
+    assert np.array_equal(rgb[:, 80:105], before[:, 80:105])
+    assert np.all(rgb[115:170, 170:215] == 245)
+    assert rgb[70:, 10:60, 0].std() > 7
+    assert rgb[70:, 270:360, 0].std() < 20

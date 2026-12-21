@@ -294,3 +294,16 @@ def test_side_fit_keeps_same_color_sleeve_near_waist():
     out, _ = _side_fit(pose, gen, gen, mask, mask, mask)
     assert np.array_equal(out[120, 540], pose[120, 540])
     assert np.array_equal(out[120, 240], gen[120, 240])
+
+
+def test_wrong_generator_color_does_not_show_through_occluded_reference():
+    from canvas_core.pose_replicate_pants import _render
+
+    mask = pants(720)
+    ref = mask.copy()
+    ref[380:475, 205:260] = 0
+    original = np.full((*mask.shape, 3), (20, 40, 185), np.uint8)
+    reference = np.full_like(original, (215, 66, 50))
+    reference[ref == 0] = 240
+    out, _ = _render(original, reference, original, mask, ref, mask)
+    assert out[400:460, 212:245, 2].max() < 90

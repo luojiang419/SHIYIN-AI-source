@@ -96,3 +96,37 @@ def test_mismatched_crop_does_not_return_raw_image(tmp_path, monkeypatch):
             main.apply_pose_fabric_enhancement(payload, {"images": ["/raw.png"]})
         )
     assert exc.value.status_code == 422
+
+
+def test_shadow_and_fingertip_remain_separate():
+    from canvas_core.pose_replicate_hem import edge_blend, refine_outline
+
+    target = np.full((160, 160, 3), 151, np.uint8)
+    target[:95, 60:95] = (222, 148, 138)
+    target[95:102, 62:93] = (43, 41, 42)
+    coarse = np.full((160, 160), 255, np.uint8)
+    coarse[:103, 60:95] = 0
+    matte = refine_outline(target, coarse)
+    patch = np.full_like(target, (103, 144, 190))
+    out = edge_blend(
+        target, matte, patch, np.full_like(matte, 255), np.zeros_like(matte)
+    )
+    assert np.array_equal(out[:95, 60:95], target[:95, 60:95])
+    assert out[98, 75, 2] < 75
+    assert out[98, 75, 2] > out[98, 75, 0]
+    assert np.array_equal(out[matte == 0], target[matte == 0])
+
+
+def test_cuff_stitches_follow_both_original_hems():
+    from canvas_core.pose_replicate_hem import restore_cuffs
+
+    m = pants(720)
+    ref = np.full((*m.shape, 3), (94, 136, 182), np.uint8)
+    out = ref.copy()
+    ref[709:711, 140:330] = 150
+    ref[719:721, 370:560] = 150
+    assert len(restore_cuffs(out, ref, m, m, 1)) == 2
+    assert np.any(out[707:713, 160:310, 0] > 94)
+    assert np.any(out[717:723, 390:540, 0] > 94)
+    assert np.all(out[m == 0, 0] == 94)
+    assert np.all(out[:650, :, 0] == 94)

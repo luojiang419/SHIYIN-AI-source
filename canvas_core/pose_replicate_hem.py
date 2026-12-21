@@ -105,6 +105,162 @@ def weave(rgb, box, scale):
     )
 
 
+def cuff_lines(m):
+    """分别拟合两条脚口的下沿，迭代排除印花缺口和侧缝离群点。"""
+    x, y, w, h = cv2.boundingRect(m)
+    line = m[y + int(0.90 * h)] > 0
+    runs = np.flatnonzero(np.diff(np.r_[False, line, False])).reshape(-1, 2)
+    legs = [(a, b) for a, b in runs if b - a > 0.2 * w]
+    if len(legs) != 2:
+        return []
+    result = []
+    for a, b in legs:
+        strip = m[y : y + h, a:b]
+        bottom = (h - 1 - strip[::-1].argmax(0)).astype(np.float32)
+        valid = bottom > 0.90 * h
+        if valid.mean() < 0.8:
+            return []
+        u = np.linspace(-1, 1, b - a)
+        for _ in range(3):
+            if valid.mean() < 0.55:
+                return []
+            curve = np.polyval(np.polyfit(u[valid], bottom[valid], 4), u)
+            valid = (bottom > curve - 0.004 * h) & (bottom < curve + 0.004 * h)
+        if (
+            not np.isfinite(curve).all()
+            or curve.min() < h * 0.82
+            or curve.max() > h * 1.04
+        ):
+            return []
+        result.append((a, b, (curve + y).astype(np.float32)))
+    return result
+
+
+def restore_cuffs(out, ref, m, cm, scale):
+    target, source = cuff_lines(m), cuff_lines(cm)
+    applied = []
+    for (a, b, base), (c, d, bottom) in zip(target, source):
+        h = round((b - a) * 0.14)
+        yy, xx = np.indices((h, b - a), np.float32)
+        u = xx / (b - a - 1)
+        mx = (c + u * (d - c - 1)).astype(np.float32)
+        my = (
+            np.interp(mx, np.arange(c, d), bottom).astype(np.float32) - (h - yy) / scale
+        )
+        patch = cv2.remap(ref, mx, my, cv2.INTER_CUBIC)
+        gray = cv2.cvtColor(patch, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        # 横向滤除斜纹，再沿垂直方向分离真实针脚，屏蔽波点边界。
+        thread = cv2.GaussianBlur(gray, (7, 3), 1.4, sigmaY=0.45)
+        residual = thread - cv2.GaussianBlur(thread, (1, 13), 0, sigmaY=2)
+        print_mask = (patch[:, :, 0] > 185).astype(np.uint8)
+        boundary = cv2.morphologyEx(
+            print_mask, cv2.MORPH_GRADIENT, np.ones((7, 7), np.uint8)
+        )
+        residual[boundary > 0] = 0
+        score = np.mean(np.abs(residual).clip(0, 16), axis=1)
+        start, end = round(0.35 * h), round(0.83 * h)
+        peak = start + np.argmax(score[start:end])
+        if score[peak] < 2:
+            continue
+        top = max(0, int(base.min() - h))
+        stop = min(len(out), int(base.max() + 1))
+        roi = np.s_[top:stop, a:b]
+        y, x = np.indices((stop - top, b - a), np.float32)
+        row = (h + y + top - base).astype(np.float32)
+        band = np.clip((10 - np.abs(row - peak)) / 6, 0, 1) * np.clip(
+            (np.minimum(x, b - a - x) - 8) / 24, 0, 1
+        )
+        band *= m[roi] > 0
+        added = cv2.remap(residual, x, row, cv2.INTER_CUBIC)
+        out[roi] = (
+            np.clip(
+                out[roi].astype(np.float32)
+                + (added.clip(-35, 35) * band * 1.5)[:, :, None],
+                0,
+                255,
+            )
+            .round()
+            .astype(np.uint8)
+        )
+        applied.append(int(peak))
+    return applied
+
+
+def refine_outline(target, coarse):
+    # 初筛的开运算会咬掉指尖投影与狭窄侧缝。只在邻近带内重新判定中性布面。
+    x, y, w, h = cv2.boundingRect(coarse)
+    roi = np.s_[y : y + h, x : x + w]
+    local = target[roi]
+    red = local[:, :, 0].astype(np.int16) - local[:, :, 2]
+    gray = cv2.cvtColor(local, cv2.COLOR_RGB2GRAY)
+    neutral = (red < 29) & (gray < 229)
+    near = cv2.dilate(coarse[roi], np.ones((33, 33), np.uint8))
+    refined = coarse.copy()
+    refined[roi][(near > 0) & neutral] = 255
+    return refined
+
+
+def edge_blend(target, old, patch, valid, grain):
+    # 保留图1的轮廓、手指和投影，用旧布面明暗在交界处转接新布。
+    gray = cv2.cvtColor(target, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    r, g, b = cv2.split(target)
+    red = r.astype(np.float32) - np.minimum(b, g)
+    alpha = cv2.GaussianBlur(old.astype(np.float32) / 255, (0, 0), 1.65)
+    # 布面与肤色的混合像素逐渐衰减。对轮廓附近保留原片亮度。
+    inner = cv2.erode(old, np.ones((7, 7), np.uint8))
+    neutral = np.clip((23 - red) / 16, 0, 1)
+    fade = np.clip((241 - gray) / 23, 0, 1)
+    alpha = (
+        np.maximum(inner / 255.0, fade * np.minimum(1, alpha * 2.4))
+        * (old > 0)
+        * neutral
+    )
+    # 交界带内只改变布面颜色，明暗随原图变化，避免截断指尖下方的暗影。
+    dist = cv2.distanceTransform(old, cv2.DIST_L2, 5)
+    safe = cv2.distanceTransform(valid, cv2.DIST_L2, 5)
+    weight = np.clip((np.minimum(dist, safe) - 9) / 35, 0, 1)
+    shadow = np.clip((gray - 65) / 56, 0, 1)
+    weight *= np.maximum(shadow, np.clip((dist - 42) / 35, 0, 1))
+    # 混合线绕开印花，否则两个来源的波点会各剩半个。
+    bright = cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, np.ones((57, 57), np.uint8))
+    dots = (
+        (gray > 215)
+        | ((bright > 48) & (gray > 135))
+        | ((patch[:, :, 0] > 191) & (valid > 0))
+    ) & (old > 0)
+    blobs = cv2.morphologyEx(
+        dots.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)
+    )
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(
+        cv2.dilate(blobs, np.ones((13, 13), np.uint8))
+    )
+    for i, (x, y, w, h, area) in enumerate(stats[1:], 1):
+        if area < 140 or max(w, h) > 250:
+            continue
+        sub = np.s_[y : y + h, x : x + w]
+        select = labels[sub] == i
+        local = weight[sub]
+        if np.min(local[select]) < 0.98:
+            use_generated = (
+                np.min(safe[sub][select]) > 6
+                and np.mean(local[select]) > 0.55
+                and np.min(dist[sub][select]) > 18
+            )
+            local[select] = float(use_generated)
+    weight = cv2.GaussianBlur(weight, (0, 0), 3)
+    tint = np.minimum(np.clip((241 - gray) / 56, 0, 1), np.clip(gray / 140, 0, 1))
+    border = gray[:, :, None] + tint[:, :, None] * np.array([-49, -3, 42], np.float32)
+    # 过渡带里优先保留原图的接触投影，颜色随明度平滑变化。
+    base = border + (patch - border) * weight[:, :, None]
+    gain = np.clip((238 - base[:, :, 0]) / 70, 0, 1) * np.clip(gray / 110, 0, 1)
+    base += (grain * gain)[:, :, None]
+    return (
+        np.clip(target + alpha[:, :, None] * (base - target), 0, 255)
+        .round()
+        .astype(np.uint8)
+    )
+
+
 def fit(target, old, generated, new, texture):
     # 只在裆点以下渐进调整裤长，保持腰头和手部遮挡，避免逐像素光流拉扯印花。
     x, y, bw, bh = cv2.boundingRect(old)
@@ -137,39 +293,43 @@ def fit(target, old, generated, new, texture):
     if missing.sum() > 0.05 * cv2.countNonZero(old):
         return
     if missing.any():
-        distance, labels = cv2.distanceTransformWithLabels(
-            255 - valid, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL
-        )
-        # 手腕外侧的狭窄裤片可能与主体隔开，按远离有效布面的面积判断。
-        far = missing & (distance > 0.045 * bw)
-        if far.sum() > 0.001 * cv2.countNonZero(old):
+        distance = cv2.distanceTransform(255 - valid, cv2.DIST_L2, 5)
+        if (missing & (distance > 0.045 * bw)).sum() > 0.001 * cv2.countNonZero(old):
             return
-        patch[missing] = patch[valid > 0][labels[missing] - 1]
-    grain = np.tile(texture, (bh // len(texture) + 1, bw // texture.shape[1] + 1))[
-        :bh, :bw
-    ]
-    strength = np.clip((236 - patch[:, :, 0].astype(np.float32)) / 65, 0, 1)
-    colored = np.clip(patch + (grain * strength)[:, :, None], 0, 255).astype(np.uint8)
+    from canvas_core.fabric_enhancement import quilt_denim_weave
+
+    grain = quilt_denim_weave(texture, bh, bw) * 1.28
     result = target.copy()
-    cv2.copyTo(colored, old[roi], result[roi])
+    result[roi] = edge_blend(target[roi], old[roi], patch, valid, grain)
     return result
 
 
 def restore_fly(result, garment, old, target_box, reference_box, scale):
-    """用同款门襟原片恢复针脚。白点布局和门襟结构必须能同时配准。"""
+    return restore_panel(result, garment, old, target_box, reference_box, scale, "fly")
+
+
+def restore_panel(result, garment, old, target_box, reference_box, scale, part):
+    """按腰头、口袋和门襟分别匹配，独立验证白点布局及结构。"""
+    u0, u1, v0, v1, left_limit, right_limit = {
+        "fly": (0.38, 0.62, 0.04, 0.29, 0.26, 0.72),
+        "left": (0.175, 0.405, 0.04, 0.21, 0.035, 0.49),
+        "right": (0.565, 0.79, 0.05, 0.205, 0.45, 0.90),
+    }[part]
     x, y, w, h = target_box
     rx, ry, rw, rh = reference_box
-    # 参考腰头中部至门襟回针下方，留出过渡边。
+    # 在商品裤装包围盒内提取候选裁片，边缘留出融合带。
     donor = garment[
-        ry + round(0.04 * rh) : ry + round(0.29 * rh),
-        rx + round(0.38 * rw) : rx + round(0.62 * rw),
+        ry + round(v0 * rh) : ry + round(v1 * rh),
+        rx + round(u0 * rw) : rx + round(u1 * rw),
     ]
     blue = cv2.inRange(
         cv2.cvtColor(donor, cv2.COLOR_RGB2HSV), (94, 45, 35), (129, 255, 255)
     )
-    if blue.mean() < 185:
+    if blue.mean() < 145:
         return
-    region = result[y : y + round(0.38 * h), x + round(0.26 * w) : x + round(0.72 * w)]
+    region = result[
+        y : y + round(0.38 * h), x + round(left_limit * w) : x + round(right_limit * w)
+    ]
 
     def feature(img):
         gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
@@ -197,11 +357,13 @@ def restore_fly(result, garment, old, target_box, reference_box, scale):
     if score < 0.56 or dy > 0.09 * h:
         return
     ph, pw = patch.shape[:2]
-    left = x + round(0.26 * w) + dx
+    left = x + round(left_limit * w) + dx
     top = y + dy
     roi = np.s_[top : top + ph, left : left + pw]
     local = result[roi]
-    if local.shape != patch.shape or np.mean(old[roi] > 0) < 0.96:
+    if local.shape != patch.shape or np.mean(old[roi] > 0) < (
+        0.96 if part == "fly" else 0.76
+    ):
         return
     try:
         corr, warp = cv2.findTransformECC(
@@ -268,6 +430,20 @@ def restore_fly(result, garment, old, target_box, reference_box, scale):
         1,
     )
     alpha *= old[roi] > 0
+    if part != "fly":
+        # 保护原始手部遮挡、腰头上沿及商品图背景。
+        inside = cv2.distanceTransform(old[roi], cv2.DIST_L2, 5)
+        alpha *= np.clip((inside - 8) / 20, 0, 1)
+        hsv = cv2.cvtColor(aligned, cv2.COLOR_RGB2HSV)
+        blue_area = cv2.inRange(hsv, (94, 45, 30), (129, 255, 255))
+        support = cv2.morphologyEx(
+            blue_area,
+            cv2.MORPH_CLOSE,
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (65, 65)),
+        )
+        alpha *= np.clip(
+            (cv2.distanceTransform(support, cv2.DIST_L2, 5) - 5) / 18, 0, 1
+        )
     alpha *= (coords[:, :, 0] >= 0) & (coords[:, :, 0] < donor.shape[1] - 1)
     alpha *= (coords[:, :, 1] >= 0) & (coords[:, :, 1] < donor.shape[0] - 1)
     local[:] = (
@@ -305,7 +481,8 @@ def _lock_printed_denim(source, pose, garment, destination):
     if not p:
         return skipped
     ref = read(garment)
-    r = profile(mask(ref, True), ref)
+    reference_mask = mask(ref, True)
+    r = profile(reference_mask, ref)
     if not r or not 0.5 < p[1] / r[1] < 1.4:
         return skipped
     # 只对已识别的同款斜纹裤启用强制原框。禁止把错构图原片回退为成片。
@@ -330,9 +507,22 @@ def _lock_printed_denim(source, pose, garment, destination):
         texture = weave(ref, r[0], q[1] / r[1])
         if texture is None:
             return rejected
+    old = refine_outline(target, old)
     result = fit(target, old, generated, new, texture)
     if result is None:
         return rejected
+    panels = {}
+    for part in ("left", "right"):
+        try:
+            panels[part] = restore_panel(
+                result, ref, old, p[0], r[0], q[1] / r[1], part
+            )
+        except cv2.error:
+            panels[part] = None
+    try:
+        panels["cuffs"] = restore_cuffs(result, ref, old, reference_mask, q[1] / r[1])
+    except (cv2.error, np.linalg.LinAlgError):
+        panels["cuffs"] = []
     try:
         fly = restore_fly(result, ref, old, p[0], r[0], q[1] / r[1])
     except cv2.error:
@@ -351,5 +541,6 @@ def _lock_printed_denim(source, pose, garment, destination):
         target_box=p[0],
         generated_box=q[0],
         fly=fly,
+        panels=panels,
         weave_scale=q[1] / r[1],
     )

@@ -200,3 +200,36 @@ def test_weave_balance_reduces_contrast_gap_without_changing_print_and_skin():
     assert np.all(rgb[115:170, 170:215] == 245)
     assert rgb[70:, 10:60, 0].std() > 7
     assert rgb[70:, 270:360, 0].std() < 20
+
+
+def test_crotch_shadow_is_local_and_preserves_gap_and_weave():
+    from canvas_core.pose_replicate_hem import soften_crotch
+
+    m = pants(720)
+    m[350:400, 330:370] = 255
+    m[350:400, 347:353] = 0
+    rgb = np.full((*m.shape, 3), (98, 145, 191), np.uint8)
+    rgb[325:382, 333:367] = (25, 43, 72)
+    rgb[325:382, 334:367:2] += 16
+    rgb[m == 0] = 255
+    before = rgb.copy()
+    assert soften_crotch(rgb, m, before, m) == [350, 350, 55]
+    assert 80 < rgb[340, 341, 1] < 145
+    assert abs(int(rgb[340, 342, 1]) - int(rgb[340, 341, 1]) - 16) <= 1
+    assert np.array_equal(rgb[m == 0], before[m == 0])
+    assert np.array_equal(rgb[:295], before[:295])
+    assert np.array_equal(rgb[460:], before[460:])
+
+
+def test_crotch_skips_normal_shading_or_uncertain_gap():
+    from canvas_core.pose_replicate_hem import soften_crotch
+
+    m = pants(720)
+    rgb = np.full((*m.shape, 3), (98, 145, 191), np.uint8)
+    assert soften_crotch(rgb, m, rgb, m) is None
+    m[350:400, 330:370] = 255
+    m[350:400, 347:353] = 0
+    rgb[330:350, 330:370] = (79, 119, 155)
+    before = rgb.copy()
+    assert soften_crotch(rgb, m, before, m) is None
+    assert np.array_equal(rgb, before)

@@ -288,6 +288,96 @@ def match_leg_tone(base, donor, cloth, usable, weight, grain):
     return color + ((grain[:rows] - detail(donor)) * carry)[:, :, None]
 
 
+def soften_crotch(result, m, generated, new):
+    """从两腿间的连续背景定位裆点，仅压低叠加阴影的反差。"""
+    x, y, w, h = cv2.boundingRect(m)
+    if min(w, h) < 300:
+        return
+    # 由下向上跟踪两腿之间的空隙，排除布面孤立白点。
+    center = None
+    for row in range(y + round(0.55 * h), y + round(0.29 * h), -1):
+        seg = np.flatnonzero(
+            np.diff(np.r_[False, m[row, x : x + w] > 0, False])
+        ).reshape(-1, 2)
+        wide = [(a, b) for a, b in seg if b - a > 0.13 * w]
+        if len(wide) < 2:
+            break
+        left, right = wide[0][1], wide[1][0]
+        if not 0.29 * w < left < right < 0.72 * w or right - left > 0.19 * w:
+            return
+        center = x + (left + right) // 2
+        tip = row
+    if center is None or not 0.32 * h < tip - y < 0.49 * h or right - left > 0.035 * w:
+        return
+    r = round(0.13 * w)
+    if tip < r or tip + 2 * r > len(m):
+        return
+    roi = np.s_[tip - r : tip + 2 * r, center - r : center + r]
+    img = result[roi]
+    yy, xx = np.indices(img.shape[:2], np.float32)
+    yy = (yy - r) / r
+    xx = (xx - r) / r
+
+    def smooth(v):
+        v = np.clip(v, 0, 1)
+        return v * v * (3 - 2 * v)
+
+    focus = (
+        smooth((1 - np.abs(xx - 0.2 * np.maximum(yy, 0))) / 0.63)
+        * smooth((yy + 0.9) / 0.68)
+        * smooth((1.91 - yy) / 1.15)
+    )
+    focus *= smooth((1 - np.abs(xx)) / 0.32)
+    valid = m[roi] > 0
+    field = cv2.GaussianBlur(img, (0, 0), 2.2).astype(np.float32)
+    cloth = (
+        valid
+        & (field[:, :, 2] - field[:, :, 0] > 38)
+        & (field[:, :, 1] > 108)
+        & (field[:, :, 1] < 180)
+    )
+    if cloth.sum() < 0.08 * valid.size:
+        return
+    target = np.median(field[cloth], axis=0)
+    if (
+        np.count_nonzero(valid & (focus > 0.8) & (field[:, :, 1] < target[1] * 0.58))
+        < 0.008 * r * r
+    ):
+        return
+    # 只在生成图布面可靠的内侧恢复被阴影截断的波点。
+    source = generated[roi]
+
+    safe = cv2.distanceTransform(
+        new[roi] & (source[:, :, 1] < 222).astype(np.uint8), cv2.DIST_L2, 5
+    )
+    clean = cv2.GaussianBlur(source, (0, 0), 1.8).astype(np.float32)
+    delta = target - field
+    shade = np.clip((target[1] - field[:, :, 1] - 3) / 24, 0, 1)
+    fixed = field + 0.69 * shade[:, :, None] * delta
+    restore = smooth((clean[:, :, 1] - field[:, :, 1] - 18) / 38) * smooth(
+        (210 - clean[:, :, 1]) / 25
+    )
+    restore *= smooth((clean[:, :, 0] - clean[:, :, 2] + 50) / 30)
+    restore *= (
+        smooth((safe - 5) / 9)
+        * smooth((0.63 - yy) / 0.25)
+        * smooth((0.63 - np.abs(xx)) / 0.2)
+    )
+    fixed += (clean - fixed) * restore[:, :, None]
+    strength = (
+        focus
+        * valid
+        * (field[:, :, 2] > field[:, :, 0])
+        * smooth((210 - field[:, :, 1]) / 65)
+    )
+    img[:] = (
+        np.clip(img + (fixed - field) * strength[:, :, None], 0, 255)
+        .round()
+        .astype(np.uint8)
+    )
+    return [int(center), int(tip), r]
+
+
 def balance_weave(result, mask):
     """仅对蓝色布面的亮度高频做限幅均衡，保留印花、肤色和轮廓。"""
     x, y, w, h = cv2.boundingRect(mask)
@@ -833,6 +923,7 @@ def _lock_printed_denim(source, pose, garment, destination):
         fly = None
     if panels["legs"]:
         balance_weave(result, old)
+        panels["crotch"] = soften_crotch(result, old, generated, new)
     # 先写临时文件，保存失败时保留已追色的结果。
     tmp = Path(destination).with_suffix(".hem.png")
     try:

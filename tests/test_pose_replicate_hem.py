@@ -62,3 +62,37 @@ def test_fly_recovers_stitches_only_inside_aligned_panel():
         before = invalid.copy()
         assert restore_fly(invalid, ref, visible, box, box, 1) is None
         assert np.array_equal(invalid, before)
+
+
+def test_mismatched_crop_does_not_return_raw_image(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    import pytest
+    import main
+    from canvas_core import pose_replicate_color, pose_replicate_hem
+
+    source = tmp_path / "source.png"
+    source.touch()
+    monkeypatch.setattr(main, "output_file_from_url", lambda url: str(source))
+    monkeypatch.setattr(
+        pose_replicate_color,
+        "match_reference_denim_color",
+        lambda *args: {"status": "skipped"},
+    )
+    monkeypatch.setattr(
+        pose_replicate_hem, "lock_printed_denim", lambda *args: {"status": "rejected"}
+    )
+    payload = SimpleNamespace(
+        operation="pose_replicate",
+        reference_images=[
+            SimpleNamespace(role=role, url="/" + role)
+            for role in ("target_image", "pose_reference", "control_map")
+        ],
+        prompt_context={"prompt_source": "fixed-template", "control_mode": "depth"},
+    )
+    with pytest.raises(main.HTTPException) as exc:
+        asyncio.run(
+            main.apply_pose_fabric_enhancement(payload, {"images": ["/raw.png"]})
+        )
+    assert exc.value.status_code == 422

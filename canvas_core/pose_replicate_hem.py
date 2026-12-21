@@ -289,34 +289,50 @@ def _lock_printed_denim(source, pose, garment, destination):
     skipped = {"status": "skipped"}
     with Image.open(pose) as im, Image.open(source) as gen, Image.open(garment) as ref:
         if (
-            min(im.width, gen.width, ref.width) < 2000
-            or max(p.width * p.height for p in (im, gen, ref)) > 32000000
-            or abs(im.width / im.height - gen.width / gen.height) > 0.025
-            or abs(im.height / gen.height - 1) > 0.15
+            min(im.width, ref.width) < 2000
+            or max(p.width * p.height for p in (im, ref)) > 32000000
         ):
             return skipped
+        compatible = (
+            gen.width >= 2000
+            and gen.width * gen.height <= 32000000
+            and abs(im.width / im.height - gen.width / gen.height) <= 0.025
+            and abs(im.height / gen.height - 1) <= 0.15
+        )
     target = read(pose)
     old = mask(target, False)
     p = profile(old, target)
     if not p:
         return skipped
+    ref = read(garment)
+    r = profile(mask(ref, True), ref)
+    if not r or not 0.5 < p[1] / r[1] < 1.4:
+        return skipped
+    # 只对已识别的同款斜纹裤启用强制原框。禁止把错构图原片回退为成片。
+    texture = weave(ref, r[0], p[1] / r[1])
+    if texture is None:
+        return skipped
+    rejected = {"status": "rejected", "reason": "pose_frame_mismatch"}
+    if not compatible:
+        return rejected
     generated = cv2.resize(
         read(source), target.shape[1::-1], interpolation=cv2.INTER_CUBIC
     )
     new = mask(generated, True)
     q = profile(new, generated)
-    if not q or cv2.countNonZero(old & new) < 0.83 * cv2.countNonZero(old | new):
-        return skipped
-    ref = read(garment)
-    r = profile(mask(ref, True), ref)
-    if not r or not 0.5 < q[1] / r[1] < 1.4:
-        return skipped
-    texture = weave(ref, r[0], q[1] / r[1])
-    if texture is None:
-        return skipped
+    if (
+        not q
+        or not 0.5 < q[1] / r[1] < 1.4
+        or cv2.countNonZero(old & new) < 0.83 * cv2.countNonZero(old | new)
+    ):
+        return rejected
+    if q[1] != p[1]:
+        texture = weave(ref, r[0], q[1] / r[1])
+        if texture is None:
+            return rejected
     result = fit(target, old, generated, new, texture)
     if result is None:
-        return skipped
+        return rejected
     try:
         fly = restore_fly(result, ref, old, p[0], r[0], q[1] / r[1])
     except cv2.error:

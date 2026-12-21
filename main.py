@@ -19895,6 +19895,8 @@ async def apply_pose_fabric_enhancement(payload, batch):
                     outcome['status'] = 'applied'
         except Exception as exc:
             outcome = {'status': 'skipped', 'reason': type(exc).__name__}
+        if (outcome.get('hem') or {}).get('status') == 'rejected':
+            raise HTTPException(status_code=422, detail='成图与原图的裤装位置或取景不一致，已拦截，未返回原始生成图。')
         audits.append({**outcome, 'original_url': url, 'reference_url': garment.url})
         if outcome.get('status') == 'applied':
             corrected = media_url_from_path(destination)

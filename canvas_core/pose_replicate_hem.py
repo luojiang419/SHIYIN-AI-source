@@ -155,6 +155,131 @@ def fit(target, old, generated, new, texture):
     return result
 
 
+def restore_fly(result, garment, old, target_box, reference_box, scale):
+    """用同款门襟原片恢复针脚。白点布局和门襟结构必须能同时配准。"""
+    x, y, w, h = target_box
+    rx, ry, rw, rh = reference_box
+    # 参考腰头中部至门襟回针下方，留出过渡边。
+    donor = garment[
+        ry + round(0.04 * rh) : ry + round(0.29 * rh),
+        rx + round(0.38 * rw) : rx + round(0.62 * rw),
+    ]
+    blue = cv2.inRange(
+        cv2.cvtColor(donor, cv2.COLOR_RGB2HSV), (94, 45, 35), (129, 255, 255)
+    )
+    if blue.mean() < 185:
+        return
+    region = result[y : y + round(0.38 * h), x + round(0.26 * w) : x + round(0.72 * w)]
+
+    def feature(img):
+        gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+        return cv2.GaussianBlur(gray, (0, 0), 3).astype(np.float32)
+
+    small = cv2.resize(
+        feature(region), None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA
+    )
+    matches = []
+    for factor in (0.94, 1, 1.06):
+        s = scale * factor
+        patch = cv2.resize(donor, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+        if any(a >= b for a, b in zip(patch.shape[:2], region.shape[:2])):
+            continue
+        pattern = cv2.resize(
+            feature(patch), None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA
+        )
+        _, score, _, (dx, dy) = cv2.minMaxLoc(
+            cv2.matchTemplate(small, pattern, cv2.TM_CCOEFF_NORMED)
+        )
+        matches.append((score, dx * 4, dy * 4, patch))
+    if not matches:
+        return
+    score, dx, dy, patch = max(matches, key=lambda item: item[0])
+    if score < 0.56 or dy > 0.09 * h:
+        return
+    ph, pw = patch.shape[:2]
+    left = x + round(0.26 * w) + dx
+    top = y + dy
+    roi = np.s_[top : top + ph, left : left + pw]
+    local = result[roi]
+    if local.shape != patch.shape or np.mean(old[roi] > 0) < 0.96:
+        return
+    try:
+        corr, warp = cv2.findTransformECC(
+            feature(local),
+            feature(patch),
+            np.eye(2, 3, dtype=np.float32),
+            cv2.MOTION_AFFINE,
+            (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 40, 0.0001),
+            None,
+            9,
+        )
+    except cv2.error:
+        return
+    if (
+        not np.isfinite(corr)
+        or not np.isfinite(warp).all()
+        or corr < 0.72
+        or np.max(np.abs(warp[:, :2] - np.eye(2))) > 0.13
+        or np.max(np.abs(warp[:, 2])) > 0.12 * pw
+    ):
+        return
+    aligned = cv2.warpAffine(
+        patch,
+        warp,
+        (pw, ph),
+        flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP,
+        borderMode=cv2.BORDER_REFLECT,
+    )
+    # 局部光流跟随裁片弯曲，平滑后避免拉扯单个针脚。
+    dst, src = [feature(im).astype(np.uint8) for im in (local, aligned)]
+    flow = cv2.calcOpticalFlowFarneback(dst, src, None, 0.5, 3, 53, 5, 7, 1.5, 0)
+    flow = cv2.GaussianBlur(flow, (0, 0), 12)
+    yy, xx = np.indices((ph, pw), dtype=np.float32)
+    # 合并两次变换，从原始商品像素一次取样，保留细针脚的明暗变化。
+    coords = cv2.transform(np.dstack((xx, yy)) + flow, warp)
+    coords = (coords + 0.5) * np.array(
+        [donor.shape[1] / pw, donor.shape[0] / ph], np.float32
+    ) - 0.5
+    aligned = cv2.remap(
+        donor,
+        coords,
+        None,
+        cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_REFLECT,
+    )
+    ref = aligned.astype(np.float32)
+    base = local.astype(np.float32)
+
+    # 高频针脚、织纹和中频缝份一起替换，保留目标光照。
+    detail = ref - cv2.GaussianBlur(ref, (0, 0), 3)
+    tone = cv2.GaussianBlur(base - ref, (0, 0), 19)
+    restored = ref + 0.65 * tone + 0.12 * detail
+    u, v = xx / pw, yy / ph
+    alpha = np.clip(
+        np.minimum.reduce(
+            [
+                (u - 0.12) / 0.14,
+                (0.92 - u) / 0.14,
+                (v - 0.012) / 0.06,
+                (0.99 - v) / 0.055,
+            ]
+        ),
+        0,
+        1,
+    )
+    alpha *= old[roi] > 0
+    alpha *= (coords[:, :, 0] >= 0) & (coords[:, :, 0] < donor.shape[1] - 1)
+    alpha *= (coords[:, :, 1] >= 0) & (coords[:, :, 1] < donor.shape[0] - 1)
+    local[:] = (
+        np.clip(base + alpha[:, :, None] * (restored - base), 0, 255)
+        .round()
+        .astype(np.uint8)
+    )
+    return dict(
+        box=[left, top, pw, ph], score=round(score, 3), correlation=round(corr, 3)
+    )
+
+
 def lock_printed_denim(source, pose, garment, destination):
     with _memory_guard:
         return _lock_printed_denim(source, pose, garment, destination)
@@ -192,6 +317,11 @@ def _lock_printed_denim(source, pose, garment, destination):
     result = fit(target, old, generated, new, texture)
     if result is None:
         return skipped
+    try:
+        fly = restore_fly(result, ref, old, p[0], r[0], q[1] / r[1])
+    except cv2.error:
+        # 门襟匹配失败不能丢弃已完成的裤长和布纹校正。
+        fly = None
     # 先写临时文件，保存失败时保留已追色的结果。
     tmp = Path(destination).with_suffix(".hem.png")
     try:
@@ -204,5 +334,6 @@ def _lock_printed_denim(source, pose, garment, destination):
         method="printed_denim_hem",
         target_box=p[0],
         generated_box=q[0],
+        fly=fly,
         weave_scale=q[1] / r[1],
     )

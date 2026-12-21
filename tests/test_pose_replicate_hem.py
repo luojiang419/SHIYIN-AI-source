@@ -36,3 +36,29 @@ def test_require_print_and_directional_weave():
     assert profile(m, rgb)
     m[350:720, 330:370] = 255
     assert profile(m, rgb) is None
+
+
+def test_fly_recovers_stitches_only_inside_aligned_panel():
+    from canvas_core.pose_replicate_hem import restore_fly
+
+    box = (0, 0, 800, 1200)
+    ref = np.full((1200, 800, 3), (92, 140, 190), np.uint8)
+    for x, y in [(365, 89), (390, 164), (455, 160), (369, 230), (404, 287), (465, 295)]:
+        cv2.circle(ref, (x, y), 12, (241, 245, 248), -1)
+    cv2.line(ref, (345, 55), (345, 328), (45, 82, 130), 5)
+    base = ref.copy()
+    for y in range(125, 285, 6):
+        cv2.line(ref, (419, y), (419, y + 3), (215, 219, 231), 1)
+    mask = np.full(base.shape[:2], 255, np.uint8)
+    mask[150:173, 415:428] = 0
+    out = base.copy()
+    assert restore_fly(out, ref, mask, box, box, 1)
+    assert out[190:250, 418:421, 0].max() > 160
+    assert np.array_equal(out[mask == 0], base[mask == 0])
+    assert np.array_equal(out[350:], base[350:])
+    assert np.array_equal(out[:, :300], base[:, :300])
+
+    for invalid, visible in [(base, mask * 0), (np.full_like(base, 125), mask)]:
+        before = invalid.copy()
+        assert restore_fly(invalid, ref, visible, box, box, 1) is None
+        assert np.array_equal(invalid, before)

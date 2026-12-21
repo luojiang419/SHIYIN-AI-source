@@ -587,6 +587,30 @@ def _match_detail(base, region, reference, rm):
     return np.clip(base + delta[:, :, None], 0, 255).astype(np.uint8)
 
 
+def _alignment_mask(mask):
+    """仅为配准消除印花形成的细孔，合成时仍保留真实遮挡。"""
+    cleaned = mask.copy()
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(1 - mask)
+    small = stats[:, cv2.CC_STAT_AREA] < 0.003 * cv2.countNonZero(mask)
+    small[0] = False
+    small[np.unique(np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1]])] = False
+    cleaned[small[labels]] = 1
+    return cleaned
+
+
+def _regularize_flow(flow):
+    """限制局部伸缩和剪切，避免内孔附近的光流折叠印花。"""
+    flow = cv2.GaussianBlur(flow, (0, 0), 9)
+    for _ in range(5):
+        dy, dx = np.gradient(flow, axis=(0, 1))
+        distortion = np.sqrt((dx**2 + dy**2).sum(axis=2))
+        if distortion.max() < 0.45:
+            break
+        weight = cv2.GaussianBlur(np.clip((distortion - 0.25) * 5, 0, 1), (0, 0), 6)
+        flow += (cv2.GaussianBlur(flow, (0, 0), 15) - flow) * weight[:, :, None]
+    return flow
+
+
 def _side_fit(pose, reference, generated, pm, rm, gm):
     # 两脚高度明显不同时按轮廓距离场配准，避免从正面图片强行复制另一侧的纽扣。
     def clean(im, alpha):
@@ -613,6 +637,8 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
     size = pose.shape[1::-1]
     src = cv2.resize(src, size, interpolation=cv2.INTER_NEAREST)
     tex = cv2.resize(generated, size, interpolation=cv2.INTER_CUBIC)
+    # 保留取色安全内缩前的原始轮廓，用于判断高亮区是否与外界连通。
+    outline = _alignment_mask(src)
     src = _trim_foreign_edge(tex, src, reference, rm)
     margin = max(3, int(len(src) * 0.006) | 1)
     src = cv2.erode(src, np.ones((margin, 3), np.uint8))
@@ -621,6 +647,7 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
         return None
 
     def distance(m):
+        m = _alignment_mask(m)
         small = cv2.resize(m, (480, 640), interpolation=cv2.INTER_NEAREST)
         field = cv2.distanceTransform(small, cv2.DIST_L2, 5) - cv2.distanceTransform(
             1 - small, cv2.DIST_L2, 5
@@ -630,14 +657,21 @@ def _side_fit(pose, reference, generated, pm, rm, gm):
     flow = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(
         distance(dst), distance(src), None
     )
-    flow = cv2.GaussianBlur(flow, (0, 0), 9)
+    flow = _regularize_flow(flow)
     flow = cv2.resize(flow, size)
-    d = cv2.distanceTransform(dst, cv2.DIST_L2, 5)
+    d = cv2.distanceTransform(_alignment_mask(dst), cv2.DIST_L2, 5)
     flow *= np.exp(-((d / (size[0] * 0.085)) ** 2))[:, :, None]
     yy, xx = np.indices(dst.shape, np.float32)
     mx = xx + flow[:, :, 0] * size[0] / 480
     my = yy + flow[:, :, 1] * size[1] / 640
-    valid = cv2.remap(src, mx, my, cv2.INTER_NEAREST)
+    sample = _alignment_mask(src)
+    # 对深色布面，排除连到衣袖或背景的高亮像素，保留孤立白色印花。
+    if np.median(reference[rm > 200]) < 125:
+        bright = (tex.min(axis=2) > 195).astype(np.uint8)
+        _, labels = cv2.connectedComponents(bright)
+        touched = np.unique(labels[outline == 0])
+        sample[np.isin(labels, touched[touched > 0])] = 0
+    valid = cv2.remap(sample, mx, my, cv2.INTER_NEAREST)
     coverage = valid[dst > 0].mean()
     if coverage < 0.945:
         return None

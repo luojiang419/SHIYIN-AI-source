@@ -358,3 +358,18 @@ def test_footwear_color_is_removed_from_generated_mask_only_at_edge():
     result = _trim_foreign_edge(tex, src, ref, src * 255)
     assert result[715, 210] == 0
     assert result[600, 210] == 1
+
+
+def test_flow_ignores_print_pinhole_but_preserves_real_occlusion():
+    from canvas_core.pose_replicate_pants import _alignment_mask, _regularize_flow
+
+    mask = pants(750) // 255
+    mask[240:255, 310:318] = 0
+    mask[330:480, 190:245] = 0
+    out = _alignment_mask(mask)
+    assert out[244, 315] and not out[350, 205] and not out[700, 350]
+    assert mask[244, 315] == 0
+    flow = np.zeros((180, 180, 2), np.float32)
+    flow[75:100, 75:100] = 55
+    fixed = _regularize_flow(flow)
+    assert np.abs(np.diff(fixed, axis=0)).max() < 0.5
